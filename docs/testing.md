@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:58 CST |
+| Last modified | 2026-12-30 20:00 CST |
 
 ## The web app
 
@@ -180,7 +180,7 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 `ansible-lint`, and the collections from `requirements.yml` installed with `--no-deps`:
 
 ```
-ansible-lint --offline --profile production central.yml machine.yml roles/*
+ansible-lint --offline --profile production central.yml machine.yml proxmox.yml roles/*
 shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
 ```
 
@@ -196,9 +196,8 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
 `dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
-The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes. **`proxmox.yml` itself is not in it,** so CI does not check that playbook: after a change of it, add
-it to the command by hand. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
-Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
+The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes, and
+the three playbooks are named one by one: a new playbook has to be added to the command in `ci.yml` and here.
 
 The pinned ansible-core runs on Python 3.12 to 3.14 only. On 3.15 it stops with `module 'dataclasses' has no attribute
 '_is_type'`. `uv venv --python 3.13 .venv` helps.
