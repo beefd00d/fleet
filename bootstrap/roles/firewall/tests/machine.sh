@@ -13,8 +13,8 @@ rmdir_later() { umount -l "$disk" && rmdir "$disk"; }
 trap rmdir_later EXIT
 mount --bind "$disk/etc" /etc
 mount --bind "$disk/lib" /var/lib
-mount -t tmpfs fleet-test /run
-mount -t tmpfs fleet-test /usr/local/sbin
+mount -t tmpfs -o size=64m fleet-test /run
+mount -t tmpfs -o size=16m fleet-test /usr/local/sbin
 mkdir -p /run/lock /run/systemd/system /run/fake/iptables /run/fake/units
 cp "$disk/fleet-rollback" "$disk/fleet-restore-ssh" /usr/local/sbin/
 sed -i 's|/usr/sbin/sshd|/usr/local/sbin/sshd|' /usr/local/sbin/fleet-rollback

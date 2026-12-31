@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 18:09 CST |
+| Last modified | 2026-12-30 21:45 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -235,3 +235,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 223 | The proof of a login is in the job (`hasLoggedIn`), so job history is security evidence: a cleanup of old jobs must keep those, and older ones whose first step succeeded | The row of the way in is overwritten later |
 | 224 | An alarm for a changed key stays until a login works with the new one | A mistyped password must not end it |
 | 225 | The owner's Proxmox server got the default-deny firewall by a run of the role from the workstation on 2026-12-30 | The owner asked for it; shown closed on public IPv4 from the workstation |
+| 226 | The undo never depends on finding or ending whoever holds its lock: after its wait it replaces the lock file and goes on | A holder behind another path, or one that comes back, kept a locked machine closed for good |
+| 227 | A confirmation that is not through when the undo takes over counts as none | Otherwise a confirm that hangs could cancel an undo that is already restoring |
+| 228 | A saved state never turns password login on again, and never drops an allow or deny list of SSH; a state that would is treated as damaged | An old or damaged copy must not make the machine weaker than it is now |
+| 229 | After a test agent printed the file of test logins on 2026-12-30, the owner chose to go on with the build and to replace all secrets at the end | Recorded in `TODO.md`, row 10 |
