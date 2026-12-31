@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 18:24 CST |
+| Last modified | 2026-12-30 19:34 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -80,5 +80,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 151 | Security, lockdown, limits of the undo since 0.1.4. An undo that an older version has armed is confirmed by no role, and every setup stops until it has run. It mostly comes early. On a machine on which no lockdown was ever started, the old timer stays, and a reload of systemd starts its wait again. An undo that has begun and cannot finish also stops every setup, for example because of a rule outside UFW's list that denies SSH: `sudo journalctl -u fleet-rollback` names the cause. Going back to an older release's setup while an undo is armed breaks that undo. A machine locked down by 0.1.x has no list of paths: its saved state gets a manifest from the first run of the firewall or the lockdown role, and is only ever added to and replaced, never deleted from. When the disk is too full for that, the state stays unprotected and the run says so. The number is the one of the development line | SSH is as before the change | Remove the rule that the log names, if any. Then `sudo fleet-rollback run`, then run the setup again |
 | 157 | Security, lockdown and firewall, fixed in 0.1.4: a `fleet-rollback` that was stuck while it held its lock kept the undo from running. The undo now opens SSH without the lock and ends whoever holds it | None | None needed |
 | 158 | Security, lockdown, fixed in 0.1.4: a saved state without its list of contents was hardly checked, so a damaged one could put a broken file back or delete a live one. Now such a state deletes nothing, and SSH is proven to answer | None | None needed |
+| 159 | Security, lockdown: no check sees an SSH server that greets only some clients or only after a knock, one that runs in a container, one that answers over UDP, or one of another kind than `sshd`, `dropbear` or `tinysshd` that starts with the machine and does not run now. A check is true only for its moment, and nothing on this line repeats it | SSH can be reached although the lockdown says closed | Look at `sudo ss -Hltnp` and at your containers |
 | 161 | Fixed in 0.1.4: on Debian with `ssh.socket` switched on by hand the lockdown failed and put everything back, because systemd refuses to restart the socket while `ssh.service` runs | None | None needed |
-| 164 | Security, lockdown: no check sees an SSH server that greets only some clients or only after a knock, one that runs in a container, one that answers over UDP, or one of another kind than `sshd`, `dropbear` or `tinysshd` that starts with the machine and does not run now. A check is true only for its moment, and nothing on this line repeats it | SSH can be reached although the lockdown says closed | Look at `sudo ss -Hltnp` and at your containers |
+| 167 | Security, lockdown: the undo finds a stuck holder of its lock only by the name of the file. A root process that opened it through another path, such as a container with the machine's `/run` mounted, is not found. On a machine that was closed before, the undo then never runs, and its message says that SSH is open, which is not true. Seen on the development line, whose tool is the same as this one, and not tried again here. A user without root cannot cause it. The number is the one of the development line | The changes on a closed machine are not undone | End that process, or restart the machine |
