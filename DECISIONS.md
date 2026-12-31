@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:57 CST |
+| Last modified | 2026-12-31 08:07 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -288,8 +288,18 @@ Choices made where the spec left room, with the reason. Newest last.
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
 | 277 | How many machines tasks work on at once is a setting from 1 to 10, at first 4, and how many jobs run at once from 2 to 4, at first 3. Replaces the fixed numbers of 122 and of the foundation | The owner asked for it. `worker` has 1 GB: about 200 MB for itself, 150 MB for each job and an estimated 10 MB for each login, so 4 jobs and 10 logins fit. The logins of `proxmox_refresh` come on top. With one job at a time a long setup would hold up all others |
 | 278 | For each run of a task Fleet saves why it waited and the parts of each login, for a job when it was queued again. Nothing for polls, and no wait between the steps of a job | The times of runs, jobs and steps were there already. Polls have no rows (271), and steps follow each other at once. Asked for by the owner, not in the spec |
-| 279 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
-| 280 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
-| 281 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
-| 282 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
-| 283 | The last day with security updates comes from a list in `src/shared/supportEnd.ts`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |
+| 279 | Matching goes by address before name. Differs from the order in section 7 of the spec | A Tailscale address belongs to one device. After a new installation the old device keeps the name for a while, and the name would lead to it |
+| 280 | A device called `atlas-1` is never linked to `atlas` by its name. It is on Discovered with a hint, and `atlas` is chosen already | It can as well be another machine. A wrong link would show the state of one machine on another |
+| 281 | A link that the owner made wins over everything and stays when the device is gone. Linking changes nothing in the inventory | Only the owner knows better than the address |
+| 282 | A device that somebody shared, or that is not approved, is never linked by its name | Its owner chose the name, and could pass for a machine |
+| 283 | Down is when every service that knows something now says offline. The spec names both | With Pulse stopped or not set up nothing would ever be down |
+| 284 | Two services disagree only when they were read within 15 minutes. Otherwise the newer one counts | With a slow schedule for one of them, every restart would be a disagreement for hours |
+| 285 | A machine with `always_on` off that is off is "Offline", grey, in no count and without any other reason, also with a critical finding | Section 6 of the spec says that it is no fault. The finding is back when the machine is |
+| 286 | The limits of the health status are one setting for all machines | The spec asks for configurable ones, and not for one per machine |
+| 287 | An empty list of devices from Tailscale counts as a failure | The central machine is always on it. Believing it would make every machine down |
+| 288 | A monthly refresh of the location database that failed is not tried again before the next month | The old file still works, and places rarely move |
+| 289 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
+| 290 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
+| 291 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
+| 292 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
+| 293 | The last day with security updates comes from a list in `src/shared/supportEnd.ts`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |

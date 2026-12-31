@@ -33,6 +33,7 @@ import {
   updateMachineSchema,
 } from '../shared';
 import { suggestLocationForAddress } from './locations';
+import { refreshMilliseconds } from './monitoring';
 
 export const fetchMachines = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
@@ -49,7 +50,12 @@ export const fetchMachineEvents = createServerFn({ method: 'GET' })
 /** Every list and page of machines starts with this key, so that one call refreshes them all after a change. */
 export const machinesKey = ['machines'];
 
-export const machinesQuery = () => queryOptions({ queryKey: [...machinesKey, 'list'], queryFn: () => fetchMachines() });
+export const machinesQuery = () =>
+  queryOptions({
+    queryKey: [...machinesKey, 'list'],
+    queryFn: () => fetchMachines(),
+    refetchInterval: refreshMilliseconds,
+  });
 
 export const machineQuery = (machineId: string) =>
   queryOptions({

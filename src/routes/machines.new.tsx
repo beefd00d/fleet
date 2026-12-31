@@ -1,19 +1,31 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
+import { z } from 'zod';
 import { GuideLink } from '../components/guides/GuideLink';
 import { guideLinks } from '../components/guides/guideLinks';
 import { AddMachine } from '../components/machines/AddMachine';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { locationsQuery } from '../functions/locationsQuery';
+import { discoveredQuery } from '../functions/monitoring';
+import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/new')({
-  loader: ({ context: { queryClient } }) =>
+  // The device on the page Discovered that the new machine is.
+  validateSearch: z.object({ discovered: idSchema.optional().catch(undefined) }),
+  loaderDeps: ({ search: { discovered } }) => ({ discovered }),
+  loader: ({ context: { queryClient }, deps: { discovered } }) =>
     Promise.all([
+      discovered && queryClient.query({ ...discoveredQuery(), staleTime: 'static' }),
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
     ]),
-  component: () => (
+  component: NewMachinePage,
+});
+
+function NewMachinePage() {
+  const { discovered } = Route.useSearch();
+  return (
     <PageContainer
       title="Add a machine"
       content={
@@ -23,7 +35,7 @@ export const Route = createFileRoute('/machines/new')({
         </div>
       }
     >
-      <AddMachine />
+      <AddMachine discoveredId={discovered} />
     </PageContainer>
-  ),
-});
+  );
+}

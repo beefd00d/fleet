@@ -1,8 +1,19 @@
 import { Link } from '@tanstack/react-router';
 import { Card, Descriptions, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
-import { diskText, machineTitle, memoryText, providerText, specText, unknownText } from './machineText';
+import {
+  diskText,
+  lastSeenText,
+  machineTitle,
+  memoryText,
+  providerText,
+  processorText,
+  trafficText,
+  unknownText,
+  updatesText,
+} from './machineText';
 import { StatusText } from './StatusText';
+import { UsageText } from './UsageText';
 
 /** The machines on a phone, where the table is too wide. */
 export function MachineCards({ machines }: { machines: readonly MachineSummary[] }) {
@@ -19,7 +30,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
             }
             extra={machine.identifier}
           >
-            <StatusText status={machine.status} />
+            <StatusText status={machine.status} isDown={machine.isDown} />
             <p className="mt-0 mb-2 text-text-secondary">{machine.reasons.join('. ')}</p>
             {machine.purpose && <p className="mt-0 mb-2">{machine.purpose}</p>}
             <div className="mb-2 flex flex-wrap gap-1">
@@ -38,8 +49,12 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
               items={[
                 { key: 'provider', label: 'Provider', children: providerText(machine) },
                 { key: 'location', label: 'Location', children: machine.city ?? unknownText },
-                { key: 'ram', label: 'RAM', children: specText(machine, memoryText) },
-                { key: 'disk', label: 'Disk', children: specText(machine, diskText) },
+                { key: 'cpu', label: 'CPU', children: <UsageText machine={machine} write={processorText} /> },
+                { key: 'ram', label: 'RAM', children: <UsageText machine={machine} write={memoryText} /> },
+                { key: 'disk', label: 'Disk', children: <UsageText machine={machine} write={diskText} /> },
+                { key: 'traffic', label: 'Traffic', children: trafficText(machine) },
+                { key: 'updates', label: 'Updates', children: updatesText(machine) },
+                { key: 'lastSeen', label: 'Last seen', children: lastSeenText(machine) },
               ]}
             />
           </Card>

@@ -3,9 +3,11 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Alert } from 'antd';
 import { machineSearchSchema } from '../components/machines/machineFilters';
 import { MachineTable } from '../components/machines/MachineTable';
+import { OldDataNotice } from '../components/machines/OldDataNotice';
 import { SummaryStrip } from '../components/machines/SummaryStrip';
 import { UpdateNotice } from '../components/updates/UpdateNotice';
 import { machinesQuery } from '../functions/machines';
+import { serviceHealthQuery } from '../functions/monitoring';
 import { setupProgressQuery } from '../functions/setup';
 import { updateStateQuery } from '../functions/updates';
 
@@ -16,6 +18,7 @@ export const Route = createFileRoute('/')({
       queryClient.query({ ...machinesQuery(), staleTime: 'static' }),
       queryClient.query({ ...setupProgressQuery(), staleTime: 'static' }),
       queryClient.query({ ...updateStateQuery(), staleTime: 'static' }),
+      queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
     ]),
   component: Dashboard,
 });
@@ -37,6 +40,7 @@ function Dashboard() {
           action={<Link to="/settings/setup">Continue</Link>}
         />
       )}
+      <OldDataNotice />
       <SummaryStrip machines={machines} />
       <MachineTable
         machines={machines}

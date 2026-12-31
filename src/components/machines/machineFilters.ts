@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { describeHosting, machineKindLabels } from '../../shared';
-import { statusLabels } from './StatusText';
+import { listStatusLabels } from './StatusText';
 
 interface FilterDefinition {
   key: string;
@@ -13,7 +13,7 @@ const present = (value: string | null) => (value === null ? [] : [value]);
 
 /** The filters of the dashboard. Each offers only what some machine has, in the words that the page shows. */
 export const machineFilters = [
-  { key: 'status', label: 'Status', valuesOf: ({ status }) => [statusLabels[status]] },
+  { key: 'status', label: 'Status', valuesOf: listStatusLabels },
   { key: 'role', label: 'Role', valuesOf: ({ roles }) => roles.map(({ name }) => name) },
   { key: 'location', label: 'Location', valuesOf: ({ city }) => present(city) },
   { key: 'provider', label: 'Provider', valuesOf: ({ providerName }) => present(providerName) },

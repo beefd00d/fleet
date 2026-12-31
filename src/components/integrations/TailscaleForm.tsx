@@ -40,8 +40,8 @@ export function TailscaleForm() {
     <div className="flex flex-col gap-4">
       <div>
         <p className="mt-0 mb-2">
-          New machines join your tailnet with a key that Fleet makes for each of them. For that it needs an OAuth
-          client. Create one on{' '}
+          New machines join your tailnet with a key that Fleet makes for each of them, and Fleet reads which devices are
+          online. For that it needs an OAuth client. Create one on{' '}
           <a href={clientsPage} target="_blank" rel="noreferrer">
             Tailscale&apos;s page for clients
           </a>{' '}
@@ -52,7 +52,8 @@ export function TailscaleForm() {
             <strong>Auth Keys: Write</strong>, with the tag <code>tag:server</code>
           </li>
           <li>
-            <strong>Devices, Core: Read</strong>. Optional now, and needed later for monitoring
+            <strong>Devices, Core: Read</strong>, to see which machines are online and when a key expires. Without it
+            Fleet can still add machines
           </li>
         </ul>
       </div>
