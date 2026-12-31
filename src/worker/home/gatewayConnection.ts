@@ -11,6 +11,9 @@ const probeMilliseconds = 20_000;
 /** The name of a machine in the file with the known host keys. One for all its addresses and ports. */
 export const hostKeyNameOf = (machineId: string) => `fleet-${machineId}`;
 
+/** What ssh says when it refused the host key, before any login. */
+export const changedHostKey = /HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i;
+
 interface Running {
   environment: Record<string, string>;
   signal: AbortSignal;
@@ -71,17 +74,17 @@ export const proxyCommandOf = (gateway: Gateway, target: Target, files: SshFiles
     .replaceAll('%', '%%');
 
 function describeFailure({ name }: Gateway, problems: string): string {
-  if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
+  if (changedHostKey.test(problems)) {
     return (
       `The home gateway ${name} shows another fingerprint than the one that you confirmed, so Fleet did not go through it. If it ` +
       `was installed again, set it up again. If not, somebody may be between Fleet and ${name}`
     );
   }
   if (/Permission denied|Too many authentication failures/i.test(problems)) {
-    return `The home gateway ${name} refused Fleet's key, so Fleet cannot reach this machine. Set ${name} up again`;
+    return `The home gateway ${name} refused Fleet's key, so Fleet cannot reach what is behind it. Set ${name} up again`;
   }
   return (
-    `The home gateway ${name} does not answer over Tailscale, so Fleet cannot reach this machine. Check that ${name} is on, and in ` +
+    `The home gateway ${name} does not answer over Tailscale, so Fleet cannot reach what is behind it. Check that ${name} is on, and in ` +
     "Tailscale's list of machines that its key has not expired"
   );
 }

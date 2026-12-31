@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.72.0 |
+| Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:27 CST |
+| Last modified | 2026-12-31 08:53 CST |
 
 ## The web app
 
@@ -487,6 +487,18 @@ Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker.
 2. A run succeeds, and `snapshot` has a row `fleet_audit`.
 3. Stop the SSH server of the machine. The next run is `failed`, and `ssh_access`, `snapshot`, `system_details` and `machine` are as before.
 4. Start it again. The next run succeeds without any help.
+
+### A home behind a gateway
+
+Three VMs with only outgoing internet are enough: the central machine, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
+home network. A router is a network namespace on the bridge of the gateway. A second gateway, with the same range on a bridge of its own and a namespace with its own `sshd`, is the second home.
+
+- **Never let Fleet ask the real public address of the test network.** Put a `tailscale` in `/usr/local/bin` of each gateway that answers `netcheck` with an address that one of the VMs holds, and passes on everything else.
+- **Capture on the central machine during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
+- Compare the fingerprint on the page with `ssh-keygen -lf` on the machine itself, in both homes.
+- Stop `tailscaled` on the gateway during "Update the system". The job must name the gateway, and **Run again** must finish it.
+- Make a new host key on the machine behind the gateway. The next check must refuse it before the login.
+- The switch of the test node was not touched. A test with a real router is still open.
 
 ### A Proxmox node
 

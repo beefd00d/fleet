@@ -18,7 +18,13 @@ import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
 import type { Gateway } from '../server/home/homeGateway';
 import { centralTag, fleetSshPort, serverTag, type FleetKeyType } from '../shared';
-import { findGatewayFault, hostKeyNameOf, probeThroughGateway, proxyCommandOf } from './home/gatewayConnection';
+import {
+  changedHostKey,
+  findGatewayFault,
+  hostKeyNameOf,
+  probeThroughGateway,
+  proxyCommandOf,
+} from './home/gatewayConnection';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand, type CommandResult } from './runCommand';
 import { saveFinding } from './saveFinding';
@@ -347,6 +353,13 @@ export interface SshResult extends CommandResult {
   gatewayProblem: string | null;
 }
 
+const describeChangedHostKey = ({ host, route }: Pick<Access, 'host' | 'route'>) =>
+  `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
+  'machine was installed again, read its fingerprint again. If not, ' +
+  (route.kind === 'gateway'
+    ? `another device at home may have this address now, or somebody is between ${route.gateway.name} and it`
+    : 'somebody may be between Fleet and the machine');
+
 /** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
 export async function runSsh(
   { directory, signal }: Pick<JobContext, 'directory' | 'signal'>,
@@ -392,11 +405,10 @@ export async function runSsh(
     hasFailed && route.kind === 'gateway'
       ? await findGatewayFault(route.gateway, access, files, { environment, signal })
       : null;
-  return {
-    ...result,
-    problems: [result.problems, gatewayProblem].filter(Boolean).join('\n'),
-    gatewayProblem,
-  };
+  const hasOtherHostKey = hasFailed && route.kind === 'gateway' && changedHostKey.test(result.problems);
+  // The last line is what a scheduled check shows.
+  const reason = gatewayProblem ?? (hasOtherHostKey ? describeChangedHostKey(access) : null);
+  return { ...result, problems: [result.problems, reason].filter(Boolean).join('\n'), gatewayProblem };
 }
 
 /** What a program that Fleet starts may see. The worker's own environment has secrets. */
@@ -422,16 +434,9 @@ async function explainLoginFailure(
       if (readAccess(transaction, access.id)) setAccessStatus(transaction, access.id, status);
       if (isCounted) recordRefusedLogin(transaction, access);
     });
-  if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
+  if (changedHostKey.test(problems)) {
     await save('host_key_changed');
-    return new StepFailure(
-      `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
-        'machine was installed again, read its fingerprint again. If not, ' +
-        (access.route.kind === 'gateway'
-          ? `another device at home may have got this address, or somebody may be between ${access.route.gateway.name} and the machine`
-          : 'somebody may be between Fleet and the machine'),
-      'host_key_changed',
-    );
+    return new StepFailure(describeChangedHostKey(access), 'host_key_changed');
   }
   if (tailscaleRefusal.test(problems) || tailscaleCheck.test(problems)) {
     await save('refused');

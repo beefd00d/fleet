@@ -266,6 +266,14 @@ describe('a machine behind the gateway', () => {
     expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor shows another') });
   });
 
+  it('is refused in the scheduled check with a clear text when it has another key', async () => {
+    saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
+    mark(`changed-${homeAddress}`);
+    const problem = `The fingerprint of ${homeAddress} is not the one that you confirmed`;
+    expect(await read()).toEqual({ problem: expect.stringContaining(problem) });
+    expect(findWayIn(database, serverId, adminUser)?.status).toBe('working');
+  });
+
   it('blames the gateway when that does not pass connections on', async () => {
     saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
     mark('off-192.168.1.20');
