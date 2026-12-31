@@ -45,11 +45,12 @@ const tailnetAddress = '100.64.0.9';
 /**
  * Stand-ins that behave as one machine: `armed` holds how often its state can be read before the undo runs, and `mark`
  * exists while it is locked down. `cut-tailnet` makes every login over the tailnet fail once the change is made.
+ * The log is written with `printf`, because `echo` of dash, the `sh` of Debian and Ubuntu, breaks a command with `\n` in it into two lines.
  */
 const programs = {
   ssh: `for command; do :; done
 case " $* " in *" ${tailnetAddress} "*) way=tailnet ;; *) way=public ;; esac
-echo "$way $command" >> "$here/ssh.log"
+printf '%s\\n' "$way $command" >> "$here/ssh.log"
 if [ $way = tailnet ] && [ -e "$here/cut-tailnet" ] && [ -e "$here/changed" ]; then echo 'Connection timed out' >&2; exit 255; fi
 if [ -e "$here/slow" ] && [ -e "$here/changed" ]; then sleep 30; fi
 undo() { rm -f "$here/armed"; echo '{"finished_at":"2026-12-30T08:15:00Z","result":"restored"}' > "$here/last-run"; }
@@ -277,7 +278,7 @@ describe('closing public SSH', () => {
     const isProof = (command: string) => command === 'tailnet sudo -n true';
     expect(commands.slice(0, changedAt).filter(isProof)).toHaveLength(2);
     expect(commands.slice(changedAt, confirmedAt).filter(isProof)).toHaveLength(1);
-    expect(commands.every((command) => command.startsWith('tailnet'))).toBe(true);
+    expect(commands.filter((command) => !command.startsWith('tailnet '))).toEqual([]);
     expect(read('inventory')).toMatch(/"fleet_lockdown_reboot": false.*"fleet_rollback_minutes": 5/);
     expect(output).toContain('Without the confirmation of Fleet it runs in 4 min 12 s');
     expect(output).toContain(`port 22 of ${publicAddress} does not answer any more`);
