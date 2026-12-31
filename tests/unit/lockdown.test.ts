@@ -374,6 +374,7 @@ describe('closing public SSH', () => {
     it('still tries port 5822 when another SSH server answers on port 22', async () => {
       passTime();
       answerPublicLogins('Host key verification failed.', '-p 22 ');
+      database.delete(machineAddress).where(eq(machineAddress.address, publicIpv6)).run();
       const probe = answers.probe;
       // While the machine is closed, only the other server answers.
       answers.probe = (host, port) => {
@@ -1091,6 +1092,13 @@ describe('closing public SSH', () => {
     expect(state).toBe('failed');
     expect(note).toContain('what was changed stays');
     expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('says which port the internet still reaches after an undo that was cancelled by hand', async () => {
+    set('cancel-undo');
+    answers.probe = (host, port) => (host === tailnetAddress || !has('changed') || port === 5822 ? 'open' : 'silent');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [5822] });
   });
 
   it('fails when the machine had undone the change before the confirmation', async () => {
