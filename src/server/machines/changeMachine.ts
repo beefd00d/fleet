@@ -26,7 +26,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findOtherGateway } from '../home/homeGateway';
-import { startWatchingHome } from '../home/homeSnapshots';
+import { leaveHome, startWatchingHome } from '../home/homesWithoutGateway';
 import { isUsable, listAccess } from '../ssh/access';
 import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
@@ -94,7 +94,8 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
         })
         .where(eq(machine.id, machineId))
         .run();
-      if (details.isHomeGateway && !target.isHomeGateway) startWatchingHome(transaction, machineId, actor);
+      if (details.isHomeGateway && !target.isHomeGateway) startWatchingHome(transaction, target, actor);
+      if (!details.isHomeGateway && target.isHomeGateway) leaveHome(transaction, target);
       transaction.delete(machineRole).where(eq(machineRole.machineId, machineId)).run();
       roles.ids.forEach((roleId) => transaction.insert(machineRole).values({ machineId, roleId }).run());
       transaction.delete(machineTag).where(eq(machineTag.machineId, machineId)).run();
@@ -263,7 +264,8 @@ export function assignMachine(
       const outcome = applyAssignment(transaction, found.target, input);
       if ('problem' in outcome) return { ok: false, problem: outcome.problem };
       if (found.target.isHomeGateway && found.target.locationId !== input.locationId) {
-        startWatchingHome(transaction, input.machineId, actor);
+        leaveHome(transaction, found.target);
+        startWatchingHome(transaction, { ...found.target, locationId: input.locationId }, actor);
       }
       const message = describeChanges(outcome.changes);
       recordEvent(transaction, { machineId: input.machineId, type: 'machine_changed', message, actor });

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
 import {
   checkDefinitions,
+  homePortsCheckKey,
   isCheckKey,
   type CheckDifference,
   type CheckKey,
@@ -31,7 +32,10 @@ import { showText, type ItemOrigin, type Observation, type Subject } from './obs
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
 
-export const checkKeys = Object.keys(checkDefinitions).filter(isCheckKey);
+/** Those of the machine itself. */
+export const checkKeys = Object.keys(checkDefinitions)
+  .filter(isCheckKey)
+  .filter((key) => key !== homePortsCheckKey);
 export const quickCheckKeys = checkKeys.filter((key) => 'isQuick' in checkDefinitions[key]);
 
 const mostLines = 10;
@@ -301,6 +305,8 @@ function recordChange(
   if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describe), '; ')}`);
 }
 
+/** The key for the setup was put there by Fleet itself, and a port of the home is one of the router. */
+const notOfBreakIns: readonly CheckKey[] = ['ssh_setup_key', homePortsCheckKey];
 const areasOfBreakIns: readonly string[] = ['ssh', 'accounts', 'exposure'];
 
 function tellOwner(transaction: Transaction, { machine, now }: Subject, news: OpenFinding[]) {
@@ -309,10 +315,10 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
   const ids = createHash('sha256')
     .update(JSON.stringify(news.map(({ id, actual }) => [id, actual])))
     .digest('hex');
-  // The key for the setup was put there by Fleet itself.
   const mayBeBreakIn = news.some(
-    ({ key }) => key !== 'ssh_setup_key' && areasOfBreakIns.includes(checkDefinitions[key].area),
+    ({ key }) => !notOfBreakIns.includes(key) && areasOfBreakIns.includes(checkDefinitions[key].area),
   );
+  const isAtHome = news.some(({ key }) => key === homePortsCheckKey);
   notify(transaction, {
     dedupeKey: `finding:${machine.id}:${now.toISOString()}:${ids.slice(0, 16)}`,
     kind: 'finding',
@@ -325,6 +331,7 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
         '\n',
       ),
       ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),
+      ...(isAtHome ? ['Look for a forwarded port or UPnP in the settings of the router.'] : []),
     ].join('\n'),
   });
 }

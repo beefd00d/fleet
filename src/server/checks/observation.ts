@@ -8,6 +8,7 @@ import {
   type AuditValue,
   type CheckKey,
   type CheckSeverity,
+  type HomePortsSnapshot,
 } from '../../shared';
 import type { dnsRecord, machine, updateState } from '../database/schema';
 
@@ -59,12 +60,23 @@ export interface OutsideLook {
   notChecked: string[];
 }
 
+/** What `home_ports_check` saw at the public address of a home. The address is in none of it. */
+export interface HomeLook {
+  openPorts: HomePortsSnapshot['openPorts'];
+  /** Why this look did not get to its end, or null. */
+  problem: string | null;
+  /** Why Fleet can never look at this home, or null. */
+  notChecked: string | null;
+}
+
 /** Everything that the checks of one machine are judged from. */
 export interface Subject {
   machine: typeof machine.$inferSelect;
   roleCode: string | null;
   audit: Audit | { problem: string };
   outside: OutsideLook;
+  /** Null in the checks of the machine itself. */
+  homeLook: HomeLook | null;
   adminUser: string | undefined;
   /** Of all SSH keys that Fleet has or had. */
   fleetFingerprints: ReadonlySet<string>;

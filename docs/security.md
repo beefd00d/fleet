@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:54 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -399,7 +399,7 @@ What somebody who took over the gateway gets from Fleet, and what not:
 | See which addresses and ports at home Fleet connects to, when, and how much goes through | Read or change what goes through |
 | Cut the connections, and say that a device is on, off or fast | Get Fleet's key. It is never sent there, and no agent is forwarded |
 | Stand in between at the **first** contact with a machine, and get the password that the owner sends, when the owner confirms a wrong fingerprint | Stand in between later: another host key is refused before the login |
-| Name any public address as that of the home, so that Fleet connects to more than 100 ports there, twice at most in a run | Choose the ports, or name an address of a rented machine in Fleet |
+| Name any public address as that of the home, so that Fleet connects to more than 100 ports there, twice at most in a run. A run is once a day, with **Run now**, and with **Check now** at most once an hour | Choose the ports, or name an address of a rented machine in Fleet |
 | Reach the home network, as before | Reach the tailnet further than `tag:server` in your policy allows |
 
 - So the fingerprint matters more there than anywhere: compare it at the machine itself.

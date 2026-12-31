@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.6.0
+version: 1.7.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 00:57 CST
+modified: 2026-12-31 09:53 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04, Debian 13 and Ubuntu 26.04
 tested_limits: The machines were virtual ones on a private network with made-up public addresses, and nothing was ordered at a provider. IPv6 was not tested. The way in which public SSH opens again by itself was changed after this test.
@@ -75,6 +75,7 @@ Fleet erases every password after the test and again after the setup.
    - turns on the firewall, and installs Docker
    - reads the hardware and the addresses
    - closes public SSH and restarts once. It opens again by itself when Fleet cannot log in
+   - installs the agent of Pulse, when Pulse is connected to Fleet
 
 ## Afterwards
 
@@ -97,4 +98,5 @@ Fleet erases every password after the test and again after the setup.
 - **SSH does not work at all:** press **Connect without SSH** and read [A machine whose SSH does not work](machine-without-ssh.md).
 - **A step of the setup fails:** the page of the job says why. Fix that, then press **Run again**. It goes on where it stopped. Early in the setup Fleet asks for the login once more, because it has erased the password.
 - **"Create your user and secure SSH" fails because nothing answers:** port 5822 is closed in the provider's firewall. Open it, then press **Run again**.
+- **The page of the machine says that the setup could not connect it to Pulse:** the machine is set up, and only its load and traffic are missing. Repair what the warning says, then press **Install the Pulse agent again** there.
 - **Closing public SSH fails:** the machine opens it again by itself within 5 minutes, or within 15 when it was cut off while it closed SSH or did not come back after its restart. **Run again** waits for that.

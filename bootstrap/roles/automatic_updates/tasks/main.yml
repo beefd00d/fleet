@@ -66,7 +66,8 @@
   when: fleet_automatic_updates_time | length == 0
 
 # Asked of systemd, and not from what changed above: a run that was cut off after it wrote the file would leave the old time for ever.
-- name: Ask whether the timer has its new time
+# The module for systemd gives this property only together with a change of the unit.
+- name: Ask whether the timer has its new time # noqa: command-instead-of-module
   ansible.builtin.command: systemctl show apt-daily-upgrade.timer --property NeedDaemonReload --value
   register: automatic_updates_timer
   changed_when: false

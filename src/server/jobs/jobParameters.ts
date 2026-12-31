@@ -52,6 +52,8 @@ export const jobParametersSchema = z.object({
   rightSince: z.record(z.string(), z.number()).optional(),
   /** How often the worker went on with it by itself after a stop in the middle. */
   timesContinued: z.number().optional(),
+  /** Why the step that may fail did so. The job went on without it. */
+  optionalStepProblem: z.string().nullish(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });

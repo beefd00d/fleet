@@ -63,11 +63,12 @@ export const jobStepKeys = {
     'verify_tailnet',
     'firewall',
     'docker',
-    'pulse',
     'logs',
     'dokploy',
     'facts',
     'lockdown',
+    // Pulse must never keep public SSH open.
+    'pulse',
     'finalize',
   ],
   // Nothing that closes a way in comes before `verify_tailnet`.

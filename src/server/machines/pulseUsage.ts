@@ -1,9 +1,10 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { findSetupExclusion, isProxmoxNode } from '../../shared';
+import { findSetupExclusion, isProxmoxNode, setupJobTypes } from '../../shared';
 import type { Reader } from '../database/connection';
-import { machine, role, snapshot, trafficPeriod } from '../database/schema';
+import { job, machine, role, snapshot, trafficPeriod } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { jobParametersSchema } from '../jobs/jobParameters';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
@@ -76,6 +77,25 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
   return isOnTailnet(database, machineId) ? null : offTailnetNote;
 }
 
+/** What kept the last setup from connecting the machine to Pulse, until a later job does it or the machine reports by itself. */
+function readConnectionProblem(database: Reader, machineId: string, reportedAt: string | null): string | null {
+  const last = database
+    .select()
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        eq(job.status, 'succeeded'),
+        inArray(job.type, [...setupJobTypes, 'install_pulse_agent']),
+      ),
+    )
+    .orderBy(desc(job.finishedAt))
+    .limit(1)
+    .get();
+  const hasReportedSince = Boolean(reportedAt && last?.finishedAt && new Date(reportedAt) > last.finishedAt);
+  return hasReportedSince ? null : (jobParametersSchema.safeParse(last?.parameters).data?.optionalStepProblem ?? null);
+}
+
 const formatDay = (moment: Date) =>
   new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: getWebSettings().FLEET_TIMEZONE }).format(moment);
 const formatIso = (text: string | null) => text && formatMoment(new Date(text));
@@ -123,6 +143,7 @@ export function readPulseUsage(database: Reader, machineId: string, settings: Pu
     isProxmoxNode: isProxmoxNode(mainRoleCode),
     isAtHome: target.hosting === 'home',
     installProblem: findPulseProblem(database, machineId, settings),
+    connectionProblem: readConnectionProblem(database, machineId, known?.reportedAt ?? null),
     usage:
       row && known
         ? {

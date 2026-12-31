@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:42 CST |
+| Last modified | 2026-12-31 09:53 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -237,6 +237,7 @@ write new settings.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
+- **Pulse never stops a setup.** When the machine cannot be connected to it, public SSH is closed all the same, the setup ends as done, and the page of the machine warns until it is connected. Repair what the warning says, then press **Install the Pulse agent again** there, or **Add to Pulse again** for a Proxmox node.
 
 **If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
 SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
@@ -413,7 +414,7 @@ It asks for the key, and removes it from the machine when the setup has succeede
 | "Pulse does not accept ..." in Fleet | A token was deleted in Pulse. Run `install.sh` again, which makes it again |
 | "Pulse is stopped" in the output of `install.sh`. The rest of the setup went on | Start it in the panel of Dokploy, or run `install.sh` with `--pulse` |
 | "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Without the password the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
-| "This machine cannot reach Pulse" in a job | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
+| "This machine cannot reach Pulse" in a job or on the page of a machine | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
 
 ## Closing public SSH
 

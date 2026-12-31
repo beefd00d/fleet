@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:54 CST |
 
 ## The web app
 
@@ -96,7 +96,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/health.test.ts` | The rules of the health status, each against those that come after it, old data, slow schedules, a machine that may be off |
 | `tests/unit/monitoring.test.ts` | What the status is made from: limits, the end of a key, findings, traffic, and answers in an unknown form |
 | `tests/unit/planLinks.test.ts` | Which machine a device is: capitals, two with one name, a machine that was installed again, links of the owner |
-| `tests/unit/homeGateway.test.ts` | The way into a home, two homes with the same addresses, the command that ssh gets, both host keys, a gateway that is off or has another key, network devices, and the open ports of a home without its address anywhere. A script stands in for `ssh` and runs the fixed scripts of Fleet |
+| `tests/unit/homeGateway.test.ts` | The way into a home, two homes with the same addresses, the command that ssh gets, both host keys, a gateway that is off or has another key, network devices, and the open ports of a home as findings, without its address anywhere. A script stands in for `ssh` and runs the fixed scripts of Fleet |
 | `tests/unit/readTailscale.test.ts` | The poll of Tailscale from start to end with `fakeTailscale.ts`, and what the owner does on Discovered |
 | `tests/unit/warnings.test.ts` | Which machines have a warning on the dashboard, and which must not |
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
