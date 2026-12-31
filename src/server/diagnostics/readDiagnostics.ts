@@ -47,13 +47,14 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
       state: sql<State>`case when ${scheduleRun.result} = 'failed' and ${isCutOff} then 'interrupted' else ${scheduleRun.result} end`,
       startedAt: scheduleRun.startedAt,
       finishedAt: scheduleRun.finishedAt,
-      queuedAt: sql<number | null>`${scheduleRun.dueAt}`,
+      waited: sql<number | null>`json_extract(${scheduleRun.timings}, '$.waited')`,
       from: scheduleRun,
       where: and(
         gte(scheduleRun.startedAt, since),
         isMachine(scheduleRun.machineId),
         // What an older or newer version left has no title.
-        work === null ? sql`${taskKey} in ${Object.keys(taskDefinitions)}` : sql`${taskKey} = ${work}`,
+        sql`${taskKey} in ${Object.keys(taskDefinitions)}`,
+        work === null ? undefined : sql`${taskKey} = ${work}`,
       ),
     };
   }
@@ -76,7 +77,8 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
     );
   const jobsWhere = and(
     isMachine(job.machineId),
-    work === null ? inArray(job.type, Object.keys(jobTitles)) : eq(job.type, work),
+    inArray(job.type, Object.keys(jobTitles)),
+    work === null ? undefined : eq(job.type, work),
   );
   if (view === 'jobs') {
     return {
@@ -88,7 +90,7 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
         when ${job.status} = 'failed' and ${isInterrupted()} then 'interrupted' else ${job.status} end`,
       startedAt: job.startedAt,
       finishedAt: job.finishedAt,
-      queuedAt: sql<number | null>`coalesce(${job.queuedAt}, ${job.createdAt})`,
+      waited: sql<number | null>`${job.startedAt} - ${job.queuedAt}`,
       from: job,
       where: and(
         gte(job.startedAt, since),
@@ -106,7 +108,7 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
     startedAt: jobStep.startedAt,
     finishedAt: jobStep.finishedAt,
     // The steps follow each other at once, so there is nothing to tell.
-    queuedAt: sql<number | null>`null`,
+    waited: sql<number | null>`null`,
     from: jobStep,
     where: and(gte(jobStep.startedAt, since), step ? eq(jobStep.key, step) : undefined, jobsWhere),
   };
@@ -126,7 +128,7 @@ type Counted = [
   state: State,
   startedAt: number,
   finishedAt: number | null,
-  queuedAt: number | null,
+  waited: number | null,
 ];
 
 interface Group {
@@ -154,7 +156,7 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     state: view.state,
     startedAt: view.startedAt,
     finishedAt: view.finishedAt,
-    queuedAt: view.queuedAt,
+    waited: view.waited,
   };
   const query =
     view.from === jobStep
@@ -167,7 +169,7 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     .prepare<unknown[], Counted>(text)
     .raw()
     .iterate(...params);
-  for (const [work, step, machineId, state, startedAt, finishedAt, queuedAt] of rows) {
+  for (const [work, step, machineId, state, startedAt, finishedAt, waited] of rows) {
     const id = JSON.stringify([work, step, request.perMachine ? machineId : null]);
     let group = groups.get(id);
     if (!group) {
@@ -178,7 +180,7 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     if (state === 'failed') group.failed += 1;
     if (finishedAt !== null && measuredStates.includes(state))
       group.durations.push(Math.max(0, finishedAt - startedAt));
-    if (queuedAt !== null) group.waits.push(Math.max(0, startedAt - queuedAt));
+    if (waited !== null) group.waits.push(waited);
     if (startedAt >= group.lastAt) {
       group.lastAt = startedAt;
       group.lastState = state;
@@ -243,7 +245,7 @@ export function listRuns(database: Database, request: RunsRequest): { runs: Diag
     state: view.state,
     startedAt: view.startedAt,
     finishedAt: view.finishedAt,
-    queuedAt: view.queuedAt,
+    waited: view.waited,
     note: isTask ? scheduleRun.skipReason : sql<string | null>`null`,
     timings: isTask ? scheduleRun.timings : sql<null>`null`,
   };
@@ -274,7 +276,7 @@ export function listRuns(database: Database, request: RunsRequest): { runs: Diag
           row.finishedAt && measuredStates.includes(row.state)
             ? Math.max(0, row.finishedAt.getTime() - startedAt)
             : null,
-        waiting: row.queuedAt === null ? null : Math.max(0, startedAt - row.queuedAt),
+        waiting: row.waited,
         waits: waitReasons.flatMap((reason) => (waits[reason] ? [{ reason, milliseconds: waits[reason] }] : [])),
         reads: reads.map(({ machineId, ...read }) => ({
           ...read,

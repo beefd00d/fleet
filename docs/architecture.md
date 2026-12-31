@@ -980,19 +980,21 @@ A job that worked on a machine asks for `full_check` when it ends, also when it 
 
 `readWorkLimits` (`src/server/workLimits.ts`) gives how many machines and how many jobs may be worked on at once. The worker reads it before it starts something, so a change
 holds from the next second. What runs already is not stopped. The bounds are in `src/shared/diagnostics.ts` and come from the memory of `worker`, 1 GB in `compose.yaml`: about 150 MB for each job with
-Ansible and an estimated 10 MB for each login. No machine gets more than one login from the tasks, so the limits of its SSH server play no part. Fewer than two jobs is refused, because one long setup would hold up all others.
+Ansible and an estimated 10 MB for each login. A machine gets one login from its tasks, and a Proxmox node a second one from `proxmox_refresh`, so the limits of its SSH server play no part. `proxmox_refresh` reads all nodes at once and does not count against the limit. Fewer than two jobs is refused, because one long setup would hold up all others.
 
 What is measured, in `schedule_run.timings` (`RunTimings`), for every task that is no poll:
 
-- **Waits.** `noteWait` (`src/worker/waits.ts`) is called each time that the loop leaves a due task for later, with the reason. `takeWaits` gives the sum of each reason at the start. The rest of the time since
-  `due_at`, from 3 seconds, was before the worker looked: `window` when the schedule has a window, otherwise `fleet` (stopped, updating, disk full, or busy with a task in the loop). So for a schedule with a window,
-  time in which Fleet was stopped is called `window` too. The sums are in memory, and a restart of the worker makes that time `fleet` or `window`.
+- **Waits.** Each time that the loop leaves a due task for later, `noteWait` (`src/worker/waits.ts`) keeps the reason in memory. `takeWaits` gives the sum of each reason and of all at the start. Never take `started_at - due_at` for
+  the wait: `due_at` can be weeks ago for a new machine or for a schedule that was off. Time in which the worker did not look counts as `fleet` (stopped, updating, disk full, or busy with a task in the loop), and time in which it looked and the task was not due
+  counts as nothing. The first run of a task on a machine counts only from when the worker saw it. `window` is for an interval with a window: a cron expression with a window gives up a run that missed it. A restart of the worker forgets the reasons, and the time before it becomes `fleet`.
 - **Reads.** `auditAlone` adds an entry to `reads` for each login: until the first output, the program itself, and the size of the answer. An `echo` before the program marks the end of the login.
   A task that logs in some other way can add an entry to `reads` of its `MachineReading`, or to the fourth argument of a `FleetTask`. **Only numbers and the ID of the machine**, never what a machine wrote.
 - **Cut off.** `isCutOff` when Fleet was stopped during the run. Its end is then the next start of the worker, so the page leaves it out of the times and the failures.
 
+Of a job, `queued_at` was added for the wait. **Run again** uses the row of the job again, so a job counts once, with its last try, and a failure before that is no longer counted.
+
 `readDiagnostics` (`src/server/diagnostics/`) counts all rows of the period in one pass. With 100 machines and 90 days (286,560 runs, 3,000 setups with 60 kB of output for each step) it took, on a workstation, about
-300 ms for 30 days of tasks, 130 ms for 30 days of steps and 40 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
+190 ms for 30 days of tasks, 120 ms for 30 days of steps and 20 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
 
 ### Where each package plugs in
 

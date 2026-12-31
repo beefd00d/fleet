@@ -97,7 +97,8 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
       <Typography.Paragraph type="secondary">
         A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the value
         under 95%. Runs that were skipped, that still go on or that ended because Fleet was stopped count as runs, but
-        not in the times. Runs of scheduled tasks are kept for 90 days.
+        not in the times. A job that was run again counts once, with its last try. Runs of scheduled tasks are kept for
+        90 days.
       </Typography.Paragraph>
       <RunDrawer row={opened} request={request} onClose={() => setOpened(null)} />
     </div>

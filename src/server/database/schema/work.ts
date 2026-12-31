@@ -24,8 +24,8 @@ export const job = sqliteTable(
     parameters: json<{ [key: string]: JsonValue }>()
       .notNull()
       .$defaultFn(() => ({})),
-    /** When it was put into the queue again. Null for the first time, which is `created_at`. */
-    queuedAt: timestamp(),
+    /** When it was last put into the queue, also to run again. Null for a job of an older version, of which nobody knows. */
+    queuedAt: timestamp().$defaultFn(() => new Date()),
     startedAt: timestamp(),
     finishedAt: timestamp(),
   },

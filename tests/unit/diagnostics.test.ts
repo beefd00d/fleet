@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, job, jobStep, scheduleRun, setting } from '../../src/server/database/schema';
+import { event, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
 import { listRuns, readDiagnostics } from '../../src/server/diagnostics/readDiagnostics';
 import { describeSpread } from '../../src/server/diagnostics/spread';
 import { interruptedNote } from '../../src/server/jobs/claimJob';
-import { failInterruptedRuns, requestTask, type DueTask } from '../../src/server/schedules/schedules';
+import { failInterruptedRuns, findDueTasks, requestTask, type DueTask } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { readWorkLimits, saveWorkLimits } from '../../src/server/workLimits';
 import { formatDuration } from '../../src/components/diagnostics/diagnosticsText';
-import { fleetItself, workLimitsSchema, type DiagnosticsRequest, type RunTimings } from '../../src/shared';
+import {
+  fleetItself,
+  workLimitsSchema,
+  type DiagnosticsRequest,
+  type RunTimings,
+  type WaitReason,
+} from '../../src/shared';
 import { runDueTasks, type RunningTasks } from '../../src/worker/scheduledTasks';
-import { noteWait, takeWaits } from '../../src/worker/waits';
+import { noteWait, startLook, takeWaits } from '../../src/worker/waits';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const work = vi.hoisted(() => ({ readMachine: vi.fn() }));
@@ -63,7 +69,7 @@ function addRun({
       startedAt: new Date(startedAt),
       finishedAt: took === null ? null : new Date(startedAt + took),
       result: result ?? 'succeeded',
-      timings: timings ?? null,
+      timings: { waited, ...timings },
     })
     .run();
 }
@@ -102,6 +108,7 @@ describe('the runs of scheduled tasks', () => {
     addRun({ machineId: boreas, took: 9000, ago: 2 * day });
     addRun({ taskKey: 'fleet_backup', took: 300, ago: 20 * day });
     addRun({ taskKey: 'of_another_version' });
+    expect(read({ work: 'of_another_version' })).toEqual([]);
 
     expect(read()).toMatchObject([
       {
@@ -189,14 +196,16 @@ describe('jobs and their steps', () => {
       { status: 'succeeded', ...times },
     ]);
     const cut = { startedAt: at(4 * hour), finishedAt: at(2 * hour) };
-    add({ status: 'failed', ...cut }, [{ status: 'failed', error: interruptedNote, ...cut }]);
+    add({ status: 'failed', queuedAt: at(5 * hour), ...cut }, [{ status: 'failed', error: interruptedNote, ...cut }]);
+    // Of an older version: nobody knows when it was queued.
+    add({ status: 'succeeded', queuedAt: null, ...times }, []);
     // Waits for its second try, and its first one has a start.
     add({ status: 'queued', startedAt: at(2 * hour), queuedAt: at(hour) }, [{ status: 'pending' }]);
 
     expect(read({ view: 'jobs' })).toMatchObject([
       {
         title: 'Close public SSH',
-        runs: 2,
+        runs: 3,
         failed: 0,
         duration: { slowest: 60_000 },
         waiting: { median: 2000, slowest: hour },
@@ -210,37 +219,97 @@ describe('jobs and their steps', () => {
       { jobId: again, state: 'succeeded' },
       { state: 'interrupted', duration: null },
     ]);
-    expect(listRuns(database, { ...request, view: 'jobs', step: null })).toMatchObject({ total: 2 });
+    expect(listRuns(database, { ...request, view: 'jobs', step: null })).toMatchObject({ total: 3 });
   });
 });
 
 describe('why a task waited', () => {
+  let start = now;
   const due = (values: Partial<DueTask> = {}): DueTask => ({
     taskKey: 'full_check',
     machineId: 'one',
-    dueAt: new Date(now),
+    dueAt: new Date(start),
     ...values,
   });
-  const lookAt = (seconds: number) => now + seconds * second;
+  const lookAt = (seconds: number) => start + seconds * second;
+  const look = (seconds: number, reason?: WaitReason, values?: Partial<DueTask>) => {
+    startLook(lookAt(seconds));
+    if (reason) noteWait(due(values), reason, lookAt(seconds));
+  };
+  // The looks of the test before are long ago.
+  beforeEach(() => (start += day));
 
-  it('adds up what the worker saw, and says what was before it looked', () => {
-    noteWait(due(), 'job', lookAt(10));
-    noteWait(due(), 'job', lookAt(12));
-    noteWait(due(), 'limit', lookAt(13));
-    expect(takeWaits(due(), lookAt(17))).toEqual({ job: 3000, limit: 4000, fleet: 10_000 });
+  it('adds up what the worker saw', () => {
+    look(-1);
+    look(0, 'job');
+    look(4, 'limit');
+    look(8, 'limit');
+    startLook(lookAt(9));
+    expect(takeWaits(due(), lookAt(9))).toEqual({ waited: 9000, waits: { job: 4000, limit: 5000 } });
     // Forgotten with the start.
-    expect(takeWaits(due(), lookAt(1))).toBeUndefined();
+    startLook(lookAt(10));
+    expect(takeWaits(due(), lookAt(10))).toEqual({ waited: 1000 });
   });
 
-  it('says that a schedule with a window waited for it', () => {
-    expect(takeWaits(due({ hasWindow: true }), lookAt(3600))).toEqual({ window: hour });
+  it('says that Fleet was off or busy when it did not look', () => {
+    look(-100);
+    look(600, 'limit');
+    startLook(lookAt(1000));
+    expect(takeWaits(due(), lookAt(1000))).toEqual({ waited: 1_000_000, waits: { fleet: 940_000, limit: 60_000 } });
   });
 
-  it('does not blame what it saw before for a time in which it did not look', () => {
-    noteWait(due(), 'limit', lookAt(0));
-    expect(takeWaits(due(), lookAt(600))).toEqual({ limit: 60_000, fleet: 540_000 });
-    noteWait(due(), 'limit', lookAt(0));
-    expect(takeWaits(due({ dueAt: new Date(lookAt(50)) }), lookAt(51))).toBeUndefined();
+  it('counts no time in which the task was not due or could not run', () => {
+    // A machine that could not be checked while the worker looked.
+    look(5000, 'limit');
+    look(5001);
+    look(5002);
+    startLook(lookAt(5003));
+    expect(takeWaits(due(), lookAt(5003))).toEqual({ waited: 1000 });
+    // At the start of the worker: a schedule that was changed just before.
+    startLook(lookAt(9000));
+    startLook(lookAt(9001));
+    const changed = due({ machineId: 'two', waitsFrom: new Date(lookAt(9001)) });
+    expect(takeWaits(changed, lookAt(9001))).toEqual({ waited: 0 });
+  });
+
+  it('starts at nothing for a new machine, however old the schedule is', () => {
+    database
+      .insert(schedule)
+      .values({ taskKey: 'full_check', intervalSeconds: 21_600, createdAt: new Date(now - 30 * day) })
+      .run();
+    addManaged('atlas');
+    const [first] = findDueTasks(database, new Date(now));
+    expect(first?.dueAt.getTime()).toBeLessThan(now - 29 * day);
+    expect(first?.waitsFrom).toEqual(new Date(now));
+  });
+
+  it('hears of a run that waits for its window, but not of one that is not due', () => {
+    const atlas = addManaged('atlas');
+    const moment = new Date(2026, 5, 10, 12, 0);
+    const minutesOfHour = 60;
+    database
+      .insert(schedule)
+      .values({
+        taskKey: 'full_check',
+        intervalSeconds: 3600,
+        windowStart: 2 * minutesOfHour,
+        windowEnd: 4 * minutesOfHour,
+        createdAt: new Date(moment.getTime() - 9 * day),
+        updatedAt: new Date(moment.getTime() - 9 * day),
+      })
+      .run();
+    const noteClosed = vi.fn();
+    const lastRun = (startedAt: Date) =>
+      database
+        .insert(scheduleRun)
+        .values({ taskKey: 'full_check', machineId: atlas, dueAt: startedAt, startedAt })
+        .run();
+    lastRun(new Date(moment.getTime() - 2 * day));
+    expect(findDueTasks(database, moment, noteClosed)).toEqual([]);
+    expect(noteClosed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ machineId: atlas }));
+    lastRun(new Date(moment.getTime() - hour / 2));
+    expect(findDueTasks(database, moment, noteClosed)).toEqual([]);
+    expect(noteClosed).toHaveBeenCalledOnce();
   });
 });
 

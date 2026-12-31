@@ -14,7 +14,7 @@ import { integrationState, schedule, scheduleRun, taskRequest } from '../databas
 import { describeError, writeLog } from '../log';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
-import { findDueRun, findLongestPause, spreadOf } from './timing';
+import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
 
 const runRetentionMilliseconds = 90 * 86_400_000;
 
@@ -41,8 +41,8 @@ export interface DueTask {
   /** Null for a task of Fleet itself. */
   machineId?: string | null;
   dueAt: Date;
-  /** It follows a schedule with a window, so a long wait was for that. */
-  hasWindow?: boolean;
+  /** It did not wait before this, also when `dueAt` is earlier. */
+  waitsFrom?: Date;
 }
 
 /** One place where a task runs: in Fleet itself, or on one machine. */
@@ -56,9 +56,10 @@ const isTarget = (table: typeof schedule | typeof scheduleRun | typeof taskReque
 
 /**
  * The tasks that should have started by now: those of Fleet, and then those of the machines, the one that waits the longest first. One that was missed several times is due once. The own
- * row of a machine wins over the default. Read from the tables each time, so that a change of the owner works at once.
+ * row of a machine wins over the default. Read from the tables each time, so that a change of the owner works at once. `noteClosed` gets
+ * those that are due and wait for their window.
  */
-export function findDueTasks(database: Database, now = new Date()): DueTask[] {
+export function findDueTasks(database: Database, now = new Date(), noteClosed?: (due: DueTask) => void): DueTask[] {
   const rows = database.select().from(schedule).all();
   const requests = database.select().from(taskRequest).all();
   const machineIds = listCheckedMachines(database).map(({ id }) => id);
@@ -83,8 +84,15 @@ export function findDueTasks(database: Database, now = new Date()): DueTask[] {
         : findLastRun(database, target.taskKey, target.machineId)?.startedAt;
       // The clock was set back. A poll must not wait until it is that late again.
       if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
-      const dueAt = findDueRun(row, countFrom(row, lastStart ?? row.createdAt), now, spread);
-      return dueAt ? [{ ...target, dueAt, hasWindow: row.windowStart !== null }] : [];
+      const after = countFrom(row, lastStart ?? row.createdAt);
+      // Nobody knows since when a machine without a run could have had one.
+      const waitsFrom = lastStart ? row.updatedAt : now;
+      const dueAt = findDueRun(row, after, now, spread);
+      if (dueAt) return [{ ...target, dueAt, waitsFrom }];
+      // With a cron expression a run that missed its window is given up.
+      const closed = noteClosed && !row.cronExpression && row.windowStart !== null && findNextRun(row, after, spread);
+      if (closed && closed <= now) noteClosed({ ...target, dueAt: closed, waitsFrom });
+      return [];
     } catch (error) {
       reportBrokenSchedule(row, error);
       return [];

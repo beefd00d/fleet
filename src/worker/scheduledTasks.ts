@@ -32,7 +32,7 @@ import { readTailscale } from './tasks/readTailscale';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
 import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
-import { noteWait, takeWaits } from './waits';
+import { noteWait, startLook, takeWaits } from './waits';
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
 export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
@@ -99,7 +99,9 @@ export async function runDueTasks(
   // No job starts while this runs, so both hold for all of them.
   const { machinesAtOnce } = readWorkLimits(database);
   const busyMachines = listBusyMachines(database);
-  for (const due of findDueTasks(database)) {
+  startLook();
+  const dueTasks = findDueTasks(database, new Date(), (due) => noteWait(due, 'window'));
+  for (const [index, due] of dueTasks.entries()) {
     const place = placeOf(due);
     if (besideLoop.has(place)) {
       noteWait(due, 'other_run');
@@ -120,6 +122,7 @@ export async function runDueTasks(
       isUpdating(database, settings.FLEET_HOST_DIRECTORY) ||
       !hasRoomForWork(databaseFileIn(settings.FLEET_DATA_DIRECTORY))
     ) {
+      dueTasks.slice(index).forEach((held) => noteWait(held, 'fleet'));
       return;
     }
     const running = runTask(database, settings, due, signal);
@@ -143,8 +146,7 @@ async function runTask(database: Database, settings: WorkerSettings, due: DueTas
   const isPoll = taskDefinitions[taskKey].integration !== undefined;
   const details = { task: taskKey, ...(machineId && { machineId }) };
   const reads: MachineRead[] = [];
-  const waits = takeWaits(due);
-  const timings: RunTimings = waits ? { waits } : {};
+  const timings: RunTimings = takeWaits(due);
   const task = async () => {
     try {
       return machineId

@@ -36,7 +36,9 @@ export interface MachineRead {
 
 /** In `schedule_run.timings`. The start and the end of the run have columns of their own. */
 export interface RunTimings {
-  /** In milliseconds. */
+  /** In milliseconds, all of it. Missing in runs of older versions. */
+  waited?: number;
+  /** The part of each reason, without what is too short to say something. */
   waits?: Partial<Record<WaitReason, number>>;
   reads?: MachineRead[];
   /** Fleet was stopped during the run, so its end says nothing about how long it takes. */

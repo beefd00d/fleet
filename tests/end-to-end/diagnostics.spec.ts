@@ -41,7 +41,7 @@ function addRuns(database: Database) {
       .returning()
       .get();
     const reads = [{ machineId: id, login: 900, program: 2100, save: 8, answerBytes: 32_000 }];
-    add(id, 60 + index, 3000 + index * 4000, { waits: { limit: 5000 }, reads });
+    add(id, 60 + index, 3000 + index * 4000, { waited: 5000, waits: { limit: 5000 }, reads });
   }
 }
 

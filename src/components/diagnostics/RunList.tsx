@@ -104,8 +104,8 @@ function Run({ run, isStep, showsMachine }: { run: DiagnosticsRun; isStep: boole
           {waitReasonLabels[reason]}: {formatDuration(milliseconds)}
         </div>
       ))}
-      {run.reads.map(({ machineName, login, program, save, answerBytes }) => (
-        <div key={machineName} className="text-text-secondary">
+      {run.reads.map(({ machineName, login, program, save, answerBytes }, index) => (
+        <div key={index} className="text-text-secondary">
           {run.machineName ? '' : `${machineName}: `}
           login {formatDuration(login)}, reading {formatOptional(program)}, saving {formatOptional(save)}, answer{' '}
           {formatSize(answerBytes)}
