@@ -96,7 +96,7 @@ function describeSchedule(
     isForAll,
     isKeptByMachine,
     /** Only for a schedule that the machine keeps: null when it has the time already. */
-    applyProblem: isKeptByMachine ? describeUnapplied(database, machineId, machines) : null,
+    applyProblem: isKeptByMachine ? describeUnapplied(database, machineId) : null,
     isWaiting: isWaitingFor(database, target, isForAll),
     lastRun: isForAll ? summarizeRuns(database, taskKey, machines) : findShownRun(database, target),
     nextRuns: enabled && !isKeptByMachine ? listShownRuns(database, target, { values, now, machines }) : [],

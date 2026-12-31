@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.90.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-31 13:28 CST |
 
@@ -382,3 +382,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 400 | Fleet changes no app `tailscale` and no user `pulse` that is there already. It only replaces its own key `fleet-pulse` | They can be the owner's, and be used for something else |
 | 401 | Pulse is asked for the address on the tailnet first and then for the others, and a connection of this system that Pulse has but cannot use is corrected | A second connection would show the system twice |
 | 402 | A disabled connection of Pulse for this system counts as one that does not work, and the setup turns it on. The list says so | Pulse would else never read the system |
+| 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |

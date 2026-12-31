@@ -11,7 +11,7 @@ import { readMainRoleCode } from '../machines/mainRole';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { listPublicAddresses } from '../ssh/lockdownState';
-import { readAutomaticSince } from '../updatesOfMachines/automaticUpdates';
+import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
 
 export type CheckSettings = Pick<
@@ -71,7 +71,10 @@ export function readSubject(
     ),
     adminFingerprints: new Set(settings.FLEET_ADMIN_SSH_KEYS.map(fingerprintOf)),
     restoreProgramHash: hashRestoreProgram(settings),
-    automaticUpdatesSince: readAutomaticSince(database, found.machine, roleCode),
+    automaticUpdatesSince: judgeAutomaticSince(found.machine, roleCode, {
+      isOn: readWantedUpdates(database, found.machine.id).isOn,
+      appliedAt: readAppliedAt(database, found.machine.id),
+    }),
     updates: database.select().from(updateState).where(eq(updateState.machineId, id)).get(),
     records: database
       .select({ record: dnsRecord, domainName: domain.name })

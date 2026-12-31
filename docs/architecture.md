@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-31 13:28 CST |
 
@@ -931,7 +931,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
 - **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
-- **100 monitored machines** take about 200 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
+- **100 monitored machines** take about 130 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
 - The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
 - **Not there yet:** apps in error and monitors, which later packages add to `listWarnings`, and the columns for apps and errors.
 
@@ -1106,7 +1106,9 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **The page Updates** (`/updates`, `listMachineUpdates`) reads `update_state` of all machines in one query, and no audit. `judgeUrgency` has the days of the table "Warnings" in section 6 of the spec, and is the only place on this page that
   judges. A package that automatic updates leave out, such as Docker, or that is held counts as late after 7 days and not after 2, because nothing should have installed it. Waiting times end at the last look, so a machine that does not answer becomes `unknown` and not
   critical. `unknown` is also one without a known end of support or need for a restart. It comes before those where updates only wait. A machine that may be switched off, and is, is `offline` without reasons.
-  It installs nothing: a row leads to the tab of its machine. 101 machines with 60 packages each take about 300 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
+  It installs nothing: a row leads to the tab of its machine. 101 machines with 60 packages each take about 110 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
+  A list never asks the database once per machine: making a query costs far more than running it. `readAutomaticStates`, `readUpdatesProblems` and
+  `readSchedules` read for all machines at once, by the same rules as their counterparts for one machine. `queriesPerPage.test.ts` counts the queries.
 - **`countSecurityUpdates`** decides for the page and for the line on the dashboard (`UpdatesCount`) whether a count can be trusted: null for a zero from old lists.
 - **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
 - **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
@@ -1277,7 +1279,7 @@ The rules that are loaded are adopted when all rules in the files are expected. 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
 
-**The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `readAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
+**The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `judgeAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
 
 To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in `judges/index.ts`, and a case in `tests/unit/checks.test.ts`. Give items IDs that stay the same (`makeId`, and `portId` for everything about a port), and pass every text of the machine through `showText`.
 

@@ -1,11 +1,9 @@
 import type { TrueNasUpdates, UpdateUrgency } from '../../shared';
-import type { Reader } from '../database/connection';
 import { formatMoment } from '../formatMoment';
-import { readTrueNasReading } from '../trueNas/trueNasReading';
+import type { TrueNasReading } from '../trueNas/trueNasReading';
 
 /** The version, and what TrueNAS says about a newer one. Pulse does not pass that on. Null when nobody has read the system. */
-export function readTrueNasUpdates(database: Reader, machineId: string, now: Date): TrueNasUpdates | null {
-  const reading = readTrueNasReading(database, machineId, now);
+export function describeTrueNasUpdates(reading: TrueNasReading | null): TrueNasUpdates | null {
   if (!reading) return null;
   const { source, data, readAt, isCurrent } = reading;
   const { newVersion, problem } = data.update ?? {

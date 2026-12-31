@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-31 13:28 CST |
 
@@ -237,3 +237,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
 | 306 | TrueNAS that loses power right after it deleted the temporary key can have the key again after its start. Seen once, before the login that proves the deletion | Fleet says that it could not prove it. When the power goes only after the proof, Fleet calls the key gone | Look under "My API Keys" after a loss of power during a setup |
+| 312 | The page of all schedules asks the database about 7 times per machine: 769 queries with 100 machines. Nothing measures how long that page takes | It answers later with many machines. Read the runs of all machines at once, as `readSchedules` does for the schedules |

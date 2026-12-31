@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import {
   defaultSshPort,
   findSetupExclusion,
@@ -16,6 +16,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findRoute, findRouteIntoHome, type Route } from '../home/homeGateway';
+import { groupByMachine } from '../machines/groupByMachine';
 import { jobParametersSchema, saveJobParameters } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
 import { readMainRoleCode } from '../machines/mainRole';
@@ -215,13 +216,16 @@ export function readShownHostKey(database: Reader, { id, machineId, status, host
   return jobParametersSchema.safeParse(lastRead?.parameters).data?.changedHostKey ?? hostKey;
 }
 
+/** Never by the time alone, because `findWayIn` takes the first of equal ways, and each query has to find the same one. */
+const lastUsedFirst = [desc(sshAccess.updatedAt), asc(sshAccess.host), asc(sshAccess.port), asc(sshAccess.username)];
+
 /** The one that was used last comes first. */
 export const listAccess = (database: Reader, machineId: string): Access[] =>
   database
     .select()
     .from(sshAccess)
     .where(eq(sshAccess.machineId, machineId))
-    .orderBy(desc(sshAccess.updatedAt))
+    .orderBy(...lastUsedFirst)
     .all()
     .map((row) => withRoute(database, row));
 
@@ -414,10 +418,11 @@ export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, mach
 const usableStatuses: readonly SshAccessStatus[] = ['working', 'unreachable'];
 
 /** Whether Fleet got in there by itself, as far as is known. */
-export const isUsable = ({ method, status }: Access) => method === 'fleet_key' && usableStatuses.includes(status);
+export const isUsable = ({ method, status }: Pick<Access, 'method' | 'status'>) =>
+  method === 'fleet_key' && usableStatuses.includes(status);
 
 /** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */
-const needsNoPassword = ({ username, port }: Access, adminUser: string | undefined) =>
+const needsNoPassword = ({ username, port }: Pick<Access, 'username' | 'port'>, adminUser: string | undefined) =>
   username === rootUser || (username === adminUser && port === fleetSshPort);
 
 /**
@@ -425,20 +430,37 @@ const needsNoPassword = ({ username, port }: Access, adminUser: string | undefin
  * tailnet, then as the admin user, then the first login. The two in the middle stay open when root and public SSH are
  * closed.
  */
-export function findWayIn(database: Reader, machineId: string, adminUser: string | undefined): Access | undefined {
-  const rank = (access: Access) =>
+function chooseWayIn<Row extends AccessRow>(ways: Row[], adminUser: string | undefined): Row | undefined {
+  const rank = (access: Row) =>
     (access.status === 'working' ? 4 : 0) +
     (describeAddress(access.host).scope === 'tailnet' ? 2 : 0) +
     (access.username === adminUser ? 1 : 0);
-  return listAccess(database, machineId)
-    .filter(isUsable)
-    .sort((first, second) => rank(second) - rank(first))[0];
+  return ways.filter(isUsable).sort((first, second) => rank(second) - rank(first))[0];
 }
+
+export const findWayIn = (database: Reader, machineId: string, adminUser: string | undefined): Access | undefined =>
+  chooseWayIn(listAccess(database, machineId), adminUser);
 
 /** Whether Fleet can become root on the machine without anything from the owner. */
 export function canLogInAlone(database: Reader, machineId: string, adminUser: string | undefined): boolean {
   const wayIn = findWayIn(database, machineId, adminUser);
   return Boolean(wayIn && needsNoPassword(wayIn, adminUser));
+}
+
+/** The machines for which `canLogInAlone` is true, read at once. */
+export function listMachinesWithLogin(database: Reader, adminUser: string | undefined): ReadonlySet<string> {
+  const rows = database
+    .select()
+    .from(sshAccess)
+    .orderBy(...lastUsedFirst)
+    .all();
+  const ways = groupByMachine(rows);
+  return new Set(
+    [...ways].flatMap(([machineId, own]) => {
+      const wayIn = chooseWayIn(own, adminUser);
+      return wayIn && needsNoPassword(wayIn, adminUser) ? [machineId] : [];
+    }),
+  );
 }
 
 /** Counted from the events, because the owner sees them there too. */

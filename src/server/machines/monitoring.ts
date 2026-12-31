@@ -22,6 +22,7 @@ import { chooseTrueNasReading } from '../trueNas/trueNasReading';
 import { areListsOld } from '../updatesOfMachines/updateUrgency';
 import { pollOf, readPollState } from '../integrations/integrationHealth';
 import { tailscaleSnapshotSchema } from '../integrations/tailscaleDevices';
+import { groupByMachine } from './groupByMachine';
 import { describeStatus, type SourceState } from './health';
 import { readHealthLimits } from './healthLimits';
 import { countTraffic, toTerabytes } from './traffic';
@@ -266,6 +267,7 @@ export function readMonitoring(
           readAt: formatMoment(usageReadAt),
           isCurrent: isUsageCurrent,
         },
+      trueNas: trueNasReading,
       /** In the billing period that runs now. Null while nothing counts it. */
       trafficTb,
       updatesWaiting: update
@@ -282,14 +284,4 @@ export function readMonitoring(
     };
   };
   return new Map(machines.map((row) => [row.id, describe(row)]));
-}
-
-function groupByMachine<Row extends { machineId: string }>(rows: Row[]): Map<string, Row[]> {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows) {
-    const group = groups.get(row.machineId);
-    if (group) group.push(row);
-    else groups.set(row.machineId, [row]);
-  }
-  return groups;
 }

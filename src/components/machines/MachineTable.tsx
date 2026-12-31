@@ -34,7 +34,7 @@ const byNumber =
   (read: (machine: MachineSummary) => number | null) => (first: MachineSummary, second: MachineSummary) =>
     (read(first) ?? -1) - (read(second) ?? -1);
 
-type MachineColumn = ProColumns<MachineSummary> & { key: string; width: number };
+type MachineColumn = ProColumns<MachineSummary> & { key: string; title: string; width: number };
 
 // Each has a width, because the header and the rows are two tables. Without one the browser measures the rows first and
 // then moves the header.
@@ -185,6 +185,9 @@ interface MachineTableProps {
   onSearch: (search: MachineSearch) => void;
 }
 
+// As functions, because Pro Components makes all styles of a tooltip again for each title that is a text.
+const shownColumns = columns.map((column) => ({ ...column, title: () => column.title }));
+
 /**
  * The search and the filters are shared. Below them are a table and cards, and the stylesheet shows one of the two,
  * because the server does not know the width of the screen.
@@ -215,7 +218,7 @@ export function MachineTable({ machines, search, onSearch }: MachineTableProps) 
     <ProTable<MachineSummary>
       className="machine-table"
       rowKey="id"
-      columns={columns}
+      columns={shownColumns}
       dataSource={found}
       search={false}
       options={{ reload: false, setting: { listsHeight: columns.length * columnChoiceHeight } }}
