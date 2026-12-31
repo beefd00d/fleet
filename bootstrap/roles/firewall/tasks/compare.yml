@@ -92,7 +92,7 @@
          or firewall_tailnet_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list')
             | reject('equalto', firewall_tailnet_wanted) | length > 0
          or not firewall_tailnet_first
-         or ((firewall_undo.stdout | from_json).armed and (firewall_undo.stdout | from_json).armed_by != 'lockdown') }}
+         or ((firewall_undo.stdout | from_json).armed and not fleet_firewall_leave_undo_armed | bool) }}
   vars:
     # The rules are written in the form in which iptables prints them, so that they can be compared as text.
     firewall_docker_wanted: >-

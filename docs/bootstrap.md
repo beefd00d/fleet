@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:46 CST |
+| Last modified | 2026-12-30 18:24 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -534,9 +534,9 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 5. Arm the undo, apply, prove a new connection works, confirm.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
-"must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person or an older
-version has armed counts too, and arming then stops the role: otherwise the setup would say that it worked, and the undo
-would take the firewall back afterwards. Only the undo of the lockdown role does not count.
+"must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older
+version or the lockdown role has armed counts too, and arming then stops the role: otherwise the setup would say that it worked, and the undo
+would take the firewall back afterwards. Only inside the lockdown role it does not count.
 
 ### What "confirm" means
 
@@ -601,7 +601,7 @@ skips such a node, and lockdown stops on it.
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
 - **A role confirms only what it has armed itself.** It gives its name to `arm` and `confirm`, and the undo remembers it. While the change of
   another role waits, `arm` and `confirm` with a name fail and change nothing. Otherwise one role could confirm what another had left half done, and the next undo would go back to that half. The firewall role stops at such an undo also
-  when it has nothing to change itself, except at that of the lockdown role. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
+  when it has nothing to change itself. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
 
 **The time**
@@ -670,7 +670,8 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A saved state from before 0.1.4** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
-- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. Until it has run, every setup stops at "Arm the automatic undo", and then has to be started again.
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due. It runs early once systemd has loaded the new units, which are written with the state for `fleet-restore-ssh`: the start
+  of the next setup reloads systemd. On a machine that was never closed the old timer stays, and each reload starts its wait again, as before. No role takes it over or confirms it. Until it has run, every setup stops at "Arm the automatic undo", and then has to be started again.
 
 **What it restores**
 
@@ -968,8 +969,8 @@ How to read some of them:
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
-- `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. **Not recognized:** one in a
-  container. Its ports are under `exposure` like those of any program.
+- `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. What is not
+  recognized is in the entry further down. Such ports are under `exposure` like those of any program.
 - **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
   `after.init` would do.
