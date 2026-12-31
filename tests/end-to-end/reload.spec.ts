@@ -7,9 +7,6 @@ import { expect, isPhone, openPage, takeScreenshot, test } from './helpers';
 /** Slow enough to have pictures between the first one and the end of the scripts. */
 const slowerProcessor = 4;
 
-/** Pixels at the ends of the line under the open tab, whose width antd rounds. A phone draws several for each. */
-const edgePixels = 8;
-
 /** What must not change while the scripts of a page start, by the page that shows it. */
 const watchedOnComputer = {
   dashboard: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-statistic', '.ant-statistic-content', 'th'],
@@ -37,7 +34,7 @@ const watchedOnComputer = {
   settings: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-menu-submenu-title', '.ant-card'],
 } satisfies Record<string, string[]>;
 
-/** A phone has a menu button instead of the menu, cards instead of the table, and not every tab fits. */
+/** A phone has a menu button instead of the menu, and cards instead of the table. */
 const menuOfPhone = ['.ant-pro-global-header', 'button[aria-label="Open the menu"]', '.ant-pro-global-header a'];
 const watchedOnPhone = {
   dashboard: [...menuOfPhone, '.ant-statistic', '.ant-statistic-content', '[aria-label="Machines"] .ant-card'],
@@ -109,7 +106,7 @@ function watchLoading(selectors: string[]) {
   }).observe(document, { childList: true, subtree: true });
 }
 
-/** Counts the pixels that look different to the eye, and leaves out the edge of a line that is half a pixel longer. */
+/** Counts the pixels that look different to the eye. */
 const countDifferentPixels = (page: Page, pictures: Buffer[]) =>
   page.evaluate(
     async ({ encoded, visibleDifference }) => {
@@ -186,9 +183,7 @@ async function expectSameWithoutScripts(
   await openPage(pageWithoutScripts, address);
   const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled' });
   await context.close();
-  expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBeLessThanOrEqual(
-    edgePixels * (deviceScaleFactor ?? 1) ** 2,
-  );
+  expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBe(0);
 }
 
 for (const name of pageNames) {
@@ -202,7 +197,7 @@ for (const name of pageNames) {
   });
 }
 
-/** The two with the most tabs, and with tabs that no other machine has. */
+/** Both have a tab that no other machine has, and the node has the most tabs of all. */
 const machinesWithManyTabs = [
   { title: 'a Proxmox node', roleCode: 'pve', ownTab: 'Guests' },
   { title: 'a TrueNAS system', roleCode: 'nas', ownTab: 'TrueNAS' },
@@ -237,6 +232,18 @@ const useWideFont = (context: BrowserContext) =>
     return route.fulfill({ response, body: (await response.text()).replace('</head>', `${style}</head>`) });
   });
 
+/** Without the font the browser takes another one, and the test would say nothing. */
+const hasWideFontInstalled = (page: Page) =>
+  page.evaluate(() => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    const widthIn = (font: string) => {
+      if (!context) throw new Error('This browser cannot draw');
+      context.font = `20px ${font}`;
+      return context.measureText('Costs and traffic').width;
+    };
+    return widthIn('"DejaVu Sans", monospace') !== widthIn('monospace');
+  });
+
 for (const { title, roleCode, ownTab } of machinesWithManyTabs) {
   for (const hasWideFont of [false, true]) {
     test(`shows every tab of ${title} from the first picture${hasWideFont ? ' in a wide font' : ''}`, async ({
@@ -248,7 +255,10 @@ for (const { title, roleCode, ownTab } of machinesWithManyTabs) {
       await openPage(page, address);
       const link = page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true');
       const lastTab = `${address}${await link.getAttribute('href')}?tab=events`;
-      if (hasWideFont) await useWideFont(page.context());
+      if (hasWideFont) {
+        expect(await hasWideFontInstalled(page), 'The font DejaVu Sans is installed').toBe(true);
+        await useWideFont(page.context());
+      }
       for (const width of isPhone(project.name) ? widthsOfPhone : widthsOfComputer) {
         await page.setViewportSize({ width, height });
         await openPage(page, lastTab);
