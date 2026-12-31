@@ -156,6 +156,9 @@ export const needsLook = (entry: LookedAt | Pick<PointedName, 'records' | 'findi
     ? entry.findings.length > 0 || entry.records.some(needsLook)
     : Boolean(entry.outside ?? entry.newAddress ?? entry.finding);
 
+/** In the history, so that a busy domain does not hide another. Older changes stay in the database. */
+export const shownChangesOfDomain = 60;
+
 /** Everything that was changed at once, newest first in a list. */
 export interface DnsSave {
   key: string;

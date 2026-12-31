@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:18 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 | Service | Client |
 |---|---|
@@ -76,16 +76,18 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
 
 1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
-2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver gives the new addresses. Never about a type that was removed.
+2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver that is waited for gives the new addresses. Never about a type that was removed.
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
 it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.
+**One look with the new value is not enough.** An address of a nameserver of Porkbun has many servers behind it: after its first right answer it gave "no address" again for up to 2.8 seconds (5 of 32 measured pairs, 2026-12-31). So Fleet asks
+public servers only after two looks in a row in which the nameservers gave the new value, the second at least 5 seconds after the end of the first. For one that gave an old answer in between, or none, the count starts again. Only one that is given up, because it stays silent, is left out.
 The same goes for a removed AAAA record: a public server that is asked keeps "no address", and visitors over IPv6 would get that for up to 30 minutes after the record is back.
 
 | | |
 |---|---|
 | How | Plain DNS over UDP port 53, with the resolver of Node (`askDns.ts`). No key |
-| How often | Every 15 seconds until all agree, at most 20 minutes for each change. When no server answered, the pause doubles up to a minute |
+| How often | Every 15 seconds until all agree, until about 20 minutes after the change. When no server answered, the pause doubles up to a minute |
 | Time limit | 2 seconds for each stage, all servers at once. With finding the nameservers a look takes at most 6 seconds. Without an answer after 0.7 seconds the question is sent once more, because about 1 % of the packets are lost, and either answer counts |
 | Tested | 2026-12-30 with `example.com`: an address, and a name that does not exist |
 

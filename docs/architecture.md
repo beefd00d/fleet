@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:17 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -295,7 +295,7 @@ for the page, above the names, with how many there are. So a new finding gets bo
 
 **One page.** `readDomainList` gives all domains with their records and the history in one answer, and the browser limits it. `?domains=` holds the chosen domains with commas between them, and without it all are shown.
 `?tab=` is the open tab. Everything on the page follows the choice, also the findings and the outdated addresses. A save that changed several domains is in the history once. The history has the newest
-60 changes of each domain, and whether each can be undone is looked up every time, which takes most of the time of this answer.
+60 changes of each domain (`shownChangesOfDomain`), which the tab says below the list, and whether each can be undone is looked up every time, which takes most of the time of this answer.
 
 **What History does not have.** It shows only rows of `dns_change`, and the tab Events of a machine only rows of `event` with that machine. An `event` without a machine is on no page. So Managed on or off, and
 **Manage in Fleet** for a record whose address no machine has, are saved but shown nowhere.
@@ -343,6 +343,8 @@ saved then) and `after`.
    a new address is no decision about where a name points. Deleting an extra address of others (`isForeign`) decides about that record only. Later means a higher place in the table `job`, and a job that is run again keeps the place of the first one. A job that stops says what it changed, what it did not, and which change got no answer (`describeProgress`). Pointing a name at where it is already is refused, except while a job would still move it.
 5. A TTL that somebody changed at Porkbun stops a job only when the job changes the TTL too. Otherwise it is kept.
 6. A change that is there already counts as done. So a job can run again at any time.
+7. **An update of addresses** (`followsAddresses`) writes one only while it is still the one that the record of this machine must have (`findWantedAddress`). That is looked at when the job starts and in the transaction that begins each change. Otherwise the
+   record is left out, and the step ends as skipped and says so. A name that was *pointed* gets the address that the owner saw before saving, also when the machine has another main one by then. The page shows the new address then, with the button to follow it.
 
 A change that an earlier job sent without seeing the answer is written into the output of that job (`addToOutput`), not of the one that finds out. The names of a machine have no such job, so there the next `update_names` or setup says it. When a reading finds out, only the history and the events have it.
 
@@ -357,7 +359,7 @@ showed them (`SeenRecord`), and are refused when one is something else by now or
 | What | Function |
 |---|---|
 | Point a name at a machine, and move it | `pointName`. `planPointing.ts` decides which records change |
-| CNAME, ALIAS, TXT, MX, SRV and CAA | `saveOtherRecord`. The rules for each type are `contentPatterns` in `src/shared/domains.ts` |
+| CNAME, ALIAS, TXT, MX, SRV and CAA | `saveOtherRecord`. The rules for each type are `contentPatterns` in `src/shared/domains.ts`. They count for the whole record, on purpose: an SRV record that was taken over with a name without a service, which no program finds, can only be saved with a valid name, also when just its port or TTL changes. It can be deleted as it is |
 | Delete an entry or a record | `deleteRecords` |
 | Undo | `undoSave`, for everything with the same `save_id` |
 | Follow the new address of a machine | `listOutdatedRecords` and `updateAddresses` |
@@ -389,7 +391,7 @@ unless the undo ended before its first change.
 
 | Step | What it does |
 |---|---|
-| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once they all have the change (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses. That a type was removed is only asked at the nameservers of the domain. While the domain is not read yet after Managed was turned on, it waits for the reading. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
+| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once each nameserver that is waited for had the change in two looks in a row, at least 5 seconds apart (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses. That a type was removed is only asked at the nameservers of the domain. While the domain is not read yet after Managed was turned on, it waits for the reading. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
 | `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So do HTTPS that is gone, a refusal (401, 403) where the site worked before, and one address that works beside one that does not; these three not after an undo. The same error at both addresses says nothing by itself, nor does a refusal where nothing worked before, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
 
 Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.

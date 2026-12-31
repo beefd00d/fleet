@@ -217,6 +217,9 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await expect(dialog).toBeHidden();
   await openTab(page, 'History');
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
+  await expect(
+    page.getByText('When a domain has more than 60 changes, older ones may not be shown here'),
+  ).toBeVisible();
   await expectReadableText(page);
   await page.goto(`${fleet.address}/domains/point`);
   await expect(page.getByText('Where can it be reached?')).toBeVisible();
