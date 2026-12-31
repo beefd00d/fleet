@@ -185,22 +185,24 @@ take_lock() {
   while true; do
     # Only root can open it, so only root can hold it.
     { (umask 077 && : >> "$LOCK") && exec 9< "$LOCK"; } 2>/dev/null || return 2
+    # Such as after somebody has used flock on it by hand.
+    [ -z "$(find "$LOCK" -perm /077)" ] || chmod "$MODE_UNFINISHED" "$LOCK"
     left=$((end - $(running_seconds)))
     flock -w "$((left > 0 ? left : 0))" 9 || return 1
     # Somebody can have put a new file there meanwhile.
     ! has_lock || break
   done
   if is_finished 9; then is_last_run_finished=true; else is_last_run_finished=false; fi
-  chmod "$MODE_UNFINISHED" /proc/self/fd/9
   note_holder
 }
 
 # Not by the name, which can be that of a newer file by now. Without room in /run the lock counts all the same.
 note_holder() { { echo "$command $$ $(running_seconds)" > /proc/self/fd/9; } 2>/dev/null || true; }
 
-# A run that is through says so with the mode of the file, which needs no room. After the last step that can fail or be
-# too late, and before it tells anybody that it is done.
-note_finished() { chmod "$MODE_FINISHED" /proc/self/fd/9 2>/dev/null; }
+# A run that arms or confirms takes the mark of the last one away before its first change, and puts its own there when it is
+# through, before it tells anybody. One that changes neither, or is refused, leaves the mark as it was. It is the mode of the
+# file, which needs no room.
+note_unfinished() { chmod "$MODE_UNFINISHED" /proc/self/fd/9; }
 is_finished() { [ "$(stat -L -c %a "/proc/self/fd/$1" 2>/dev/null)" = "$MODE_FINISHED" ]; }
 
 has_lock() { [ "$goes_without_lock" = true ] || [ /proc/self/fd/9 -ef "$LOCK" ]; }
@@ -215,8 +217,15 @@ require_lock() {
   exit "$EXIT_NOT_ARMED"
 }
 
-# In this order: an undo that takes over puts its file there first and then looks for the mark, so one of the two sees the other.
-finish() { note_finished; require_lock; }
+# Under the same lock as replace_lock, so either this run is through or the undo has taken over, and never both.
+finish() {
+  exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8
+  require_lock
+  chmod "$MODE_FINISHED" /proc/self/fd/9 2>/dev/null
+  # Again, because an undo does not wait for that lock without end.
+  require_lock
+  exec 8>&-
+}
 
 # As /proc writes it, with the numbers of the device and the file. Not the name: a container can have the file under another
 # name, and a file of its own under this one.
@@ -301,15 +310,16 @@ end_holders() {
 
 # replace_lock <lock_id>: puts a new file, locked by this run, in the place of that one. Whoever has the old one has nothing then.
 replace_lock() {
-  local new=$LOCK.new.$$ is_done=false
+  local new=$LOCK.new.$$ is_done=false is_alone=false
   exec 7< "$LOCK"
   # Two at once would both go on. When a program keeps this file too, has_lock still finds the one that came last.
-  exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8
+  exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8 && is_alone=true
   if [ "$(lock_id)" = "$1" ]; then
     (umask 077 && : > "$new") && exec 9< "$new" && flock -n 9 && note_holder && mv -fT "$new" "$LOCK" && is_done=true
     rm -f "$new"
   fi
-  if is_finished 7; then is_last_run_finished=true; else is_last_run_finished=false; fi
+  # Without the lock, a run in the middle of "finish" still finds that it was replaced, whatever its mark says.
+  if [ "$is_alone" = true ] && is_finished 7; then is_last_run_finished=true; else is_last_run_finished=false; fi
   exec 7<&- 8>&-
   [ "$is_done" = true ] && has_lock
 }
@@ -681,6 +691,7 @@ arm() {
   if is_armed && [ -n "$role" ] && [ "$role" != "$(owner)" ]; then
     fail "an earlier change by $(describe_owner) is not confirmed. Nothing was changed. It is undone in $(seconds_left) seconds. Try again then, or undo it now: sudo fleet-rollback run"
   fi
+  note_unfinished
   if is_armed; then
     if ! is_usable "$SAVED"; then
       warn "the saved state is damaged, so later changes could not be undone"
@@ -750,6 +761,7 @@ confirm() {
   if [ -n "$role" ] && [ -n "$owner" ] && [ "$role" != "$owner" ]; then
     fail "this change was made by the role $owner, not by $role, so nothing is confirmed"
   fi
+  note_unfinished
   if [ "$role" = lockdown ]; then
     # Before the undo is cancelled: if this stops in between, the undo removes the mark again.
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
@@ -1614,8 +1626,7 @@ case $command in
           2) fail "cannot use $LOCK, so this has done nothing" ;;
         esac ;;
     esac
-    "$command" "$@" || exit
-    note_finished
+    "$command" "$@"
     ;;
   status) status ;;
   *) usage >&2; exit 2 ;;

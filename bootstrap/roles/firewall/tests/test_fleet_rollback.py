@@ -772,6 +772,30 @@ class Undo(unittest.TestCase):
                     said, "earlier 0", "after: none", after, missing=["Restored."],
                 )
 
+    def test_refused_run_changes_nothing_for_the_undo(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo arm 5 firewall\nask\nshow_ssh early\nshow_armed\n"
+            "sed -i 's/^write_deadline() {/&\\n  touch \\/run\\/first; sleep 2/' /usr/local/sbin/fleet-rollback\npass_time 885\n$undo extend 30 &\nextend=$!\n"
+            "until [ -e /run/first ]; do sleep 0.05; done\n$undo arm 5 firewall &\nsleep 0.3\nask\nwait $extend\necho extend $?\nshow_ssh after\nshow_armed",
+            "early: none", '"armed":true', "within 30 minutes", "extend 0", "after: none", '"armed":true', missing=["Restored."],
+        )
+
+    def test_confirmation_that_stands_still_at_its_last_step_is_undone_or_through(self):
+        # Before or after its mark, and longer than the undo waits for it: what it says and what the undo does have to match.
+        for place in ('  chmod "$MODE_FINISHED"', "  # Again, because an undo"):
+            with self.subTest(place=place):
+                self.expect(
+                    "cp /usr/local/sbin/fleet-rollback /usr/local/sbin/slow\npython3 - <<'X'\n"
+                    f"path, place = '/usr/local/sbin/slow', {place!r}\ntext = open(path).read()\nassert text.count(place) == 1\n"
+                    "text = text.replace(place, 'touch /run/standing; while [ ! -e /run/go ]; do sleep 0.1; done\\n' + place)\nopen(path, 'w').write(text)\nX\n"
+                    # The timer has asked already when the confirmation turns it off.
+                    "sed -i 's/^take_lock_for_undo() {/&\\n  touch \\/run\\/asked; until [ -e \\/run\\/standing ]; do sleep 0.1; done/' /usr/local/sbin/fleet-rollback\n"
+                    "sed -i 's/^  sync_disk || fail \"the disk is slow or does not answer, so nothing is conf/until [ -e \\/run\\/asked ]; do sleep 0.1; done\\n&/' /usr/local/sbin/slow\n"
+                    "arm\nclose_ssh\nslow confirm lockdown &\nlate=$!\nsleep 1\npass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\nask\nunset -f kill\n"
+                    "touch /run/go\nwait $late\necho late $?\nshow_ssh after\nshow_armed\nls /etc/ansible/facts.d\necho end",
+                    "Restored.", "late 3", "after: 22 5822", '"armed":false', "end", missing=["Confirmed", "fleet_lockdown"],
+                )
+
     def test_undo_that_is_replaced_does_not_say_that_there_is_no_state(self):
         self.expect(
             "sed 's/^restore() {/&\\ntouch \\/run\\/standing; while [ ! -e \\/run\\/go ]; do sleep 0.1; done/' /usr/local/sbin/fleet-rollback > /usr/local/sbin/slow\nchmod 755 /usr/local/sbin/slow\n"
