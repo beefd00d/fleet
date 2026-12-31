@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:32 CST |
+| Last modified | 2026-12-31 10:55 CST |
 
 ## Standing rules for everyone working on this
 
@@ -108,7 +108,8 @@ Open points:
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and lists the open ports of a home. The limits are in `KNOWN_ISSUES.md` 225 to 227 |
 | Fix it and the page Firewall | Being built |
 | Pulse and traffic | Being built |
-| TrueNAS, updates on several machines, the acceptance test of the phase | Not begun. They come after the two above, in this order |
+| TrueNAS | Built on the branch `p3-truenas`: tab, checks, updates and guide. Shown on virtual machines with 25.10.10 and 27.0.1: a disk of a mirror offline, a wrong and a revoked key, and one behind a home gateway |
+| Updates on several machines, the acceptance test of the phase | Not begun. They come after the ones above, in this order |
 
 ## Next
 

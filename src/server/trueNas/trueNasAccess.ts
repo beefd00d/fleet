@@ -89,6 +89,10 @@ export function saveTrueNasAccess(
           actor,
         });
         // What the old key or address did wrong says nothing about the new one.
+        transaction
+          .delete(checkResult)
+          .where(and(eq(checkResult.machineId, machineId), eq(checkResult.checkKey, 'truenas_access')))
+          .run();
         const known = readTrueNasSnapshot(transaction, machineId);
         saveTrueNasSnapshot(
           transaction,

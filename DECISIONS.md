@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.82.0 |
+| Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:53 CST |
+| Last modified | 2026-12-31 10:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -352,3 +352,10 @@ Choices made where the spec left room, with the reason. Newest last.
 | 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
 | 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
 | 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |
+| 374 | Fleet makes no user or key in TrueNAS. The owner makes both | The spec asks for a read-only key. Making it would need an admin's password in Fleet |
+| 375 | The certificate of TrueNAS is trusted by its fingerprint only, also when an authority signed it, and the key is sent only after that | TrueNAS makes its own certificate, so there is nothing else to check against. Two ways would be easier to get wrong. The price is a new comparison after each renewal |
+| 376 | A pool that is not `ONLINE` is critical. Disks, replications and TrueNAS's own critical alerts are warnings | A degraded pool is one more failure away from loss, so it must be told at once. The spec lists it with the warnings; the task for this package asked for critical |
+| 377 | TrueNAS's alerts about pools and replications are no findings of their own when Fleet read that part itself | One failed disk would be told twice |
+| 378 | When TrueNAS does not answer, its checks are unknown and the old findings stay. It is not called down | The API can be off while the shares work. The network check says whether the machine is there |
+| 379 | Stopped services, apps and virtual machines of TrueNAS are only on its tab, not in Discovered or the list of services | The spec asks for them on the page. Whether one should run is known only to the owner |
+| 380 | TrueNAS can also be added to Pulse, by hand and with a key of its own. Fleet does not do it | Pulse adds only a history. Fleet has what the spec lists from TrueNAS itself |

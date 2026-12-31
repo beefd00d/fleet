@@ -61,7 +61,7 @@ When you renew or change the certificate, Fleet stops sending the key and asks y
 
 ## See it in Pulse too
 
-This is not needed. Pulse can keep a history of the use. In Pulse, add a TrueNAS connection with a key of its own, made in the same way. Fleet finds the system there by its address or name.
+This is not needed. Pulse can keep a history of the use. In Pulse, add a TrueNAS connection with a key of its own, made in the same way. Pulse tells Fleet only the hostname of TrueNAS and no address. When that is not the name of the machine in Fleet, the system is on the page **Discovered**: press **Link** there once.
 
 ## When you no longer need it
 

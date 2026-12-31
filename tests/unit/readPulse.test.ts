@@ -18,6 +18,7 @@ import { addMissingSchedules, findDueTasks, runScheduledTask } from '../../src/s
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readPulse } from '../../src/worker/tasks/readPulse';
 import { atlasAlert, atlasItem, harborItem, startFakePulse, type FakePulse, type PulseItem } from '../fakePulse';
+import recordedTrueNas from '../recorded/trueNas.json' with { type: 'json' };
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -28,6 +29,7 @@ let database: Database;
 let pulse: FakePulse;
 let settings: WorkerSettings;
 let atlasId: string;
+let machines: ReturnType<typeof prepareMachines>;
 
 beforeEach(async () => {
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
@@ -39,7 +41,7 @@ beforeEach(async () => {
     FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
     FLEET_SECRET_KEY: 'a'.repeat(64),
   });
-  const machines = prepareMachines(database);
+  machines = prepareMachines(database);
   machines.addMachine({ name: 'harbor', isCentral: true, lifecycle: 'active' });
   atlasId = machines.addMachine({ name: 'atlas', lifecycle: 'active', manageLevel: 'manage' }).id;
   savePulseAccess(database, settings, pulse.access, actor);
@@ -74,6 +76,24 @@ describe('reading Pulse', () => {
     expect(problem()).toBeNull();
     expect(findMachine('harbor')?.name).toBe('harbor');
     expect(usageOfAtlas()?.usage).toMatchObject({ isUp: true });
+  });
+
+  it('knows a TrueNAS system only by its name, because Pulse gives no address of it', async () => {
+    machines.addMachine({
+      name: 'granite',
+      kind: 'dedicated',
+      primaryRoleId: machines.trueNas.id,
+      lifecycle: 'active',
+    });
+    pulse.items = [recordedTrueNas.pulseItem];
+    await poll();
+    expect(readDiscovered(database).found.map(({ name, addresses }) => [name, addresses])).toEqual([['truenas', []]]);
+    pulse.items = [{ ...recordedTrueNas.pulseItem, name: 'granite', identity: { hostnames: ['granite'] } }];
+    await poll();
+    expect(findMachine('granite')).toMatchObject({
+      isDown: false,
+      usage: { memoryUsedBytes: 1_325_069_280, isCurrent: true },
+    });
   });
 
   it('shows only addresses that belong to one machine', async () => {

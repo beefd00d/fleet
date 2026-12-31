@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.74.0 |
+| Version | 0.75.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:53 CST |
+| Last modified | 2026-12-31 10:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1119,7 +1119,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
 | I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
 | J, home gateway | Done. See "Machines at home" | `Access.route`, `probeAccess` |
-| K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
+| K, TrueNAS | Done. See "TrueNAS" | `listTrueNasMachines`, `readTrueNasSnapshot`, `trueNasCheckKeys` |
 
 `readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
 
@@ -1153,6 +1153,25 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 - **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. One that was away starts again and makes the period incomplete. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
 - Nothing is counted at home. A Proxmox node has no counters in Pulse, and its page says so.
 - **When the way of counting is not confirmed,** in and out together are compared with the allowance, because that is the strictest way, and the page says "Counting method not confirmed".
+
+## TrueNAS
+
+A machine whose main role is TrueNAS is only watched. `findSetupExclusion` refuses every job for it, and a test tries all of them. **`web` never asks TrueNAS.** The poll `truenas_read` in the worker writes what the pages show.
+
+| Part | Where |
+|---|---|
+| The connection | `src/worker/trueNas/trueNasClient.ts`: JSON-RPC over a WebSocket. It compares the certificate before it sends the key, and calls only methods that look |
+| What is read | `readTrueNasData.ts`. Each answer has its own form in Zod. One that is refused or unknown leaves its part null and is named in `notRead`; the others count |
+| The poll | `readTrueNas.ts`: all systems at once, one connection each. The result is saved only when the owner changed nothing meanwhile |
+| The access | `src/server/trueNas/trueNasAccess.ts`: address, port, user, key and the trusted fingerprint, locked in one file for each machine |
+| Through a home gateway | `withStreamThroughGateway`: TLS runs from the worker to TrueNAS inside `ssh -W`. A private address that is not at home is refused |
+| The page | `describeTrueNas` for the tab TrueNAS. The tabs System and Disks are hidden, because only an audit fills them |
+
+- **An answer that did not come ends no finding and starts none.** The old data stays with its time, the checks become `unknown` with what was known, and after 15 minutes the status says "Only old data from TrueNAS". Silence is never `down`: the network check asks the machine itself.
+- **TrueNAS's alerts about a pool or a replication are no second finding** when Fleet has read that part itself. The page shows them all.
+- `judges/trueNas.ts` has the checks. They are saved by the poll with `saveResults` and not by an audit. A pool that is not `ONLINE` is critical, all others are warnings.
+- When the main role changes, the next poll deletes the key, the snapshot and the checks.
+- Pulse can watch the same system. The use comes from TrueNAS while that is current, and otherwise from Pulse.
 
 ### The pages of schedules
 
@@ -1336,6 +1355,7 @@ type that the worker does not know stays queued.
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 | `notifications_send` | Every 30 seconds | Beside the loop. A poll: see `integration_state` |
 | `daily_summary` | `0 8 * * *` | Beside the loop. Only writes the message |
+| `truenas_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a TrueNAS system that has a key |
 | `network_read` | Every 300 seconds | Beside the loop. A poll: its runs are only in `integration_state` |
 | `home_ports_check` | Every 86,400 seconds | Beside the loop |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 10:55 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -124,6 +124,8 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
   Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
+- **The key of a TrueNAS system** is in `integrations/truenas-<id of the machine>`, with the fingerprint of the certificate that you trusted. No authority is asked about the certificate, and the key goes only to that one. So the first comparison counts, and a renewed certificate must be compared again.
+- A key with the role "Readonly Admin" can change nothing in TrueNAS, but it can make more keys for its own user. After a break-in, delete all keys of that user, not only this one.
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
@@ -155,7 +157,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
 | Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, after lockdown too | A way back in without the tailnet. Fleet accepts only a network inside a private IPv4 range, and closes public SSH at home only when it knows that network and the owner has confirmed it |
-| Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there | See "The home gateway" |
+| Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there; the port of TrueNAS that you entered | See "The home gateway" |
 | Containers | The internet and each other as Docker allows | |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 

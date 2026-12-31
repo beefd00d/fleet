@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 10:55 CST |
 
 | Service | Client |
 |---|---|
@@ -21,6 +21,7 @@
 | Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
 | Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
+| TrueNAS | `src/worker/trueNas/trueNasClient.ts`. The saved access: `src/server/trueNas/trueNasAccess.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
@@ -374,6 +375,26 @@ The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourt
   makes a new token.
 - **The step reads its own permissions back** and fails when one does not end in `.Audit`.
 - With privilege separation a token has only what both it and its account have, so both get the roles.
+
+## TrueNAS
+
+Tested: 25.10.10 and 27.0.1, on virtual machines on 2026-12-31. Fleet needs 25.04 or newer, which has the API below. The REST API is deprecated since 25.04 and gone in 27, so Fleet does not use it. In 28, `auth.login_with_api_key` goes too; Fleet uses `auth.login_ex`.
+
+| | |
+|---|---|
+| Address | `wss://<address>:<port>/api/current`, JSON-RPC 2.0. An older version answers 404 |
+| Login | `auth.login_ex` with `{mechanism:"API_KEY_PLAIN",username,api_key}`. `response_type` is `SUCCESS`, `AUTH_ERR` (wrong key, revoked key and wrong user look the same), `EXPIRED`, `OTP_REQUIRED` or `REDIRECT` |
+| Read | `system.info`, `auth.me`, `pool.query`, `boot.get_state`, `disk.query` with `extra.pools`, `disk.temperatures`, `alert.list`, `replication.query`, `service.query`, `app.query`, `vm.query`, `update.status` |
+| Use of CPU and memory | `core.subscribe` to `reporting.realtime`, one message every 2 seconds. Fleet takes the first |
+| Errors | `-32001` with `data.errname` and `data.reason`, such as `[EACCES] Not authorized`. `-32000` for too many calls at once |
+
+- **What a key can do is what its user can do.** The user needs the role `READONLY_ADMIN` ("Readonly Admin"). Tried with it: everything above works; starting a scrub, stopping a service, changing a user, restarting, updating and dismissing an alert are refused. **It can still make more keys for its own user.**
+- A full administrator has roles in `auth.me` that do not end in `_READ`. Fleet then warns.
+- **The memory that ZFS uses as a cache counts as used** in TrueNAS. Fleet shows it apart.
+- **Names such as `sda` change with a restart.** Findings use the serial number.
+- With a disk of a mirror offline: the pool is `DEGRADED` at once, and TrueNAS's own alert `VolumeStatus` comes about a minute later. Alert texts have HTML, which Fleet takes out.
+- **The certificate** made by TrueNAS is for `localhost` and lasts about 13 months. After an installation it changed once within the first minutes, and then not with a restart.
+- **Pulse 6.11.1** can read TrueNAS too. The system is an item of type `agent` with the source `truenas`, with its hostname and no address, no traffic counters, and the sum of all pools as its disk. `tests/recorded/trueNas.json` has the item and the answers of TrueNAS.
 
 ## Dokploy
 
