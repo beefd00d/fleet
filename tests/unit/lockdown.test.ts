@@ -1144,6 +1144,16 @@ describe('closing public SSH', () => {
         },
       );
 
+      it('is not closed when another port of SSH is refused in the same look', () => {
+        saveLockdownState(database, machineId, { isLockedDown: true, since, openPorts: [22] });
+        const target = { id: machineId, hosting: 'provider' } as const;
+        const seen = looked('silent').map((port) =>
+          port.port === 5822 ? { ...port, answer: 'refused' as const } : port,
+        );
+        saveClosedAgain(database, target, evidence(), seen, new Date());
+        expect(publicSsh()?.state).toBe('open');
+      });
+
       it('is not called silent any more when a port that was open is refused', async () => {
         answers.probe = () => 'silent';
         await look();

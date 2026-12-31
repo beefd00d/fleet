@@ -26,7 +26,7 @@ import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
-import { deleteRuleCommand, describeCentralFix, listRulesCommand } from './centralCommands';
+import { deleteRuleCommand, describeCentralFix, listRulesCommand, writeInsertCommand } from './centralCommands';
 import { findChangeProblem } from './findChangeProblem';
 import { needsLockdown, reloadCommand, resolveFinding, type Resolution } from './resolveFinding';
 
@@ -105,14 +105,18 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
     rules: present,
     between: rulesBetween,
     after: rulesAfter,
+    moved: second.rule,
     audit: saved?.audit ?? null,
   });
   if (problem) return { reason: `${reason}. But do not move it: ${problem}` };
+  const insert = writeInsertCommand(second.rule);
+  if (!insert)
+    return { reason: `${reason}. Fleet cannot write the command for a rule like this. Move it on the machine` };
   return {
     reason:
-      `${reason}. Fleet moves no rule, so do it on the machine: delete the first of these two, and insert it again at the number of the ` +
-      `other one, written as "sudo ufw show added" shows it. If more rules are in the wrong place, the next check says so.${describeAge(target, saved)}`,
-    commands: ['sudo ufw show added', listRulesCommand, deleteRuleCommand, 'sudo ufw insert <number> <rule>'],
+      `${reason}. Fleet moves no rule, so do it on the machine: delete the rule that ${nameOf(second)}, and only that one. Then insert it again ` +
+      `at the number of the rule that ${nameOf(first)}. If more rules are in the wrong place, the next check says so.${describeAge(target, saved)}`,
+    commands: [listRulesCommand, deleteRuleCommand, insert],
   };
 }
 
@@ -139,9 +143,13 @@ export function startFix(
   const resolution = resolve(database, finding, settings);
   if (!resolution) return { ok: false, problem: findingGone };
   if (!('change' in resolution)) {
-    const reloadProblem =
-      target && resolution.commands?.includes(reloadCommand) ? findProblemOfReload(database, target) : null;
-    return reloadProblem ? byHand(reloadProblem) : byHand(resolution.reason, resolution.commands);
+    if (!target || !resolution.commands?.includes(reloadCommand)) return byHand(resolution.reason, resolution.commands);
+    const reloadProblem = findProblemOfReload(database, target);
+    if (reloadProblem) return byHand(reloadProblem);
+    return byHand(
+      `${resolution.reason}.${describeAge(target, readSavedAudit(database, machineId))}`,
+      resolution.commands,
+    );
   }
   const { change } = resolution;
   const ruleProblem = target && change.type === 'firewall_rules' ? findProblem(database, target, change) : null;

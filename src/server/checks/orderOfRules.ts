@@ -1,5 +1,4 @@
-import { isIP } from 'node:net';
-import { isWithin, readNetwork } from '../firewall/compareWaysIn';
+import { isNetwork, isWithin, readNetwork } from '../firewall/compareWaysIn';
 import { isLettingIn } from '../firewall/rules';
 import type { ExpectedItem } from './compare';
 import { makeId, markOf, type Observation } from './observation';
@@ -24,7 +23,7 @@ const readRanges = (ports: string) =>
     return [Number(first), Number(last)] as const;
   });
 
-const networkOf = (address: string) => (isIP(address.split('/')[0] ?? '') ? readNetwork(address) : null);
+const networkOf = (address: string) => (isNetwork(address) ? readNetwork(address) : null);
 
 /** Whether one packet can fit both. What cannot be read counts as if it could. */
 function canFitBoth(first: RegExpExecArray, second: RegExpExecArray): boolean {

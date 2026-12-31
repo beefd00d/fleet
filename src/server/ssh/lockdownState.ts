@@ -381,9 +381,10 @@ export function saveClosedAgain(
 ) {
   const saved = readLockdownState(database, id);
   if (!isLockedDown || !saved?.isLockedDown || listAnswered(saved).length === 0) return;
+  const ofSsh = looked.filter(({ port }) => lookedAtPorts.includes(port));
+  if (ofSsh.some(({ answer }) => answer === 'open' || answer === 'refused')) return;
   const found = findOpenings(evidence, hosting);
   if (!found || explainOpenings(found) || !areSilentNow(database, id, saved, looked)) return;
-  const ofSsh = looked.filter(({ port }) => lookedAtPorts.includes(port));
   const silence = judgeSilence(database, id, ofSsh);
   saveLockdownState(database, id, { isLockedDown, since, ...silence, ...found, hasCheckFinished: true }, seenAt);
 }

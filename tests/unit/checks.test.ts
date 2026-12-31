@@ -599,6 +599,12 @@ describe('a machine that Fleet has set up', () => {
     expect(isFound(refusing('8865', { protocol: 'udp' }), rule('8865'))).toBe(false);
     expect(isFound(refusing('8866'), rule('8860:8870'))).toBe(true);
     expect(
+      isFound(refusing('8869', { from_address: '10.0.0.1/255.0.255.0' }), {
+        ...rule('8869'),
+        from_address: '10.0.0.0/8',
+      }),
+    ).toBe(true);
+    expect(
       isFound(refusing('8867', { from_address: '203.0.113.9' }), { ...rule('8867'), from_address: '203.0.113.0/24' }),
     ).toBe(true);
     expect(isFound(refusing('any', { protocol: 'any', from_address: '203.0.113.8' }), rule('8868'))).toBe(true);

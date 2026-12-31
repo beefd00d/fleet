@@ -21,7 +21,7 @@ import {
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
 import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall/rules';
-import { writeUfwCommand } from '../../src/server/fixes/centralCommands';
+import { writeInsertCommand, writeUfwCommand } from '../../src/server/fixes/centralCommands';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
 import { formatMoment } from '../../src/server/formatMoment';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
@@ -509,6 +509,15 @@ describe('the tab Firewall', () => {
       .onConflictDoUpdate({ target: firewallState.machineId, set: values })
       .run();
   };
+  /** What `fleet-audit` says can let SSH in, behind which rule ever. */
+  const setOpenings = (...rules: string[]) => {
+    const openings = valueOf<object[]>(audit, 'firewall.ssh_openings');
+    openings.splice(
+      0,
+      openings.length,
+      ...rules.map((text) => ({ family: 'ipv4', rule: text, source: null, ports: [22] })),
+    );
+  };
   const withoutSsh = (rules: UfwRule[]) => rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
   const page = () => {
     const found = readFirewallPage(database, machineId, settings);
@@ -610,6 +619,7 @@ describe('the tab Firewall', () => {
 
   it('says how to put the order of the rules right, and not when that would open SSH', () => {
     valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    setOpenings();
     const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
     const closed = withoutSsh(answer.rules);
     const [refusal, wide] = [
@@ -633,8 +643,12 @@ describe('the tab Firewall', () => {
     setOrder(wide, refusal);
     expect(fix('firewall_rules', 'Order of the rules')).toMatchObject({
       start: {
-        reason: expect.stringContaining('delete the first of these two'),
-        commands: expect.arrayContaining(['sudo ufw delete <number>', 'sudo ufw insert <number> <rule>']),
+        reason: expect.stringContaining('delete the rule that "Drops TCP port 5822 from everywhere, only over IPv4"'),
+        commands: [
+          'sudo ufw status numbered',
+          'sudo ufw delete <number>',
+          'sudo ufw insert <number> deny proto tcp from 0.0.0.0/0 to 0.0.0.0/0 port 5822',
+        ],
       },
     });
     expectOrder(wide, refusal);
@@ -724,6 +738,7 @@ describe('the tab Firewall', () => {
     beforeEach(() => {
       fromSetup = withoutSsh(valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules').rules);
       valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+      setOpenings();
       database.update(machine).set({ isCentral: true }).run();
     });
 
@@ -805,6 +820,72 @@ describe('the tab Firewall', () => {
       expect(fix('firewall_rules', '9999')).toMatchObject({
         start: { commands: [], reason: expect.stringContaining('before.rules') },
       });
+    });
+
+    it('gives no command to delete what may be all that protects the loaded rules', () => {
+      setRules(shield);
+      check();
+      expect(remove(shield).ok).toBe(true);
+      for (const opening of ['-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT', '-P INPUT ACCEPT']) {
+        setOpenings(opening);
+        check();
+        expect(remove(shield)).toMatchObject(refuses(opening));
+      }
+      const own = ruleOnMachine({ to_port: '5822', from_address: '100.64.0.0/10', comment: '' });
+      setOpenings();
+      setRules(own);
+      check();
+      expect(remove(own).ok).toBe(true);
+      const loaded = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
+      loaded.rules = loaded.rules.filter((text) => !text.includes('tailscale0'));
+      check();
+      expect(remove(own)).toMatchObject(refuses('your tailnet in is not loaded'));
+    });
+
+    it('gives no command to load files that open SSH, also when they were accepted', () => {
+      valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.push(line);
+      const later = '-A ufw-before-input --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, loaded at the next start)';
+      setRules();
+      setOpenings(later);
+      check();
+      expect(fix('firewall_rules', '9999')).toMatchObject({
+        start: { commands: [], reason: expect.stringContaining(later) },
+      });
+    });
+
+    it('refuses a rule that UFW would not put before another one for the same, and one that it cannot judge', () => {
+      const same = ruleOnMachine({ to_port: '8080', from_address: '203.0.113.7', comment: '' });
+      setRules(same);
+      check();
+      const added = { ...rule, action: 'deny', source: '203.0.113.7' } as const;
+      const addIt = () => startFirewallChange(database, { machineId, add: added, remove: null }, options());
+      expect(addIt()).toMatchObject(refuses('Remove that one first: IPv4: allow in tcp to anywhere port 8080'));
+      setRules(ruleOnMachine({ to_port: '5822', from_address: '10.0.0.1/255.0.255.0', comment: '' }));
+      check();
+      expect(addIt()).toMatchObject(refuses('cannot read an address'));
+    });
+
+    it('writes a rule again only when the command says all of it, for its own address family', () => {
+      const six = { family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
+      expect(writeInsertCommand(ruleOnMachine(six))).toBe(
+        "sudo ufw insert <number> allow proto tcp from ::/0 to ::/0 port 8080 comment 'fleet owner'",
+      );
+      expect(
+        writeInsertCommand(
+          ruleOnMachine({ interface_in: 'eth0', from_address: '203.0.113.9', from_port: '53', comment: '' }),
+        ),
+      ).toBe('sudo ufw insert <number> allow in on eth0 proto tcp from 203.0.113.9 port 53 to 0.0.0.0/0 port 8080');
+      for (const wrong of [
+        { direction: 'routed' },
+        { to_application: 'Samba' },
+        { comment: "x'; reboot #" },
+        { interface_in: 'a;b' },
+        { to_port: '$(id)' },
+        { from_address: '$(id)' },
+        { log: 'log' },
+      ] as Partial<UfwRule>[]) {
+        expect(writeInsertCommand(ruleOnMachine(wrong)), JSON.stringify(wrong)).toBeNull();
+      }
     });
 
     it('locks no user while the admin user is not known', () => {

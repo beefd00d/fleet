@@ -1,6 +1,7 @@
 import type { MachineChange, OwnerRule, UfwRule } from '../../shared';
 import { showText } from '../checks/observation';
-import { describeInWords, groupRules } from '../firewall/rules';
+import { isNetwork } from '../firewall/compareWaysIn';
+import { describeInWords, everywhereOf, groupRules, isEverywhere } from '../firewall/rules';
 import { turnOffCommand } from '../ssh/userCommands';
 
 interface CentralFix {
@@ -26,6 +27,35 @@ export function writeUfwCommand({ action, protocol, port, source }: OwnerRule): 
     `from ${source ?? 'any'} to any`,
     ...(port === null ? [] : [`port ${port}`]),
     "comment 'fleet owner'",
+  ].join(' ');
+}
+
+/**
+ * The command that puts a rule at a place again, or null for one that it cannot say in full. It names the address family, because `ufw`
+ * otherwise makes a rule for each of both.
+ */
+export function writeInsertCommand(rule: UfwRule): string | null {
+  const isPlain =
+    rule.direction === 'in' &&
+    ['allow', 'limit', 'deny', 'reject'].includes(rule.action) &&
+    ['any', 'tcp', 'udp'].includes(rule.protocol) &&
+    [rule.to_port, rule.from_port].every((ports) => ports === 'any' || /^[\d:,]+$/.test(ports)) &&
+    (rule.interface_in === null || isPlainText(rule.interface_in)) &&
+    /^[\w .-]*$/.test(rule.comment) &&
+    !(rule.to_application ?? rule.from_application ?? rule.interface_out ?? rule.log);
+  const [from, to] = [rule.from_address, rule.to_address].map((address) =>
+    isEverywhere(address) ? everywhereOf[rule.family] : address,
+  );
+  if (!isPlain || !from || !to || !isNetwork(from) || !isNetwork(to)) return null;
+  return [
+    `sudo ufw insert <number> ${rule.action}`,
+    ...(rule.interface_in ? [`in on ${rule.interface_in}`] : []),
+    ...(rule.protocol === 'any' ? [] : [`proto ${rule.protocol}`]),
+    `from ${from}`,
+    ...(rule.from_port === 'any' ? [] : [`port ${rule.from_port}`]),
+    `to ${to}`,
+    ...(rule.to_port === 'any' ? [] : [`port ${rule.to_port}`]),
+    ...(rule.comment ? [`comment '${rule.comment}'`] : []),
   ].join(' ');
 }
 
