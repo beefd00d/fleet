@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:52 CST |
+| Last modified | 2026-12-31 07:57 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -531,7 +531,7 @@ The sender and `notify` use `notification`. Nothing fills the other tables yet. 
 | `update_state.restart_needed_since`, `last_auto_success_at` | For the warnings about a restart that waits for long and updates that fail for days. `packages` has `firstSeenAt` for each package |
 | `notification.severity` | Whether it is sent alone (critical, or null when it is about no finding) or waits for the daily summary |
 | `notification.dedupe_key` | Unique. The same finding is put there once |
-| `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary or may not have arrived: `last_error` says so then. `next_attempt_at` is only for reading, because the pause belongs to the address (`notification_target_*`) |
+| `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` is only for reading, because the pause belongs to the address (`notification_target_*`) |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 
 ## Migrations

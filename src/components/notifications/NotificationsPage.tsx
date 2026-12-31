@@ -42,9 +42,10 @@ export function NotificationsPage() {
 const messageStates: Readonly<Record<MessageState, { color: string; text: string }>> = {
   waiting: { color: 'processing', text: 'Waiting' },
   for_summary: { color: 'default', text: 'For the next summary' },
+  in_summary: { color: 'default', text: 'In a daily summary' },
   sent: { color: 'success', text: 'Sent' },
   unknown: { color: 'warning', text: 'May not have arrived' },
-  given_up: { color: 'error', text: 'Not sent' },
+  given_up: { color: 'error', text: 'Given up' },
 };
 
 function MessageItem({ message: { title, at, state, problem } }: { message: ShownMessage }) {

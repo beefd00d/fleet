@@ -6,6 +6,7 @@ import {
   type ChangeResult,
   type ScheduleChange,
   type ScheduleTarget,
+  type TaskDefinition,
   type Timing,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -13,7 +14,7 @@ import { schedule } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { isBuilt, isTarget, readSchedule, requestTask } from './schedules';
-import { findShortestPause } from './timing';
+import { findLongestPause, findShortestPause } from './timing';
 
 export type ScheduleValues = Timing & { enabled: boolean };
 
@@ -30,15 +31,22 @@ export const areSameValues = (first: ScheduleValues, second: ScheduleValues) =>
 
 export const describeValues = (values: ScheduleValues) => (values.enabled ? describeTiming(values) : 'Off');
 
-/** What the shortest schedule of a task is and why, for the owner. */
-export const describeMinimum = ({ taskKey }: Pick<ScheduleTarget, 'taskKey'>) => {
-  const { minimumSeconds, minimumReason } = taskDefinitions[taskKey];
-  return `At most ${describeInterval(minimumSeconds).toLowerCase()}. ${minimumReason}`;
-};
+const describeMinimum = ({ minimumSeconds, minimumReason }: TaskDefinition) =>
+  `At most ${describeInterval(minimumSeconds).toLowerCase()}. ${minimumReason}`;
+const describeMaximum = ({ seconds, reason }: NonNullable<TaskDefinition['maximum']>) =>
+  `At least ${describeInterval(seconds).toLowerCase()}. ${reason}`;
+
+/** What the shortest and the longest schedule of a task are and why, for the owner. */
+export function describeLimits({ taskKey }: Pick<ScheduleTarget, 'taskKey'>) {
+  const definition = taskDefinitions[taskKey];
+  const { maximum } = definition;
+  return `${describeMinimum(definition)}${maximum ? `. ${describeMaximum(maximum)}` : ''}`;
+}
 
 /** Why the task cannot have this schedule, or null. */
 export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timing: Timing): string | null {
-  const { minimumSeconds } = taskDefinitions[target.taskKey];
+  const definition = taskDefinitions[target.taskKey];
+  const { minimumSeconds, maximum } = definition;
   const shortest = findShortestPause(timing, minimumSeconds);
   if (shortest === null) {
     return 'This is no cron expression that ever comes. It has five fields: minute, hour, day of the month, month and day of the week';
@@ -46,7 +54,9 @@ export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timin
   if (timing.windowStart !== null && timing.windowStart === timing.windowEnd) {
     return 'The window must end at another time than it starts';
   }
-  return shortest < minimumSeconds ? describeMinimum(target) : null;
+  if (shortest < minimumSeconds) return describeMinimum(definition);
+  const longest = maximum ? findLongestPause(timing, new Date()) : null;
+  return maximum && (longest ?? Infinity) > maximum.seconds ? describeMaximum(maximum) : null;
 }
 
 /** Why there is no such schedule, or null. */
@@ -67,9 +77,12 @@ export function saveSchedule(
   { timing, enabled, ...target }: ScheduleChange,
   actor: string,
 ): ChangeResult {
-  const problem = findTargetProblem(database, target) ?? findTimingProblem(target, timing);
+  // Whoever turns it off does not see the fields, so what is in them cannot be in the way.
+  const problem = findTargetProblem(database, target) ?? (enabled ? findTimingProblem(target, timing) : null);
   if (problem) return refuse(problem);
-  return writeValues(database, target, () => ({ ...timing, enabled }), actor);
+  const chooseValues = (reader: Reader) =>
+    enabled ? { ...timing, enabled } : { ...readSchedule(reader, target.taskKey, target.machineId), enabled };
+  return writeValues(database, target, chooseValues, actor);
 }
 
 /** A machine follows the default again. The default itself goes back to what a new Fleet has. */

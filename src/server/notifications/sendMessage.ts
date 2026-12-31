@@ -197,6 +197,12 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
           `The server answered with a redirect (HTTP ${status}), which Fleet does not follow. Enter the address that it leads to`,
         );
       }
+      if (answersOfProxies.includes(status)) {
+        return {
+          status: 'unknown',
+          problem: `A server in between had no answer in time (HTTP ${status}), so Fleet does not know whether the message arrived`,
+        };
+      }
       if (status !== tooManyRequests) return fail(`The server answered with HTTP ${status}`);
       const pause = Number(retryAfter ?? Number.NaN) * millisecondsPerSecond;
       return fail(
@@ -206,6 +212,9 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
     }
   });
 }
+
+/** A proxy passed the message on and then waited too long: the standard one, and that of Cloudflare. */
+const answersOfProxies: readonly number[] = [504, 524];
 
 const unknownNames: readonly (string | undefined)[] = ['ENOTFOUND', 'EAI_AGAIN'];
 

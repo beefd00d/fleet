@@ -75,4 +75,4 @@ export const targetStateSchema = z.object({
 export type TargetState = z.infer<typeof targetStateSchema>;
 
 /** `unknown` when it was sent and no answer came. */
-export type MessageState = 'waiting' | 'for_summary' | 'sent' | 'unknown' | 'given_up';
+export type MessageState = 'waiting' | 'for_summary' | 'in_summary' | 'sent' | 'unknown' | 'given_up';

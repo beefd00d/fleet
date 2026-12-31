@@ -251,3 +251,46 @@ describe('a schedule in words', () => {
     }
   });
 });
+
+describe('a schedule that is changed soon after a run', () => {
+  it('sends no second summary on that day, and none too few', () => {
+    setTime('2027-01-14T14:30:00Z');
+    saveRun('daily_summary', new Date('2027-01-14T14:00:00Z'));
+    save('daily_summary', cron('0 9 * * *'));
+    const next = () => listSchedules(database).find(({ taskKey }) => taskKey === 'daily_summary')?.nextRuns[0]?.at;
+    expect(next()).toBe('2027-01-15T15:00:00.000Z');
+    setTime('2027-01-14T15:00:01Z');
+    expect(dueKeys()).not.toContain('daily_summary');
+    save('daily_summary', cron('0 6 * * *'));
+    expect(next()).toBe('2027-01-15T12:00:00.000Z');
+  });
+
+  it('starts at once on a machine that goes back to the default and has missed a run of it, as the preview says', () => {
+    const machineId = addManaged('atlas');
+    setTime('2027-01-10T12:00:00Z');
+    save('full_check', cron('0 3 * * *'));
+    save('full_check', cron('0 10 * * 0'), { machineId });
+    saveRun('full_check', new Date('2027-01-10T16:00:00Z'), machineId);
+    setTime('2027-01-13T18:00:00Z');
+    const target = { taskKey: 'full_check' as const, machineId };
+    const preview = previewSchedule(database, { ...target, timing: cron('0 3 * * *') });
+    expect(preview).toMatchObject({ runs: [{ at: 'Now' }, {}, {}] });
+    resetSchedule(database, target, actor);
+    expect(listMachineSchedules(database, machineId).find(({ taskKey }) => taskKey === 'full_check')?.nextRuns).toEqual(
+      'runs' in preview && preview.runs,
+    );
+    expect(dueKeys()).toContain('full_check');
+  });
+});
+
+it('refuses a pause that a task cannot work with, and turns one off whatever its fields hold', () => {
+  const longest = 'At least every 15 minutes. A message that failed is tried again in this time';
+  expect(save('notifications_send', every(86_400))).toEqual({ ok: false, problem: longest });
+  expect(save('notifications_send', cron('0 8 * * *'))).toEqual({ ok: false, problem: longest });
+  expect(save('notifications_send', cron('*/15 * * * *'))).toEqual({ ok: true });
+  expect(save('full_check', cron('* * * * *'), { enabled: false })).toEqual({ ok: true });
+  expect(listSchedules(database).find(({ taskKey }) => taskKey === 'full_check')).toMatchObject({
+    enabled: false,
+    timing: every(21_600),
+  });
+});

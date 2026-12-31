@@ -26,15 +26,20 @@ export const sendNotifications: FleetTask = async (database, settings, signal) =
   const saved = readTargets(settings);
   if (saved.state === 'missing') return;
   if (saved.state === 'unreadable') throw new Error(unreadableTargetsProblem);
-  const formats = saved.targets.map(({ format }) => format);
-  settleInterrupted(database, formats);
-  const problems = await Promise.all(
-    saved.targets.map(async (target) => {
-      const problem = await sendWaiting(target, { database, settings, signal, formats });
-      return problem && `${notificationFormatLabels[target.format]}: ${problem}`;
+  settleInterrupted(
+    database,
+    saved.targets.map(({ format }) => format),
+  );
+  // All of them end before the run does, also when one breaks. The next run takes what is still marked as being sent for interrupted.
+  const results = await Promise.allSettled(
+    saved.targets.map(async ({ format }) => {
+      const problem = await sendWaiting(format, { database, settings, signal });
+      return problem && `${notificationFormatLabels[format]}: ${problem}`;
     }),
   );
-  const found = problems.filter(Boolean);
+  const broken = results.find((result) => result.status === 'rejected');
+  if (broken) throw broken.reason;
+  const found = results.flatMap((result) => (result.status === 'fulfilled' && result.value) || []);
   if (found.length > 0) throw new Error(found.join('. '));
 };
 
@@ -42,38 +47,62 @@ interface SendOptions {
   database: Database;
   settings: WorkerSettings;
   signal: AbortSignal;
-  formats: NotificationFormat[];
 }
+
+const listTargets = (settings: WorkerSettings): NotificationTarget[] => {
+  const saved = readTargets(settings);
+  return saved.state === 'set' ? saved.targets : [];
+};
 
 /** Sends to one target until nothing waits or something fails. Gives the problem that the target has now. */
 async function sendWaiting(
-  target: NotificationTarget,
-  { database, settings, signal, formats }: SendOptions,
+  format: NotificationFormat,
+  { database, settings, signal }: SendOptions,
 ): Promise<string | null> {
-  const { format } = target;
   const state = readTargetState(database, format);
   if (state && isPaused(state.retryAt)) return state.problem;
   while (!signal.aborted) {
-    const message = takeMessage(database, format);
-    if (!message) return readTargetState(database, format)?.problem ?? null;
+    // Read again for each message, because the owner can change or remove the address meanwhile.
+    const target = listTargets(settings).find((one) => one.format === format);
+    const message = target && takeMessage(database, format);
+    if (!message) return target ? (readTargetState(database, format)?.problem ?? null) : null;
     const outcome = await sendMessage(target, message, { discordAddress: settings.FLEET_DISCORD_ADDRESS, signal });
-    const failures = outcome.status === 'delivered' ? 0 : (readTargetState(database, format)?.failures ?? 0) + 1;
-    const retryAt = outcome.status === 'delivered' ? null : new Date(Date.now() + findPause(outcome, failures));
-    const problem = outcome.status === 'delivered' ? null : outcome.problem;
-    await saveWhenPossible(
-      () =>
-        database.transaction(
-          (transaction) => {
-            settleMessage(transaction, { id: message.id, format, formats, outcome, retryAt });
-            writeTargetState(transaction, format, { problem, failures, retryAt: retryAt?.toISOString() ?? null });
-          },
-          { behavior: 'immediate' },
-        ),
+    const problem = await saveWhenPossible(
+      () => saveOutcome({ database, settings, target, id: message.id, outcome }),
       signal,
     );
     if (problem) return problem;
   }
   return null;
+}
+
+interface SentMessage {
+  database: Database;
+  settings: WorkerSettings;
+  target: NotificationTarget;
+  id: string;
+  outcome: SendOutcome;
+}
+
+/** Gives the problem of the target. Null as well when the owner replaced it meanwhile, because the new one has nothing to do with it. */
+function saveOutcome({ database, settings, target, id, outcome }: SentMessage): string | null {
+  const { format, address } = target;
+  const targets = listTargets(settings);
+  const isInUse = targets.some((one) => one.format === format && one.address === address);
+  // With no target left the message stays in the outbox, unless it arrived.
+  const formats = targets.length > 0 ? targets.map((one) => one.format) : [format];
+  const failures = outcome.status === 'delivered' ? 0 : (readTargetState(database, format)?.failures ?? 0) + 1;
+  const retryAt = outcome.status === 'delivered' ? null : new Date(Date.now() + findPause(outcome, failures));
+  const problem = outcome.status === 'delivered' ? null : outcome.problem;
+  database.transaction(
+    (transaction) => {
+      settleMessage(transaction, { id, format, formats, outcome, retryAt });
+      if (isInUse)
+        writeTargetState(transaction, format, { problem, failures, retryAt: retryAt?.toISOString() ?? null });
+    },
+    { behavior: 'immediate' },
+  );
+  return isInUse ? problem : null;
 }
 
 /** A pause that is longer than any can be comes from a clock that was set back. */

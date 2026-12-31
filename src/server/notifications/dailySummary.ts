@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import { checkAreas, checkDefinitions, checkSeverities, isCheckKey, type CheckSeverity } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { checkResult, notification } from '../database/schema';
@@ -15,38 +15,97 @@ const longestLinesBytes = 1800;
 interface Line {
   severity: CheckSeverity;
   text: string;
+  /** The message in the outbox that the line comes from. */
+  messageId?: string;
 }
+
+const summaryKeyOf = (writtenAt: Date) => `daily_summary ${writtenAt.toISOString()}`;
 
 /** Puts one message with everything that is open into the outbox. False when there is nothing to say. */
 export function writeDailySummary(transaction: Transaction, now = new Date()): boolean {
-  const waiting = transaction.select().from(notification).where(isNull(notification.sentAt)).all();
-  const waitingForSummary = waiting.filter((row) => !isSentAlone(row));
+  takeBackUnsent(transaction, now);
+  const waiting = transaction
+    .select()
+    .from(notification)
+    .where(isNull(notification.sentAt))
+    .orderBy(notification.createdAt)
+    .all()
+    .filter((row) => !isSentAlone(row));
+  const { lines: findings, repeatedIds } = listOpenFindings(transaction, now);
   const lines = [
-    ...listOpenFindings(transaction, now),
+    ...findings,
     ...listUnansweredMachines(transaction, now),
-    ...listUnconfirmed(transaction, now),
-    ...waitingForSummary.map(({ severity, title }): Line => ({ severity: severity ?? 'notice', text: title })),
+    ...listUnconfirmed(transaction, now).filter(({ messageId }) => !repeatedIds.has(messageId)),
+    ...waiting.map(({ id, severity, title }): Line => ({ severity: severity ?? 'notice', text: title, messageId: id })),
   ];
   if (lines.length === 0) return false;
-  const waitingIds = waitingForSummary.map(({ id }) => id);
-  transaction.update(notification).set({ sentAt: now }).where(inArray(notification.id, waitingIds)).run();
+  const { body, shown } = joinLines(lines);
+  // Those without room wait for the next summary.
+  const shownIds = new Set(shown.map(({ messageId }) => messageId));
+  const sentIds = waiting.map(({ id }) => id).filter((id) => shownIds.has(id));
+  transaction.update(notification).set({ sentAt: now }).where(inArray(notification.id, sentIds)).run();
   return notify(transaction, {
     // The time and not the day, because the owner can ask for another one.
-    dedupeKey: `daily_summary ${now.toISOString()}`,
+    dedupeKey: summaryKeyOf(now),
     kind: 'daily_summary',
     severity: null,
     machineId: null,
     title: `Fleet, daily summary: ${countSeverities(lines)}`,
-    body: joinLines(lines),
+    body,
   });
 }
 
-/** A critical one that is younger than a day was sent on its own, and is not repeated yet. */
-function listOpenFindings(database: Reader, now: Date): Line[] {
-  const isNews = (severity: CheckSeverity, firstSeenAt: Date) =>
-    severity === 'critical' && now.getTime() - firstSeenAt.getTime() < dayMilliseconds;
-  return listResults(database).flatMap(({ machineName, result }) => {
-    const { checkKey, status, lastKnownStatus, differences, firstSeenAt } = result;
+/** What was in a summary that never arrived waits for the next one again. Its `sentAt` is the moment in the key of that summary. */
+function takeBackUnsent(transaction: Transaction, now: Date) {
+  const waiting = transaction
+    .select({ sentAt: notification.sentAt, dedupeKey: notification.dedupeKey })
+    .from(notification)
+    .where(inArray(notification.severity, ['warning', 'notice']))
+    .all();
+  const unsentKeys = new Set(
+    transaction
+      .select({ dedupeKey: notification.dedupeKey })
+      .from(notification)
+      .where(
+        and(
+          eq(notification.kind, 'daily_summary'),
+          isNull(notification.sentAt),
+          lte(notification.createdAt, new Date(now.getTime() - longestWaitMilliseconds)),
+        ),
+      )
+      .all()
+      .map(({ dedupeKey }) => dedupeKey),
+  );
+  const lostKeys = waiting
+    .filter(({ sentAt }) => sentAt && unsentKeys.has(summaryKeyOf(sentAt)))
+    .map(({ dedupeKey }) => dedupeKey);
+  transaction.update(notification).set({ sentAt: null }).where(inArray(notification.dedupeKey, lostKeys)).run();
+}
+
+/**
+ * All that is open, without a critical one that the owner was told in the last day. `repeatedIds` are the messages that a line stands for, so
+ * that they need none of their own.
+ */
+function listOpenFindings(
+  database: Reader,
+  now: Date,
+): { lines: Line[]; repeatedIds: ReadonlySet<string | undefined> } {
+  const messages = listCriticalMessages(database);
+  const repeatedIds = new Set<string>();
+  const isYoung = (moment: Date) => now.getTime() - moment.getTime() < dayMilliseconds;
+  const isNews = (machineId: string, severity: CheckSeverity, firstSeenAt: Date): boolean => {
+    if (severity !== 'critical') return false;
+    // The check writes the message right after it saw the finding.
+    const message = messages.find((one) => one.machineId === machineId && one.createdAt >= firstSeenAt);
+    if (!message) return isYoung(firstSeenAt);
+    if (isUnconfirmed(message, now)) {
+      repeatedIds.add(message.id);
+      return false;
+    }
+    return !message.sentAt || isYoung(message.sentAt);
+  };
+  const lines = listResults(database).flatMap(({ machineName, result }) => {
+    const { machineId, checkKey, status, lastKnownStatus, differences, firstSeenAt } = result;
     // A machine that does not answer hides no open finding.
     const isOpen = status === 'changed' || (status === 'unknown' && lastKnownStatus === 'changed');
     if (!isOpen || !isCheckKey(checkKey)) return [];
@@ -54,16 +113,31 @@ function listOpenFindings(database: Reader, now: Date): Line[] {
     const place = `${machineName}, ${checkAreas[area]}`;
     if (!differences?.length) {
       const severity = (status === 'unknown' ? result.lastKnownSeverity : null) ?? result.severity;
-      return isNews(severity, firstSeenAt) ? [] : [{ severity, text: `${place}: not as it should be: ${title}` }];
+      return isNews(machineId, severity, firstSeenAt)
+        ? []
+        : [{ severity, text: `${place}: not as it should be: ${title}` }];
     }
     return differences
-      .filter((difference) => !isNews(difference.severity, new Date(difference.firstSeenAt)))
+      .filter((difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)))
       .map(({ severity, meaning, actual }) => ({
         severity,
         text: `${place}: ${meaning}${actual === null ? '' : ` Found: ${actual}`}`,
       }));
   });
+  return { lines, repeatedIds };
 }
+
+const listCriticalMessages = (database: Reader) =>
+  database
+    .select()
+    .from(notification)
+    .where(and(eq(notification.severity, 'critical'), eq(notification.kind, 'finding')))
+    .orderBy(notification.createdAt)
+    .all();
+
+/** Fleet gave it up, or does not know whether it arrived. */
+const isUnconfirmed = ({ sentAt, createdAt, lastError }: typeof notification.$inferSelect, now: Date): boolean =>
+  sentAt ? lastError !== null : now.getTime() - createdAt.getTime() >= longestWaitMilliseconds;
 
 function listResults(database: Reader) {
   const names = new Map(listCheckedMachines(database).map(({ id, name }) => [id, name ?? 'a machine']));
@@ -92,23 +166,16 @@ function listUnansweredMachines(database: Reader, now: Date): Line[] {
 }
 
 /** Critical messages since the last summary that did not arrive, or of which Fleet does not know it. */
-function listUnconfirmed(database: Reader, now: Date): Line[] {
-  const before = (milliseconds: number) => new Date(now.getTime() - milliseconds);
-  return database
-    .select()
-    .from(notification)
-    .where(
-      and(
-        eq(notification.severity, 'critical'),
-        eq(notification.kind, 'finding'),
-        isNotNull(notification.lastError),
-        gt(notification.createdAt, before(longestWaitMilliseconds + dayMilliseconds)),
-        or(gt(notification.sentAt, before(dayMilliseconds)), isNull(notification.sentAt)),
-      ),
-    )
-    .all()
-    .filter(({ sentAt, createdAt }) => sentAt !== null || createdAt < before(longestWaitMilliseconds))
-    .map(({ title }) => ({ severity: 'critical', text: `This message may not have arrived: ${title}` }));
+function listUnconfirmed(database: Reader, now: Date): (Line & { messageId: string })[] {
+  const isSinceLastSummary = ({ sentAt, createdAt }: { sentAt: Date | null; createdAt: Date }) =>
+    now.getTime() - (sentAt?.getTime() ?? createdAt.getTime() + longestWaitMilliseconds) < dayMilliseconds;
+  return listCriticalMessages(database)
+    .filter((message) => isUnconfirmed(message, now) && isSinceLastSummary(message))
+    .map(({ id, title }) => ({
+      severity: 'critical',
+      text: `This message may not have arrived: ${title}`,
+      messageId: id,
+    }));
 }
 
 const severityWords: Readonly<Record<CheckSeverity, [one: string, more: string]>> = {
@@ -128,17 +195,21 @@ const countSeverities = (lines: Line[]): string =>
     .join(', ');
 
 /** The worst first, and at the end how many had no room. */
-function joinLines(lines: Line[]): string {
+function joinLines(lines: Line[]): { body: string; shown: Line[] } {
   const sorted = checkSeverities.flatMap((severity) => lines.filter((line) => line.severity === severity));
-  const shown: string[] = [];
+  const shown: Line[] = [];
+  const texts: string[] = [];
   let left = longestLinesBytes;
-  for (const { severity, text } of sorted) {
+  for (const entry of sorted) {
+    const { severity, text } = entry;
     const oneLine = cleanText(text).replaceAll('\n', ' ');
     const line = cutText(`${severity === 'critical' ? 'CRITICAL: ' : ''}${oneLine}`, longestLineBytes);
     left -= Buffer.byteLength(line) + 1;
     if (left < 0) break;
-    shown.push(line);
+    shown.push(entry);
+    texts.push(line);
   }
   const hiddenCount = lines.length - shown.length;
-  return [...shown, ...(hiddenCount > 0 ? [`And ${hiddenCount} more in Fleet`] : [])].join('\n');
+  const body = [...texts, ...(hiddenCount > 0 ? [`And ${hiddenCount} more in Fleet`] : [])].join('\n');
+  return { body, shown };
 }

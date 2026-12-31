@@ -70,8 +70,9 @@ function placeInWindow(timing: Timing, moment: Date, spread: number): Date {
   const window = findWindow(timing, moment);
   if (!window) return moment;
   const { start, end, next } = window;
-  const share = spread * (end.getTime() - start.getTime());
-  return moment < end ? new Date(Math.max(moment.getTime(), start.getTime() + share)) : add(next, share);
+  // Worked out again for the next day, whose window can be an hour shorter when the clocks change.
+  if (moment >= end) return placeInWindow(timing, next, spread);
+  return new Date(Math.max(moment.getTime(), start.getTime() + spread * (end.getTime() - start.getTime())));
 }
 
 /** Whether the machine's own time in the window has come and the window is still open. */

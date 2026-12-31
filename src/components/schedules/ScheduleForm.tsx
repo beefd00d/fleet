@@ -18,7 +18,7 @@ interface ScheduleFormProps {
 
 /** Changes one schedule. It shows the next runs, or why the schedule cannot be, before anything is saved. */
 export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
-  const { taskKey, machineId, title, offWarning, minimum, minimumSeconds, isKeptByMachine } = schedule;
+  const { taskKey, machineId, title, offWarning, limits, isKeptByMachine } = schedule;
   const [draft, setDraft] = useState(() => readDraft(schedule));
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
@@ -53,11 +53,11 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
         {isTurnedOff && <Alert type="warning" showIcon title={offWarning} />}
         {draft.enabled && (
           <>
-            <Form.Item label="How often" htmlFor="schedule-repeat" extra={`${minimum}.`}>
+            <Form.Item label="How often" htmlFor="schedule-repeat" extra={`${limits}.`}>
               <Select
                 id="schedule-repeat"
                 value={draft.repeat}
-                options={listRepeatOptions(minimumSeconds, schedule.timing)}
+                options={listRepeatOptions(schedule)}
                 onChange={(repeat: ScheduleDraft['repeat']) => set({ repeat })}
               />
             </Form.Item>

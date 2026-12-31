@@ -77,12 +77,20 @@ const calendarOptions: { value: ScheduleDraft['repeat']; label: string }[] = [
   { value: 'cron', label: 'Cron expression' },
 ];
 
-/** Without the intervals that are too short, and with the one that is set now. */
-export function listRepeatOptions(minimumSeconds: number, { intervalSeconds }: Timing) {
-  const seconds = intervalChoices.map((choice) => choice.seconds).filter((choice) => choice >= minimumSeconds);
+interface Limits {
+  minimumSeconds: number;
+  maximumSeconds: number | null;
+  timing: Timing;
+}
+
+/** Without what is too often or too rare, and with the interval that is set now. */
+export function listRepeatOptions({ minimumSeconds, maximumSeconds, timing: { intervalSeconds } }: Limits) {
+  const isAllowed = (choice: number) => choice >= minimumSeconds && choice <= (maximumSeconds ?? Infinity);
+  const seconds = intervalChoices.map((choice) => choice.seconds).filter(isAllowed);
   if (intervalSeconds !== null && !seconds.includes(intervalSeconds)) seconds.push(intervalSeconds);
   return [
     ...seconds.sort((first, second) => first - second).map((value) => ({ value, label: describeInterval(value) })),
-    ...calendarOptions,
+    // The others come once a day at most.
+    ...calendarOptions.filter(({ value }) => maximumSeconds === null || value === 'cron'),
   ];
 }

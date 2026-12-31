@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:52 CST |
+| Last modified | 2026-12-31 07:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -949,8 +949,8 @@ once. The arithmetic is in `timing.ts` beside it.
 - **A window** is from `window_start` to `window_end`, minutes after midnight in `TZ`, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
   `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. When the clocks
   change, the window has an hour less or more.
-- **Every `cron_expression` counts from its last change** (`countFrom`), so switching it on catches nothing up, and moving the daily summary from 08:00 to 09:00 at noon sends no second one. It is `updated_at` that
-  counts: any other change of the row does the same. An interval counts from the last run, so a shorter one can be due at once.
+- **Every `cron_expression` counts from its last change** (`countFrom`), so switching it on catches nothing up. After a change, half of the task's minimum must have passed since its last run: a daily summary that is moved from 08:00 to 09:00 comes no second time on that day. It is `updated_at` that
+  counts: any other change of the row does the same. A machine that goes back to the default has lost its row, so a run of the default that it missed starts at once, and the preview says so. An interval counts from the last run, so a shorter one can be due at once.
 - **Clocks:** a time that spring leaves out runs once, right after the gap. A time that autumn has twice runs once.
 - **`requestTask`** adds a row to `task_request`. That run ignores the schedule and the window, also when the schedule is off. Asking twice before it starts gives one run. Asking
   during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
@@ -1027,7 +1027,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 
 ### The pages of schedules
 
-- `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. A task with `isBuilt` is on the pages by itself, with its minimum, its `offWarning` and the tab of the machine.
+- `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. A task with `isBuilt` is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
 - **A machine whose schedule equals the default has no row.** Saving the same values deletes it, so it follows later changes of the default.
 - **The minimum of a cron expression** is the shortest time between two of its runs, counted in UTC (`findShortestPause`). In a timezone, a daily task would be under a day when the clocks change.
@@ -1040,11 +1040,13 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 `notify` → table `notification` → `sendNotifications` (worker, every 30 seconds, and within a second after a critical finding) → each address in the locked file `integrations/notifications`.
 
 - **What goes alone:** what is critical, or has no severity. Warnings and notices wait for `writeDailySummary` (`dailySummary.ts`), which also has every open difference of `check_result`, machines whose checks have not worked for 24 hours, and
-  critical messages that may not have arrived. A critical difference that is younger than a day is left out, because it was sent alone. When there is nothing to say, nothing is sent.
-- **Never twice, so in doubt not again.** `sendMessage` tells apart `failed` (it surely did not arrive: no connection, or any answer but 2xx) and `unknown` (the connection was open and no answer came). Only `failed` is tried again.
+  critical messages that may not have arrived. A critical difference whose message was sent less than a day ago is left out. The message of a difference is the first critical one of the machine since `firstSeenAt`, so **call `notify` after the moment in `firstSeenAt`**, in the same transaction. When there is nothing to say, nothing is sent.
+- **A warning is taken out of the outbox when a summary shows it.** One without room waits for the next. When a summary is given up, the next one has its warnings again: `sent_at` of a warning is the moment in the `dedupe_key` of its summary.
+- **Never twice, so in doubt not again.** `sendMessage` tells apart `failed` (it surely did not arrive: no connection, or any answer but 2xx) and `unknown` (the connection was open and no answer came, or a proxy says so with 504 or 524). Only `failed` is tried again.
   This is why it uses `node:http` and not `fetch`, which does not say whether anything was sent, and has the address in some error texts.
 - **Before each attempt a mark is saved** (setting `notification_deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
-  When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
+  Marks that are left are settled at the start of a run, so a run ends only when every address has ended.
+  The addresses are read again before each message, because the owner can change them meanwhile. When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
 - **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. One message that an address always refuses goes last, so others pass it. After 24 hours Fleet gives a message up.
 - **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
 

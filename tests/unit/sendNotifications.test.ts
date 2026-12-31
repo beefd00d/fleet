@@ -314,6 +314,19 @@ describe('a message that cannot be sent', () => {
 });
 
 describe('a message that can have arrived', () => {
+  it('is not sent again when only a proxy gave up waiting', async () => {
+    await useTargets('ntfy');
+    receiver.answer = answerWith(504);
+    addFinding();
+    await expect(send()).rejects.toThrow('HTTP 504');
+    passTime(2 * minute);
+    receiver.answer = answerWith(200);
+    // The target keeps its problem until something arrives there.
+    await expect(send()).rejects.toThrow('HTTP 504');
+    expect(receiver.received).toHaveLength(1);
+    expect(listMessages(database)).toMatchObject([{ state: 'unknown' }]);
+  });
+
   it.each([
     ['the connection breaks', (response: ServerResponse) => void response.socket?.destroy()],
     ['the target hangs', neverAnswer],
@@ -396,6 +409,70 @@ it('knows that nothing was sent when the connection never opens or has no encryp
   expect(await sendTo(`https://127.0.0.1:${port}/secret`)).toMatchObject({ status: 'failed' });
   const unknownName = await sendTo('https://there-is-no-such-name.invalid/secret');
   expect(unknownName).toMatchObject({ status: 'failed', problem: expect.stringContaining('DNS') as string });
+});
+
+describe('a change of the address while messages are sent', () => {
+  it('holds from the next message', async () => {
+    await useTargets('webhook');
+    addFinding();
+    addFinding();
+    receiver.answer = (response) => {
+      removeTarget(database, settings, 'webhook', actor);
+      answerWith(200)(response);
+    };
+    await send();
+    expect(receiver.received).toHaveLength(1);
+    expect(rows().filter(({ sentAt }) => sentAt)).toHaveLength(1);
+  });
+
+  it('does not give the new address the failure of the old one', async () => {
+    await useTargets('webhook');
+    addFinding();
+    const { address } = targets().webhook;
+    receiver.answer = (response) => {
+      receiver.answer = answerWith(200);
+      void saveTarget(database, settings, { format: 'webhook', address: `${address}-new` }, actor).then(() =>
+        answerWith(500)(response),
+      );
+    };
+    await send();
+    expect(receiver.received.map(({ path, content }) => [path, content.kind])).toEqual([
+      [secretPath, 'finding'],
+      [`${secretPath}-new`, 'test'],
+      [`${secretPath}-new`, 'finding'],
+    ]);
+    expect(readTargetState(database, 'webhook')).toMatchObject({ problem: null, failures: 0 });
+  });
+});
+
+it('ends a run only when every target has ended, also when the database fails for one', async () => {
+  await useTargets('webhook', 'ntfy');
+  addFinding();
+  let hasWebhookAnswered = false;
+  receiver.answer = (response) => {
+    if (receiver.received.at(-1)?.path !== secretPath) {
+      answerWith(200)(response);
+      return;
+    }
+    setTimeout(() => {
+      hasWebhookAnswered = true;
+      answerWith(500)(response);
+    }, 300);
+  };
+  const transact = database.transaction.bind(database);
+  const broken = vi.spyOn(database, 'transaction').mockImplementation((...values) => {
+    const isNtfySaved = receiver.received.length === 2 && !hasWebhookAnswered;
+    if (isNtfySaved) throw new Error('database is locked');
+    return transact(...values);
+  });
+  await expect(send()).rejects.toThrow('database is locked');
+  expect(hasWebhookAnswered).toBe(true);
+  broken.mockRestore();
+  receiver.received.length = 0;
+  receiver.answer = answerWith(200);
+  passTime(2 * minute);
+  await send();
+  expect(receiver.received.map(({ path }) => path)).toEqual([secretPath]);
 });
 
 describe('the outbox', () => {
@@ -526,6 +603,48 @@ describe('the daily summary', () => {
     receiver.received.length = 0;
     expect((await summarize()).contents).toMatchObject([
       { body: 'CRITICAL: This message may not have arrived: SSH of atlas is public' },
+    ]);
+  });
+
+  it('takes a warning again when its summary was given up, and one that had no room', async () => {
+    await useTargets('webhook');
+    receiver.answer = answerWith(500);
+    for (let index = 0; index < 40; index += 1)
+      addFinding({ severity: 'warning', title: `${index} ${'x'.repeat(90)}` });
+    await expect(summarize()).rejects.toThrow('HTTP 500');
+    const waiting = () => rows().filter(({ severity, sentAt }) => severity === 'warning' && !sentAt).length;
+    const withoutRoom = waiting();
+    expect(withoutRoom).toBeGreaterThan(10);
+    receiver.answer = answerWith(200);
+    receiver.received.length = 0;
+    passTime(25 * hour);
+    expect((await summarize()).contents).toMatchObject([{ title: 'Fleet, daily summary: 40 warnings' }]);
+    expect(waiting()).toBe(withoutRoom);
+    await summarize();
+    await summarize();
+    expect(waiting()).toBe(0);
+    expect((await summarize()).outcome).toEqual({ skipped: 'There was nothing to report' });
+  });
+
+  it('counts the day of a critical finding from its message, and has it once', async () => {
+    await useTargets('webhook');
+    receiver.answer = answerWith(500);
+    addFinding();
+    const firstSeenAt = rows()[0]?.createdAt ?? new Date();
+    addResult({
+      firstSeenAt,
+      differences: [difference({ severity: 'critical', firstSeenAt: firstSeenAt.toISOString() })],
+    });
+    await expect(send()).rejects.toThrow('HTTP 500');
+    passTime(23 * hour);
+    receiver.answer = answerWith(200);
+    await send();
+    passTime(2 * hour);
+    receiver.received.length = 0;
+    expect((await summarize()).outcome).toEqual({ skipped: 'There was nothing to report' });
+    database.update(notification).set({ sentAt: null, createdAt: firstSeenAt }).run();
+    expect((await summarize()).contents).toMatchObject([
+      { title: 'Fleet, daily summary: 1 critical', body: 'CRITICAL: atlas, Accounts: Something differs.' },
     ]);
   });
 

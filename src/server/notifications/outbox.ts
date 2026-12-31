@@ -162,8 +162,8 @@ export function settleMessage(transaction: Transaction, { id, format, formats, o
 }
 
 function describeState(row: Notification, now: Date): MessageState {
+  if (!isSentAlone(row)) return row.sentAt ? 'in_summary' : 'for_summary';
   if (row.sentAt) return row.lastError ? 'unknown' : 'sent';
-  if (!isSentAlone(row)) return 'for_summary';
   return now.getTime() - row.createdAt.getTime() > longestWaitMilliseconds ? 'given_up' : 'waiting';
 }
 

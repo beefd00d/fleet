@@ -14,7 +14,7 @@ import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import {
   areSameValues,
-  describeMinimum,
+  describeLimits,
   describeValues,
   findTargetProblem,
   findTimingProblem,
@@ -70,7 +70,7 @@ function describeSchedule(
   { machines, now }: { machines: CheckedMachine[]; now: Date },
 ) {
   const { taskKey, machineId } = target;
-  const { title, offWarning, isKeptByMachine = false, minimumSeconds, first } = taskDefinitions[taskKey];
+  const { title, offWarning, isKeptByMachine = false, minimumSeconds, maximum, first } = taskDefinitions[taskKey];
   const values = readSchedule(database, taskKey, machineId);
   const usual = machineId === null ? first : readSchedule(database, taskKey);
   const { enabled, intervalSeconds, cronExpression, windowStart, windowEnd } = values;
@@ -87,7 +87,8 @@ function describeSchedule(
     usual: areSameValues(values, usual) ? null : describeValues(usual),
     offWarning: offWarning ?? null,
     minimumSeconds,
-    minimum: describeMinimum(target),
+    maximumSeconds: maximum?.seconds ?? null,
+    limits: describeLimits(target),
     /** The machines that do not follow this default. */
     ownMachines,
     isForAll,
@@ -181,16 +182,17 @@ interface RunsOptions {
 /** When the scheduler would start the task with these values. A default is followed by several machines, each at its own time. */
 function listShownRuns(database: Reader, target: ScheduleTarget, { values, now, machines }: RunsOptions): ShownRun[] {
   const { taskKey, machineId } = target;
-  // As `countFrom` for a row that is saved now.
-  const countFromChange = (lastStart: Date) => (values.cronExpression ? now : lastStart);
   const findRuns = (place: ScheduleTarget) => {
     const lastStart = findLastStart(database, place);
     const own = ownRowOf(database, place);
-    const row = own ?? ownRowOf(database, { taskKey, machineId: null });
-    const after =
-      row && areSameValues(row, values)
-        ? countFrom(row, lastStart ?? row.createdAt)
-        : countFromChange(lastStart ?? (machineId === null ? row : own)?.createdAt ?? now);
+    const usual = ownRowOf(database, { taskKey, machineId: null });
+    // Saving the values of the default leaves the machine with the row of the default. Any others make a row that is changed now.
+    const row = [own, usual].find((one) => one && areSameValues(one, values)) ?? {
+      ...values,
+      createdAt: (machineId === null ? usual : own)?.createdAt ?? now,
+      updatedAt: now,
+    };
+    const after = countFrom({ ...row, taskKey }, lastStart);
     const spread = place.machineId === null ? null : spreadOf(taskKey, place.machineId);
     return listNextRuns(values, { after, now, spread }, runsShown);
   };

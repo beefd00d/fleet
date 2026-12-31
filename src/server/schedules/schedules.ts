@@ -16,6 +16,7 @@ import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
 import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
 
+const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
 
 export type Schedule = typeof schedule.$inferSelect;
@@ -86,7 +87,7 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
         : findLastRun(database, target.taskKey, target.machineId)?.startedAt;
       // The clock was set back. A poll must not wait until it is that late again.
       if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
-      const after = countFrom(row, lastStart ?? row.createdAt);
+      const after = countFrom({ ...row, taskKey: target.taskKey }, lastStart ?? null);
       // Nobody knows since when a machine without a run could have had one.
       const waitsFrom = lastStart ? row.updatedAt : now;
       const dueAt = findDueRun(row, after, now, spread);
@@ -117,11 +118,25 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
 }
 
 /**
- * A schedule with a time of day counts from its last change. So moving the daily summary from 08:00 to 09:00 at noon sends no second one, and
- * switching it on catches nothing up.
+ * The next run is the first one after this moment. A schedule with a time of day counts from its last change, so switching it on catches nothing up.
+ * After a change, half of the shortest pause of the task must have passed since the last run: a daily summary that is moved from 08:00 to 09:00
+ * comes no second time on that day, and one that is moved to 06:00 comes on the next.
+ * A machine that goes back to the default gets the change of the default, so a run that it missed since then starts at once.
  */
-export const countFrom = ({ cronExpression, updatedAt }: Schedule, lastStart: Date) =>
-  cronExpression && updatedAt > lastStart ? updatedAt : lastStart;
+export function countFrom(
+  {
+    taskKey,
+    cronExpression,
+    updatedAt,
+    createdAt,
+  }: Pick<Schedule, 'cronExpression' | 'updatedAt' | 'createdAt'> & { taskKey: TaskKey },
+  lastStart: Date | null,
+): Date {
+  const from = lastStart ?? createdAt;
+  if (!cronExpression || updatedAt <= from) return from;
+  const halfPause = (taskDefinitions[taskKey].minimumSeconds * millisecondsPerSecond) / 2;
+  return new Date(Math.max(updatedAt.getTime(), lastStart ? lastStart.getTime() + halfPause : 0));
+}
 
 /** Null for a task that is no poll, and for a service that was never asked. */
 function findLastPoll(database: Reader, taskKey: TaskKey): Date | 'off' | null {

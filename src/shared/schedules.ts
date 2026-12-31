@@ -50,6 +50,8 @@ export interface TaskDefinition {
   minimumSeconds: number;
   /** Why it cannot be shorter, for the owner who tries. */
   minimumReason: string;
+  /** The longest time that is allowed, for a task that does not work with a longer one, and why. */
+  maximum?: { seconds: number; reason: string };
   /** False while the task is only a stand-in. It has no row in `schedule` then, never runs, and no page may show it. */
   isBuilt: boolean;
   /**
@@ -138,6 +140,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(30),
     ...serviceMinimum,
     isBuilt: true,
+    maximum: { seconds: 15 * minute, reason: 'A message that failed is tried again in this time' },
     integration: 'notifications',
     offWarning: 'Fleet sends no messages, also not about a critical finding',
   },
