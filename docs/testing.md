@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.68.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:49 CST |
 
 ## The web app
 
@@ -51,6 +51,8 @@
 | `tests/unit/machineRules.test.ts` | What each kind has at each place: what is asked, refused and hidden, changes of kind, the home gateway, and what is never set up |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
 | `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/unit/systemDetails.test.ts` | The versions of the system details: changes, answers with gaps, restarts of Docker, two answers at once, old versions, limits, the search. `tests/systemAudit.ts` puts both samples together into one audit |
+| `tests/end-to-end/system.spec.ts` | The System tab, also with HTML and very long names from a machine |
 | `tests/unit/describeStorage.test.ts` | What the Disks tab says about each recorded machine |
 | `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it, the hidden fields of a machine at home |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:49 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -807,6 +807,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
+| System | `system/SystemTab.tsx` | A search in all machines, what changed between two days, and the sections, each loaded when it is opened. All of it comes from `src/server/systemDetails/` and is made of the same names and facts |
 | Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
@@ -986,7 +987,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
 | D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
-| G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
+| G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
 | H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
 | I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; tasks `tailscale_read` and `location_database_refresh`, which is monthly and has no file yet; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
 | J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |

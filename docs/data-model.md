@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:49 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -79,7 +79,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Table | Holds | Relations |
 |---|---|---|
 | `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere. See "Checks and notifications" | `machine` |
-| `system_details` | Versions of each section of what a machine reports. Only `system`, `hardware`, `disks` and `filesystems` are filled | `machine` |
+| `system_details` | Versions of each section of what a machine reports. See "System details" | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
 | `disk_health` | One row per disk and day | `machine` |
@@ -365,9 +365,27 @@ The database does not check these.
   `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
 - **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space keep their old value
   while they differ by 2% or less, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
-- The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`, which gets a new row when one of its values changed. No code
-  removes old rows yet.
+- The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`. See "System details".
 - `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### System details
+
+`describeSections` (`src/server/systemDetails/`) makes eleven sections out of an audit, and `saveDetection` saves them, so every setup, full check and lockdown does.
+`items.ts` has the form of what is stored, and `parts.ts` how the owner reads each part.
+
+- **One row for each version of a section.** The present one is that with the newest `first_seen_at`, and it is whole. An older one is stored as `{ "difference": … }`, the way back
+  from the version after it. **Read an older one only through `readSystemDetails.ts`:** alone it means nothing. Deleting from the oldest side is safe, deleting one in the middle is not.
+- **What is under a key `now` or `space` makes no version** and is only kept for the present one: used space, the state of a container, the next run of a timer, a port that a program gets by chance.
+- **`now` at the top of a section** holds what the last reading could not see: `unread`, `partial` and `kept`. A part that was never read has no key at all.
+- **Nothing is "gone" because it could not be read.** An unread part keeps its value. An incomplete list keeps the items that are not in it. Only when it is incomplete for the same reasons
+  as the time before does a missing item count as gone, because then Fleet was as blind before. Without this, a user that was removed would never be noticed on a machine whose list is always incomplete.
+- **A restart of Docker makes no version.** Left out or made equal: `veth` and similar interfaces, the hardware address and state of Docker's bridges, containers of Swarm (stored under the name of the service),
+  ports from 32768 to 60999 that a program or Docker chose, and the order of every list from Docker. A TCP port in that range that others can reach stays exact.
+- **An answer that is older than the saved one is ignored.** One of the same moment replaces it.
+- **Limits, because the machine decides what it sends:** 1,100 characters for a text, 10,000 items for a list, 5 MB of older versions for a section. The oldest go first.
+- **Kept for a year** after they were replaced, by `removeOldVersions` in the reader `systemDetails.ts`.
+- **Size,** measured with 100 made-up machines of 900 packages and 15 changed packages every 3 days for a year: 64 MB, and each nightly copy as much. A search takes 0.1 to 0.3 seconds,
+  during which `web` answers nothing else.
 
 ### Proxmox nodes and their guests
 

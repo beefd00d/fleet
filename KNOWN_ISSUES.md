@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:49 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -177,3 +177,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 197 | `install.sh --allow-downgrade` from a clone of 0.1.4 or older to a machine with 0.2.0 does not bring the older version, and removes `FLEET_SECRET_KEY` from `/opt/fleet/settings.env`. Fleet then cannot log in to machines or open its saved keys until the newer setup has run, which takes the key from `/etc/fleet/private/secret-key.env`. The tasks are tested on made-up files, not on a machine | Use **Go back**, or `fleet install` on the machine. If it has happened, run `install.sh` from the newer clone |
 | 198 | When neither `/opt/fleet/settings.env` nor `/etc/fleet/private/secret-key.env` has a `FLEET_SECRET_KEY`, the setup makes a new one without a warning, also when Fleet has files that the old one locked. Those then stay locked: Fleet's own SSH keys, the client of Tailscale, the keys of Porkbun and the tokens of Proxmox nodes. A key that somebody pasted onto a line of its own with a comment after it, `<key> # text`, counts as missing too when the second file is gone. Your machines stay reachable with your own SSH key | Put the old line back from your own copy: "If `FLEET_SECRET_KEY` is lost" in `docs/operations.md`. Without a copy, enter the keys of Tailscale and Porkbun again. For new SSH keys, delete `ed25519` and `rsa4096` in `/var/lib/fleet/app/data/keys/` and restart Fleet's worker. Then add the new public key to each machine with your own key. The setup of a Proxmox node makes a new token |
 | 199 | On a Proxmox node whose own firewall is on, `fleet-audit` says that `firewall.ssh_openings` is unknown: "a rule without a target", in the chain `PVEFW-smurflog` that Proxmox makes. `find_ssh_openings` stops at any rule without a target, because `iptables` shows some rules of nft without their end. Seen on 2026-12-31 on one real node, read only. For package A of Phase 3 | Fleet cannot say from the audit whether SSH of the node is open. It does not claim that it is closed | None |
+| 200 | The section Open ports of the system details does not say whether a port answers from outside, as the spec asks | The page says so | The checks from outside will know it |
+| 201 | The parts of the system details that need a newer `fleet-audit` (packages, services and schedules, containers, interfaces, routes) were only tried with made-up samples, never with a real machine | A real answer could make a version at every check, for a reason that nobody has seen | Look at What changed on a real machine after that program is there |
