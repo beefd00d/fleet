@@ -83,6 +83,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading. `CUT_OFF_STATES` has the containers that a kill or a power failure leaves, with a pretended Docker that behaves as Compose 5 did |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
+| `bootstrap/roles/fleet_app/tests/test_install_closed.py` | What `install.sh` says at its end about public SSH on a machine that is marked as closed |
 | `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
 | `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |

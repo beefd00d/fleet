@@ -1110,6 +1110,7 @@ normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settin
 
 - The mark is written by the undo tool, not by a separate step, so there is no moment in which the lockdown is
   confirmed but not marked. If the tool is stopped halfway, the undo is still armed and removes the mark.
+- The mark is no proof. At the end of a normal run `install.sh` asks `fleet-audit` which rules let SSH in from the internet, names them, and says that it did not try it from outside. Only `--lockdown` does that.
 - The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was. When the saved state is damaged, they remove it.
 - It is not written before the login from outside. A normal run in that time would see the mark and take the machine for closed for good.
 
