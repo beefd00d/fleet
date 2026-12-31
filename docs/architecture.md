@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.84.0 |
+| Version | 0.85.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:28 CST |
+| Last modified | 2026-12-31 13:59 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1214,7 +1214,16 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **`listTrueNasChanges` makes the text of each change, and that text is what the owner approves.** Each step makes its part of the plan again and compares the texts (`requireApproval`). So a new kind of change needs its text there, or no step can make it.
 - **Every step logs in by itself** (`withTemporaryKey`), so a key that was revoked in between is noticed. It saves what the login says about the key in `trueNas.temporaryKey`: `exists`, `refused`, `deleting`, `deleted` or `dead`. `describeTemporaryKey` turns that into the sentence on the page of the job, also for a job that was cut off.
 - **No job of these can run again.** The key is gone, and a new list has to be approved. The page links to the tab.
-- **A connection of Pulse belongs to this system only when its address and its port do.** Behind one public address there can be two. The ID of one that is changed is compared too, because its text has only the name.
+- **A connection of Pulse is sorted by `tellApart` in `planSetup.ts`:**
+
+  | It is | When |
+  |---|---|
+  | this system | its certificate is the confirmed one, or its address and port can only be this system: the entered ones, the tailnet, or a private address in the home of Fleet |
+  | another system | it is tied to another certificate, works with one at the address of this system, or uses another user than `pulse` |
+  | unsure | anything else, such as a hostname without a certificate, or another public address |
+
+  A public address is never paired with the port of the web page, because a router can lead that port to another system. The ID of a connection that is changed is compared too, because its text has only the name.
+- **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - With nothing left to change, a setup still deletes the temporary key.
 

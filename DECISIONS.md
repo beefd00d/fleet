@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:28 CST |
+| Last modified | 2026-12-31 13:59 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -383,3 +383,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 401 | Pulse is asked for the address on the tailnet first and then for the others, and a connection of this system that Pulse has but cannot use is corrected | A second connection would show the system twice |
 | 402 | A disabled connection of Pulse for this system counts as one that does not work, and the setup turns it on. The list says so | Pulse would else never read the system |
 | 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |
+| 434 | A connection of Pulse is this TrueNAS system when it has the confirmed certificate, or an address and port that can only be this system. Another public address, or a private one outside the home of Fleet, proves nothing | A router can lead another port to another system, and two homes can use the same addresses |
+| 435 | While Fleet cannot tell whether a connection of Pulse is this system, it does not delete the key `fleet-pulse`. The owner says which connection it is, or stops | That connection can work with this key now. A second connection would show the system twice |
+| 436 | When a login cannot be erased, the worker starts and works on, tries again every second and says on the page that the copy is still there | Standing still would not remove the file, and nothing would be watched or backed up |
+| 437 | The file of a login has the name of the job and the time it was queued. The worker erases every other file all the time, not only when it starts | A job that runs again keeps its ID, so the end of the last run could erase the login of the next one |
+| 438 | Docker waits a minute for the worker before it kills it | A setup of TrueNAS that is cut off can need 30 seconds to delete the key that it made for Pulse. Docker's own limit is 10 |

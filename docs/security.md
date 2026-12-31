@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:28 CST |
+| Last modified | 2026-12-31 13:59 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -140,8 +140,9 @@ The setup of a TrueNAS system is the only time that Fleet changes one, and the o
 
 - **The owner confirms the certificate first.** It is read without the key. The key goes only to a system with that certificate, in every connection.
 - **Nothing changes before the owner approved the list.** The server compares each change with the approved text again right before it. Anything that is not on the list stops the job.
-- **Fleet holds the key twice, each time for one job:** for the look, and again after the approval. In between only the open page has it. It is locked in a file for each job, as the password of a first login is (`queued-logins`), and never in the database, the parameters of the job, its log or an event.
-- **The file is erased when the job ends, fails or is cancelled, also in the queue, and before Fleet saves how it ended, so that a full disk does not keep it.** Only while a full disk stops a step in the middle, the key waits with it. So Fleet holds the key as long as the job waits and runs. An installation of the app is given up after 15 minutes, and then once more 15 for joining. When the worker was killed, or `web` in the moment of a cancel, the file stays until the worker starts again, which erases it.
+- **Fleet holds the key twice, each time for one job:** for the look, and again after the approval. In between only the open page has it. It is locked in a file for each run of a job, as the password of a first login is (`queued-logins`), and never in the database, the parameters of the job, its log or an event.
+- **The file is erased when the job ends, fails or is cancelled, also in the queue, and before Fleet saves how it ended, so that a full disk does not keep it.** Only while a full disk stops a step in the middle, the key waits with it. So Fleet holds the key as long as the job waits and runs. An installation of the app is given up after 15 minutes, and then once more 15 for joining. A file that no job needs is erased by the worker within seconds while it runs, and first of all when it starts, also with a full disk (`eraseLeftLogins`). That covers a worker that was killed, `web` that was killed while it saved or cancelled a job, and an erasure that failed. **Until the erasure works the page says that Fleet still has its copy,** and the worker goes on with other jobs: standing still would not remove the file.
+- **Fleet deletes its older key `fleet-pulse` only when it knows which connection of Pulse uses it.** Otherwise a working connection could lose its key, so the owner has to say which one is this system.
 - **The last step deletes the key on TrueNAS and proves it with a new login that must be refused as `AUTH_ERR`.** Another refusal, such as a second factor, proves nothing. TrueNAS lets a connection that is open go on after its key was deleted, so a call over that connection would prove nothing.
 - **When the job does not get that far, Fleet does not try to delete the key,** because it could not prove it. The page says whether the key still exists, or that Fleet does not know, and how to delete it.
 - **The key that Pulse gets is never saved, shown or logged by Fleet.** It goes from the memory of the worker to Pulse. When Pulse cannot use it, Fleet deletes it again, and waits 15 seconds for a key that TrueNAS is still making. A worker that was killed or stopped right between, or a TrueNAS that is gone, can leave a key in TrueNAS that nobody has a copy of; the next setup replaces it.
@@ -462,7 +463,7 @@ What somebody who took over the gateway gets from Fleet, and what not:
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
   A sudo password stays until the job ends. When none was entered for a user other than root, the password of the login
-  is tried for sudo, and it stays that long too, but only when sudo asks for one. Both are gone after a cancel, and a new start of the worker removes what was left.
+  is tried for sudo, and it stays that long too, but only when sudo asks for one. Both are gone after a cancel, and the worker removes what was left while it runs and when it starts.
 - One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
 
 **The user of the first login stays after a setup,** when it is not root and not the admin user, such as `ubuntu`. It has Fleet's
