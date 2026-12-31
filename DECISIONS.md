@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:48 CST |
+| Last modified | 2026-12-31 01:39 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -256,3 +256,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 244 | An extra A or AAAA record of others can be deleted from the page, although Fleet does not manage it. It is not taken over first | The owner saw it and chose, and the job still compares it before. Taking it over would give the name two entries of Fleet when the job then fails |
 | 245 | The worker finishes a DNS change that it was stopped in, at most 3 times and within an hour, and does not roll it back | Half a change sends visitors to two machines. Finishing repeats what the owner asked for and stops at anything unexpected. Rolling back would need its own record of what was undone, and can be cut off just the same |
 | 246 | The colors of links, the main button, tags and descriptions differ from those of antd, on all pages | Antd's have a contrast down to 1.8. One set of colors is simpler than one for the page Domains |
+| 247 | A saved state from 0.1.3 or older counts as whole only when Fleet's own SSH file in it is complete, and root login may not get further than it is now. Ports are not compared with the live ones | A cut-off file is still valid for sshd and let root in on port 22; a complete file names its ports, and a changed port is legitimate |
+| 248 | Release 0.1.4 was published with the fault of row 247 in it, stated in its notes; the fix waits for the next release | 0.1.3 has much worse faults, nobody is locked out by this one, and it needs a file that is damaged already |
