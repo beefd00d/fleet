@@ -38,7 +38,8 @@ function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date,
   const interval = (intervalSeconds ?? 0) * millisecondsPerSecond;
   if (spread === null) return add(after, interval);
   // On a grid, so that the machines stay apart also after they all waited for Fleet.
-  const offset = spread * interval;
+  // Whole, because a date has no parts of a millisecond, and the run after a run would be the same one again.
+  const offset = Math.round(spread * interval);
   return new Date((Math.floor((after.getTime() - offset) / interval) + 1) * interval + offset);
 }
 

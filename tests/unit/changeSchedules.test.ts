@@ -173,6 +173,7 @@ describe('the next runs', () => {
       expect(shown).toHaveLength(3);
       const preview = previewSchedule(database, { taskKey: 'full_check', machineId: null, timing });
       expect(preview).toEqual({ runs: shown });
+      expect(new Set(shown.map((run) => `${run.machineName} ${run.at}`)).size).toBe(3);
       const [first] = shown;
       const at = new Date(first?.at ?? '').getTime();
       const dueAt = (moment: number) =>
