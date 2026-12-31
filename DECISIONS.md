@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:55 CST |
+| Last modified | 2026-12-30 18:09 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -231,3 +231,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 219 | A stuck holder of the undo's lock is ended by the undo, after SSH was opened without the lock | Waiting for it would leave the machine closed |
 | 220 | No scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
 | 221 | Root switching off the undo's timer is not defended against | Root can defeat anything that runs as root |
+| 222 | A fingerprint is compared only with a key that a login to the machine has proven, or that the same address and port showed; nothing is copied to a new address | A mistyped address gave a false alarm at the corrected one |
+| 223 | The proof of a login is in the job (`hasLoggedIn`), so job history is security evidence: a cleanup of old jobs must keep those, and older ones whose first step succeeded | The row of the way in is overwritten later |
+| 224 | An alarm for a changed key stays until a login works with the new one | A mistyped password must not end it |
+| 225 | The owner's Proxmox server got the default-deny firewall by a run of the role from the workstation on 2026-12-30 | The owner asked for it; shown closed on public IPv4 from the workstation |
