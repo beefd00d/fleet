@@ -160,7 +160,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Quick check of public SSH and UFW',
     first: every(hour),
     ...checkMinimum,
-    isBuilt: false,
+    isBuilt: true,
     offWarning: 'Fleet notices later when SSH is public or the firewall is off',
   },
   automatic_updates: {

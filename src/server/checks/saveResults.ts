@@ -1,0 +1,299 @@
+import { createHash } from 'node:crypto';
+import { and, eq, gt, isNotNull } from 'drizzle-orm';
+import {
+  checkDefinitions,
+  isCheckKey,
+  type CheckDifference,
+  type CheckKey,
+  type JobType,
+  type JsonValue,
+} from '../../shared';
+import type { Transaction } from '../database/connection';
+import { checkResult, expectedState, job } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { notify } from '../notifications/notify';
+import {
+  compare,
+  listNews,
+  listOpened,
+  readActual,
+  readExpected,
+  statusOf,
+  worstOf,
+  type ExpectedItem,
+  type OpenFinding,
+} from './compare';
+import { judges } from './judges';
+import { isDerivedFromRules } from './judges/firewall';
+import { showText, type ItemOrigin, type Observation, type Subject } from './observation';
+
+type ResultRow = typeof checkResult.$inferSelect;
+type ExpectedRow = typeof expectedState.$inferSelect;
+
+export const checkKeys = Object.keys(checkDefinitions).filter(isCheckKey);
+export const quickCheckKeys = checkKeys.filter((key) => 'isQuick' in checkDefinitions[key]);
+
+const mostLines = 10;
+const longestLine = 300;
+
+interface OwnChange {
+  keys: readonly CheckKey[];
+  origins: readonly ItemOrigin[];
+}
+const setupChange: OwnChange = {
+  keys: ['firewall_rules', 'ssh_keys', 'accounts_logins', 'accounts_sudo'],
+  origins: ['fleet'],
+};
+/**
+ * What a job may bring into the expected state. Only things that show by themselves that Fleet made them, because somebody else can change
+ * the machine while a job runs.
+ */
+const changesOfJobs: Readonly<Partial<Record<JobType, OwnChange>>> = {
+  set_up_machine: setupChange,
+  set_up_proxmox_node: setupChange,
+  lock_down_machine: { keys: ['firewall_rules'], origins: ['fleet'] },
+  change_firewall: { keys: ['firewall_rules'], origins: ['fleet', 'fleet owner'] },
+  fix_check: { keys: setupChange.keys, origins: ['fleet', 'fleet owner'] },
+};
+
+/** Fleet did not set up the firewall of a machine that it only monitors, so it is checked only when the owner has said so. */
+export const isFirewallSkipped = (
+  { manageLevel, isCentral }: Pick<Subject['machine'], 'manageLevel' | 'isCentral'>,
+  expectations: readonly Pick<ExpectedRow, 'checkKey' | 'setBy'>[],
+) =>
+  manageLevel === 'monitor' &&
+  !isCentral &&
+  !expectations.some(({ checkKey, setBy }) => setBy === 'owner' && isFirewallCheck(checkKey));
+
+const isFirewallCheck = (key: string) => isCheckKey(key) && checkDefinitions[key].area === 'firewall';
+
+/**
+ * Judges the machine and saves the results, with one message for everything critical that is new. With `isSetUp` the lists that are there
+ * become the expected state: only at the end of the first setup.
+ */
+export function saveResults(
+  transaction: Transaction,
+  subject: Subject,
+  { keys = checkKeys, isSetUp = false }: { keys?: readonly CheckKey[]; isSetUp?: boolean } = {},
+) {
+  const machineId = subject.machine.id;
+  const results = new Map(
+    transaction
+      .select()
+      .from(checkResult)
+      .where(eq(checkResult.machineId, machineId))
+      .all()
+      .map((row) => [row.checkKey, row]),
+  );
+  const expectations = new Map(
+    transaction
+      .select()
+      .from(expectedState)
+      .where(eq(expectedState.machineId, machineId))
+      .all()
+      .map((row) => [row.checkKey, row]),
+  );
+  const openBefore: OpenFinding[] = [...results.values()].flatMap(({ checkKey, differences }) =>
+    isCheckKey(checkKey) ? (differences ?? []).map((entry) => ({ ...entry, key: checkKey })) : [],
+  );
+  const opened: OpenFinding[] = [];
+  const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
+
+  for (const key of keys) {
+    const previous = results.get(key);
+    const expectedRow = expectations.get(key);
+    const observation = isWithoutFirewall && isFirewallCheck(key) ? null : judges[key](subject);
+    if (!observation) {
+      if (previous) transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
+      continue;
+    }
+    const isReviewedNow = isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && observation.problem === null;
+    const expected = isReviewedNow
+      ? observation.items.map(({ id, value, origin }) => ({ id, value, ...(origin && { origin }) }))
+      : adoptOwnChanges(transaction, { key, machineId, previous, observation, expected: readExpected(expectedRow) });
+    const before = previous?.differences ?? [];
+    const comparison = compare(key, observation, { expected, open: before, now: subject.now });
+    saveExpected(transaction, { key, machineId, row: expectedRow, items: comparison.expected, isReviewedNow });
+    saveResult(transaction, { key, machineId, previous, comparison, now: subject.now });
+    const news = listOpened(comparison.differences, before);
+    opened.push(...news.map((entry) => ({ ...entry, key })));
+    const gone = before.filter(({ id }) => !comparison.differences.some((entry) => entry.id === id));
+    recordChange(transaction, { machineId, key, news, gone });
+  }
+  tellOwner(transaction, subject, listNews(opened, openBefore));
+}
+
+/** A thing that a job of Fleet made or took away since the last check is expected. */
+function adoptOwnChanges(
+  transaction: Transaction,
+  {
+    key,
+    machineId,
+    previous,
+    observation,
+    expected,
+  }: {
+    key: CheckKey;
+    machineId: string;
+    previous: ResultRow | undefined;
+    observation: Observation;
+    expected: ExpectedItem[] | null;
+  },
+): ExpectedItem[] | null {
+  if (!expected || !previous) return expected;
+  const isWhole = observation.problem === null;
+  const origins = new Set(
+    transaction
+      .select({ type: job.type })
+      .from(job)
+      .where(and(eq(job.machineId, machineId), isNotNull(job.startedAt), gt(job.finishedAt, previous.checkedAt)))
+      .all()
+      .flatMap(({ type }) => changesOfJobs[type as JobType] ?? [])
+      .filter((change) => change.keys.includes(key))
+      .flatMap((change) => change.origins),
+  );
+  if (origins.size === 0) return expected;
+  const isOwn = ({ origin }: { origin?: ItemOrigin | undefined }) => origin !== undefined && origins.has(origin);
+  const own = observation.items.filter(isOwn);
+  const kept = expected.filter(
+    (entry) =>
+      !own.some(({ id }) => id === entry.id) &&
+      // Of the lists only the rules must stay, so a rule that Fleet took away would be a finding.
+      !(isWhole && isOwn(entry) && !observation.items.some(({ id }) => id === entry.id)),
+  );
+  const adopted = [...kept, ...own.map(({ id, value, origin }) => ({ id, value, ...(origin && { origin }) }))];
+  if (key !== 'firewall_rules' || !isWhole) return adopted;
+  // What is loaded follows the rules. It is Fleet's work only when no other rule differs.
+  const rest = observation.items.filter(({ id }) => !isDerivedFromRules(id));
+  const base = adopted.filter(({ id }) => !isDerivedFromRules(id));
+  const isAllExpected =
+    rest.length === base.length &&
+    rest.every(({ id, value }) => base.some((entry) => entry.id === id && entry.value === value));
+  if (!isAllExpected) return adopted;
+  return [
+    ...base,
+    ...observation.items.filter(({ id }) => isDerivedFromRules(id)).map(({ id, value }) => ({ id, value })),
+  ];
+}
+
+function saveExpected(
+  transaction: Transaction,
+  {
+    key,
+    machineId,
+    row,
+    items,
+    isReviewedNow,
+  }: {
+    key: CheckKey;
+    machineId: string;
+    row: ExpectedRow | undefined;
+    items: ExpectedItem[] | null;
+    isReviewedNow: boolean;
+  },
+) {
+  if (!items || (!row && items.length === 0 && checkDefinitions[key].appliesFrom === 'always')) return;
+  const expected: JsonValue = { items: items.map((item) => ({ ...item })) };
+  if (!row) {
+    const reason = isReviewedNow ? null : 'There was nothing at the first check';
+    transaction.insert(expectedState).values({ machineId, checkKey: key, expected, setBy: 'setup', reason }).run();
+  } else if (isReviewedNow || JSON.stringify(row.expected) !== JSON.stringify(expected)) {
+    transaction
+      .update(expectedState)
+      .set({ expected, ...(isReviewedNow && { setBy: 'setup' as const, reason: null }) })
+      .where(eq(expectedState.id, row.id))
+      .run();
+  }
+}
+
+function saveResult(
+  transaction: Transaction,
+  {
+    key,
+    machineId,
+    previous,
+    comparison,
+    now,
+  }: {
+    key: CheckKey;
+    machineId: string;
+    previous: ResultRow | undefined;
+    comparison: ReturnType<typeof compare>;
+    now: Date;
+  },
+) {
+  const { differences, actual } = comparison;
+  const status = statusOf(comparison);
+  const hasProblem = actual.problem !== null;
+  const isUnread = hasProblem && !comparison.hasSeenFinding;
+  const severity = worstOf(differences, checkDefinitions[key].severity);
+  const values = {
+    status,
+    severity,
+    // An answer that says nothing leaves the list that the owner may be looking at.
+    actual:
+      isUnread && actual.items.length === 0 && previous ? { ...readActual(previous), problem: actual.problem } : actual,
+    differences,
+    firstSeenAt: previous?.status === status ? previous.firstSeenAt : now,
+    checkedAt: isUnread && previous ? previous.checkedAt : now,
+    unknownSince: hasProblem ? (previous?.unknownSince ?? now) : null,
+    lastKnownStatus: isUnread && previous ? (previous.lastKnownStatus ?? previous.status) : null,
+    lastKnownSeverity: isUnread && previous ? (previous.lastKnownSeverity ?? previous.severity) : null,
+  };
+  if (previous) transaction.update(checkResult).set(values).where(eq(checkResult.id, previous.id)).run();
+  else
+    transaction
+      .insert(checkResult)
+      .values({ machineId, checkKey: key, ...values })
+      .run();
+}
+
+/** One line of a list, short enough for a message. */
+const shorten = (text: string) => (text.length > longestLine ? `${text.slice(0, longestLine)}…` : text);
+const describe = ({ expected, actual }: CheckDifference) =>
+  shorten(actual ?? `not there any more: ${expected ?? 'unknown'}`);
+const joinLines = (lines: string[], separator: string) =>
+  [...lines.slice(0, mostLines), ...(lines.length > mostLines ? [`and ${lines.length - mostLines} more`] : [])].join(
+    separator,
+  );
+
+function recordChange(
+  transaction: Transaction,
+  {
+    machineId,
+    key,
+    news,
+    gone,
+  }: { machineId: string; key: CheckKey; news: CheckDifference[]; gone: CheckDifference[] },
+) {
+  const { title } = checkDefinitions[key];
+  const record = (message: string) =>
+    recordEvent(transaction, { machineId, type: 'check_changed', message, actor: 'fleet' });
+  if (news.length > 0) record(`Not as expected, ${title}: ${joinLines(news.map(describe), '; ')}`);
+  if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describe), '; ')}`);
+}
+
+const areasOfBreakIns: readonly string[] = ['ssh', 'accounts', 'exposure'];
+
+function tellOwner(transaction: Transaction, { machine, now }: Subject, news: OpenFinding[]) {
+  if (news.length === 0) return;
+  const name = machine.name ?? machine.providerLabel ?? 'A machine';
+  const ids = createHash('sha256')
+    .update(JSON.stringify(news.map(({ id, actual }) => [id, actual])))
+    .digest('hex');
+  const mayBeBreakIn = news.some(({ key }) => areasOfBreakIns.includes(checkDefinitions[key].area));
+  notify(transaction, {
+    dedupeKey: `finding:${machine.id}:${now.toISOString()}:${ids.slice(0, 16)}`,
+    kind: 'finding',
+    severity: 'critical',
+    machineId: machine.id,
+    title: `${showText(name)}: ${news.length === 1 ? 'a critical finding' : `${news.length} critical findings`}`,
+    body: [
+      joinLines(
+        news.map((entry) => `${checkDefinitions[entry.key].title}: ${describe(entry)}`),
+        '\n',
+      ),
+      ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),
+    ].join('\n'),
+  });
+}

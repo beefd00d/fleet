@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from './formats';
 import { checkSeveritySchema, type CheckSeverity } from './values';
 
 // The scheduled checks of a machine. The keys are in `expected_state.check_key` and `check_result.check_key`.
@@ -242,7 +243,7 @@ export const checkDefinitions = {
     title: 'The Pulse agent runs',
     severity: 'warning',
     fix: 'run_pulse_agent_role',
-    appliesFrom: 'reviewed',
+    appliesFrom: 'always',
   },
   services_journal: {
     area: 'services',
@@ -300,3 +301,96 @@ export const checkDifferenceSchema = z.object({
   meaning: z.string(),
 });
 export type CheckDifference = z.infer<typeof checkDifferenceSchema>;
+
+/** Tried from outside on every public address, beside the ports that the machine itself says are in use or allowed. */
+export const portsTriedFromOutside = [22, 5822, 80, 443, 3000, 8006] as const;
+
+/** After this time a check that cannot run is a warning of its own. */
+export const longestUnknownMilliseconds = 24 * 60 * 60 * 1000;
+
+/**
+ * What a page shows. The database has only `ok`, `changed` and `unknown`: with `not_reviewed` nobody has said yet that what was found is
+ * right, and with `not_checked` a part was left out, such as IPv6 without a machine that can look. Neither is ever called right.
+ */
+export const shownCheckStates = ['changed', 'unknown', 'not_reviewed', 'not_checked', 'ok'] as const;
+export type ShownCheckState = (typeof shownCheckStates)[number];
+
+const longestReason = 500;
+/** One for each thing that was shown, and one for a whole list. */
+const seenMarkSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const mostSeenMarks = 2000;
+
+export const acceptCheckSchema = z.strictObject({
+  machineId: idSchema,
+  checkKey: checkKeySchema,
+  reason: z.string().trim().min(1, 'Say why this is expected').max(longestReason),
+  /** `mark` of everything that the owner saw. Nothing else is accepted. */
+  seen: z.array(seenMarkSchema).min(1).max(mostSeenMarks),
+});
+export type CheckAcceptance = z.infer<typeof acceptCheckSchema>;
+
+export const chooseOutsideMachineSchema = z.strictObject({ machineId: idSchema.nullable() });
+
+export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
+  /** Ready to show, as every other moment here. */
+  firstSeenAt: string;
+  /** Stands for exactly this finding. Send it back to accept it. */
+  mark: string;
+}
+
+export interface ShownCheck {
+  machineId: string;
+  machineName: string;
+  key: CheckKey;
+  title: string;
+  area: CheckArea;
+  state: ShownCheckState;
+  /** Of the worst thing that is open, or of the check itself. */
+  severity: CheckSeverity;
+  /** With `unknown`, those that were open when the check ran last. */
+  differences: ShownDifference[];
+  /** Why the check could not run or what it left out, as a sentence, or null. */
+  note: string | null;
+  unknownSince: string | null;
+  /** It could not run for longer than `longestUnknownMilliseconds`. */
+  isUnknownTooLong: boolean;
+  /** For `not_reviewed`: what the owner is asked to look at. */
+  review: { lines: string[]; mark: string } | null;
+  /** What was accepted last, and by whom it was said. Null when nothing was. */
+  accepted: { by: 'setup' | 'owner'; reason: string | null; at: string } | null;
+  checkedAt: string;
+}
+
+export interface CheckHistoryEntry {
+  id: string;
+  machineId: string | null;
+  machineName: string | null;
+  message: string;
+  actor: string;
+  at: string;
+}
+
+export interface MachineChecks {
+  /** Not a machine that the owner only wrote down, or that is not set up yet. */
+  isChecked: boolean;
+  checks: ShownCheck[];
+  /** Fleet only monitors it and the owner has not asked for the checks of its firewall. */
+  isFirewallSkipped: boolean;
+}
+
+export interface ChecksPage {
+  /** Without those that are right. */
+  checks: ShownCheck[];
+  /** How many machines have results. */
+  checkedMachines: number;
+  history: CheckHistoryEntry[];
+  /** Machines that Fleet checks and that have no result yet. */
+  waiting: { id: string; name: string }[];
+}
+
+export interface OutsideMachineChoice {
+  chosen: { id: string; name: string } | null;
+  /** Why the chosen one cannot look at the moment, or null. */
+  problem: string | null;
+  candidates: { id: string; name: string }[];
+}

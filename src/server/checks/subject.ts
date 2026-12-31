@@ -1,0 +1,81 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import type { Audit } from '../../shared';
+import type { Reader } from '../database/connection';
+import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
+import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
+import { wholeName } from '../dns/planRecords';
+import { readMainRoleCode } from '../machines/mainRole';
+import { readSchedule } from '../schedules/schedules';
+import type { WorkerSettings } from '../settings';
+import { fingerprintOf } from '../ssh/fingerprint';
+import { listPublicAddresses } from '../ssh/lockdownState';
+import type { OutsideLook, Subject } from './observation';
+
+export type CheckSettings = Pick<
+  WorkerSettings,
+  'FLEET_ADMIN_USER' | 'FLEET_ADMIN_SSH_KEYS' | 'FLEET_BOOTSTRAP_DIRECTORY'
+>;
+
+const restoreProgram = 'roles/lockdown/files/fleet-restore-ssh';
+
+/** Null where the roles are not beside Fleet. */
+function hashRestoreProgram({ FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSettings): string | null {
+  try {
+    return createHash('sha256')
+      .update(readFileSync(join(directory, restoreProgram)))
+      .digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** Puts together what the checks of a machine are judged from. */
+export function readSubject(
+  database: Reader,
+  settings: CheckSettings,
+  found: { machine: typeof machine.$inferSelect; audit: Audit | { problem: string }; outside: OutsideLook; now: Date },
+): Subject {
+  const { id } = found.machine;
+  const addresses = readAddresses(database);
+  const checked = new Set(
+    database
+      .select({ key: checkResult.checkKey })
+      .from(checkResult)
+      .where(eq(checkResult.machineId, id))
+      .all()
+      .map(({ key }) => key),
+  );
+  return {
+    ...found,
+    roleCode: readMainRoleCode(database, id),
+    adminUser: settings.FLEET_ADMIN_USER,
+    fleetFingerprints: new Set(
+      database
+        .select({ fingerprint: fleetKey.fingerprint })
+        .from(fleetKey)
+        .all()
+        .map(({ fingerprint }) => fingerprint),
+    ),
+    adminFingerprints: new Set(settings.FLEET_ADMIN_SSH_KEYS.map(fingerprintOf)),
+    restoreProgramHash: hashRestoreProgram(settings),
+    automaticUpdatesWanted: readSchedule(database, 'automatic_updates', id).enabled,
+    updates: database.select().from(updateState).where(eq(updateState.machineId, id)).get(),
+    records: database
+      .select({ record: dnsRecord, domainName: domain.name })
+      .from(dnsRecord)
+      .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
+      .where(eq(dnsRecord.machineId, id))
+      .all()
+      .filter(({ record }) => record.owner === 'fleet')
+      .map(({ record, domainName }) => ({
+        record,
+        name: wholeName(domainName, record),
+        address: findWantedAddress(addresses, record),
+      })),
+    publicAddresses: listPublicAddresses(database, found.machine),
+    wasThere: (key) => checked.has(key),
+  };
+}

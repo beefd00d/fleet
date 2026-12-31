@@ -51,20 +51,28 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
           }),
         ),
       );
-      saveAnswers(database, target.id, { answered, lost: [] });
-      const { seenAt, ...state } = before;
-      // A job can have begun meanwhile, and what it finds is newer.
-      if (
-        openPorts.size + refused.length === 0 ||
-        readLockdownState(database, target.id)?.seenAt.getTime() !== seenAt.getTime()
-      )
-        return;
-      const ports = [...new Set([...state.openPorts, ...openPorts])].sort((first, second) => first - second);
-      saveLockdownState(database, target.id, {
-        ...state,
-        openPorts: ports,
-        failure: refused.length > 0 ? describeRefusals(refused) : state.failure,
-      });
+      saveSshAnswers(database, target.id, before, { answered, refused, openPorts: [...openPorts] });
     }),
   );
+}
+
+/** Brings what Fleet says about a machine that is saved as closed up to date with what answered from outside. */
+export function saveSshAnswers(
+  database: Database,
+  machineId: string,
+  { seenAt, ...state }: NonNullable<ReturnType<typeof readLockdownState>>,
+  { answered, refused, openPorts }: { answered: PublicPort[]; refused: PublicPort[]; openPorts: number[] },
+) {
+  saveAnswers(database, machineId, { answered, lost: [] });
+  // A job can have begun meanwhile, and what it finds is newer.
+  if (
+    openPorts.length + refused.length === 0 ||
+    readLockdownState(database, machineId)?.seenAt.getTime() !== seenAt.getTime()
+  )
+    return;
+  saveLockdownState(database, machineId, {
+    ...state,
+    openPorts: [...new Set([...state.openPorts, ...openPorts])].sort((first, second) => first - second),
+    failure: refused.length > 0 ? describeRefusals(refused) : state.failure,
+  });
 }

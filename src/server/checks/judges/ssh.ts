@@ -1,0 +1,266 @@
+import {
+  defaultSshPort,
+  fleetSshPort,
+  isProxmoxNode,
+  listPorts,
+  readAuditCheck,
+  type Audit,
+  type AuditValue,
+} from '../../../shared';
+import { describeAddress } from '../../machines/addressScope';
+import { rootUser } from '../../ssh/access';
+import { Evidence, makeId, portId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
+
+const isPrivateSource = (source: string | null) =>
+  source !== null && describeAddress(source.split('/')[0] ?? '').scope === 'private';
+
+const portsSchemaOf = (ports: unknown): number[] =>
+  Array.isArray(ports) ? ports.filter((port): port is number => typeof port === 'number') : [];
+
+/** The installer can give the central machine another port, and then the settings have only that one. */
+function listExpectedPorts({ machine, roleCode }: Subject, evidence: Evidence): number[] {
+  if (machine.isCentral) {
+    const settings = evidence.read('ssh.settings');
+    if (settings?.port.length === 1) return settings.port;
+  }
+  // A node keeps 22 for its cluster, and a machine at home for the home network.
+  if (isProxmoxNode(roleCode) || machine.hosting === 'home') return [defaultSshPort, fleetSshPort];
+  return [fleetSshPort];
+}
+
+export const judgePublicSsh: Judge = (subject) => {
+  const { machine, outside, publicAddresses } = subject;
+  const evidence = new Evidence(subject);
+  const isHome = machine.hosting === 'home';
+  const reasons = new Map<string, { port: number | string; value: string; texts: string[] }>();
+  const add = (port: number | string, value: string, text: string) => {
+    const known = reasons.get(`${port} ${value}`) ?? { port, value, texts: [] };
+    known.texts.push(text);
+    reasons.set(`${port} ${value}`, known);
+  };
+  const isTried = (port: number) => port === defaultSshPort || port === fleetSshPort;
+  const open = 'Open to the internet';
+  for (const { address, port, answer, isSsh } of outside.answers) {
+    if (answer === 'open' && (isSsh || isTried(port))) add(port, open, `It answers from outside at ${address}.`);
+  }
+  const openings = evidence.read('firewall.ssh_openings') ?? [];
+  const hasPublicIpv6 = publicAddresses.some(({ family }) => family === 'ipv6');
+  for (const { family, rule, source, ports } of openings) {
+    // At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in.
+    if (isHome && (family === 'ipv4' || !hasPublicIpv6 || isPrivateSource(source))) continue;
+    const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
+    const value = source === null ? open : `Open to ${showText(source)}`;
+    const listed = portsSchemaOf(ports);
+    for (const port of listed.length > 0 ? listed : ['any']) add(port, value, text);
+  }
+  const items = [...reasons.values()].map(({ port, value, texts }): ObservedItem => ({
+    id: portId('tcp', port),
+    value: `Port ${port}: ${value}`,
+    expected: 'Closed',
+    severity: 'critical',
+    meaning: `Everybody on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+  }));
+  evidence.problems.push(...outside.problems);
+  return evidence.found(items, outside.notChecked.join('. ') || null);
+};
+
+export const judgeSshListening: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const expected = listExpectedPorts(subject, evidence);
+  const listening = evidence.read('ssh.listening') ?? [];
+  const atNextStart = evidence.read('ssh.at_next_start') ?? [];
+  const isOwnPort = (port: number) => expected.includes(port);
+  const now = listening.filter(({ port, scope }) => !isOwnPort(port) && scope !== 'loopback' && scope !== 'tailnet');
+  const later = atNextStart.flatMap(({ unit, ports }) =>
+    ports
+      .filter((port) => !isOwnPort(port) && !now.some((entry) => entry.port === port))
+      .map((port) => ({ unit, port })),
+  );
+  const common = { expected: `Only ${listPorts(expected)}`, severity: 'critical' } as const;
+  return evidence.found([
+    ...now.map(({ port, processes }) => ({
+      ...common,
+      id: portId('tcp', port),
+      value: `SSH listens on port ${port}`,
+      meaning: `An SSH server that Fleet did not set up is a second way in, with settings of its own. Program: ${describePrograms(processes)}.`,
+    })),
+    ...later.map(({ port, unit }) => ({
+      ...common,
+      id: portId('tcp', port),
+      value: `SSH listens on port ${port} after the next start`,
+      meaning: `${showText(unit)} starts with the machine and opens this port.`,
+    })),
+  ]);
+};
+
+const describePrograms = (processes: AuditValue<'ssh.listening'>[number]['processes']) =>
+  [...new Set(processes.map(({ executable, program }) => showText(executable ?? program ?? 'unknown')))].join(', ') ||
+  'unknown';
+
+const loginOptions = {
+  permitrootlogin: {
+    id: 'root',
+    text: 'Login as root',
+    meaning: 'Whoever has a key of root owns the machine at once.',
+  },
+  passwordauthentication: {
+    id: 'password',
+    text: 'Login with a password',
+    meaning: 'Passwords can be guessed, and bots try that all day.',
+  },
+  kbdinteractiveauthentication: {
+    id: 'keyboard',
+    text: 'Login with a typed answer',
+    meaning: 'This is another way to log in with a password.',
+  },
+  permitemptypasswords: {
+    id: 'empty',
+    text: 'Login with an empty password',
+    meaning: 'A user without a password can then log in without anything.',
+  },
+} as const;
+type LoginOption = keyof typeof loginOptions;
+const isLoginOption = (name: string): name is LoginOption => Object.hasOwn(loginOptions, name);
+
+const nodeRootValues = ['no', 'prohibit-password', 'without-password', 'forced-commands-only'];
+
+export const judgeSshLogins: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  // Nodes of a cluster log in to each other as root with a key.
+  const isRight = (option: LoginOption, value: string) =>
+    option === 'permitrootlogin' && isProxmoxNode(subject.roleCode) ? nodeRootValues.includes(value) : value === 'no';
+  const items: ObservedItem[] = [];
+  const settings = evidence.read('ssh.settings');
+  if (settings) {
+    for (const [option, { id, text, meaning }] of Object.entries(loginOptions)) {
+      const value = settings[option as LoginOption];
+      if (isRight(option as LoginOption, value)) continue;
+      items.push({
+        id: makeId('login', id),
+        value: `${text}: ${showText(value)}`,
+        expected: 'no',
+        severity: 'critical',
+        meaning,
+      });
+    }
+  }
+  for (const { file, condition, settings: changed } of evidence.read('ssh.match_blocks') ?? []) {
+    for (const [name, value] of Object.entries(changed)) {
+      const option = name.toLowerCase();
+      const text = Array.isArray(value) ? value.join(' ') : String(value);
+      if (!isLoginOption(option) || isRight(option, text.toLowerCase())) continue;
+      items.push({
+        id: makeId('match', file, condition, option),
+        value: `${loginOptions[option].text}: ${showText(text)}, for ${showText(condition)}`,
+        expected: 'no',
+        severity: 'critical',
+        meaning: `${showText(file)} makes an exception from the settings of the machine. ${loginOptions[option].meaning}`,
+      });
+    }
+  }
+  const start = evidence.readIfPresent('ssh.start');
+  const options = start && typeof start === 'object' ? (start.options ?? '') : '';
+  if (/(^|\s)-\w*[of]/.test(options)) {
+    items.push({
+      id: makeId('start'),
+      value: `sshd starts with ${showText(options)}`,
+      expected: 'no options',
+      severity: 'critical',
+      meaning: 'Options at the start win over the settings files, so they can turn passwords or root on again.',
+    });
+  }
+  return evidence.found(items);
+};
+
+const allUsers = 'every user';
+
+export const judgeSshKeys: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const { adminUser, adminFingerprints, fleetFingerprints } = subject;
+  const files = evidence.read('ssh.authorized_keys') ?? [];
+  const meaning =
+    'Whoever has this key can log in. Somebody may have broken in, so look at the machine before you change anything.';
+  const items = files.flatMap(({ user, path, keys, invalid_lines: invalidLines }): ObservedItem[] => {
+    const who = user === null ? allUsers : showText(user);
+    const isOfAdmin = user !== null && user === adminUser;
+    return [
+      ...keys
+        // The key that Fleet left with another user has a check of its own.
+        .filter(({ fingerprint }) => isOfAdmin || !fleetFingerprints.has(fingerprint))
+        .map(({ type, fingerprint, comment, options }): ObservedItem => {
+          const isFleets = isOfAdmin && (fleetFingerprints.has(fingerprint) || adminFingerprints.has(fingerprint));
+          return {
+            id: makeId('key', path, fingerprint),
+            value: [
+              `${who}: ${showText(type)} ${showText(fingerprint)}`,
+              ...(options.length > 0 ? [`options ${showText([...options].sort().join(', '))}`] : []),
+            ].join(', '),
+            expected: null,
+            severity: 'critical',
+            meaning: `${comment ? `The comment of the key is "${showText(comment)}". ` : ''}It is in ${showText(path)}. ${meaning}`,
+            ...(isFleets && { origin: 'fleet' as const }),
+          };
+        }),
+      ...(invalidLines.length > 0
+        ? [
+            {
+              id: makeId('lines', path),
+              value: `${who}: ${invalidLines.length} lines that are no key`,
+              expected: null,
+              severity: 'critical' as const,
+              meaning: `Fleet cannot read them in ${showText(path)}. The SSH server may understand more than Fleet does. ${meaning}`,
+            },
+          ]
+        : []),
+    ];
+  });
+  const settings = evidence.read('ssh.settings');
+  const otherSources = [
+    { id: 'command', setting: settings?.authorizedkeyscommand, text: 'keys come from the command' },
+    { id: 'authorities', setting: settings?.trustedusercakeys, text: 'keys are trusted when signed by those in' },
+  ];
+  for (const { id, setting, text } of otherSources) {
+    if (typeof setting !== 'string' || setting === 'none') continue;
+    items.push({
+      id: makeId(id),
+      value: `${allUsers}: ${text} ${showText(setting)}`,
+      expected: null,
+      severity: 'critical',
+      meaning: `Fleet does not see which keys these are. ${meaning}`,
+    });
+  }
+  return evidence.found(items);
+};
+
+export const judgeSetupKey: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const { adminUser, fleetFingerprints, roleCode } = subject;
+  const files = evidence.read('ssh.authorized_keys') ?? [];
+  const left = files.flatMap(({ user, path, keys }) =>
+    user === adminUser
+      ? []
+      : keys.filter(({ fingerprint }) => fleetFingerprints.has(fingerprint)).map(() => ({ user, path })),
+  );
+  return evidence.found(
+    left
+      // Without another user the first login of a node stays the only one.
+      .filter(({ user }) => !(isProxmoxNode(roleCode) && user === rootUser && !adminUser))
+      .map(({ user, path }) => {
+        const who = user === null ? allUsers : showText(user);
+        return {
+          id: makeId('setup_key', user ?? '', path),
+          value: `Fleet's key still lets ${who} in`,
+          expected: 'Removed',
+          severity: 'critical' as const,
+          meaning: `The first login of the setup left it in ${showText(path)}. Fleet logs in as ${adminUser ?? 'your user'} now and does not need it there.`,
+        };
+      }),
+  );
+};
+
+/** For the look from outside. */
+export function listPortsWithSsh(audit: Audit): number[] {
+  const listening = readAuditCheck(audit, 'ssh.listening');
+  if (!('value' in listening)) return [];
+  return listening.value.filter(({ scope }) => scope !== 'loopback' && scope !== 'tailnet').map(({ port }) => port);
+}

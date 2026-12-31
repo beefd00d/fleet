@@ -1,0 +1,466 @@
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { acceptCheck } from '../../src/server/checks/accept';
+import type { OutsideLook } from '../../src/server/checks/observation';
+import { listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
+import { saveResults } from '../../src/server/checks/saveResults';
+import { readSubject } from '../../src/server/checks/subject';
+import type { Database } from '../../src/server/database/connection';
+import {
+  checkResult,
+  expectedState,
+  job,
+  machine,
+  machineAddress,
+  notification,
+} from '../../src/server/database/schema';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { parseAudit, type CheckKey, type JobType } from '../../src/shared';
+import { createDatabase, prepareMachines } from '../testDatabase';
+
+vi.mock('../../src/server/formatMoment', () => ({ formatMoment: (moment: Date) => moment.toISOString() }));
+
+type Sections = Record<
+  string,
+  Record<string, { status: string; value?: unknown; reason?: string; problems?: string[] }>
+>;
+const recorded = readFileSync('tests/recorded/fleetAudit/machine-after-setup.json', 'utf8');
+const settings = parseWorkerSettings({ NODE_ENV: 'test', FLEET_DATA_DIRECTORY: '/nowhere', FLEET_ADMIN_USER: 'alex' });
+const hour = 60 * 60 * 1000;
+const lookedAt: OutsideLook = {
+  answers: [22, 5822].map((port) => ({ address: '192.0.2.7', family: 'ipv4', port, answer: 'silent', isSsh: false })),
+  problems: [],
+  notChecked: [],
+};
+
+let database: Database;
+let machineId: string;
+let now: Date;
+let sections: Sections;
+let outside: OutsideLook;
+beforeEach(async () => {
+  database = await createDatabase();
+  machineId = prepareMachines(database).addMachine({
+    name: 'atlas',
+    lifecycle: 'active',
+    manageLevel: 'manage',
+    tailnetName: 'atlas',
+  }).id;
+  const seen = { firstSeenAt: new Date(), lastSeenAt: new Date() };
+  database
+    .insert(machineAddress)
+    .values({ machineId, address: '192.0.2.7', family: 'ipv4', scope: 'public', source: 'detected', ...seen })
+    .run();
+  now = new Date('2026-12-30T12:00:00Z');
+  sections = (JSON.parse(recorded) as { sections: Sections }).sections;
+  outside = structuredClone(lookedAt);
+  // As after the lockdown: only the port of Fleet.
+  for (const name of ['listening', 'at_next_start']) {
+    const answer = sections.ssh?.[name];
+    if (!answer) throw new Error(name);
+    answer.value =
+      name === 'listening'
+        ? (answer.value as { port: number }[]).filter(({ port }) => port === 5822)
+        : [{ unit: 'ssh.socket', ports: [5822] }];
+  }
+  set('firewall.ssh_openings', []);
+});
+
+const place = (name: string) => {
+  const [section = '', check = ''] = name.split('.');
+  return { checks: (sections[section] ??= {}), check };
+};
+const valueOf = <Value>(name: string) => place(name).checks[place(name).check]?.value as Value;
+function set(name: string, value: unknown) {
+  place(name).checks[place(name).check] = { status: 'known', value };
+}
+const setAnswer = (name: string, answer: Sections[string][string]) => {
+  place(name).checks[place(name).check] = answer;
+};
+
+/** One check of the machine as it is now, a few hours after the one before. */
+function check({ problem, isSetUp = false, keys }: { problem?: string; isSetUp?: boolean; keys?: CheckKey[] } = {}) {
+  now = new Date(now.getTime() + 6 * hour);
+  const audit = problem
+    ? { problem }
+    : parseAudit({ schema_version: 1, ...(JSON.parse(recorded) as object), sections });
+  if (!audit) throw new Error('The audit of this test has a wrong form');
+  const target = database.select().from(machine).get();
+  if (!target) throw new Error('No machine');
+  database.transaction((transaction) =>
+    saveResults(transaction, readSubject(transaction, settings, { machine: target, audit, outside, now }), {
+      isSetUp,
+      ...(keys && { keys }),
+    }),
+  );
+}
+const read = (key: CheckKey) => {
+  const found = readMachineChecks(database, machineId, now).checks.find((entry) => entry.key === key);
+  if (!found) throw new Error(`No result of ${key}`);
+  return found;
+};
+const open = () =>
+  readMachineChecks(database, machineId, now).checks.flatMap(({ key, differences }) => differences.map(() => key));
+const messages = () => database.select().from(notification).all();
+const accept = (key: CheckKey, seen = read(key).differences.map(({ mark }) => mark)) =>
+  acceptCheck(database, { machineId, checkKey: key, reason: 'I did this', seen }, 'alex@example.dev');
+const acceptAll = () => {
+  for (const key of new Set(open())) expect(accept(key)).toEqual({ ok: true });
+};
+const addUser = (name: string) =>
+  set('accounts.login_users', [
+    ...valueOf<object[]>('accounts.login_users'),
+    { name, user_id: 1001, group_id: 1001, home: `/home/${name}`, shell: '/bin/bash', password: 'set' },
+  ]);
+const removeUser = (name: string) =>
+  set(
+    'accounts.login_users',
+    valueOf<{ name: string }[]>('accounts.login_users').filter((user) => user.name !== name),
+  );
+const finishJob = (type: JobType) =>
+  database
+    .insert(job)
+    .values({
+      type,
+      machineId,
+      status: 'succeeded',
+      startedAt: new Date(now.getTime() + hour),
+      finishedAt: new Date(now.getTime() + 2 * hour),
+    })
+    .run();
+const rule = (port: string, comment = '') => ({
+  action: 'allow',
+  direction: 'in',
+  protocol: 'tcp',
+  family: 'ipv4',
+  interface_in: null,
+  interface_out: null,
+  to_address: '0.0.0.0/0',
+  to_port: port,
+  to_application: null,
+  from_address: '0.0.0.0/0',
+  from_port: 'any',
+  from_application: null,
+  log: null,
+  comment,
+});
+const addRule = (added: ReturnType<typeof rule>) => {
+  const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+  set('firewall.ufw_rules', { ...answer, rules: [...answer.rules, added] });
+  valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4.rules.push(
+    `-A ufw-user-input -p tcp -m tcp --dport ${added.to_port} -j ACCEPT`,
+  );
+};
+
+describe('a machine that Fleet has set up', () => {
+  beforeEach(() => check({ isSetUp: true }));
+
+  it('has nothing open, and stays so', () => {
+    check();
+    expect(open().filter((key) => key !== 'recovery_restore_ssh')).toEqual([]);
+    expect(read('accounts_logins').state).toBe('ok');
+    expect(messages()).toEqual([]);
+  });
+
+  const changes: Record<string, { change: () => void; key: CheckKey }> = {
+    'UFW is off': {
+      key: 'firewall_on',
+      change: () => {
+        const accepted = {
+          active: false,
+          policies: { input: 'ACCEPT', forward: 'ACCEPT', output: 'ACCEPT' },
+          rules: [],
+        };
+        set('firewall.ufw_loaded', { ipv4: accepted, ipv6: accepted });
+        const ufw = valueOf<object>('firewall.ufw_settings');
+        set('firewall.ufw_settings', { ...ufw, starts_at_boot: false });
+      },
+    },
+    'SSH is on a public port': {
+      key: 'ssh_listening',
+      change: () => {
+        const [first] = valueOf<object[]>('ssh.listening');
+        set('ssh.listening', [...valueOf<object[]>('ssh.listening'), { ...first, port: 2222 }]);
+        set('exposure.listening', [...valueOf<object[]>('exposure.listening'), { ...first, port: 2222 }]);
+      },
+    },
+    'there is a new user': { key: 'accounts_logins', change: () => addUser('mallory') },
+    'there is a new key': {
+      key: 'ssh_keys',
+      change: () => {
+        const files = valueOf<{ user: string; keys: object[] }[]>('ssh.authorized_keys');
+        const key = { type: 'ssh-ed25519', fingerprint: 'SHA256:new', comment: 'x', options: [] };
+        files.find(({ user }) => user === 'alex')?.keys.push(key);
+      },
+    },
+    'a container publishes a port': {
+      key: 'exposure_containers',
+      change: () =>
+        set('exposure.container_ports', {
+          containers: [
+            {
+              container: 'web',
+              image: 'nginx:1',
+              protocol: 'tcp',
+              address: '0.0.0.0',
+              port: 8081,
+              container_port: 80,
+              scope: 'any',
+            },
+          ],
+          services: [],
+        }),
+    },
+  };
+  it.each(Object.entries(changes))('says once that %s, until the owner accepts it', (_, { change, key }) => {
+    change();
+    check();
+    expect(open()).toContain(key);
+    expect(read(key)).toMatchObject({ state: 'changed', severity: 'critical' });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).toMatchObject({ kind: 'finding', severity: 'critical', machineId });
+    check();
+    expect(messages()).toHaveLength(1);
+    acceptAll();
+    expect(read(key).state).toBe('ok');
+    check();
+    expect(read(key).state).toBe('ok');
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('tells the owner about a second user while the first one is open, and keeps when each was seen', () => {
+    addUser('mallory');
+    check();
+    const [first] = read('accounts_logins').differences;
+    addUser('eve');
+    check();
+    expect(messages()).toHaveLength(2);
+    expect(messages()[1]?.body).toContain('eve');
+    expect(messages()[1]?.body).not.toContain('mallory');
+    expect(read('accounts_logins').differences.find(({ id }) => id === first?.id)?.firstSeenAt).toBe(
+      first?.firstSeenAt,
+    );
+  });
+
+  it('accepts only what the owner saw', () => {
+    addUser('mallory');
+    check();
+    const seen = read('accounts_logins').differences.map(({ mark }) => mark);
+    addUser('eve');
+    check();
+    expect(accept('accounts_logins', seen)).toEqual({ ok: true });
+    expect(read('accounts_logins')).toMatchObject({ state: 'changed', differences: [{ id: 'user|eve' }] });
+  });
+
+  it('accepts nothing when the thing itself changed after the page was loaded', () => {
+    addUser('mallory');
+    check();
+    const seen = read('accounts_logins').differences.map(({ mark }) => mark);
+    removeUser('mallory');
+    set('accounts.login_users', [
+      ...valueOf<object[]>('accounts.login_users'),
+      { name: 'mallory', user_id: 0, group_id: 0, home: '/root', shell: '/bin/bash', password: 'set' },
+    ]);
+    check();
+    expect(accept('accounts_logins', seen)).toMatchObject({ ok: false });
+    expect(read('accounts_logins').state).toBe('changed');
+  });
+
+  it('tells it again when something that was accepted went away and came back', () => {
+    addUser('mallory');
+    check();
+    acceptAll();
+    removeUser('mallory');
+    check();
+    expect(read('accounts_logins').state).toBe('ok');
+    addUser('mallory');
+    check();
+    expect(read('accounts_logins').state).toBe('changed');
+    expect(messages()).toHaveLength(2);
+  });
+
+  it('tells it again when a finding was put right and comes back', () => {
+    addUser('mallory');
+    check();
+    removeUser('mallory');
+    check();
+    expect(read('accounts_logins').state).toBe('ok');
+    addUser('mallory');
+    check();
+    expect(messages()).toHaveLength(2);
+  });
+
+  it('keeps an open finding while the machine does not answer, and warns after a day', () => {
+    addUser('mallory');
+    check();
+    check({ problem: 'no answer in time' });
+    const row = database
+      .select()
+      .from(checkResult)
+      .all()
+      .find(({ checkKey }) => checkKey === 'accounts_logins');
+    expect(row).toMatchObject({ status: 'unknown', lastKnownStatus: 'changed', lastKnownSeverity: 'critical' });
+    expect(open()).toContain('accounts_logins');
+    expect(
+      database
+        .select()
+        .from(checkResult)
+        .all()
+        .filter(({ status }) => status === 'ok'),
+    ).toEqual([]);
+    const { unknownSince } = read('accounts_logins');
+    for (let count = 0; count < 5; count += 1) check({ problem: 'no answer in time' });
+    expect(read('accounts_logins')).toMatchObject({ unknownSince, isUnknownTooLong: true });
+    const warnings = listFindings(database, now).filter(({ title }) => title.includes('could not run'));
+    expect(warnings).toMatchObject([{ severity: 'warning', text: expect.stringContaining('no answer') as string }]);
+    check();
+    expect(read('accounts_logins')).toMatchObject({ state: 'changed', unknownSince: null });
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('keeps an accepted finding accepted while the machine does not answer', () => {
+    addUser('mallory');
+    check();
+    check({ problem: 'no answer in time' });
+    acceptAll();
+    expect(read('accounts_logins')).toMatchObject({ state: 'unknown', differences: [] });
+    check();
+    expect(read('accounts_logins').state).toBe('ok');
+  });
+
+  it('takes a part of an answer never for the whole', () => {
+    addUser('mallory');
+    check();
+    const users = valueOf<{ name: string }[]>('accounts.login_users').filter(({ name }) => name === 'root');
+    setAnswer('accounts.login_users', { status: 'partial', value: users, problems: ['/etc/passwd cannot be read'] });
+    check();
+    expect(read('accounts_logins')).toMatchObject({ state: 'unknown', differences: [{ id: 'user|mallory' }] });
+    setAnswer('accounts.login_users', { status: 'known', value: 'something else' });
+    check();
+    expect(read('accounts_logins').state).toBe('unknown');
+  });
+
+  it('takes only the rules of Fleet into the expected state after its own job', () => {
+    addRule(rule('8443', 'fleet owner'));
+    addUser('mallory');
+    finishJob('change_firewall');
+    check();
+    expect(read('firewall_rules').state).toBe('ok');
+    expect(open()).toEqual(expect.arrayContaining(['accounts_logins']));
+    addRule(rule('9000'));
+    finishJob('change_firewall');
+    check();
+    expect(read('firewall_rules').differences.map(({ actual }) => actual)).toEqual(
+      expect.arrayContaining([expect.stringContaining('9000')]),
+    );
+  });
+
+  it('finds a rule of Fleet that was made without a job, and one that is gone', () => {
+    addRule(rule('8443', 'fleet owner'));
+    check();
+    expect(read('firewall_rules').state).toBe('changed');
+    acceptAll();
+    const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+    set('firewall.ufw_rules', { ...answer, rules: answer.rules.slice(0, -1) });
+    check();
+    expect(read('firewall_rules').differences).toEqual(
+      expect.arrayContaining([expect.objectContaining({ actual: null, severity: 'critical' })]),
+    );
+    acceptAll();
+    check();
+    expect(read('firewall_rules').state).toBe('ok');
+  });
+
+  it('never calls an address closed that nobody could try', () => {
+    outside.notChecked.push('Not tried from outside: IPv6 2001:db8::7');
+    check();
+    expect(read('ssh_public_ports')).toMatchObject({ state: 'not_checked', isUnknownTooLong: false });
+    outside = { answers: [], problems: ['app01 could not look'], notChecked: [] };
+    check();
+    expect(read('ssh_public_ports').state).toBe('unknown');
+  });
+
+  it('finds an open port from outside also when the login fails', () => {
+    outside.answers = [{ address: '192.0.2.7', family: 'ipv4', port: 22, answer: 'open', isSsh: true }];
+    check({ problem: 'no answer in time' });
+    expect(read('ssh_public_ports')).toMatchObject({ state: 'changed', severity: 'critical' });
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('says it again when a port that was only in use answers from outside', () => {
+    set('exposure.listening', [
+      ...valueOf<object[]>('exposure.listening'),
+      {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        interface: null,
+        port: 9000,
+        scope: 'any',
+        processes: [{ program: 'nc' }],
+      },
+    ]);
+    check();
+    expect(messages()).toHaveLength(1);
+    outside.answers.push({ address: '192.0.2.7', family: 'ipv4', port: 9000, answer: 'open', isSsh: false });
+    check();
+    expect(messages()).toHaveLength(2);
+    expect(read('exposure_from_outside').state).toBe('changed');
+  });
+
+  it('does not let a name of the machine hide what it is', () => {
+    addUser('mal\u202elory');
+    check();
+    expect(read('accounts_logins').differences[0]?.actual).toContain('mal\ufffdlory (changed for this page');
+  });
+});
+
+describe('a machine that was in Fleet before', () => {
+  it('counts the rules that hold everywhere at once, and asks the owner to look at the lists', () => {
+    addUser('mallory');
+    set('ssh.settings', { ...valueOf<object>('ssh.settings'), passwordauthentication: 'yes' });
+    check();
+    expect(read('ssh_logins').state).toBe('changed');
+    expect(messages()).toHaveLength(1);
+    const { state, review } = read('accounts_logins');
+    expect(state).toBe('not_reviewed');
+    expect(review?.lines.join()).toContain('mallory');
+    addUser('eve');
+    check();
+    expect(accept('accounts_logins', [review?.mark ?? ''])).toMatchObject({ ok: false });
+    expect(accept('accounts_logins', [read('accounts_logins').review?.mark ?? ''])).toEqual({ ok: true });
+    expect(read('accounts_logins')).toMatchObject({ state: 'ok', accepted: { by: 'owner', reason: 'I did this' } });
+    check();
+    expect(read('accounts_logins').state).toBe('ok');
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('needs nobody to look at a list with nothing in it', () => {
+    check();
+    expect(read('exposure_containers').state).toBe('ok');
+    expect(
+      database
+        .select()
+        .from(expectedState)
+        .all()
+        .map(({ checkKey }) => checkKey),
+    ).toContain('exposure_containers');
+  });
+
+  it('skips the firewall of a machine that it only monitors', () => {
+    database.update(machine).set({ manageLevel: 'monitor' }).run();
+    check();
+    expect(readMachineChecks(database, machineId, now)).toMatchObject({ isFirewallSkipped: true });
+    expect(readMachineChecks(database, machineId, now).checks.filter(({ area }) => area === 'firewall')).toEqual([]);
+  });
+
+  it('shows what is open first, and nothing that is right', () => {
+    check();
+    addUser('mallory');
+    set('ssh.settings', { ...valueOf<object>('ssh.settings'), permitrootlogin: 'yes' });
+    check();
+    const page = readChecksPage(database, now);
+    expect(page.checks[0]).toMatchObject({ key: 'ssh_logins', state: 'changed' });
+    expect(page.checks.some(({ state }) => state === 'ok')).toBe(false);
+    expect(page.history[0]?.message).toContain('Login as root');
+  });
+});

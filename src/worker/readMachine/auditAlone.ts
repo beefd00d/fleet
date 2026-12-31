@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Database } from '../../server/database/connection';
 import type { WorkerSettings } from '../../server/settings';
 import { canLogInAlone, findWayIn } from '../../server/ssh/access';
-import { auditMilliseconds, auditScript, readAudit } from '../setUpMachine/detectMachine';
+import { auditMilliseconds, auditScript, readAudit, type AuditSection } from '../setUpMachine/detectMachine';
 import { asRoot, loginWithFleetKey } from '../setUpMachine/login';
 import { runSsh, writeKnownSshFiles } from '../ssh';
 
@@ -25,7 +25,7 @@ const lastLine = (text: string) => text.trim().split('\n').at(-1)?.slice(0, most
  */
 export async function auditAlone(
   { database, settings, signal, machineId }: MachineReading,
-  section?: 'proxmox',
+  section?: AuditSection,
 ): Promise<{ audit: unknown } | { problem: string }> {
   const adminUser = settings.FLEET_ADMIN_USER;
   const access = findWayIn(database, machineId, adminUser);

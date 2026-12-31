@@ -1,10 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { saveResults } from '../../server/checks/saveResults';
+import { readSubject } from '../../server/checks/subject';
 import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
 import { oneAtATime } from '../../server/dns/oneAtATime';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import type { JobStepKey, SetupJobType } from '../../shared';
+import { readNewMachine } from '../checks/readNewMachine';
 import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
@@ -34,19 +37,35 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
   return succeeded;
 };
 
-export const finishSetup: Step = ({ database, job }) => {
-  database.transaction((transaction) => {
-    const [ready] = transaction
-      .update(machine)
-      .set({ lifecycle: 'active', manageLevel: 'manage' })
-      .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
-      .returning({ id: machine.id })
-      .all();
-    if (!ready) return;
-    const message = 'The setup has finished';
-    recordEvent(transaction, { machineId: ready.id, type: 'machine_set_up', message, actor: 'fleet' });
-  });
-  return Promise.resolve(succeeded);
+export const finishSetup: Step = async (context) => {
+  const { database, settings, job, log } = context;
+  const target = database
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
+    .get();
+  // It was set up before. What somebody changed since then must not become the expected state without the owner.
+  if (!target) return succeeded;
+  const found = await readNewMachine(context, target);
+  database.transaction(
+    (transaction) => {
+      const [ready] = transaction
+        .update(machine)
+        .set({ lifecycle: 'active', manageLevel: 'manage' })
+        .where(and(eq(machine.id, target.id), eq(machine.lifecycle, 'bootstrapping')))
+        .returning()
+        .all();
+      if (!ready) return;
+      if (found) {
+        saveResults(transaction, readSubject(transaction, settings, { machine: ready, ...found }), { isSetUp: true });
+      }
+      const message = 'The setup has finished';
+      recordEvent(transaction, { machineId: ready.id, type: 'machine_set_up', message, actor: 'fleet' });
+    },
+    { behavior: 'immediate' },
+  );
+  if (found) log('Saved the users, keys, rules and ports as the expected state');
+  return succeeded;
 };
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;

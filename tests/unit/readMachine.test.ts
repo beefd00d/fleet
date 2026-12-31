@@ -33,6 +33,7 @@ beforeEach(async () => {
   database = await createDatabase();
   fakes = createTemporaryDirectory();
   settings = parseWorkerSettings({
+    NODE_ENV: 'test',
     FLEET_DATA_DIRECTORY: join(fakes, 'data'),
     FLEET_SECRET_KEY: 'a'.repeat(64),
     FLEET_ADMIN_USER: 'alex',
@@ -105,14 +106,9 @@ describe('readMachine', () => {
     await read();
     const before = saved();
     answerWith(script);
-    const fail = vi.fn();
+    const fail = vi.spyOn(checksReader, 'fail').mockReturnValue(undefined);
     vi.spyOn(checksReader, 'read');
-    checksReader.fail = fail;
-    try {
-      await expect(read()).rejects.toThrow(problem);
-    } finally {
-      delete checksReader.fail;
-    }
+    await expect(read()).rejects.toThrow(problem);
     expect(saved()).toEqual(before);
     expect(checksReader.read).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledOnce();

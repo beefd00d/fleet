@@ -1,0 +1,140 @@
+import { defaultSshPort, fleetSshPort, readAuditCheck, type Audit, type AuditValue } from '../../../shared';
+import { Evidence, portId, showText, type Judge, type ObservedItem } from '../observation';
+
+/** From here on the system gives ports to programs that ask for any, so the number changes with each start. */
+const firstChangingPort = 32_768;
+const openScopes = ['any', 'public', 'reserved'];
+const dockerProxy = 'docker-proxy';
+
+type Listening = AuditValue<'exposure.listening'>[number];
+
+const advice =
+  'If you did not start it, somebody may have broken in, so look at the machine before you change anything.';
+
+function describeProgram({ processes }: Listening): string {
+  // With a socket of systemd the program itself is there only while somebody uses it.
+  if (processes.some(({ executable }) => executable?.endsWith('/systemd')))
+    return 'systemd, for a program that it starts when asked';
+  const names = processes.map(({ executable, program }) => showText(executable ?? program ?? 'an unknown program'));
+  return [...new Set(names)].sort().join(' and ') || 'an unknown program';
+}
+
+const isDockerProxy = ({ processes }: Listening) =>
+  processes.length > 0 && processes.every(({ program }) => program === dockerProxy);
+
+export const judgePrograms: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const listening = evidence.read('exposure.listening') ?? [];
+  const sshPorts = new Set((evidence.read('ssh.listening') ?? []).map(({ port }) => port));
+  const containers = evidence.readIfPresent('exposure.container_ports');
+  // Docker opens a port of its own for each one that a container publishes, and those have a check of their own.
+  const areContainersKnown = containers !== null && typeof containers === 'object';
+  const items = listening
+    .filter(({ scope }) => openScopes.includes(scope))
+    .filter((entry) => !(areContainersKnown && isDockerProxy(entry)))
+    // `ssh_listening` knows on which ports SSH may listen.
+    .filter(({ protocol, port }) => protocol !== 'tcp' || !sshPorts.has(port))
+    .map((entry): ObservedItem => {
+      const { protocol, port, processes } = entry;
+      const program = describeProgram(entry);
+      const isChanging = protocol === 'udp' && port >= firstChangingPort;
+      const shownPort = isChanging ? 'changing' : port;
+      const users = [...new Set(processes.flatMap(({ user }) => user ?? []))].map(showText).join(', ');
+      return {
+        id: portId(protocol, shownPort, program),
+        value: `${showText(protocol).toUpperCase()} port ${isChanging ? 'that changes' : port}: ${program}`,
+        expected: null,
+        severity: 'critical',
+        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still keep them away. ${advice}`,
+      };
+    });
+  return evidence.found(items);
+};
+
+export const judgeContainers: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const answer = evidence.readIfPresent('exposure.container_ports');
+  if (answer === 'absent') return null;
+  if (answer === 'missing') evidence.read('exposure.container_ports');
+  const { containers = [], services = [] } = answer && answer !== 'missing' ? answer : {};
+  const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still keep the internet away. ${advice}`;
+  const describe = (protocol: string, port: number, inside: number, what: string): ObservedItem => ({
+    id: portId(protocol, port, what),
+    value: `${showText(protocol).toUpperCase()} port ${port}: ${what}, port ${inside} inside`,
+    expected: null,
+    severity: 'critical',
+    meaning,
+  });
+  return evidence.found([
+    ...containers
+      .filter(({ scope }) => openScopes.includes(scope))
+      .map(({ protocol, port, container_port: inside, container, image }) =>
+        describe(protocol, port, inside, `container ${showText(container)} from ${showText(image)}`),
+      ),
+    ...services.map(({ protocol, port, container_port: inside, service }) =>
+      describe(protocol, port, inside, `service ${showText(service)}`),
+    ),
+  ]);
+};
+
+/** Ports that the machine itself says are in use or allowed for everybody, over TCP. For the look from outside. */
+export function listPortsInUse(audit: Audit): number[] {
+  const valueOf = <Value>(answer: { status: string } | { status: string; value: Value }) =>
+    'value' in answer ? answer.value : undefined;
+  const ports = new Set<number>();
+  const listening = valueOf<Listening[]>(readAuditCheck(audit, 'exposure.listening')) ?? [];
+  listening
+    .filter(({ protocol, scope }) => protocol === 'tcp' && openScopes.includes(scope))
+    .forEach(({ port }) => ports.add(port));
+  const published = valueOf<AuditValue<'exposure.container_ports'>>(readAuditCheck(audit, 'exposure.container_ports'));
+  [...(published?.containers ?? []), ...(published?.services ?? [])]
+    .filter(({ protocol }) => protocol === 'tcp')
+    .forEach(({ port }) => ports.add(port));
+  const firewall = valueOf<AuditValue<'firewall.ufw_rules'>>(readAuditCheck(audit, 'firewall.ufw_rules'));
+  (firewall?.rules ?? [])
+    .filter(
+      ({ action, direction, protocol, interface_in: network }) =>
+        action !== 'deny' &&
+        action !== 'reject' &&
+        direction === 'in' &&
+        protocol !== 'udp' &&
+        network !== 'tailscale0',
+    )
+    // A range such as 8000:8010 counts with its ends, because the ports in it that are in use are in the list above.
+    .flatMap(({ to_port: allowed }) => allowed.split(/[,:]/).map(Number))
+    .filter((port) => Number.isInteger(port) && port > 0 && port <= 65_535)
+    .forEach((port) => ports.add(port));
+  return [...ports].sort((first, second) => first - second);
+}
+
+export const judgeFromOutside: Judge = (subject) => {
+  const { machine, outside, publicAddresses, audit } = subject;
+  // At home the public IPv4 address belongs to the router.
+  if (publicAddresses.length === 0) {
+    if (machine.hosting === 'home') return null;
+    return { items: [], problem: null, notChecked: 'Fleet knows no public address of this machine' };
+  }
+  const evidence = new Evidence(subject);
+  evidence.problems.push(...outside.problems);
+  // Which ports were tried comes from the machine, so without its answer some can be missing.
+  if ('problem' in audit) evidence.problems.push(audit.problem);
+  const listening = 'problem' in audit ? null : readAuditCheck(audit, 'exposure.listening');
+  const programs = listening && 'value' in listening ? listening.value : [];
+  // SSH has a check of its own.
+  const open = outside.answers.filter(
+    ({ answer, port, isSsh }) => answer === 'open' && !isSsh && port !== defaultSshPort && port !== fleetSshPort,
+  );
+  const items = [...new Set(open.map(({ port }) => port))].map((port): ObservedItem => {
+    const answers = open.filter((entry) => entry.port === port);
+    const program = programs.find((entry) => entry.protocol === 'tcp' && entry.port === port);
+    const behind = program ? ` On the machine, ${describeProgram(program)} listens there.` : '';
+    return {
+      id: portId('tcp', port),
+      value: `Port ${port} answers from outside`,
+      expected: null,
+      severity: 'critical',
+      meaning: `Everybody on the internet reaches it, at ${answers.map(({ address }) => address).join(' and ')}.${behind} ${advice}`,
+    };
+  });
+  return evidence.found(items, outside.notChecked.join('. ') || null);
+};
