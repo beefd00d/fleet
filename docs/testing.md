@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.86.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:07 CST |
+| Last modified | 2026-12-31 12:01 CST |
 
 ## The web app
 
@@ -32,11 +32,13 @@
   measurement mostly tells how busy the computer is.
 - To see whether a test is stable, repeat it on a busy computer: `stress-ng --cpu 32` beside `pnpm test:e2e --repeat-each=30 --workers=16 -g '<title>'`.
 - When a browser job fails in CI, its run has an artifact such as `browser-phone-dark-1` for 7 days, with a screenshot and the text of the page
-  (`error-context.md`) for each failed test. The last number is the attempt. **Everyone who is signed in to GitHub can download it**, so tests use example data only. Traces and videos are
+  (`error-context.md`, and `page.yaml` when the test had a Fleet of its own) for each failed test. The last number is the attempt. **Everyone who is signed in to GitHub can download it**, so tests use example data only. Traces and videos are
   off in `playwright.config.ts`. Hidden files are left out, and with them the database in `test-results/.data`.
 - Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
 - Open a tab with `openTab` from there when the test then goes back to an earlier one. On a phone it swipes, as a finger does. A plain click makes Playwright
   scroll the row itself, and the tabs before that place cannot be reached any more.
+- The entries of the menu move while Settings opens. A pointer on one of them stays behind and can come to lie on another, whose page is then loaded in
+  advance. A test that needs a page to be missing waits until the menu stands still: `openSettings` in `restart.spec.ts`.
 - `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
   makes a network. Run the test again.
 - `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
