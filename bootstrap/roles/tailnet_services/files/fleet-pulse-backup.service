@@ -1,0 +1,24 @@
+# Also runs at boot: Docker does not start a container that was stopped for a backup when the power failed.
+[Unit]
+Description=Back up the data of Pulse
+Wants=docker.service
+After=docker.service
+# Every request is removed before it is looked at, so many in a row cannot keep the next one from being seen.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet-pulse-backup handle-request
+# Asked to stop, it starts Pulse first. Only the program itself is asked, not what it runs.
+KillMode=mixed
+TimeoutStopSec=10min
+# As in fleet-updater.service: killed, or with Pulse not back yet, it has to run again. An ordinary error is code 1.
+Restart=on-failure
+RestartPreventExitStatus=1
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -45,6 +45,9 @@ RESERVE_FILE = f"{UPDATER_FOLDER}/reserve"
 # In memory, so that they can also be written when the disk is full.
 RELEASED_FILE = "/run/fleet-reserve-released"
 UNSAVED_REPORT_FILE = "/run/fleet-unsaved-report.json"
+# Only on a machine with Pulse. The role tailnet_services installs it.
+PULSE_BACKUP_PROGRAM = "/usr/local/sbin/fleet-pulse-backup"
+PULSE_BACKUP_ENDING = ".tar.gz"
 # Where Docker keeps the images.
 IMAGE_FOLDER = "/var/lib/containerd"
 HEALTH_ADDRESS = "http://127.0.0.1:8700/healthz"
@@ -1462,6 +1465,11 @@ def show_status():
     report = read_json(UNSAVED_REPORT_FILE) or read_json(REPORT_FILE)
     if report:
         log(f"Last change:  {report['action']} to {report['version']}: {report['result'] or report['phase']}. {report['message']}")
+    if os.path.exists(PULSE_BACKUP_PROGRAM):
+        lines, pulse_problems = describe_pulse_backups()
+        for line in lines:
+            log(line)
+        problems.extend(pulse_problems)
     is_cut_off = state["switching"] or (report and report["result"] is None)
     is_in_order = is_started_completely()
     if (is_busy or is_changing()) and (is_cut_off or not is_in_order):
@@ -1474,6 +1482,23 @@ def show_status():
         log(f"Problem:      {problem}")
     if problems:
         sys.exit(1)
+
+
+def describe_pulse_backups():
+    try:
+        described = json.loads(run(PULSE_BACKUP_PROGRAM, "status").stdout)
+        return described["lines"], described["problems"]
+    except (FleetError, ValueError, KeyError) as error:
+        return [], [f"The backups of Pulse cannot be read: {explain(error)}"]
+
+
+def hand_over_to_pulse(*arguments):
+    """Never returns. That program takes the place of this one, so Ctrl-C reaches it, and it can put Pulse back in order.
+
+    Without the lock of this one, because it touches nothing of Fleet and has a lock of its own.
+    """
+    sys.stdout.flush()
+    os.execv(PULSE_BACKUP_PROGRAM, [PULSE_BACKUP_PROGRAM, *arguments])
 
 
 def describe_stop(number):
@@ -1494,8 +1519,8 @@ def main():
     parser = argparse.ArgumentParser(prog="fleet", description="Fleet on this machine")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="show what is running, the last backup and problems")
-    commands.add_parser("backup", help="make a backup now")
-    commands.add_parser("restore", help="go back to a backup").add_argument("file", help="file name of the backup, or the path of one from elsewhere")
+    commands.add_parser("backup", help="make a backup now, also of Pulse")
+    commands.add_parser("restore", help="go back to a backup").add_argument("file", help="file name of the backup, or the path of one from elsewhere. One of Pulse ends in .tar.gz")
     # Without a help text these are left out of the list. They are for the Ansible role and the systemd service.
     install_command = commands.add_parser("install")
     install_command.add_argument("version")
@@ -1524,6 +1549,10 @@ def main():
                 # It takes the space back later. Docker can also be restarted without the machine.
                 run("systemctl", "start", "--no-block", "fleet-updater.service", check=False)
             return
+        if options.command == "restore" and options.file.endswith(PULSE_BACKUP_ENDING):
+            if not os.path.exists(PULSE_BACKUP_PROGRAM):
+                raise FleetError("Pulse is not installed on this machine. Run install.sh with --pulse first, then restore")
+            hand_over_to_pulse("restore", options.file)
         with open(LOCK_FILE, "w", encoding="ascii") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
@@ -1542,6 +1571,8 @@ def main():
         sys.exit(TRY_AGAIN_STATUS)
     if must_try_again:
         run("systemctl", "start", "--no-block", "fleet-updater.service", check=False)
+    if options.command == "backup" and status == 0 and os.path.exists(PULSE_BACKUP_PROGRAM):
+        hand_over_to_pulse("backup")
     sys.exit(status)
 
 

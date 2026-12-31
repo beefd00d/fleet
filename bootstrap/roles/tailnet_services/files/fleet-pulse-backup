@@ -1,0 +1,943 @@
+#!/usr/bin/python3 -IB
+"""Backs up the data of Pulse on the central machine, and restores it. Needs only Python and Docker.
+
+  fleet-pulse-backup backup           Makes a backup now
+  fleet-pulse-backup restore <file>   Goes back to a backup
+  fleet-pulse-backup handle-request   Does what the app asked for, after it has put in order what was cut off
+  fleet-pulse-backup list             Tells the app which backups there are. Prints "changed" when that is new
+  fleet-pulse-backup status           Prints a JSON object for `fleet status`: lines and problems
+
+The owner uses `sudo fleet backup` and `sudo fleet restore`, which call this. Pulse says that its data can only be copied while it is
+stopped. So it is stopped for a plain copy, and the rest is done while it runs again. The app is not trusted, and neither is what
+the container of Pulse left in its folder: see docs/security.md, "The backups of Pulse".
+"""
+
+import argparse
+import contextlib
+import datetime
+import errno
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+import zlib
+
+PULSE = "http://127.0.0.1:7655"
+CONTAINER = "fleet-pulse"
+DATA_IN_CONTAINER = "/data"
+PULSE_PROGRAM = "/usr/local/sbin/fleet-pulse"
+FLEET_PROGRAM = "/usr/local/sbin/fleet"
+SERVICE = "fleet-pulse-backup.service"
+
+BACKUP_FOLDER = "/var/lib/fleet/pulse-backups"
+STAGING_FOLDER = f"{BACKUP_FOLDER}/.unfinished"
+# What has to be put in order when this program is cut off.
+JOURNAL_FILE = f"{BACKUP_FOLDER}/.journal.json"
+# Shared with fleet-pulse, so that nothing is deployed while Pulse is stopped for a copy.
+LOCK_FILE = "/run/fleet-pulse.lock"
+STATE_FILE = "/etc/fleet/private/pulse.json"
+AGENT_TOKEN_FILE = "/etc/fleet/private/pulse-agent-token"
+AGENT_COPY_FILE = "/etc/pulse-agent/token"
+HANDOVER_FILE = "/var/lib/fleet/app/status/pulse.json"
+REQUEST_FILE = "/var/lib/fleet/app/request/pulse-backup"
+REPORT_FILE = "/var/lib/fleet/app/status/pulse-backups.json"
+# Beside the data, so that they can take each other's place without a copy.
+RESTORED_NAME = "_fleet-restored"
+BEFORE_NAME = "_fleet-before"
+
+FORMAT = 1
+MANIFEST_NAME = "manifest.json"
+DATA_PREFIX = "data/"
+BACKUP_ENDING = ".tar.gz"
+BACKUP_PATTERN = re.compile(r"pulse-([a-z-]{1,40})-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2}\.\d{3})Z\.tar\.gz")
+# What belongs to the data. The checksum of the deployment belongs to the machine.
+SECRET_KEYS = ("admin_password", "tokens")
+DATABASE_START = b"SQLite format 3\0"
+
+RETENTION_DAYS = 14
+# After that `fleet status` calls the newest one old. More than a week, because the schedule can be weekly.
+OLD_BACKUP_DAYS = 8
+MEGABYTE = 1_000_000
+LARGEST_DATA_BYTES = 2_000 * MEGABYTE
+LARGEST_FILE_COUNT = 100_000
+LARGEST_MANIFEST_BYTES = 64 * MEGABYTE
+# Below this Fleet shows a notice and an update may not fit: src/server/disk.ts.
+KEPT_FREE_BYTES = 3_000 * MEGABYTE
+# The owner who restores is there to look, and Fleet refuses changes only below 200 MB.
+KEPT_FREE_BY_RESTORE_BYTES = 500 * MEGABYTE
+COPY_BYTES = 4 * 1024 * 1024
+COMPRESSION = 3
+# The app can ask as often as it likes, and each backup stops Pulse for a moment.
+PAUSE_BETWEEN_REQUESTS = datetime.timedelta(minutes=10)
+REQUESTS_A_DAY = {"scheduled": 2, "manual": 6}
+LARGEST_REQUEST_BYTES = 32
+
+# Pulse gives itself 30 seconds to end.
+STOP_SECONDS = 40
+# For one that was started a moment ago.
+READY_SECONDS = 30
+START_SECONDS = 180
+COMMAND_SECONDS = 300
+ANSWER_SECONDS = 10
+# How often the service tries to put things in order when the disk is not the reason.
+RECOVERY_ATTEMPTS = 3
+TRY_AGAIN_STATUS = 75
+LARGEST_REASON_LENGTH = 300
+DISK_FULL_ERRORS = (errno.ENOSPC, errno.EDQUOT)
+DISK_FULL = "The disk of this machine is full"
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+STOPPED = "It was stopped"
+REPAIR = "sudo systemctl restart fleet-pulse-backup"
+
+
+class Problem(Exception):
+    """A sentence for the owner, without secrets."""
+
+
+class Skipped(Problem):
+    """No backup was made, and Pulse was not touched for it."""
+
+
+class NotInOrder(Problem):
+    """Pulse is not as it was before. The service tries again."""
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def as_text(moment):
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def log(message):
+    # A terminal that was closed must not end a restore halfway.
+    with contextlib.suppress(OSError):
+        print("".join(character if character.isprintable() else " " for character in message), flush=True)
+
+
+def explain(error):
+    if isinstance(error, OSError) and error.errno in DISK_FULL_ERRORS:
+        return DISK_FULL
+    return (str(error) or STOPPED).rstrip(". ")
+
+
+@contextlib.contextmanager
+def uninterruptible():
+    """Stopping here would leave Pulse stopped, so a signal waits for the end."""
+    received = []
+    handlers = {number: signal.signal(number, lambda number, _: received.append(number)) for number in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+    if received:
+        raise KeyboardInterrupt(STOPPED)
+
+
+# --- Files
+
+
+def sync_folder(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def write_json(path, value, mode=0o600):
+    write_file(path, json.dumps(value, indent=2) + "\n", mode)
+
+
+def write_file(path, content, mode, owner=(0, 0)):
+    """Replaces a file completely or not at all, also when the power fails."""
+    temporary = f"{path}.new"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(temporary)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            os.fchown(file.fileno(), *owner)
+            os.fchmod(file.fileno(), mode)
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        os.unlink(temporary)
+        raise
+    sync_folder(os.path.dirname(path))
+
+
+def read_json(path):
+    """None when there is no such file."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return None
+    except ValueError as error:
+        raise Problem(f"{path} is damaged") from error
+
+
+def remove_folder(path):
+    if os.path.lexists(path):
+        shutil.rmtree(path)
+
+
+def list_entries(folder):
+    """Each file and folder below it with its path and lstat, folders first. Links and the like are left out and never followed."""
+    entries = []
+    for parent, folders, files, descriptor in os.fwalk(folder, follow_symlinks=False):
+        relative = os.path.relpath(parent, folder)
+        if relative == ".":
+            entries.append((".", os.fstat(descriptor)))
+        for name in [*folders, *files]:
+            path = name if relative == "." else f"{relative}/{name}"
+            try:
+                status = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+            except FileNotFoundError:
+                # Pulse may run while its data is measured.
+                continue
+            if stat.S_ISDIR(status.st_mode) or stat.S_ISREG(status.st_mode):
+                entries.append((path, status))
+            else:
+                log(f"Left out {path}, which is neither a file nor a folder")
+    return sorted(entries, key=lambda entry: (not stat.S_ISDIR(entry[1].st_mode), entry[0]))
+
+
+def open_data_file(folder, path):
+    """Never leaves the folder: root would otherwise read what a link points at. Only files that list_entries found are given."""
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    *parents, name = path.split("/")
+    try:
+        for parent in parents:
+            inner = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = inner
+        return os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor), "rb")
+    finally:
+        os.close(descriptor)
+
+
+def measure(folder):
+    """The bytes of the data. Refuses more than a backup may have."""
+    entries = list_entries(folder)
+    size = sum(status.st_size for _, status in entries if stat.S_ISREG(status.st_mode))
+    if size > LARGEST_DATA_BYTES or len(entries) > LARGEST_FILE_COUNT:
+        raise Skipped(
+            f"The data of Pulse has {size // MEGABYTE} MB in {len(entries)} files, and a backup may have {LARGEST_DATA_BYTES // MEGABYTE} MB "
+            f"in {LARGEST_FILE_COUNT}. Read \"Pulse\" in docs/operations.md"
+        )
+    return size
+
+
+def check_room(needs, kept, what):
+    """needs has the bytes for each folder. Folders on the same disk share its space."""
+    by_disk = {}
+    for folder, needed in needs.items():
+        disk = os.stat(folder).st_dev
+        by_disk[disk] = (folder, by_disk.get(disk, (folder, 0))[1] + needed)
+    for folder, needed in by_disk.values():
+        values = os.statvfs(folder)
+        free = values.f_bavail * values.f_frsize
+        if free < needed + kept:
+            raise Skipped(
+                f"The disk of this machine is too full: {what} needs {needed // MEGABYTE} MB, {kept // MEGABYTE} MB have to stay free, and "
+                f"{free // MEGABYTE} MB are free now"
+            )
+
+
+# --- Pulse
+
+
+def run(*command, check=True, given=None):
+    try:
+        # Its own session, so that Ctrl-C reaches only this program, which then ends in order.
+        result = subprocess.run(
+            command, capture_output=True, text=True, errors="replace", timeout=COMMAND_SECONDS, check=False, input=given or "",
+            start_new_session=True)
+    except subprocess.TimeoutExpired as error:
+        raise Problem(f"{os.path.basename(command[0])} {command[1]} took longer than {COMMAND_SECONDS} seconds") from error
+    if check and result.returncode != 0:
+        reason = (result.stderr.strip().splitlines() or ["no reason given"])[-1][:LARGEST_REASON_LENGTH]
+        raise Problem(f"{os.path.basename(command[0])} {command[1]} failed: {reason}")
+    return result
+
+
+def inspect_pulse():
+    """Its state, image and the folder of its data on this machine, or None when it is not installed."""
+    result = run("docker", "container", "inspect", CONTAINER, check=False)
+    if result.returncode != 0:
+        if "no such container" in result.stderr.lower():
+            return None
+        raise Problem("Docker does not answer")
+    details = json.loads(result.stdout)[0]
+    folders = [mount["Source"] for mount in details["Mounts"] if mount["Destination"] == DATA_IN_CONTAINER and mount["Type"] == "volume"]
+    if not folders:
+        raise Problem("Pulse has no volume for its data")
+    return {"state": details["State"]["Status"], "image": details["Config"]["Image"], "data": folders[0]}
+
+
+def ask(path, headers=None):
+    """The HTTP status, or 0 when nothing answered."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(urllib.request.Request(PULSE + path, headers=headers or {}), timeout=ANSWER_SECONDS) as answer:
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (OSError, ValueError):
+        return 0
+
+
+def becomes_healthy(seconds):
+    deadline = time.monotonic() + seconds
+    while ask("/api/health") != 200:
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def stop_pulse():
+    run("docker", "stop", "-t", str(STOP_SECONDS), CONTAINER)
+
+
+def start_pulse():
+    try:
+        run("docker", "start", CONTAINER)
+    except Problem:
+        # On a full disk Docker cannot start it. This gives it some of the space that Fleet keeps for that.
+        run(FLEET_PROGRAM, "make-room", check=False)
+        try:
+            run("docker", "start", CONTAINER)
+        except Problem as error:
+            raise NotInOrder(f"Pulse is stopped and could not be started again: {explain(error)}") from error
+
+
+def require_working_pulse(pulse):
+    if not pulse:
+        raise Skipped("There is no Pulse on this machine")
+    if pulse["state"] in ("exited", "created", "paused"):
+        raise Skipped("Pulse is stopped")
+    if pulse["state"] != "running" or not becomes_healthy(READY_SECONDS):
+        # Its data may be the reason, and good backups must not be pushed out by such ones.
+        raise Skipped("Pulse does not work")
+
+
+# --- What a backup holds
+
+
+def copy_data(source, target):
+    """A plain copy, because Pulse is stopped for as long as this takes."""
+    for path, status in list_entries(source):
+        copied = os.path.join(target, path)
+        if stat.S_ISDIR(status.st_mode):
+            os.makedirs(copied, mode=0o700, exist_ok=True)
+        else:
+            with open_data_file(source, path) as original, open(copied, "xb") as copy:
+                shutil.copyfileobj(original, copy, COPY_BYTES)
+        os.chown(copied, status.st_uid, status.st_gid)
+        os.chmod(copied, stat.S_IMODE(status.st_mode) & 0o777)
+        os.utime(copied, ns=(status.st_mtime_ns, status.st_mtime_ns))
+
+
+def is_database(folder, path):
+    with open_data_file(folder, path) as file:
+        return file.read(len(DATABASE_START)) == DATABASE_START
+
+
+def check_databases(folder):
+    """Refuses a damaged copy. What is still in files beside a database goes into it."""
+    # Found first, because SQLite removes the files beside a database that it has closed.
+    for path in [path for path, status in list_entries(folder) if stat.S_ISREG(status.st_mode) and is_database(folder, path)]:
+        try:
+            with contextlib.closing(sqlite3.connect(os.path.join(folder, path))) as database:
+                database.execute("pragma trusted_schema = off")
+                [(result,), *_] = database.execute("pragma integrity_check(1)").fetchall()
+        except sqlite3.Error as error:
+            result = str(error)
+        if result != "ok":
+            raise Problem(f"The database {path} of Pulse is damaged: {result[:LARGEST_REASON_LENGTH]}")
+
+
+def describe_data(folder):
+    entries = []
+    for path, status in list_entries(folder):
+        entry = {"path": path, "mode": stat.S_IMODE(status.st_mode) & 0o777, "uid": status.st_uid, "gid": status.st_gid}
+        if stat.S_ISREG(status.st_mode):
+            with open_data_file(folder, path) as file:
+                entry.update(size=status.st_size, sha256=hashlib.file_digest(file, "sha256").hexdigest())
+        entries.append(entry)
+    return entries
+
+
+def write_archive(folder, reason, image, state):
+    """Returns the name of the backup, which it gets only when it is complete and on the disk."""
+    moment = now()
+    name = f"pulse-{reason}-{as_text(moment).replace(':', '-')}{BACKUP_ENDING}"
+    manifest = json.dumps({
+        "format": FORMAT, "createdAt": as_text(moment), "image": image, "entries": describe_data(folder),
+        "access": {key: state[key] for key in SECRET_KEYS if key in state},
+    }).encode()
+    os.makedirs(STAGING_FOLDER, mode=0o700, exist_ok=True)
+    unfinished = f"{STAGING_FOLDER}/{name}"
+    with os.fdopen(os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        with tarfile.open(fileobj=file, mode="w:gz", compresslevel=COMPRESSION, format=tarfile.PAX_FORMAT) as archive:
+            details = tarfile.TarInfo(MANIFEST_NAME)
+            details.size, details.mode, details.mtime = len(manifest), 0o600, int(moment.timestamp())
+            archive.addfile(details, io.BytesIO(manifest))
+            for path, status in list_entries(folder):
+                details = tarfile.TarInfo(DATA_PREFIX + path)
+                details.mode, details.mtime = stat.S_IMODE(status.st_mode) & 0o777, int(status.st_mtime)
+                details.uid, details.gid = status.st_uid, status.st_gid
+                if stat.S_ISREG(status.st_mode):
+                    details.size = status.st_size
+                    with open_data_file(folder, path) as original:
+                        archive.addfile(details, original)
+        file.flush()
+        os.fsync(file.fileno())
+    os.rename(unfinished, f"{BACKUP_FOLDER}/{name}")
+    sync_folder(BACKUP_FOLDER)
+    return name
+
+
+def is_safe_path(path):
+    return "\0" not in path and all(part not in ("", ".", "..") for part in path.split("/"))
+
+
+def check_manifest(content):
+    manifest = json.loads(content)
+    if manifest["format"] != FORMAT:
+        raise Problem("This backup is from another version of Fleet. Run install.sh from that version first")
+    for entry in manifest["entries"]:
+        is_file = "size" in entry
+        numbers = [entry["mode"], entry["uid"], entry["gid"], *([entry["size"]] if is_file else [])]
+        if not all(type(number) is int and number >= 0 for number in numbers) or entry["mode"] > 0o777:
+            raise ValueError("a number is wrong")
+        if not is_safe_path(entry["path"]) and (is_file or entry["path"] != "."):
+            raise ValueError("a path is not safe")
+    if type(manifest["access"]["admin_password"]) is not str or type(manifest["access"]["tokens"]["read"]["token"]) is not str:
+        raise ValueError("the access is missing")
+    parse_version(manifest["image"])
+    return manifest
+
+
+def parse_version(image):
+    """The numbers of an image such as rcourtman/pulse:1.2.3@sha256:..."""
+    match = re.fullmatch(r"[^@]+:v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(@.*)?", image)
+    if not match:
+        raise ValueError("the version of Pulse is missing")
+    return tuple(int(number) for number in match.groups()[:3])
+
+
+def unpack(source, folder):
+    """Checks every byte against the list in the backup, which comes first. Makes only plain files and folders, all below the folder."""
+    with tarfile.open(fileobj=source, mode="r|gz") as archive:
+        first = archive.next()
+        if first is None or first.name != MANIFEST_NAME or not first.isreg() or first.size > LARGEST_MANIFEST_BYTES:
+            raise ValueError("it does not start with its list")
+        manifest = check_manifest(archive.extractfile(first).read())
+        files = {entry["path"]: entry for entry in manifest["entries"] if "size" in entry}
+        folders = [entry for entry in manifest["entries"] if "size" not in entry]
+        check_room({os.path.dirname(folder): sum(entry["size"] for entry in files.values())}, KEPT_FREE_BY_RESTORE_BYTES, "the restore")
+        os.mkdir(folder, 0o700)
+        for entry in sorted(folders, key=lambda entry: entry["path"]):
+            os.makedirs(os.path.join(folder, entry["path"]), mode=0o700, exist_ok=True)
+        while member := archive.next():
+            if member.isdir():
+                continue
+            entry = files.pop(member.name.removeprefix(DATA_PREFIX), None) if member.name.startswith(DATA_PREFIX) else None
+            if entry is None or not member.isreg() or member.size != entry["size"]:
+                raise ValueError("it has a file that is not in its list")
+            unpack_file(archive.extractfile(member), os.path.join(folder, entry["path"]), entry)
+        if files:
+            raise ValueError(f"{len(files)} files are missing")
+        for entry in folders:
+            path = os.path.join(folder, entry["path"])
+            os.chown(path, entry["uid"], entry["gid"])
+            os.chmod(path, entry["mode"])
+    return manifest
+
+
+def unpack_file(content, path, entry):
+    checksum = hashlib.sha256()
+    with open(path, "xb") as file:
+        while block := content.read(COPY_BYTES):
+            checksum.update(block)
+            file.write(block)
+        os.fchown(file.fileno(), entry["uid"], entry["gid"])
+        os.fchmod(file.fileno(), entry["mode"])
+        file.flush()
+        os.fsync(file.fileno())
+    if checksum.hexdigest() != entry["sha256"]:
+        raise ValueError(f"{entry['path']} was changed")
+
+
+def unpack_checked(path, folder):
+    try:
+        source = os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+    except OSError as error:
+        raise Problem(f"{path} cannot be read. Give the name or the path of a file, not of a link: {error.strerror}") from error
+    with source:
+        try:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError("it is not a file")
+            return unpack(source, folder)
+        except (tarfile.TarError, OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError) as error:
+            if isinstance(error, OSError) and error.errno in DISK_FULL_ERRORS:
+                raise
+            raise Problem(f"{path} is damaged, or no backup of Pulse: {explain(error)}. Nothing was changed") from error
+
+
+# --- The list of backups, and what the app shows
+
+
+def list_backups():
+    """Newest first."""
+    backups = []
+    for name in os.listdir(BACKUP_FOLDER) if os.path.isdir(BACKUP_FOLDER) else []:
+        match = BACKUP_PATTERN.fullmatch(name)
+        status = os.lstat(f"{BACKUP_FOLDER}/{name}")
+        if match and stat.S_ISREG(status.st_mode):
+            reason, day, hours, minutes, seconds = match.groups()
+            backups.append({"name": name, "reason": reason, "createdAt": f"{day}T{hours}:{minutes}:{seconds}Z", "sizeBytes": status.st_size})
+    return sorted(backups, key=lambda backup: backup["createdAt"], reverse=True)
+
+
+def age_of(moment):
+    return now() - datetime.datetime.fromisoformat(moment.replace("Z", "+00:00"))
+
+
+def remove_old_backups():
+    """Only after a new one was made, so that a machine that was off for weeks never loses its last one."""
+    for backup in list_backups():
+        if age_of(backup["createdAt"]) > datetime.timedelta(days=RETENTION_DAYS):
+            os.unlink(f"{BACKUP_FOLDER}/{backup['name']}")
+
+
+def read_report():
+    """What the app was told last. It can be made again, so a damaged one counts as none."""
+    try:
+        return read_json(REPORT_FILE) or {}
+    except Problem:
+        return {}
+
+
+def save_report(**changes):
+    """Returns whether it is different. The report is only for the page, so a full disk must not stop anything because of it."""
+    earlier = read_report()
+    report = {"runningSince": None, "last": earlier.get("last"), "backups": list_backups(), **changes}
+    if report == earlier:
+        return False
+    try:
+        write_json(REPORT_FILE, report, 0o644)
+    except OSError as error:
+        log(f"The list for the page could not be saved: {explain(error)}")
+    return True
+
+
+def finish_report(action, result, message):
+    save_report(last={"action": action, "result": result, "message": message, "at": as_text(now())})
+
+
+def raise_with(message, error):
+    """The whole sentence for the owner. What nobody expected keeps its own trace."""
+    if isinstance(error, (Problem, OSError)):
+        raise Problem(message) from error
+    raise error
+
+
+# --- Backup
+
+
+def back_up(reason):
+    """Raises Skipped when nothing was done to Pulse."""
+    pulse = inspect_pulse()
+    require_working_pulse(pulse)
+    state = read_json(STATE_FILE)
+    if not state or not all(key in state for key in SECRET_KEYS):
+        raise Skipped(f"{STATE_FILE} is missing or not complete. Run install.sh again")
+    save_report(runningSince=as_text(now()))
+    copied = f"{STAGING_FOLDER}/data"
+    try:
+        # The copy, and the archive when nothing in it can be made smaller.
+        check_room({BACKUP_FOLDER: 2 * measure(pulse["data"])}, KEPT_FREE_BYTES, "a backup of Pulse")
+        os.makedirs(copied, mode=0o700)
+        write_json(JOURNAL_FILE, {"action": "backup"})
+        stopped_at = time.monotonic()
+        try:
+            stop_pulse()
+            # Again, because this is what is copied.
+            check_room({BACKUP_FOLDER: 2 * measure(pulse["data"])}, KEPT_FREE_BYTES, "a backup of Pulse")
+            copy_data(pulse["data"], copied)
+        except OSError:
+            # So that Docker has the space to start Pulse.
+            remove_folder(STAGING_FOLDER)
+            raise
+        finally:
+            with uninterruptible():
+                start_pulse()
+                os.unlink(JOURNAL_FILE)
+        is_healthy = becomes_healthy(START_SECONDS)
+        seconds = round(time.monotonic() - stopped_at)
+        check_databases(copied)
+        name = write_archive(copied, reason, pulse["image"], state)
+    finally:
+        remove_folder(STAGING_FOLDER)
+    if not is_healthy:
+        raise Problem(f"The backup {name} was made, but Pulse has not answered since then")
+    return name, seconds
+
+
+def run_backup(reason):
+    try:
+        name, seconds = back_up(reason)
+        if reason == "scheduled":
+            remove_old_backups()
+    except (Exception, KeyboardInterrupt) as error:
+        is_skipped = isinstance(error, Skipped)
+        message = f"{'No backup of Pulse was made' if is_skipped else 'The backup of Pulse failed'}. {explain(error)}."
+        finish_report("backup", "skipped" if is_skipped else "failed", message)
+        raise_with(message, error)
+    message = f"Saved {BACKUP_FOLDER}/{name}. Pulse did not answer for {seconds} seconds."
+    log(message)
+    finish_report("backup", "succeeded", message)
+
+
+# --- Restore
+
+
+def find_backup(given):
+    """A name without a folder means one in the folder of backups."""
+    if not os.path.basename(given).endswith(BACKUP_ENDING):
+        raise Problem(f"The name of a backup of Pulse ends in {BACKUP_ENDING}")
+    return given if "/" in given else f"{BACKUP_FOLDER}/{given}"
+
+
+def give_access():
+    """Checks the password and the tokens in Pulse, and gives Fleet and the agent of this machine theirs."""
+    handover = read_json(HANDOVER_FILE)
+    settings = {"address": handover["address"], "agent_address": handover["agentAddress"], "is_locked": True}
+    result = run(PULSE_PROGRAM, "access", check=False, given=json.dumps(settings))
+    if result.returncode != 0:
+        try:
+            raise Problem(json.loads(result.stdout)["problem"])
+        except (ValueError, KeyError) as error:
+            raise Problem("fleet-pulse access failed") from error
+    if ask("/api/resources?limit=1", {"X-API-Token": read_json(STATE_FILE)["tokens"]["read"]["token"]}) != 200:
+        raise Problem("Pulse does not accept Fleet's token")
+    give_agent_its_token()
+
+
+def give_agent_its_token():
+    """The agent of this machine has a copy, which the role pulse_agent made."""
+    try:
+        with open(AGENT_TOKEN_FILE, encoding="utf-8") as token_file, open(AGENT_COPY_FILE, encoding="utf-8") as copy_file:
+            token = token_file.read()
+            is_same = token.strip() == copy_file.read().strip()
+            status = os.fstat(copy_file.fileno())
+    except FileNotFoundError:
+        return
+    if not is_same:
+        write_file(AGENT_COPY_FILE, token, stat.S_IMODE(status.st_mode), (status.st_uid, status.st_gid))
+        run("systemctl", "try-restart", "pulse-agent.service", check=False)
+
+
+def restore(given):
+    path = find_backup(given)
+    pulse = inspect_pulse()
+    state = read_json(STATE_FILE)
+    if not pulse or not state or not read_json(HANDOVER_FILE):
+        raise Problem("Pulse is not installed on this machine. Run install.sh with --pulse first, then restore")
+    volume = os.path.dirname(pulse["data"])
+    restored, before = f"{volume}/{RESTORED_NAME}", f"{volume}/{BEFORE_NAME}"
+    journal = {
+        "action": "restore", "phase": "unpacking", "data": pulse["data"], "wasStarted": pulse["state"] in ("running", "restarting"), "state": state,
+    }
+    write_json(JOURNAL_FILE, journal)
+    try:
+        manifest = unpack_checked(path, restored)
+        if parse_version(manifest["image"]) > parse_version(pulse["image"]):
+            raise Problem(f"This backup is from a newer Pulse ({manifest['image'].split('@')[0]}). Nothing was changed. Install that version first")
+        # Only what is there now, because the backup is unpacked already.
+        size = sum(status.st_size for _, status in list_entries(pulse["data"]))
+        check_room({BACKUP_FOLDER: size}, KEPT_FREE_BY_RESTORE_BYTES, "the restore")
+        write_json(JOURNAL_FILE, {**journal, "phase": "replacing"})
+        journal["phase"] = "replacing"
+        log("Stopping Pulse")
+        stop_pulse()
+        saved = write_archive(pulse["data"], "before-restore", pulse["image"], state)
+        remove_folder(STAGING_FOLDER)
+        os.rename(pulse["data"], before)
+        os.rename(restored, pulse["data"])
+        sync_folder(volume)
+        write_json(STATE_FILE, {**state, **{key: manifest["access"][key] for key in SECRET_KEYS}})
+        start_pulse()
+        log("Waiting for Pulse")
+        if not becomes_healthy(START_SECONDS):
+            raise Problem("Pulse does not work with this backup")
+        give_access()
+        with uninterruptible():
+            write_json(JOURNAL_FILE, {**journal, "phase": "done"})
+            journal["phase"] = "done"
+            finish_restore(journal)
+    except (Exception, KeyboardInterrupt) as error:
+        # Nothing to undo when the signal came just after the end.
+        if journal["phase"] == "done":
+            raise
+        has_touched_pulse = journal["phase"] == "replacing"
+        with uninterruptible():
+            undo_restore(journal)
+        if has_touched_pulse:
+            raise Problem(f"{explain(error)}. The restore was undone, and Pulse has its data from before") from error
+        raise
+    return saved
+
+
+def finish_restore(journal):
+    remove_folder(f"{os.path.dirname(journal['data'])}/{BEFORE_NAME}")
+    os.unlink(JOURNAL_FILE)
+
+
+def undo_restore(journal):
+    """Can be cut off at any point and run again."""
+    volume = os.path.dirname(journal["data"])
+    restored, before = f"{volume}/{RESTORED_NAME}", f"{volume}/{BEFORE_NAME}"
+    if journal["phase"] == "replacing":
+        try:
+            stop_pulse()
+            if os.path.lexists(before):
+                remove_folder(journal["data"])
+                os.rename(before, journal["data"])
+                sync_folder(volume)
+            remove_folder(restored)
+            remove_folder(STAGING_FOLDER)
+            # Not when it is the same, because that needs space.
+            if read_json(STATE_FILE) != journal["state"]:
+                write_json(STATE_FILE, journal["state"])
+            if journal["wasStarted"]:
+                start_pulse()
+        except (Problem, OSError) as error:
+            raise NotInOrder(f"The restore of Pulse could not be undone yet: {explain(error)}") from error
+        if journal["wasStarted"]:
+            try:
+                if not becomes_healthy(START_SECONDS):
+                    raise Problem("Pulse does not answer")
+                give_access()
+            except Problem as error:
+                # The data is back. If Pulse does not work with it, it did not before.
+                log(f"Pulse has its data from before, and does not work: {explain(error)}")
+    remove_folder(restored)
+    os.unlink(JOURNAL_FILE)
+
+
+def run_restore(given):
+    try:
+        saved = restore(given)
+    except (Exception, KeyboardInterrupt) as error:
+        message = f"The restore of Pulse failed. {explain(error)}."
+        finish_report("restore", "failed", message)
+        raise_with(message, error)
+    message = f"Pulse has the data from {os.path.basename(given)}. The data from before is in {saved}."
+    log(message)
+    finish_report("restore", "succeeded", message)
+
+
+# --- After a power failure, and what the app asks for
+
+
+def recover():
+    """Puts in order what was cut off."""
+    journal = read_json(JOURNAL_FILE)
+    if not journal:
+        remove_folder(STAGING_FOLDER)
+        return
+    try:
+        with uninterruptible():
+            if journal["action"] == "backup":
+                remove_folder(STAGING_FOLDER)
+                start_pulse()
+                os.unlink(JOURNAL_FILE)
+                message = "The backup of Pulse was cut off, and Pulse was started again."
+            elif journal["phase"] == "done":
+                finish_restore(journal)
+                finish_report("restore", "succeeded", "Pulse has the data from the backup.")
+                return
+            else:
+                undo_restore(journal)
+                message = "The restore of Pulse was cut off and undone. Pulse has its data from before."
+    except NotInOrder:
+        journal["failures"] = journal.get("failures", 0) + 1
+        with contextlib.suppress(OSError):
+            write_json(JOURNAL_FILE, journal)
+        raise
+    log(message)
+    finish_report(journal["action"], "failed", message)
+
+
+def take_request():
+    """Removes the request and returns what it asks for, or None.
+
+    The app owns this folder. So a link is not followed, a pipe does not block, and what was found is never repeated.
+    """
+    try:
+        descriptor = os.open(REQUEST_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        content = b""
+    else:
+        try:
+            content = os.read(descriptor, LARGEST_REQUEST_BYTES) if stat.S_ISREG(os.fstat(descriptor).st_mode) else b""
+        finally:
+            os.close(descriptor)
+    try:
+        os.unlink(REQUEST_FILE)
+    except IsADirectoryError:
+        # Left there, it would start this service again for ever. shutil.rmtree fails at about 1000 folders in each other.
+        run("rm", "--recursive", "--force", REQUEST_FILE)
+    reason = content.decode("ascii", errors="replace")
+    if reason in REQUESTS_A_DAY:
+        return reason
+    log("Ignored a request that Fleet does not make")
+    return None
+
+
+def is_too_often(reason):
+    ages = [age_of(backup["createdAt"]) for backup in list_backups() if backup["reason"] == reason]
+    last = read_report().get("last") or {}
+    if last.get("action") == "backup" and last.get("result") == "succeeded":
+        if datetime.timedelta(0) <= age_of(last["at"]) < PAUSE_BETWEEN_REQUESTS:
+            return True
+    return sum(datetime.timedelta(0) <= age < datetime.timedelta(days=1) for age in ages) >= REQUESTS_A_DAY[reason]
+
+
+def handle_request():
+    # Taken first: whatever happens next, a request that stays would start this service again for ever.
+    reason = take_request()
+    recover()
+    if not reason:
+        save_report()
+    elif is_too_often(reason):
+        log("Made no backup of Pulse, because Fleet asked too often")
+        save_report()
+    else:
+        run_backup(reason)
+
+
+# --- Commands
+
+
+def is_working():
+    with open(LOCK_FILE, "w", encoding="ascii") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def describe_status():
+    lines, problems = [], []
+    is_busy = is_working()
+    backups, last = list_backups(), read_report().get("last")
+    lines.append(f"Pulse backup: {backups[0]['name'] if backups else 'none yet'}")
+    if is_busy or is_working():
+        lines.append("Pulse now:    a backup, a restore or the setup of Pulse is working")
+    elif os.path.exists(JOURNAL_FILE):
+        problems.append(f"A backup or restore of Pulse was cut off. To put things in order: {REPAIR}")
+    if last and last["result"] != "succeeded":
+        problems.append(last["message"])
+    elif backups and age_of(backups[0]["createdAt"]) > datetime.timedelta(days=OLD_BACKUP_DAYS):
+        problems.append(f"The last backup of Pulse is more than {OLD_BACKUP_DAYS} days old")
+    return {"lines": lines, "problems": problems}
+
+
+def run_command(options):
+    if options.command == "handle-request":
+        handle_request()
+        return
+    recover()
+    if options.command == "backup":
+        run_backup("manual")
+    else:
+        run_restore(options.file)
+
+
+def stop_in_order(number, _):
+    """Asking twice does not cut off what puts Pulse back."""
+    for other in STOP_SIGNALS:
+        signal.signal(other, signal.SIG_IGN)
+    raise KeyboardInterrupt(STOPPED)
+
+
+def must_try_again():
+    """Whether the service can still put something in order. A full disk can take long to be emptied, so it does not count."""
+    try:
+        journal = read_json(JOURNAL_FILE)
+    except Problem:
+        return False
+    values = os.statvfs(BACKUP_FOLDER)
+    is_full = values.f_bavail * values.f_frsize < MEGABYTE
+    return bool(journal) and (is_full or journal.get("failures", 0) < RECOVERY_ATTEMPTS)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="fleet-pulse-backup", description="Backups of Pulse on this machine")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("backup", "handle-request", "list", "status"):
+        commands.add_parser(name)
+    commands.add_parser("restore").add_argument("file")
+    options = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("run this with sudo")
+    os.umask(0o077)
+    if options.command == "status":
+        print(json.dumps(describe_status()))
+        return 0
+    os.makedirs(BACKUP_FOLDER, mode=0o700, exist_ok=True)
+    # A lost SSH connection does not stop a restore.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    for number in STOP_SIGNALS:
+        signal.signal(number, stop_in_order)
+    status = 0
+    try:
+        with open(LOCK_FILE, "w", encoding="ascii") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if options.command == "list":
+                print("changed" if save_report() else "the same")
+                return 0
+            run_command(options)
+    except (Problem, OSError) as error:
+        if isinstance(error, OSError) and error.errno not in DISK_FULL_ERRORS:
+            raise
+        log(f"Error: {explain(error)}")
+        status = 1
+    except KeyboardInterrupt as error:
+        log(f"Error: {explain(error)}")
+        status = 1
+    if must_try_again():
+        if options.command == "handle-request":
+            return TRY_AGAIN_STATUS
+        run("systemctl", "start", "--no-block", SERVICE, check=False)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

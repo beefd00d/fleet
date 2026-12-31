@@ -34,13 +34,39 @@
     fail_msg: "Fleet is not installed on this machine yet. Run the role fleet_app first: --tags fleet_app"
     quiet: true
 
-- name: Install the program that sets up Pulse
+- name: Install the programs that set up Pulse and back it up
   ansible.builtin.copy:
-    src: fleet-pulse
-    dest: /usr/local/sbin/fleet-pulse
+    src: "{{ item }}"
+    dest: /usr/local/sbin/{{ item }}
     owner: root
     group: root
     mode: "0755"
+  loop: [fleet-pulse, fleet-pulse-backup]
+
+# It holds the keys of Pulse's own secrets.
+- name: Create the folder for the backups of Pulse
+  ansible.builtin.file:
+    path: /var/lib/fleet/pulse-backups
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the service that backs up Pulse
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [fleet-pulse-backup.service, fleet-pulse-backup.path]
+
+- name: Put a backup in order at boot that was cut off
+  ansible.builtin.systemd_service:
+    name: fleet-pulse-backup.service
+    daemon_reload: true
+    enabled: true
+  ignore_errors: "{{ ansible_check_mode }}" # In the first preview it does not exist yet.
 
 - name: Run Pulse through Dokploy
   ansible.builtin.command:
@@ -136,6 +162,20 @@
       {{ (tailnet_services_access.stdout | from_json).problem if tailnet_services_access.stdout is match('{')
          else tailnet_services_access.stderr }}
   when: not ansible_check_mode and tailnet_services_access.rc != 0
+
+# Only now, because Fleet asks for backups as soon as it sees the list.
+- name: Tell Fleet which backups of Pulse there are
+  ansible.builtin.command: /usr/local/sbin/fleet-pulse-backup list
+  register: tailnet_services_backups
+  changed_when: tailnet_services_backups.stdout == 'changed'
+  when: not ansible_check_mode
+
+- name: Wait for requests for a backup of Pulse
+  ansible.builtin.systemd_service:
+    name: fleet-pulse-backup.path
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Create the folder for local facts
   ansible.builtin.file:

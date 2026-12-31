@@ -27,6 +27,8 @@ loader = importlib.machinery.SourceFileLoader("fleet", str(PROGRAM))
 fleet = importlib.util.module_from_spec(importlib.util.spec_from_loader("fleet", loader))
 loader.exec_module(fleet)
 
+# Some tests replace it.
+REAL_RUN = fleet.run
 IMAGE_NAME = "ghcr.io/example/fleet"
 OLD_WEB = "0123456789ab"
 OLD_WORKER = "ba9876543210"
@@ -1364,11 +1366,70 @@ class Containers(unittest.TestCase):
         self.write_state(is_cut_off=False)
         self.assertEqual(self.status(), (0, []))
 
+    def test_status_has_the_backups_of_pulse_only_where_pulse_is(self):
+        self.use(BOTH_RUN)
+        self.write_state(is_cut_off=False)
+        program = pathlib.Path(tempfile.mkdtemp()) / "fleet-pulse-backup"
+        self.addCleanup(program.parent.rmdir)
+        with mock.patch.object(fleet, "PULSE_BACKUP_PROGRAM", str(program)):
+            self.assertEqual(self.status(), (0, []))
+            self.assertNotIn("Pulse", self.output.getvalue())
+            self.addCleanup(program.unlink)
+            for answer, problems in (
+                ('{"lines": ["Pulse backup: one"], "problems": []}', []),
+                ('{"lines": ["Pulse backup: one"], "problems": ["Pulse is stopped"]}', ["Problem:      Pulse is stopped"]),
+                ("broken", ["Problem:      The backups of Pulse cannot be read: Expecting value: line 1 column 1 (char 0)"]),
+            ):
+                program.write_text(f"#!/bin/sh\necho '{answer}'\n")
+                program.chmod(0o700)
+                with mock.patch.object(fleet, "run", REAL_RUN):
+                    self.assertEqual(self.status(), (int(bool(problems)), problems))
+
     def test_status_during_a_change(self):
         self.use({"fleet-web-1": "exited", "fleet-worker-1": "exited"})
         self.write_state(is_cut_off=True)
         with mock.patch.object(fleet, "is_changing", lambda: True):
             self.assertRegex(self.status()[1][0], "another command is working")
+
+
+class PulseBackups(unittest.TestCase):
+    """The program for the backups of Pulse takes over, with its own lock and signals."""
+
+    def run_fleet(self, *arguments, is_installed=True, backup_fails=False):
+        done = []
+
+        def run_command(options):
+            done.append(f"fleet {options.command}")
+            if backup_fails:
+                raise fleet.FleetError("The backup failed")
+
+        def execute(path, given):
+            done.append(" ".join(given[1:]))
+            raise SystemExit(0)
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        program = pathlib.Path(folder.name) / "program"
+        if is_installed:
+            program.touch()
+        with mock.patch.multiple(
+            fleet, PULSE_BACKUP_PROGRAM=str(program), LOCK_FILE=f"{folder.name}/lock", run_command=run_command, is_done=lambda: True,
+        ), mock.patch.object(os, "execv", execute), mock.patch.object(os, "geteuid", lambda: 0), mock.patch.object(
+            signal, "signal"), mock.patch.object(sys, "argv", ["fleet", *arguments]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ended:
+                fleet.main()
+        return done, ended.exception.code
+
+    def test_a_backup_is_followed_by_the_one_of_pulse(self):
+        self.assertEqual(self.run_fleet("backup"), (["fleet backup", "backup"], 0))
+        self.assertEqual(self.run_fleet("backup", is_installed=False), (["fleet backup"], 0))
+        self.assertEqual(self.run_fleet("backup", backup_fails=True), (["fleet backup"], 1))
+
+    def test_a_restore_goes_by_the_name_of_the_file(self):
+        name = "pulse-manual-2026-12-31T08-30-00.000Z.tar.gz"
+        self.assertEqual(self.run_fleet("restore", name), ([f"restore {name}"], 0))
+        self.assertEqual(self.run_fleet("restore", name, is_installed=False), ([], 1))
+        self.assertEqual(self.run_fleet("restore", "manual-2026-12-31T08-30-00.000Z.sqlite"), (["fleet restore"], 0))
 
 
 class Busy(unittest.TestCase):

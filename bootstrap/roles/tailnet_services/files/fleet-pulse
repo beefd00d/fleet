@@ -2,12 +2,13 @@
 """Runs Pulse through Dokploy and makes the tokens with which Fleet and the agents use it.
 
   fleet-pulse deploy   Settings as JSON on stdin: compose, dokploy_key
-  fleet-pulse access   Settings as JSON on stdin: address, agent_address
+  fleet-pulse access   Settings as JSON on stdin: address, agent_address, and is_locked from fleet-pulse-backup, which has the lock
 
 Both change only what is different and print one JSON object: changed, running, notes and maybe problem. Secrets come in through
 stdin and stay in files that only root can read. Nothing of them is ever printed.
 """
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -29,6 +30,9 @@ STATE_FILE = "/etc/fleet/private/pulse.json"
 AGENT_TOKEN_FILE = "/etc/fleet/private/pulse-agent-token"
 # Fleet's containers see this folder and cannot change it.
 HANDOVER_FILE = "/var/lib/fleet/app/status/pulse.json"
+# Of fleet-pulse-backup, which stops Pulse for a moment and must not be in the middle of that.
+LOCK_FILE = "/run/fleet-pulse.lock"
+BACKUP_JOURNAL_FILE = "/var/lib/fleet/pulse-backups/.journal.json"
 # The user "node" in Fleet's images.
 FLEET_USER = 1000
 
@@ -283,10 +287,20 @@ def access(settings):
     return changed, []
 
 
+def run_command(name, settings):
+    if settings.get("is_locked"):
+        return access(settings)
+    with open(LOCK_FILE, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(BACKUP_JOURNAL_FILE):
+            raise Problem("A backup or restore of Pulse was cut off. Run: sudo systemctl restart fleet-pulse-backup. Then try again")
+        return {"deploy": deploy, "access": access}[name](settings)
+
+
 def main():
     os.umask(0o077)
     try:
-        changed, notes = {"deploy": deploy, "access": access}[sys.argv[1]](json.load(sys.stdin))
+        changed, notes = run_command(sys.argv[1], json.load(sys.stdin))
         result = {"changed": changed, "running": request(PULSE + "/api/health", {})[0] == 200, "notes": notes}
     except Problem as problem:
         result = {"changed": False, "running": False, "notes": [], "problem": str(problem)}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Wait until Fleet asks for a backup of Pulse
+
+[Path]
+PathExists=/var/lib/fleet/app/request/pulse-backup
+
+[Install]
+WantedBy=multi-user.target
