@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { JsonValue } from '../../../shared/documents';
+import type { OutsideRecord } from '../../../shared/domains';
 import {
   certificateDeliveryMethods,
   certificateStatuses,
@@ -52,6 +53,8 @@ export const dnsRecord = sqliteTable(
     runsOnMachineId: text().references(() => machine.id, { onDelete: 'set null' }),
     serviceId: text().references(() => service.id, { onDelete: 'set null' }),
     purpose: text(),
+    // What is at the provider, when that differs from what Fleet saved. Null when it does not. Only for `owner` fleet.
+    outside: json<OutsideRecord>(),
     lastSyncedAt: timestamp(),
   },
   (table) => [
@@ -86,6 +89,8 @@ export const dnsChange = sqliteTable(
     before: json<JsonValue>(),
     after: json<JsonValue>(),
     reason: text(),
+    // The same for all changes that were saved together, so that they are undone together.
+    saveId: text(),
     actor: text().notNull(),
     changedAt: timestamp().notNull(),
     result: text({ enum: dnsChangeResults }).notNull(),
@@ -94,6 +99,7 @@ export const dnsChange = sqliteTable(
     allowedValues('dns_change_result_allowed', table.result, dnsChangeResults),
     index('dns_change_record_index').on(table.dnsRecordId, table.changedAt),
     index('dns_change_domain_index').on(table.domainId, table.changedAt),
+    index('dns_change_save_index').on(table.saveId),
   ],
 );
 

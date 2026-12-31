@@ -12,6 +12,8 @@ export const jobTypes = [
   'lock_down_machine',
   'turn_off_first_login',
   'update_names',
+  'read_domains',
+  'change_records',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -24,6 +26,8 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   lock_down_machine: 'Close public SSH',
   turn_off_first_login: 'Turn off the first login',
   update_names: 'Update the names in DNS',
+  read_domains: 'Read the domains',
+  change_records: 'Change records in DNS',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -66,7 +70,13 @@ export const jobStepKeys = {
   lock_down_machine: ['lockdown'],
   turn_off_first_login: ['turn_off_first_login'],
   update_names: ['dns'],
+  read_domains: ['read_domains'],
+  change_records: ['change_records'],
 } as const satisfies Record<JobType, readonly string[]>;
+
+/** The jobs about domains. They belong to no machine and need no login. */
+const domainJobTypes = ['read_domains', 'change_records'] as const satisfies JobType[];
+export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
 export const setupJobTypes = ['set_up_machine', 'set_up_proxmox_node'] as const satisfies JobType[];
@@ -99,6 +109,8 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   proxmox_api: 'Create the read-only account for monitoring',
   finalize: 'Finish',
   turn_off_first_login: 'Turn off the first login',
+  read_domains: 'Read the domains and their records',
+  change_records: 'Change the records',
 };
 
 /**
@@ -265,6 +277,8 @@ export interface JobPage extends JobSummary {
   machineId: string | null;
   machineName: string | null;
   steps: JobStepView[];
+  /** The domains whose records it changes. */
+  domainNames: string[];
   /** True until the worker has let go of it, also for a moment after it was cancelled. Ask again while it is true. */
   isActive: boolean;
   canCancel: boolean;

@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
+import { oneAtATime } from '../../server/dns/oneAtATime';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import type { JobStepKey, SetupJobType } from '../../shared';
@@ -25,11 +26,9 @@ const runsRoles =
 export const isNotBuilt: Step = () => Promise.reject(new StepFailure('Fleet cannot do this step yet'));
 
 export const publishNames: Step = async ({ database, settings, job, log, signal }) => {
-  const result = await publishMachineNames(database, settings, {
-    machineId: job.machineId ?? '',
-    actor: 'fleet',
-    signal,
-  });
+  const result = await oneAtATime(() =>
+    publishMachineNames(database, settings, { machineId: job.machineId ?? '', actor: 'fleet', signal }),
+  );
   if (result.status === 'skipped') return skipped(result.note);
   result.lines.forEach(log);
   if (result.status === 'failed') throw new StepFailure(result.problem);

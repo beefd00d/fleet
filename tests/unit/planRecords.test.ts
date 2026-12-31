@@ -8,6 +8,7 @@ const presentRecord = (externalId: string, values: Values): PresentDnsRecord => 
   ...valuesOf(values),
   externalId,
   ttl: 600,
+  prio: null,
   note: '',
 });
 const ownRecord = (externalId: string, values: Values) =>

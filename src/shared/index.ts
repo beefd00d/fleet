@@ -1,5 +1,6 @@
 export * from './disk';
 export * from './dns';
+export * from './domains';
 export * from './documents';
 export * from './formats';
 export * from './labels';

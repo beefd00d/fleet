@@ -3,6 +3,8 @@ import type { Database } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
 import { refreshReverseNames } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
+import { oneAtATime } from '../server/dns/oneAtATime';
+import { readDomains } from '../server/dns/readDomains';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { describeError, writeLog } from '../server/log';
 import {
@@ -48,10 +50,14 @@ const tasks: Record<TaskKey, Task> = {
     refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
   },
   proxmox_refresh: readProxmoxNodes,
+  domains_read: async (database, settings, signal) => {
+    const result = await oneAtATime(() => readDomains(database, settings, signal));
+    if (result.status === 'failed') throw new Error(result.problem);
+  },
 };
 
-/** They wait for other machines, so the loop, which starts the jobs, does not wait for them. */
-const tasksBesideLoop: readonly TaskKey[] = ['proxmox_refresh'];
+/** They wait for other machines and services, so the loop, which starts the jobs, does not wait for them. */
+const tasksBesideLoop: readonly TaskKey[] = ['proxmox_refresh', 'domains_read'];
 
 /** `besideLoop` holds what still runs from an earlier call, by task. */
 export async function runDueTasks(

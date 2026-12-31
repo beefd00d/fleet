@@ -11,7 +11,7 @@ import {
   type JobType,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { job, jobStep, machine } from '../database/schema';
+import { domain, job, jobStep, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
@@ -78,6 +78,18 @@ const readSteps = (database: Reader, jobId: string) =>
     .orderBy(asc(jobStep.order))
     .all();
 
+function listDomainNames(database: Reader, { parameters }: Job): string[] {
+  const changes = jobParametersSchema.safeParse(parameters).data?.save?.changes ?? [];
+  const domainIds = changes.map(({ domainId }) => domainId);
+  return database
+    .select({ name: domain.name })
+    .from(domain)
+    .where(inArray(domain.id, domainIds))
+    .orderBy(asc(domain.name))
+    .all()
+    .map(({ name }) => name);
+}
+
 export function readJob(database: Database, jobId: string, adminUser: string | undefined): JobPage | null {
   // One moment for all of it, so that the page never sees a job that ended with a step that still runs.
   return database.transaction((transaction) => {
@@ -107,6 +119,7 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
         startedAt: step.startedAt && formatMoment(step.startedAt),
         finishedAt: step.finishedAt && formatMoment(step.finishedAt),
       })),
+      domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
       canRunAgain: !isActive,

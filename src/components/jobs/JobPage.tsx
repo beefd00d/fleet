@@ -37,6 +37,11 @@ export function JobPage({ jobId }: { jobId: string }) {
               {job.machineName ?? 'The machine'}
             </Link>
           )}
+          {job.domainNames.map((name) => (
+            <Link key={name} to="/domains/$name" params={{ name }}>
+              {name}
+            </Link>
+          ))}
           <span className="text-text-secondary">Started {job.createdAt}</span>
           {problemGuide && <GuideLink to={problemGuide}>What to do when this fails</GuideLink>}
           {job.finishedAt && <span className="text-text-secondary">Ended {job.finishedAt}</span>}

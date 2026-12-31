@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { failureReasonSchema, fingerprintSchema, idSchema } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { job } from '../database/schema';
+import { recordsSaveSchema } from '../dns/applyChanges';
 
 /** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
 export const jobParametersSchema = z.object({
@@ -20,6 +21,8 @@ export const jobParametersSchema = z.object({
   homeNetwork: z.cidrv4().nullish(),
   /** The user to turn off. */
   firstLogin: z.string().optional(),
+  /** The records in DNS to change. */
+  save: recordsSaveSchema.optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });

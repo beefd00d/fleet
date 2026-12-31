@@ -35,8 +35,24 @@ describe('the client of Porkbun', () => {
     expect(await porkbun().checkDomain(domain)).toEqual({ areNameserversOk: true, problems: [] });
     send.mockResolvedValueOnce(answer(recorded.retrieve));
     expect(await porkbun().list(domain)).toEqual([
-      { externalId: '100000001', type: 'AAAA', name: 'atlas', content: '2001:0db8:0:0::0010', ttl: 900, note: '' },
-      { externalId: '100000002', type: 'NS', name: '', content: 'maceio.porkbun.com', ttl: 86_400, note: '' },
+      {
+        externalId: '100000001',
+        type: 'AAAA',
+        name: 'atlas',
+        content: '2001:0db8:0:0::0010',
+        ttl: 900,
+        prio: null,
+        note: '',
+      },
+      {
+        externalId: '100000002',
+        type: 'NS',
+        name: '',
+        content: 'maceio.porkbun.com',
+        ttl: 86_400,
+        prio: null,
+        note: '',
+      },
     ]);
   });
 
@@ -51,13 +67,13 @@ describe('the client of Porkbun', () => {
   it('sends changes and passes on warnings', async () => {
     const record = { type: 'A', name: 'atlas', content: '192.0.2.10' };
     send.mockResolvedValueOnce(answer({ ...recorded.created, warnings: ['Nameservers point elsewhere'] }));
-    expect(await porkbun().create(domain, { ...record, ttl: 600, note: 'Created by Fleet' })).toEqual({
+    expect(await porkbun().create(domain, { ...record, ttl: 600, prio: null, note: 'Created by Fleet' })).toEqual({
       externalId: '100000001',
       warnings: ['Nameservers point elsewhere'],
     });
     expect(send.mock.calls[0]?.[1]).toMatchObject({ redirect: 'error' });
     send.mockResolvedValueOnce(answer(recorded.changed));
-    expect(await porkbun().edit(domain, '100000001', record)).toEqual({ warnings: [] });
+    expect(await porkbun().edit(domain, '100000001', { ...record, ttl: null, prio: null })).toEqual({ warnings: [] });
     // Without a TTL, so that Porkbun keeps the one it has.
     expect(JSON.parse(send.mock.calls[1]?.[1]?.body as string)).toEqual(record);
     send.mockResolvedValueOnce(answer(recorded.changed));

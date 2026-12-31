@@ -25,14 +25,18 @@ export function addFleetKeys(database: Database) {
 }
 
 /** Stands in for the worker for one job, with steps that reach no machine. */
-export async function work(dataDirectory: string, steps: Record<string, Step>) {
+export async function work(
+  dataDirectory: string,
+  steps: Readonly<Partial<Record<string, Step>>>,
+  environment: Record<string, string> = {},
+) {
   const database = openDatabase(databaseFileIn(dataDirectory));
   try {
     const job = claimJob(database, Object.keys(jobStepKeys));
     if (!job) throw new Error('There is no job in the queue');
     await runJob(job, {
       database,
-      settings: parseWorkerSettings({ FLEET_DATA_DIRECTORY: dataDirectory }),
+      settings: parseWorkerSettings({ FLEET_DATA_DIRECTORY: dataDirectory, ...environment }),
       definitions: { [job.type]: { steps } },
       stopping: new AbortController().signal,
     });

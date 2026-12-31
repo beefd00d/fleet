@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:58 CST |
+| Last modified | 2026-12-30 20:26 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -282,17 +282,23 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 
 ## DNS records
 
-Filled only by `publishMachineNames`: see "Names of machines in DNS" in `docs/architecture.md`.
+See "Names of machines in DNS" and "Domains and their records" in `docs/architecture.md` for the code.
 
-- `domain`: the base domain gets its row, with `managed` on, at the first use. `nameservers_ok` is asked again
+- `domain`: one row for each domain that the key of Porkbun sees. One that it no longer sees goes, unless it is managed or has records or a history.
+  **`managed` is the only place that says whether Fleet may read and change the records.** The base domain has it on from its first use. `nameservers_ok` is asked again
   each time a job makes names, until it is true.
-- `dns_record` holds only the records that Fleet created. Others are not stored yet, so `owner` is always `fleet`.
-- `purpose` is `machine_name` for these records. The function touches no others.
+- `dns_record` holds all records of the managed domains, as they were at the last reading. `owner` is `fleet` for those that Fleet made or took over, and
+  `external` for all others, which code never changes at Porkbun.
+- `outside` is what is at Porkbun when somebody changed or deleted a record of Fleet there, until the owner has chosen. The other columns keep what Fleet saved.
+- `purpose` is `machine_name` for the names of machines. `publishMachineNames` touches no others.
 - **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
   address. Look at `type` before working out `content` from an address.
 - A and AAAA of a machine share a `group_id`. The CNAME has none.
 - `external_id` is null, and the `dns_change` is `pending`, from before a request until its answer. The next call settles it.
-- `dns_change.before` and `after` are `{type, name, content}`, or null for a record that is created or deleted.
+- `dns_change.before` and `after` are a `SavedRecord` (`savedRecord.ts`): the values and what only Fleet knows, such as the machine. Null for a record that is
+  created or deleted. Rows of Fleet 0.1 have only `{type, name, content}`.
+- `dns_change.save_id` is the same for everything that was saved at once. Rows of Fleet 0.1 have none.
+- What the last reading found out about the domains themselves is the setting `dns_reading`.
 
 ## Rules that code must keep
 
@@ -432,7 +438,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for `update_names`, which logs in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` the `save`: the changes, with what the owner saw. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |
@@ -466,7 +472,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | `fleet_backup`, `fleet_release_check`, `specs_refresh` or `proxmox_refresh`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh` or `domains_read`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |

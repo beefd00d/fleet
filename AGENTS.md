@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 20:26 CST |
 
 ## What Fleet is
 
@@ -24,14 +24,16 @@ to build. This file and `docs/` describe only what exists now.
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
-- Four scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Five scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup
   of a machine calls it.
+- Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.
+  A record that was changed at Porkbun is shown with both values, and the owner chooses.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
 - Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are no machines but rows of `guest`, shown on the page of the

@@ -1,0 +1,238 @@
+import { isDeepStrictEqual } from 'node:util';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { idSchema } from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { dnsRecord, domain } from '../database/schema';
+import { DnsProviderError, logProviderFailure, type PresentDnsRecord } from '../integrations/dnsProvider';
+import { connectToPorkbun } from '../integrations/porkbun';
+import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
+import {
+  checkBeforeFirstChange,
+  listUnfinishedChanges,
+  makeChange,
+  noteChange,
+  settleChanges,
+  type Zone,
+} from './changeRecords';
+import { findConflict } from './findConflict';
+import { describeRecord, findCurrentRecords, isAddressType, isUnchanged, type ManagedRecord } from './planRecords';
+import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
+
+/** One record that a job changes. It is decided before the job is queued, from what the owner saw. */
+const plannedChangeSchema = z.object({
+  domainId: idSchema,
+  /** The row in `dns_record`. A new record has its ID already, so that a job that runs again knows it. */
+  recordId: idSchema,
+  /** What was at the provider when the owner decided. Null when there was no such record. */
+  seen: savedRecordSchema.nullable(),
+  /** Null to delete it. */
+  after: savedRecordSchema.nullable(),
+});
+export type PlannedChange = z.infer<typeof plannedChangeSchema>;
+
+/** Everything that the owner saved at once. It is undone at once too. */
+export const recordsSaveSchema = z.object({
+  saveId: idSchema,
+  reason: z.string(),
+  actor: z.string(),
+  changes: z.array(plannedChangeSchema),
+});
+export type RecordsSave = z.infer<typeof recordsSaveSchema>;
+
+type Decision =
+  | { state: 'make' }
+  /** The provider has it already, such as after a job that was cut off. Only Fleet's own copy can be behind. */
+  | { state: 'done' }
+  | { state: 'problem'; problem: string };
+
+interface OpenZone {
+  zone: Zone;
+  changes: PlannedChange[];
+}
+
+/**
+ * Makes the changes of one save at the provider. Safe to call again. Changes nothing at all when one of the records is not
+ * what the owner saw, and looks again right before each change. Never run two calls at once. Throws a `DnsProviderError`
+ * when the provider refuses or is away, and `RecordsChanged` with what is in the way.
+ */
+export async function applyChanges(
+  database: Database,
+  settings: PorkbunSettings,
+  { saveId, reason, actor, changes }: RecordsSave,
+  { say, signal }: { say: (line: string) => void; signal: AbortSignal },
+): Promise<void> {
+  const saved = readPorkbunKeys(settings);
+  if (saved.state !== 'set') {
+    throw new RecordsChanged('The keys of Porkbun are missing. Enter them in Settings > Integrations');
+  }
+  const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: saved.keys, signal });
+  const zones: OpenZone[] = [...new Set(changes.map(({ domainId }) => domainId))].map((domainId) => {
+    const { name: domainName } = requireManaged(database, domainId);
+    return {
+      zone: { database, provider, domainId, domainName, actor, say },
+      changes: sortChanges(changes.filter((change) => change.domainId === domainId)),
+    };
+  });
+
+  try {
+    const problems: string[] = [];
+    for (const { zone, changes: ofZone } of zones) {
+      const present = await provider.list(zone.domainName);
+      settleUnfinished(zone, present);
+      for (const change of ofZone) {
+        const decision = decide(zone, change, { present, ofZone });
+        if (decision.state === 'problem') problems.push(decision.problem);
+      }
+    }
+    if (problems.length > 0) throw new RecordsChanged(`${problems.join('. ')}. Nothing was changed`);
+    for (const { zone, changes: ofZone } of zones) {
+      if (!requireManaged(database, zone.domainId).nameserversOk) await checkBeforeFirstChange(zone);
+      for (const change of ofZone) {
+        await applyChange(zone, change, { ofZone, why: { reason, saveId } });
+      }
+    }
+  } catch (error) {
+    if (error instanceof DnsProviderError) logProviderFailure('Records in DNS could not be changed', error);
+    throw error;
+  }
+}
+
+/** The records are not as the owner saw them. The message is for the owner. */
+export class RecordsChanged extends Error {}
+
+/** A name must never be without a record in between, so deleting comes last. */
+const sortChanges = (changes: PlannedChange[]) => {
+  const order = ({ seen, after }: PlannedChange) => (after === null ? 2 : seen === null ? 1 : 0);
+  return changes.toSorted((first, second) => order(first) - order(second));
+};
+
+function requireManaged(database: Reader, domainId: string) {
+  const row = database.select().from(domain).where(eq(domain.id, domainId)).get();
+  if (!row?.managed) {
+    throw new RecordsChanged(`${row?.name ?? 'This domain'} is not managed by Fleet any more, so nothing was changed`);
+  }
+  return row;
+}
+
+/** What an earlier job sent, and never saw the answer of. */
+export function settleUnfinished(zone: Zone, present: readonly PresentDnsRecord[]) {
+  const unfinished = listUnfinishedChanges(zone.database, zone.domainId);
+  if (unfinished.length === 0) return;
+  const { settled } = findCurrentRecords([], unfinished, present);
+  zone.database.transaction((transaction) => settleChanges(transaction, zone, settled), { behavior: 'immediate' });
+}
+
+const findRow = (database: Reader, { recordId, domainId }: PlannedChange): ManagedRecord | undefined =>
+  database
+    .select()
+    .from(dnsRecord)
+    .where(and(eq(dnsRecord.id, recordId), eq(dnsRecord.domainId, domainId)))
+    .get();
+
+const findPresent = (present: readonly PresentDnsRecord[], row: ManagedRecord | undefined) =>
+  row?.externalId ? present.find(({ externalId }) => externalId === row.externalId) : undefined;
+
+/** Whether the provider has just what a change asks for. A TTL counts only when it is part of the change. */
+const isMade = (found: PresentDnsRecord, seen: SavedRecord | null, after: SavedRecord) =>
+  isUnchanged(found, after) && (seen === null || seen.ttl === after.ttl || found.ttl === after.ttl);
+
+function decide(
+  { database, domainName }: Zone,
+  change: PlannedChange,
+  { present, ofZone }: { present: readonly PresentDnsRecord[]; ofZone: readonly PlannedChange[] },
+): Decision {
+  const { seen, after } = change;
+  const row = findRow(database, change);
+  const found = findPresent(present, row);
+  if (row && row.owner !== 'fleet') {
+    return { state: 'problem', problem: `${describeRecord(domainName, row)} is not managed by Fleet` };
+  }
+  if (after === null) {
+    if (!row || !found) return { state: 'done' };
+  } else {
+    if (found && isMade(found, seen, after)) return { state: 'done' };
+    // Records that this save changes or deletes are judged by what they will be.
+    const own = new Set(ofZone.flatMap((other) => findRow(database, other)?.externalId ?? []));
+    const others = [
+      ...present.filter(({ externalId }) => !own.has(externalId)),
+      ...ofZone.flatMap((other) => (other !== change && other.after ? [other.after] : [])),
+    ];
+    const conflict = findConflict(domainName, after, others);
+    if (conflict) return { state: 'problem', problem: conflict };
+  }
+  if (seen === null) {
+    // A row that is there already belongs to a record that was deleted at the provider, and is made again.
+    return found ? { state: 'problem', problem: describeDifference(domainName, null, found) } : { state: 'make' };
+  }
+  if (!found) {
+    return { state: 'problem', problem: `${describeRecord(domainName, seen)} was deleted outside Fleet` };
+  }
+  return isUnchanged(found, seen)
+    ? { state: 'make' }
+    : { state: 'problem', problem: describeDifference(domainName, seen, found) };
+}
+
+const describeDifference = (domainName: string, seen: SavedRecord | null, found: PresentDnsRecord) =>
+  `${describeRecord(domainName, seen ?? found)} was changed outside Fleet: it was ${seen?.content ?? 'deleted'}, and now ` +
+  `it is ${describeRecord(domainName, found)} with the value ${found.content}`;
+
+async function applyChange(
+  zone: Zone,
+  change: PlannedChange,
+  { ofZone, why }: { ofZone: readonly PlannedChange[]; why: { reason: string; saveId: string } },
+) {
+  const { database, provider, domainName, say } = zone;
+  requireManaged(database, zone.domainId);
+  const decision = decide(zone, change, { present: await provider.list(domainName), ofZone });
+  if (decision.state === 'problem') throw new RecordsChanged(decision.problem);
+  const row = findRow(database, change);
+  const { recordId, seen } = change;
+  // The TTL can have been read again since the owner decided. Only one that the owner changed is sent.
+  const after = row && seen && change.after?.ttl === seen.ttl ? { ...change.after, ttl: row.ttl } : change.after;
+  if (decision.state === 'done') {
+    if (row) followProvider(zone, { row, after, why });
+    const shown = after ?? seen;
+    if (shown) say(`${describeRecord(domainName, shown)} was right already`);
+    return;
+  }
+  if (after === null) {
+    if (row) await makeChange(zone, { action: 'delete', record: row }, why);
+    return;
+  }
+  if (seen === null || !row) await makeChange(zone, { action: 'create', recordId, after }, why);
+  else await makeChange(zone, { action: 'edit', record: row, after }, why);
+  if (!isAddressType(after.type)) await takeOverSpelling(zone, change);
+}
+
+/** Saves what the provider has already, and what only Fleet knows, such as the machine. */
+function followProvider(
+  { database, actor }: Zone,
+  { row, after, why }: { row: ManagedRecord; after: SavedRecord | null; why: { reason: string; saveId: string } },
+) {
+  if (after && !row.outside && isDeepStrictEqual(savedRecordOf(row), after)) return;
+  database.transaction(
+    (transaction) => {
+      noteChange(transaction, { record: row, after, actor, ...why });
+      if (after) {
+        transaction
+          .update(dnsRecord)
+          .set({ ...columnsOf(after), outside: null })
+          .where(eq(dnsRecord.id, row.id))
+          .run();
+      } else {
+        transaction.delete(dnsRecord).where(eq(dnsRecord.id, row.id)).run();
+      }
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+/** Keeps a text as the provider writes it, so that the next reading does not take the spelling for a change. */
+async function takeOverSpelling({ database, provider, domainName, say }: Zone, change: PlannedChange) {
+  const row = findRow(database, change);
+  const found = findPresent(await provider.list(domainName), row);
+  if (!row || !found || found.content === row.content) return;
+  if (!isUnchanged(found, row)) say(`Porkbun keeps ${describeRecord(domainName, row)} as ${found.content}`);
+  database.update(dnsRecord).set({ content: found.content }).where(eq(dnsRecord.id, row.id)).run();
+}

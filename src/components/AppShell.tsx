@@ -1,4 +1,11 @@
-import { DashboardOutlined, MenuOutlined, PlusCircleOutlined, ReadOutlined, SettingOutlined } from '@ant-design/icons';
+import {
+  DashboardOutlined,
+  GlobalOutlined,
+  MenuOutlined,
+  PlusCircleOutlined,
+  ReadOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Button } from 'antd';
@@ -9,6 +16,7 @@ const navigation = [
   // ProLayout gives every other entry its path as key.
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
+  { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
   { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
   {
     path: '/settings',

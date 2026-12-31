@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.1 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:52 CST |
+| Last modified | 2026-12-30 20:26 CST |
 
 | Service | Client |
 |---|---|
@@ -85,7 +85,7 @@ and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `
 |---|---|
 | Test the key, and learn its permissions and the address Porkbun sees | `GET ping` |
 | Domains | `GET domain/listAll?start=0`, up to 1000 in an answer |
-| Before the first change to a domain | `GET dns/preflight/{domain}`. Fleet uses only the check `nameservers-ours` and what is a `blocker` |
+| Before the first change to a domain, and with each reading of a managed one | `GET dns/preflight/{domain}`. Fleet uses only the check `nameservers-ours` and what is a `blocker` |
 | All records | `GET dns/retrieve/{domain}` |
 | Create, change, delete | `POST dns/create/{domain}`, `POST dns/edit/{domain}/{id}`, `POST dns/delete/{domain}/{id}` |
 
@@ -116,13 +116,17 @@ Surprises:
   documented `DUPLICATE_RECORD`. That was with an IPv6 address in another spelling.
 - Wrong keys give the code `INVALID_API_KEYS`. The documentation has `INVALID_API_KEYS_001`. Keys that do not look like keys got
   a page of HTML instead of JSON.
-- `dns/edit` keeps the TTL and the notes when they are left out. The ID stays the same.
+- `dns/edit` keeps the TTL and the notes when they are left out, and says the same of the priority (from the documentation). The ID stays the same. An empty `name` is the bare domain.
 - `dns/retrieve` lists NS records of the domain itself, although the documentation says it leaves them out.
 - Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
   (from the documentation, not seen).
+- The priority is `"0"` for A and CNAME records, and null for NS. Fleet keeps it only for MX and SRV.
+- A CNAME comes back without the dot at the end.
+- SOA records and the NS records of the domain cannot be changed, and a domain can have 2,500 records (both from the documentation).
 - A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
 
-Not tested: a key limited to an address, API access switched off, and reaching the limit.
+Not tested: a key limited to an address, API access switched off, reaching the limit, and how the content of TXT, SRV and CAA records comes back. After a change
+to such a record Fleet reads it again and keeps the spelling of Porkbun.
 
 ## GitHub releases and signatures
 

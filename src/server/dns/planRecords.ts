@@ -1,6 +1,7 @@
 import type { RecordOutcome } from '../../shared';
 import type { dnsRecord } from '../database/schema';
-import type { DnsRecordValues, PresentDnsRecord } from '../integrations/dnsProvider';
+import { typesWithPriority, type DnsRecordValues, type PresentDnsRecord } from '../integrations/dnsProvider';
+import { columnsOf, type SavedRecord } from './savedRecord';
 import { describeAddress } from '../machines/addressScope';
 
 export type ManagedRecord = typeof dnsRecord.$inferSelect;
@@ -35,7 +36,7 @@ export interface UnfinishedChange {
   changeId: string;
   actor: string;
   record: ManagedRecord;
-  after: DnsRecordValues | null;
+  after: SavedRecord | null;
 }
 
 export interface SettledChange extends UnfinishedChange {
@@ -72,25 +73,42 @@ export function findCurrentRecords(
     const change = settled.find((candidate) => candidate.record.id === record.id);
     if (!change) return [record];
     if (!change.wasMade) return record.externalId === null ? [] : [record];
-    return change.after ? [{ ...record, ...change.after, externalId: change.externalId }] : [];
+    return change.after ? [{ ...record, ...columnsOf(change.after), externalId: change.externalId }] : [];
   });
   const isPresent = (record: ManagedRecord) => present.some(({ externalId }) => externalId === record.externalId);
   return { managed: known.filter(isPresent), settled, lost: known.filter((record) => !isPresent(record)) };
 }
 
-const addressTypes: readonly string[] = ['A', 'AAAA'];
+export const isAddressType = (type: string) => type === 'A' || type === 'AAAA';
 /** Types that decide where visitors of a name go. */
-const pointingTypes: readonly string[] = [...addressTypes, 'CNAME', 'ALIAS'];
+export const pointingTypes: readonly string[] = ['A', 'AAAA', 'CNAME', 'ALIAS'];
+
+/** A provider can cut a long text into quoted parts, and leave the quotes out of a short one. */
+const joinQuoted = (content: string) =>
+  content.startsWith('"') && content.endsWith('"') ? content.slice(1, -1).replaceAll(/"\s+"/g, '') : content;
 
 /** Compares what a record means, not how it is written. */
-const contentOf = ({ type, content }: DnsRecordValues) =>
-  addressTypes.includes(type) ? describeAddress(content).address : content.toLowerCase().replace(/\.$/, '');
+function contentOf({ type, content }: DnsRecordValues): string {
+  if (isAddressType(type)) return describeAddress(content).address;
+  // Upper and lower case differ in these.
+  if (type === 'TXT') return joinQuoted(content);
+  if (type === 'CAA') return content.replaceAll('"', '').replaceAll(/\s+/g, ' ').trim();
+  return content.toLowerCase().replaceAll(/\s+/g, ' ').replace(/\.$/, '');
+}
 
 export const isSameName = (first: DnsRecordValues, second: DnsRecordValues) =>
   first.type === second.type && first.name === second.name;
 
 export const isSameRecord = (first: DnsRecordValues, second: DnsRecordValues) =>
   isSameName(first, second) && contentOf(first) === contentOf(second);
+
+const hasPriority = ({ type }: DnsRecordValues) => typesWithPriority.includes(type);
+
+/** Like `isSameRecord`, also with the priority that some types have. The TTL is the owner's to change at the provider. */
+export const isUnchanged = (
+  first: DnsRecordValues & { prio: number | null },
+  second: DnsRecordValues & { prio: number | null },
+) => isSameRecord(first, second) && (!hasPriority(first) || (first.prio ?? 0) === (second.prio ?? 0));
 
 export const wholeName = (domain: string, { name }: DnsRecordValues) => [name, domain].filter(Boolean).join('.');
 

@@ -246,7 +246,7 @@ describe('settleUpdate', () => {
     expect(database.select().from(scheduleRun).all()).toEqual([]);
     report({ result: 'succeeded' });
     await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
-    expect(database.select().from(scheduleRun).all()).toHaveLength(4);
+    expect(database.select().from(scheduleRun).all()).toHaveLength(5);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {

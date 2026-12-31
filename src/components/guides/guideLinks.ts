@@ -59,4 +59,6 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   lock_down_machine: guideLinks.closeSshProblems,
   turn_off_first_login: null,
   update_names: null,
+  read_domains: null,
+  change_records: null,
 };

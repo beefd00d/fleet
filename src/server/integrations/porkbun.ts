@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import type { PorkbunKeys } from '../../shared';
-import { DnsProviderError, type DnsProvider } from './dnsProvider';
+import { DnsProviderError, typesWithPriority, type DnsProvider } from './dnsProvider';
 
 const answerLimitMilliseconds = 10_000;
 const largestAttempts = 3;
@@ -42,6 +42,7 @@ const recordsSchema = answerSchema.extend({
       type: z.string(),
       content: z.string(),
       ttl: z.coerce.number().int(),
+      prio: z.coerce.number().int().nullish(),
       notes: z.string().nullish(),
     }),
   ),
@@ -114,23 +115,31 @@ export function connectToPorkbun(options: PorkbunOptions): DnsProvider & { check
 
     async list(domain) {
       const { records } = await read(`dns/retrieve/${encodeURIComponent(domain)}`, recordsSchema);
-      return records.map(({ id, name, notes, ...values }) => ({
+      return records.map(({ id, name, notes, prio, ...values }) => ({
         ...values,
         externalId: id,
         name: nameWithin(domain, name),
+        // Porkbun answers with 0 for some types without one, and with null for others.
+        prio: typesWithPriority.includes(values.type) ? (prio ?? 0) : null,
         note: notes ?? '',
       }));
     },
 
-    async create(domain, { type, name, content, ttl, note }) {
-      const body = { type, name, content, ttl, notes: note };
+    async create(domain, { type, name, content, ttl, prio, note }) {
+      const body = { type, name, content, ttl, notes: note, ...(prio !== null && { prio }) };
       const { id, warnings } = await change(`dns/create/${encodeURIComponent(domain)}`, createdSchema, body);
       return { externalId: id, warnings };
     },
 
-    async edit(domain, externalId, { type, name, content }) {
+    async edit(domain, externalId, { type, name, content, ttl, prio }) {
       const path = `dns/edit/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`;
-      const { warnings } = await change(path, changedSchema, { type, name, content });
+      const { warnings } = await change(path, changedSchema, {
+        type,
+        name,
+        content,
+        ...(ttl !== null && { ttl }),
+        ...(prio !== null && { prio }),
+      });
       return { warnings };
     },
 
