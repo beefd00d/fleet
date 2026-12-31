@@ -4,6 +4,7 @@ import type { Database, Reader } from '../database/connection';
 import { dnsChange, dnsRecord, domain } from '../database/schema';
 import { DnsProviderError, logProviderFailure, type PresentDnsRecord } from '../integrations/dnsProvider';
 import { connectToPorkbun } from '../integrations/porkbun';
+import { normalizeAddress } from '../machines/addressScope';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
 import {
   checkBeforeFirstChange,
@@ -28,6 +29,7 @@ import {
   type ManagedRecord,
 } from './planRecords';
 import type { PlannedChange, RecordsSave } from './recordsSave';
+import { findWantedAddress, readAddresses } from './recordAddresses';
 import { listSiblingsOf } from './siblings';
 import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
@@ -40,7 +42,7 @@ type Decision =
 /**
  * Makes the changes of one save at the provider. Safe to call again. Changes nothing at all when one of the records is not
  * what the owner saw, and looks again right before each change. Leaves out what a later save decides about again, and then
- * gives a sentence about that. Never run two calls at once. Throws a `DnsProviderError` when the provider refuses or
+ * gives a sentence about that. The same goes for a new address of a machine that is not the right one any more. Never run two calls at once. Throws a `DnsProviderError` when the provider refuses or
  * is away, and `RecordsChanged` with what is in the way.
  */
 export async function applyChanges(
@@ -49,19 +51,26 @@ export async function applyChanges(
   save: RecordsSave,
   { say, signal }: { say: (line: string) => void; signal: AbortSignal },
 ): Promise<string | null> {
-  const { saveId, reason, actor, coversNames = false } = save;
+  const { saveId, reason, actor, coversNames = false, followsAddresses = false } = save;
   const keys = readPorkbunKeys(settings);
   if (keys.state !== 'set') {
     throw new RecordsChanged('The keys of Porkbun are missing. Enter them in Settings > Integrations');
   }
   const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: keys.keys, signal });
   let { changes } = save;
-  let isReplaced = false;
+  const reasonsLeftOut = new Set<string>();
 
   const requireWholeNames = (reader: Reader) => {
     if (coversNames && listSiblingsOf(reader, changes).length > 0) {
       throw new RecordsChanged('Another record of this name was added after this job was queued');
     }
+  };
+
+  /** The machine can have got another main address again since the owner chose to follow it. */
+  const hasOldAddress = (reader: Reader, { after }: PlannedChange) => {
+    if (!followsAddresses || !after?.link) return false;
+    const wanted = findWantedAddress(readAddresses(reader), { type: after.type, ...after.link });
+    return wanted !== normalizeAddress(after.content);
   };
 
   try {
@@ -76,9 +85,11 @@ export async function applyChanges(
       presentIn.set(zone, present);
     }
     const counting = listChangesThatCount(database, save);
-    isReplaced = counting.length < changes.length;
+    if (counting.length < changes.length) reasonsLeftOut.add(replacedNote);
+    const wanted = counting.filter((change) => !hasOldAddress(database, change));
+    if (wanted.length < counting.length) reasonsLeftOut.add(oldAddressNote);
     changes = sortChanges(
-      counting.map((change) => beginAfterEarlier(database, save, { change, row: findRow(database, change) })),
+      wanted.map((change) => beginAfterEarlier(database, save, { change, row: findRow(database, change) })),
     );
     const ofZone = ({ domainId }: Zone) => changes.filter((change) => change.domainId === domainId);
     const problems = zones.flatMap((zone) =>
@@ -95,19 +106,21 @@ export async function applyChanges(
       for (const change of ofZone(zone)) {
         // The owner can decide again at any moment, also while Porkbun is asked what is there.
         const requireCurrent = (reader: Reader) => {
-          if (!listChangesThatCount(reader, { ...save, changes }).includes(change)) throw new ChangeReplaced();
+          if (!listChangesThatCount(reader, { ...save, changes }).includes(change)) throw new LeftOut(replacedNote);
+          if (hasOldAddress(reader, change)) throw new LeftOut(oldAddressNote);
           requireWholeNames(reader);
         };
         try {
           requireCurrent(database);
           await applyChange({ ...zone, requireCurrent }, change, { ofZone: ofZone(zone), why: { reason, saveId } });
         } catch (error) {
-          if (!(error instanceof ChangeReplaced)) throw error;
-          isReplaced = true;
+          if (!(error instanceof LeftOut)) throw error;
+          reasonsLeftOut.add(error.message);
         }
       }
     }
-    return isReplaced ? `${replacedNote}. ${describeProgress(database, save)}` : null;
+    if (reasonsLeftOut.size === 0) return null;
+    return `${[...reasonsLeftOut].join('. ')}. ${describeProgress(database, save)}`;
   } catch (error) {
     if (error instanceof DnsProviderError) {
       logProviderFailure('Records in DNS could not be changed', error);
@@ -123,8 +136,11 @@ export async function applyChanges(
 
 const replacedNote = 'You changed the same again after this, so this job changes nothing more there';
 
-/** A later save decides about the same. */
-class ChangeReplaced extends Error {}
+const oldAddressNote =
+  'The main address of a machine was changed again after this, so this job does not write the address that it was about';
+
+/** One change is not made any more, and the others are. The message is for the owner. */
+class LeftOut extends Error {}
 
 const hasMadeOrSent = (database: Reader, saveId: string) =>
   readHistoryOf(database, saveId).some(({ result }) => result !== 'failed');

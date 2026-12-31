@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:32 CST |
+| Last modified | 2026-12-31 05:19 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -170,3 +170,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 190 | A domain with fewer than three nameservers of which one does not answer still waits 20 minutes before the site is tested. Porkbun gives four | Wait, or cancel the job |
 | 191 | A CNAME or ALIAS that is added while a job still has to make an A or AAAA record of the same name is accepted, and its job is refused afterwards. The same goes the other way round. What came first stays | The page of the job says why. Delete the first one, then add the other |
 | 192 | When Fleet once set a TTL, somebody changed it, the owner queued another one, and somebody set the first one again before the job ran, the job takes that for its own work and changes it without a question. Only the TTL is affected | None needed. The history has the change |
+| 193 | The page number of Other records and of History is not in the address of the page, so a reload begins at the first page | Search or filter instead |
+| 194 | A name that is pointed gets the address that the owner confirmed, also when the machine got another main address before the job ran, or lost that one | The page Domains shows the new address with a button to follow it, or that no machine has the address |
+| 195 | Tried with stand-ins only, never with real DNS: most nameservers silent at once, a nameserver that gives the old address during a move, two managed domains at once, and the full name in the text when Porkbun refuses a record | None needed. Try them in the next test with a real domain |

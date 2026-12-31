@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { dnsChange, dnsRecord, domain, event, job, jobStep, machineAddress } from '../../src/server/database/schema';
@@ -519,6 +519,76 @@ describe('two changes of one name', () => {
     await runSave(-2);
     await runSave(-1);
     expect(present()).toEqual(['A photos.example.com 192.0.2.23']);
+  });
+
+  describe('and a machine whose main address changes back', () => {
+    const setMain = (machineId: string, address: string) => {
+      const isIpv4Of = and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.family, 'ipv4'),
+        eq(machineAddress.scope, 'public'),
+      );
+      database.update(machineAddress).set({ isPrimary: false }).where(isIpv4Of).run();
+      database.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.address, address)).run();
+    };
+    const follow = () => {
+      const records = listOutdatedRecords(database).map(({ recordId, newAddress }) => ({ recordId, newAddress }));
+      expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
+    };
+    const runLast = () => {
+      const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(-1);
+      const { save } = jobParametersSchema.parse(row?.parameters);
+      if (!save) throw new Error('No change is queued');
+      return applyChanges(database, settings, save, { say: () => undefined, signal });
+    };
+    beforeEach(async () => {
+      await point({ addresses: ipv4Only });
+      await point({ name: 'music', machineId: silverId, addresses: ipv4Only });
+      addAddress(copperId, '192.0.2.22');
+      addAddress(silverId, '192.0.2.31');
+    });
+
+    it('write only the addresses that are still the main ones', async () => {
+      setMain(copperId, '192.0.2.22');
+      setMain(silverId, '192.0.2.31');
+      follow();
+      setMain(copperId, '192.0.2.20');
+      const note = await runLast();
+      expect(note).toContain('The main address of a machine was changed again after this');
+      expect(note).toContain('Already done by this job: A music.example.com was changed to 192.0.2.31');
+      expect(note).toContain('Not changed: A photos.example.com');
+      expect(present()).toEqual(['A music.example.com 192.0.2.31', 'A photos.example.com 192.0.2.20']);
+      expect(listOutdatedRecords(database)).toEqual([]);
+    });
+
+    it('write nothing when it changes while Porkbun is asked right before the change', async () => {
+      setMain(copperId, '192.0.2.22');
+      follow();
+      let looks = 0;
+      porkbun.beforeRetrieve = () => {
+        looks += 1;
+        if (looks === 2) setMain(copperId, '192.0.2.21');
+      };
+      expect(await runLast()).toContain('Nothing was changed');
+      porkbun.beforeRetrieve = () => undefined;
+      expect(present()).toContain('A photos.example.com 192.0.2.20');
+      // The page offers the one that is right now.
+      expect(listOutdatedRecords(database)).toMatchObject([{ content: '192.0.2.20', newAddress: '192.0.2.21' }]);
+    });
+
+    it('point a name at the address that the owner confirmed, and offer the new one then', async () => {
+      const before = seen();
+      expect(pointName(database, pointing({ seen: before, machineId: silverId, addresses: ipv4Only }), actor)).toEqual(
+        expect.objectContaining({ ok: true }),
+      );
+      setMain(silverId, '192.0.2.31');
+      await runSave();
+      expect(present()).toContain('A photos.example.com 192.0.2.30');
+      expect(listOutdatedRecords(database)).toMatchObject([
+        { name: 'music.example.com', newAddress: '192.0.2.31' },
+        { name: 'photos.example.com', newAddress: '192.0.2.31' },
+      ]);
+    });
   });
 
   it('do not let the update of an address stand in for a move', async () => {

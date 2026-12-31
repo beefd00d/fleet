@@ -4,7 +4,7 @@ import type { Reader } from '../database/connection';
 import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import type { DnsRecordValues } from '../integrations/dnsProvider';
 import { normalizeAddress } from '../machines/addressScope';
-import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
+import { isAddressType, wholeName } from './planRecords';
 import { noLink, type RecordLink } from './savedRecord';
 
 export const readAddresses = (database: Reader) =>
@@ -55,7 +55,10 @@ export function listNamesOfMachine(database: Reader, machineId: string, addresse
 }
 
 /** The address that a record of a machine must have by now, or null when the machine has none that fits. */
-export function findWantedAddress(known: readonly KnownAddress[], record: ManagedRecord): string | null {
+export function findWantedAddress(
+  known: readonly KnownAddress[],
+  record: RecordLink & Pick<DnsRecordValues, 'type'>,
+): string | null {
   const { machineId, addressMode, machineAddressId, reach, type } = record;
   if (machineId === null || !isAddressType(type)) return null;
   const scope = reach === 'tailnet' ? 'tailnet' : 'public';

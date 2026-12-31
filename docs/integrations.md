@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:18 CST |
+| Last modified | 2026-12-31 05:19 CST |
 
 | Service | Client |
 |---|---|
@@ -80,6 +80,8 @@ After a name was pointed at a machine, the worker asks for its A and AAAA record
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
 it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.
+**One look with the new value is not enough.** An address of a nameserver of Porkbun has many servers behind it: after its first right answer it gave "no address" again for up to 2.8 seconds (5 of 32 measured pairs, 2026-12-31). So Fleet asks
+public servers only after two looks in a row in which all nameservers gave the new value, the second at least 5 seconds after the end of the first. A look between them with an old answer, or without an answer, starts the count again.
 The same goes for a removed AAAA record: a public server that is asked keeps "no address", and visitors over IPv6 would get that for up to 30 minutes after the record is back.
 
 | | |

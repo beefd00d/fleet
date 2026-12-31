@@ -155,11 +155,13 @@ const read = (jobId: string) => {
 };
 const stepOf = (jobId: string, key: string) =>
   read(jobId).steps[jobStepKeys.point_name.findIndex((one) => one === key)];
-/** Until the job has looked at DNS for the first time. */
+/** Until the job has asked public DNS for the first time, after two looks at the nameservers. */
 async function workAndLook() {
   await work();
-  pass(5000);
-  await work();
+  for (let look = 0; look < 2; look += 1) {
+    pass(5000);
+    await work();
+  }
   // The site is asked in a place of its own.
   await work();
 }
@@ -237,6 +239,61 @@ describe('moving a service', () => {
     expect(read(jobId).state).toBe('succeeded');
   });
 
+  it('asks public servers only after two looks in a row with the new addresses, at least 5 seconds apart', async () => {
+    let isOld = false;
+    ownDns = (server, type) => (server === '192.0.2.54' && isOld ? [] : atPorkbun(type));
+    const jobId = point();
+    await work();
+    pass(5000);
+    const lookAfter = async (milliseconds: number) => {
+      vi.mocked(askDnsServer).mockClear();
+      expect(await work()).toBe(true);
+      expect(askDnsServer).toHaveBeenCalled();
+      const wasPublicAsked = wereAskedInPublic();
+      // Nothing happens before its time.
+      pass(milliseconds - 1);
+      expect(await work()).toBe(false);
+      pass(1);
+      return wasPublicAsked;
+    };
+    expect(await lookAfter(5000)).toBe(false);
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('asks them once more before public DNS');
+    // One of them gives the old answer again, so the count starts anew.
+    isOld = true;
+    expect(await lookAfter(15_000)).toBe(false);
+    isOld = false;
+    expect(await lookAfter(5000)).toBe(false);
+    await work();
+    expect(wereAskedInPublic()).toBe(true);
+    await finish(jobId);
+    expect(read(jobId).state).toBe('succeeded');
+  });
+
+  it('counts the 5 seconds also when the worker looks again earlier, and looks once more after 20 minutes', async () => {
+    ownDns = () => [];
+    const jobId = point();
+    await work();
+    for (let look = 0; look < 79; look += 1) {
+      pass(15_000);
+      await work();
+    }
+    pass(20_000);
+    expect(read(jobId).isActive).toBe(true);
+    ownDns = (_, type) => atPorkbun(type);
+    await work();
+    expect(read(jobId).isActive).toBe(true);
+    pass(2000);
+    const row = database.select().from(job).where(eq(job.id, jobId)).get();
+    const { notBefore: _, ...parameters } = jobParametersSchema.parse(row?.parameters);
+    database.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+    await work();
+    expect(wereAskedInPublic()).toBe(false);
+    pass(3000);
+    await work();
+    expect(wereAskedInPublic()).toBe(true);
+    expect(stepOf(jobId, 'wait_for_dns')?.state).toBe('succeeded');
+  });
+
   it.each(['silent', 'unknown', 'not read'])('asks no public server when the nameservers are %s', async (state) => {
     if (state === 'silent') ownDns = () => null;
     if (state === 'unknown') vi.mocked(findNameserver).mockResolvedValue([]);
@@ -275,6 +332,8 @@ describe('moving a service', () => {
     // One that answers with the old value is waited for, however long another one is silent.
     expect(wereAskedInPublic()).toBe(false);
     isOldAt = '';
+    await work();
+    pass(5000);
     await work();
     expect(wereAskedInPublic()).toBe(true);
     await finish(jobId);
@@ -321,8 +380,10 @@ describe('moving a service', () => {
       return point({ name, seen: [] });
     });
     for (let round = 0; round < 3; round += 1) await work();
-    pass(5000);
-    await work();
+    for (let look = 0; look < 2; look += 1) {
+      pass(5000);
+      for (let round = 0; round < (look === 0 ? 3 : 1); round += 1) await work();
+    }
     // The first one keeps the place of the sites, such as when its site says nothing.
     expect(claim()?.id).toBe(first);
     await work();

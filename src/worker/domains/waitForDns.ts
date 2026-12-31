@@ -7,6 +7,8 @@ import { askDnsServer, findNameserver, publicDnsServers } from './askDns';
 
 /** Porkbun needs about 3.5 seconds until its nameservers have a change. */
 const publishMilliseconds = 5000;
+/** After its first right answer a nameserver of Porkbun can give the old one again for almost 3 seconds. */
+const settleMilliseconds = 5000;
 const pauseMilliseconds = 15_000;
 const longestPauseMilliseconds = 60_000;
 const longestWaitMinutes = 20;
@@ -25,12 +27,12 @@ interface ServerLook {
 }
 
 /**
- * Asks the nameservers of the domain once whether they give the new addresses, and public DNS servers once they all do. A
- * public one that is asked too early keeps "there is no such name" for half an hour, and gives that to everyone who uses it.
+ * Asks the nameservers of the domain once whether they give the new addresses, and public DNS servers once they all did so in
+ * two looks one after the other. A public one that is asked too early keeps "there is no such name" for half an hour, and gives that to everyone who uses it.
  * The job comes back until all agree. Changes nothing.
  */
 export const waitForDns: Step = async ({ database, settings, job, log, signal, startedAt, isLookingAgain }) => {
-  const { save, silentLooks = {} } = jobParametersSchema.parse(job.parameters);
+  const { save, silentLooks = {}, agreedAt: agreedBefore } = jobParametersSchema.parse(job.parameters);
   const pointed = save && readPointedSave(database, save);
   if (!pointed) throw new StepFailure('This job does not say what to look for');
   if (pointed.isOutdated) return skipped(outdatedNote);
@@ -53,23 +55,34 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
   let atPorkbun: ServerLook[];
   let atPublic: ServerLook[] | null = null;
   let givenUp: string[];
+  let settlingMilliseconds = 0;
+  const lookedAt = Date.now();
   try {
     atPorkbun = await lookAtNameservers(pointed, signal);
     const silent = atPorkbun.filter(({ isSilent }) => isSilent);
     const silentTimes = Object.fromEntries(silent.map(({ name }) => [name, (silentLooks[name] ?? 0) + 1]));
-    database.transaction((transaction) => saveJobParameters(transaction, job.id, { silentLooks: silentTimes }), {
-      behavior: 'immediate',
-    });
     const hasOthers = atPorkbun.length - silent.length >= fewestAnswering;
     givenUp = hasOthers
       ? silent.map(({ name }) => name).filter((name) => (silentTimes[name] ?? 0) >= mostSilentLooks)
       : [];
     const isPublished = atPorkbun.every(({ name, ...look }) => hasChange(look) || givenUp.includes(name));
-    if (isPublished) atPublic = await lookAtPublicServers(pointed, signal);
+    const agreedAt = isPublished ? (agreedBefore ?? Date.now()) : undefined;
+    database.transaction(
+      (transaction) => saveJobParameters(transaction, job.id, { silentLooks: silentTimes, agreedAt }),
+      { behavior: 'immediate' },
+    );
+    if (agreedAt !== undefined) settlingMilliseconds = agreedAt + settleMilliseconds - lookedAt;
+    if (isPublished && settlingMilliseconds <= 0) atPublic = await lookAtPublicServers(pointed, signal);
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
     if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
     throw error;
+  }
+  if (settlingMilliseconds > 0) {
+    return lookAgainIn(
+      settlingMilliseconds,
+      "Porkbun's nameservers have it. Fleet asks them once more before public DNS",
+    );
   }
   const without =
     givenUp.length > 0 ? `. Without ${givenUp.join(' and ')}, which did not answer ${mostSilentLooks} times` : '';

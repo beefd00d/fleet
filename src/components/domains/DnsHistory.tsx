@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Button, Empty, Pagination, Popconfirm, Tag } from 'antd';
 import { useState } from 'react';
 import { undoSave } from '../../functions/domains';
-import type { DnsSave } from '../../shared';
+import { shownChangesOfDomain, type DnsSave } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { RecordType } from './RecordType';
@@ -33,6 +33,11 @@ export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; c
         </ul>
       )}
       <Pagination {...pagination} className="mt-2" align="end" />
+      {history.length > 0 && (
+        <div className="mt-2 text-text-secondary">
+          Only the newest {shownChangesOfDomain} changed records of each domain are here.
+        </div>
+      )}
     </>
   );
 }

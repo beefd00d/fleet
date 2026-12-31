@@ -30,6 +30,8 @@ export const jobParametersSchema = z.object({
   notBefore: z.number().optional(),
   /** By nameserver: how many looks one after the other it did not answer. */
   silentLooks: z.record(z.string(), z.number()).optional(),
+  /** Since when all nameservers have given the new addresses in every look, in milliseconds since 1970. */
+  agreedAt: z.number().optional(),
   /** How often the worker went on with it by itself after a stop in the middle. */
   timesContinued: z.number().optional(),
   /** Of the last failure. */

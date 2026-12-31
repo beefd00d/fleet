@@ -15,7 +15,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, domain, machine, machineRole, role } from '../database/schema';
 import { queueRecordsSave, queueServiceCheck } from '../jobs/changeJobs';
-import type { PlannedChange } from './recordsSave';
+import type { PlannedChange, RecordsSave } from './recordsSave';
 import { emailProblem, findManagedRows } from './changeDomains';
 import { findAliasLoop, findConflict } from './findConflict';
 import { findUndoProblem, isEmailSave, listSave, listSiblingsOfSave, undoPrefix } from './history';
@@ -42,10 +42,10 @@ type JobQueued = ChangeResult<{ jobId: string }>;
 const inTransaction = (database: Database, change: (transaction: Transaction) => JobQueued): JobQueued =>
   database.transaction(change, { behavior: 'immediate' });
 
-const queueSave = (
-  transaction: Transaction,
-  save: { reason: string; actor: string; changes: PlannedChange[]; undoes?: string; coversNames?: boolean },
-): JobQueued => ({ ok: true, jobId: queueRecordsSave(transaction, { saveId: randomUUID(), ...save }) });
+const queueSave = (transaction: Transaction, save: Omit<RecordsSave, 'saveId'>): JobQueued => ({
+  ok: true,
+  jobId: queueRecordsSave(transaction, { saveId: randomUUID(), ...save }),
+});
 
 /** The machines that a name can point at, or that a service can run on. */
 export function listPointTargets(database: Reader): PointTarget[] {
@@ -233,5 +233,6 @@ export const updateAddresses = (database: Database, { records }: AddressUpdates,
     if (changes.length < records.length) {
       return { ok: false, problem: 'The addresses or records have changed since you looked. Load the page again' };
     }
-    return queueSave(transaction, { reason: 'Follow the new addresses of machines', actor, changes });
+    const reason = 'Follow the new addresses of machines';
+    return queueSave(transaction, { reason, actor, changes, followsAddresses: true });
   });

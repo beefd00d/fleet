@@ -26,6 +26,8 @@ export const recordsSaveSchema = z.object({
   changes: z.array(plannedChangeSchema),
   /** It has every A and AAAA record of its names. One that was added since makes it out of date. */
   coversNames: z.boolean().optional(),
+  /** It writes the new addresses of machines. One that is not the right one any more when the job runs is not written. */
+  followsAddresses: z.boolean().optional(),
   /** The save that this one puts back. */
   undoes: idSchema.optional(),
 });

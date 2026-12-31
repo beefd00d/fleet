@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
-import { isUsedForEmail, type DnsSave, type Move } from '../../shared';
+import { isUsedForEmail, shownChangesOfDomain, type DnsSave, type Move } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
@@ -12,8 +12,6 @@ import { findOwners, readAddresses } from './recordAddresses';
 import { listSiblings } from './siblings';
 import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
-/** For each domain, so that a busy one does not hide another. Older changes stay in the database. */
-const shownChanges = 60;
 /** How the reason of an undo begins. */
 export const undoPrefix = 'Undo: ';
 
@@ -189,7 +187,7 @@ export function readHistory(database: Reader, domainIds: readonly string[]): Dns
       selectChanges(database)
         .where(eq(dnsChange.domainId, domainId))
         .orderBy(desc(dnsChange.changedAt))
-        .limit(shownChanges)
+        .limit(shownChangesOfDomain)
         .all(),
     )
     .map(parseChange)
