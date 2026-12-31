@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 ## What Fleet is
 
@@ -28,10 +28,11 @@ to build. This file and `docs/` describe only what exists now.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
-- Eleven scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
+- Thirteen scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month. Every 5 minutes a look at network devices and home machines without Tailscale, and once a day at the open ports of each home.
 - Monitoring is being built (Phase 3). What exists: schedules for each machine, the saved audit, reading the devices of Tailscale every 5 minutes, the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, the schedules and notifications, and the checks.
   The rest is types, tables and stand-ins. Nothing puts a finding right yet.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.

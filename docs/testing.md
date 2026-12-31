@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 ## The web app
 
@@ -96,6 +96,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/health.test.ts` | The rules of the health status, each against those that come after it, old data, slow schedules, a machine that may be off |
 | `tests/unit/monitoring.test.ts` | What the status is made from: limits, the end of a key, findings, traffic, and answers in an unknown form |
 | `tests/unit/planLinks.test.ts` | Which machine a device is: capitals, two with one name, a machine that was installed again, links of the owner |
+| `tests/unit/homeGateway.test.ts` | The way into a home, two homes with the same addresses, the command that ssh gets, both host keys, a gateway that is off or has another key, network devices, and the open ports of a home without its address anywhere. A script stands in for `ssh` and runs the fixed scripts of Fleet |
 | `tests/unit/readTailscale.test.ts` | The poll of Tailscale from start to end with `fakeTailscale.ts`, and what the owner does on Discovered |
 | `tests/unit/warnings.test.ts` | Which machines have a warning on the dashboard, and which must not |
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
@@ -499,6 +500,18 @@ Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker.
 2. A run succeeds, and `snapshot` has a row `fleet_audit`.
 3. Stop the SSH server of the machine. The next run is `failed`, and `ssh_access`, `snapshot`, `system_details` and `machine` are as before.
 4. Start it again. The next run succeeds without any help.
+
+### A home behind a gateway
+
+Three VMs with only outgoing internet are enough: the central machine, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
+home network. A router is a network namespace on the bridge of the gateway. A second gateway, with the same range on a bridge of its own and a namespace with its own `sshd`, is the second home.
+
+- **Never let Fleet ask the real public address of the test network.** Put a `tailscale` in `/usr/local/bin` of each gateway that answers `netcheck` with an address that one of the VMs holds, and passes on everything else.
+- **Capture on the central machine during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
+- Compare the fingerprint on the page with `ssh-keygen -lf` on the machine itself, in both homes.
+- Stop `tailscaled` on the gateway during "Update the system". The job must name the gateway, and **Run again** must finish it.
+- Make a new host key on the machine behind the gateway. The next check must refuse it before the login.
+- The switch of the test node was not touched. A test with a real router is still open.
 
 ### A Proxmox node
 

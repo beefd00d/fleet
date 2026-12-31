@@ -16,6 +16,8 @@ export const guideLinks = {
   connectNode: { guide: 'adding-a-proxmox-node', heading: 'steps' },
   nodeProblems: { guide: 'adding-a-proxmox-node', heading: 'if-something-goes-wrong' },
   withoutSsh: { guide: 'machine-without-ssh', heading: 'steps' },
+  behindGateway: { guide: 'machines-at-home', heading: 'the-others' },
+  openHomePorts: { guide: 'network-devices', heading: 'open-ports-at-home' },
   closeSsh: { guide: 'closing-public-ssh', heading: 'a-machine-that-fleet-set-up' },
   closeCentralSsh: { guide: 'closing-public-ssh', heading: 'the-central-machine' },
   closeSshProblems: { guide: 'closing-public-ssh', heading: 'if-it-fails' },
@@ -44,11 +46,13 @@ interface ShownSetup {
   hosting: HostingKind;
   mainRoleCode: string | null | undefined;
   screen: SetupScreen;
+  /** Fleet can reach a machine at this home through another one. */
+  hasHomeGateway: boolean;
 }
 
 /** The other two guides describe all screens under one heading. Those of a machine at home start with joining the tailnet. */
-export const setupLinkOf = ({ hosting, mainRoleCode, screen }: ShownSetup): GuidePlace => {
-  if (hosting === 'home') return guideLinks.withoutSsh;
+export const setupLinkOf = ({ hosting, mainRoleCode, screen, hasHomeGateway }: ShownSetup): GuidePlace => {
+  if (hosting === 'home') return hasHomeGateway ? guideLinks.behindGateway : guideLinks.withoutSsh;
   return isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : vpsLinks[screen];
 };
 

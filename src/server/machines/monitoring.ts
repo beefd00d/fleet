@@ -6,6 +6,7 @@ import {
   checkDefinitions,
   isCheckKey,
   monitoringServices,
+  networkSnapshotSchema,
   oldestAcceptable,
   taskDefinitions,
   type HealthLimits,
@@ -155,6 +156,8 @@ export function readMonitoring(
     const rowOf = (service: MonitoringService) => snapshots.get(id)?.find(({ integration }) => integration === service);
     const pulseRow = rowOf('pulse');
     const tailscaleRow = rowOf('tailscale');
+    const networkRow = rowOf('network');
+    const network = networkSnapshotSchema.safeParse(networkRow?.payload).data ?? null;
     const usage = usageSchema.safeParse(pulseRow?.payload).data ?? null;
     const device = tailscaleSnapshotSchema.safeParse(tailscaleRow?.payload).data ?? null;
     const sources: SourceState[] = [];
@@ -162,6 +165,7 @@ export function readMonitoring(
       sources.push({ label: monitoringServices[service], isUp, readAt, age: ageOf(service, readAt) });
     if (pulseRow && usage) add('pulse', usage.isUp, pulseRow.fetchedAt);
     if (tailscaleRow && device) add('tailscale', device.isOnline, tailscaleRow.fetchedAt);
+    if (networkRow && network) add('network', network.isUp, networkRow.fetchedAt);
     const isReadNow = (service: MonitoringService) =>
       sources.some(({ label, age }) => label === monitoringServices[service] && age === 'current');
 
@@ -195,6 +199,7 @@ export function readMonitoring(
       ...(pulseRow && usage?.isUp ? [pulseRow.fetchedAt.getTime()] : []),
       ...(tailscaleRow && device?.isOnline ? [tailscaleRow.fetchedAt.getTime()] : []),
       ...(device?.lastSeenAt ? [new Date(device.lastSeenAt).getTime()] : []),
+      ...(network?.lastUpAt ? [new Date(network.lastUpAt).getTime()] : []),
     ];
     const lastSeen = seenAt.length > 0 ? Math.max(...seenAt) : null;
     const [waiting] = updates.get(id) ?? [];

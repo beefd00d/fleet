@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.42.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:47 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 ## Standing rules for everyone working on this
 
@@ -85,7 +85,7 @@ Open points:
 | Kind is hardware, role is software; reserved names | Merged (owner, 2026-12-30). "What is it?" offers VPS, Dedicated server, SFTP storage and Network device; Proxmox node and TrueNAS are roles. A name on the list of reserved names can be given to the machine that has it, after a confirmation |
 | Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
 | Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
-| Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Nothing connects through the home gateway yet |
+| Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Since Phase 3 Fleet connects through the home gateway |
 | Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens. Two testers followed them on machines and the faults of both rounds are fixed. Six guides carry the tested mark with its limits; closing public SSH, locked out and the first-run setup do not |
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
 | The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |

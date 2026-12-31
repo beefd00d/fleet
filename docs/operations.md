@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:04 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -228,6 +228,8 @@ write new settings.
   installed again gets that button when its last setup has failed because a login did not answer or the fingerprint changed: use
   **Run again** first, and wait until it gives up, which takes up to 10 minutes. In the first screen, choose the address from the
   provider, not the old one of Tailscale. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **Machines at home:** the first one joins the tailnet with a command. Turn on **Home gateway** on its page after its setup, and Fleet reaches the others at the same location through it. The guide is
+  `guides/machines-at-home.md`. Turn off the expiry of the gateway's key in Tailscale: without the gateway, Fleet reaches nothing behind it.
 - **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
@@ -300,6 +302,9 @@ What does not work:
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
+| "The home gateway ... does not answer over Tailscale" | It is off, or its key in Tailscale has expired. The machine behind it can be fine, and what Fleet knows about its login stays. After that, use **Run again** |
+| "The home gateway ... shows another fingerprint" | It was installed again, or something else has its address. Fleet connects to nothing behind it until its own login works: test it on the page of the gateway |
+| "does not pass connections on" | The SSH server of the gateway has `AllowTcpForwarding no`. Fleet needs `yes`, which is the default |
 | The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |

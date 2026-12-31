@@ -56,8 +56,8 @@ export interface IntegrationHealth {
   isOutdated: boolean;
 }
 
-/** The outside services that say how machines are, by their key in the database. */
-export const monitoringServices = { pulse: 'Pulse', tailscale: 'Tailscale' } as const;
+/** What says how machines are, by its key in the database. The last one is Fleet itself, which asks machines over the network. */
+export const monitoringServices = { pulse: 'Pulse', tailscale: 'Tailscale', network: 'Network check' } as const;
 export type MonitoringService = keyof typeof monitoringServices;
 
 const wholeNumber = z.number('Enter a whole number').int('Enter a whole number').min(1, 'Enter 1 or more');

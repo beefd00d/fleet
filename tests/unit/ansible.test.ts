@@ -2,7 +2,13 @@ import { expect, it } from 'vitest';
 import type { Access } from '../../src/server/ssh/access';
 import { describeInventory, PlaybookReport } from '../../src/worker/ansible';
 
-const access = { machineId: 'machine-1', host: '192.0.2.10', port: 22, username: 'root' } as Access;
+const access = {
+  machineId: 'machine-1',
+  host: '192.0.2.10',
+  port: 22,
+  username: 'root',
+  route: { kind: 'direct' },
+} as Access;
 const files = {
   keyFiles: { ed25519: '/tmp/job/ed25519', rsa4096: '/tmp/job/rsa4096' },
   knownHostsFile: '/tmp/job/known-hosts',

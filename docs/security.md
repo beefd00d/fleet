@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -155,6 +155,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
 | Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, after lockdown too | A way back in without the tailnet. Fleet accepts only a network inside a private IPv4 range, and closes public SSH at home only when it knows that network and the owner has confirmed it |
+| Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there | See "The home gateway" |
 | Containers | The internet and each other as Docker allows | |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 
@@ -341,6 +342,31 @@ one of the files with the secret key has all of them.** So does whoever controls
 - `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
 - The key stays on each machine after the setup, for the admin user, who has sudo without a password.
 - Every machine has the same key. Replacing it is not built.
+
+### The home gateway
+
+A machine at home without Tailscale is reached through another one there. Fleet logs in on that one with its own key, as the admin user, on port 5822, and asks its SSH server only to pass a connection on (`ssh -W`). The login behind it
+is a second SSH connection from the worker to the other machine, encrypted all the way.
+
+**Why not Tailscale SSH.** It allows this forwarding too (tried on 2026-12-31 with Tailscale 1.106.6, from `tag:fleet` as root, with an `accept` rule). But it would make every machine at home depend on a rule in the
+policy that Fleet needs otherwise only for a first login, log in to the gateway as root, and not work with a Proxmox node as gateway. A subnet router is not needed either: it would open the home to every device that the policy lets in.
+
+What somebody who took over the gateway gets from Fleet, and what not:
+
+| Can | Cannot |
+|---|---|
+| See which addresses and ports at home Fleet connects to, when, and how much goes through | Read or change what goes through |
+| Cut the connections, and say that a device is on, off or fast | Get Fleet's key. It is never sent there, and no agent is forwarded |
+| Stand in between at the **first** contact with a machine, and get the password that the owner sends, when the owner confirms a wrong fingerprint | Stand in between later: another host key is refused before the login |
+| Name any public address as that of the home, so that Fleet connects to more than 100 ports there, twice at most in a run | Choose the ports, or name an address of a rented machine in Fleet |
+| Reach the home network, as before | Reach the tailnet further than `tag:server` in your policy allows |
+
+- So the fingerprint matters more there than anywhere: compare it at the machine itself.
+- Each host key has a name of its own in the file that ssh reads, so the gateway cannot show its key for that of the machine behind it.
+- `sshd` on the gateway must allow TCP forwarding, which is its default. That is no right that the admin user would not have: it has a shell and sudo.
+- fail2ban on a machine behind the gateway sees the address of the gateway. After several refused logins it bans that one.
+
+**The address of a home** is saved, logged and shown nowhere, also not in a failure or a notification. The worker holds it in memory during a look. What answers there is on the page of the gateway.
 
 ### The first login
 

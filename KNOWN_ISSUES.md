@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.87.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -95,7 +95,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 112 | After an update with the button only, a first login over Tailscale SSH fails until `install.sh` has run again, and the app says so. The owner's live machine is deployed by a script and has neither the worker's own network nor the exception, so this login does not work there | Use the other ways in on the live machine |
 | 114 | The updater, in the releases 0.1.0 to 0.1.2: a power cut or a kill of the updater's processes in the second where Compose replaces the containers left Fleet partly or fully down (11 of 16 cuts on Debian 13 and Ubuntu 24.04). Fixed in 0.1.3: 42 of 42 cuts recovered. The button does not bring the new updater | Update to 0.1.3 and run `install.sh` again. On a machine that is stuck: `sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet \| xargs sudo docker rm --force`, `sudo systemctl restart fleet-updater`, `sudo fleet install <version>` |
 | 115 | The browser test "loads the page again only once" in `restart.spec.ts` failed once in a full run after a merge and passed 4 of 4 alone | Run again |
-| 117 | Machines at home: nothing connects through the home gateway yet, so every home machine must join the tailnet itself. Not tested on a real home machine, router or SFTP account. The fixes after the review of these screens were not reviewed again | None |
+| 117 | Machines at home: the way through the home gateway was shown on VMs with a tunnel as the home network, not with a real router. SFTP accounts were not tried with a real one. The fixes after the review of the screens were not reviewed again | None |
 | 119 | Updates, small: a restart of the machine during an update is reported as "It was stopped by hand". After a power cut during the download the page can show the message of an earlier request. A second page left open offers "Update Fleet" again after a few seconds instead of following the update. `git pull` fails in a clone made with `--branch vX.Y.Z` | None needed |
 | 120 | Releases: 0.1.1 and 0.1.2 were only installed over an existing Fleet, never fresh, and 0.1.2 never on a plain provider image or on Debian with the published images. The daily check for releases was not seen running by itself, only "Check now" | None |
 | 121 | Guests of a Proxmox node: a guest that is deleted and replaced by one of the same kind and number between two reads continues the old row under the new name. Fleet logs in to each node every 5 minutes, which adds lines to its SSH log. In a database that ran the first version of the node setup, a public address typed on the node and then moved to a guest is deleted with that guest's row by the migration; the live machine had no such rows | None needed |
@@ -200,3 +200,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 222 | After an update of UFW changes its own chains, each changed rule is a critical finding, in one message | Accept them all at once on the page of the machine |
 | 223 | Right after its first setup each machine has a critical finding: Fleet's key still lets root in | It is true: no step takes that key away (see 39), and the spec wants it gone. Accept it, or remove the key by hand |
 | 224 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |
+| 225 | The look at the open ports of a home asks more than 100 ports over IPv4. A forwarded port with another number and everything over IPv6 is not found. When the internet provider shares one address among customers, the ports can be those of somebody else | An empty list is no proof. The page says so | Look at the forwarded ports and UPnP in the router |
+| 226 | A Proxmox node that Fleet reaches only through the home gateway: its API on port 8006 does not go through the gateway | Pulse will not reach it | Let the node join the tailnet, which its setup does |
+| 227 | The open ports of a home are on the page of the gateway and in the messages, but are no finding of the checks. They do not make the gateway `at risk`, and the owner cannot accept one | A port that was opened on purpose stays on the list. It is told once | None needed |

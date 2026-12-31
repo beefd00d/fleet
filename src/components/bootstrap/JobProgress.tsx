@@ -75,6 +75,11 @@ const advice: Partial<Record<FailureReason, string[]>> = {
   password_not_accepted: ['Many systems let root log in only with a key.'],
   key_refused: ['Is it the kind of key that you chose, Ed25519 or RSA?', 'Was it added for this user?'],
 };
+/** For an address in the home network, where no provider is involved. */
+const homeAdvice: Partial<Record<FailureReason, string[]>> = {
+  no_answer: ['Is the machine on?', 'Are the address and the SSH port right? The router can have given it another address.'],
+  connection_refused: ['Is an SSH server installed on the machine?', 'Is the SSH port right?'],
+};
 /** Also when the machine drops everything from Fleet after refused logins. */
 const reasonsOfSilence: readonly (FailureReason | null)[] = ['no_answer', 'connection_refused'];
 /** The same input would fail again. */
@@ -96,6 +101,7 @@ const reasonsWithoutConsole: readonly (FailureReason | null)[] = [
   'tailscale_ssh_refused',
   'tailscale_ssh_off',
   'tailscale_ssh_blocked',
+  'gateway_unavailable',
 ];
 
 function sentenceOf(job: JobPage | null): string {
@@ -172,7 +178,7 @@ export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps
   const { machineId, fleetAddresses, tailnetAddresses, onUseAddress } = context;
   const { onBack, onRetry, onNoSsh, onReadFingerprint } = context;
   const reason = job?.failureReason ?? null;
-  const questions = reason && advice[reason];
+  const questions = reason && ((address.scope === 'lan' ? homeAdvice[reason] : undefined) ?? advice[reason]);
   const mustChangeInput = reasonsToChangeTheInput.includes(reason);
   // An owner who saw that nothing answers does not wait until Fleet gives up.
   const hasNotAnswered = reasonsOfSilence.includes(reason) || job?.state === 'cancelled';

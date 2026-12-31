@@ -21,6 +21,8 @@ export const fleetTaskKeys = [
   'notifications_send',
   'pulse_read',
   'tailscale_read',
+  'network_read',
+  'home_ports_check',
 ] as const;
 export type FleetTaskKey = (typeof fleetTaskKeys)[number];
 
@@ -162,6 +164,22 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     ...serviceMinimum,
     isBuilt: true,
     integration: 'tailscale',
+  },
+  network_read: {
+    title: 'Ask network devices and home machines without Tailscale',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'Each time Fleet logs in to the gateway of every home',
+    isBuilt: true,
+    integration: 'network',
+  },
+  home_ports_check: {
+    title: 'Look for open ports at home addresses',
+    first: every(day),
+    minimumSeconds: hour,
+    minimumReason: 'An internet provider can take frequent looks for an attack',
+    isBuilt: true,
+    offWarning: 'Fleet does not notice when a router starts to let the internet in',
   },
   full_check: {
     title: 'Full setup check',

@@ -240,7 +240,7 @@ describe('a machine that is not a rented server', () => {
     expect(save(deviceId, { alwaysOn: false, notes: 'Settings are in the safe' })).toEqual({ ok: true });
   });
 
-  it('is the home gateway only when it is always on, on the tailnet, and the only one', () => {
+  it('is the home gateway only when it is always on, on the tailnet, and the only one of its home', () => {
     const first = add(homeServer());
     const second = add({ ...homeServer(), name: 'storm', identifier: 'app02.nyc' });
     expect(save(first, { isHomeGateway: true })).toEqual({
@@ -257,8 +257,12 @@ describe('a machine that is not a rented server', () => {
     });
     expect(save(second, { isHomeGateway: true })).toEqual({
       ok: false,
-      problem: 'harbor is the home gateway. Turn that off there first',
+      problem: 'harbor is the home gateway at this location. Turn that off there first',
     });
+    // Another city is another home, with a gateway of its own.
+    const abroad = add({ ...homeServer(), name: 'reef', identifier: 'app01.lon', locationId: placeId('London') });
+    putOnTailnet(abroad);
+    expect(save(abroad, { isHomeGateway: true })).toEqual({ ok: true });
     expect(save(first, { kind: 'network_device' })).toMatchObject({ ok: false });
     const rented = { ...homeServer(), hosting: 'provider', address: '203.0.113.10' };
     expect(save(add({ ...rented, name: 'atlas', identifier: 'app03.nyc' }), { isHomeGateway: true })).toMatchObject({

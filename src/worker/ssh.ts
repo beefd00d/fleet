@@ -16,7 +16,15 @@ import {
 import { jobParametersSchema, saveJobParameters } from '../server/jobs/jobParameters';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
+import type { Gateway } from '../server/home/homeGateway';
 import { centralTag, fleetSshPort, serverTag, type FleetKeyType } from '../shared';
+import {
+  changedHostKey,
+  findGatewayFault,
+  hostKeyNameOf,
+  probeThroughGateway,
+  proxyCommandOf,
+} from './home/gatewayConnection';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand, type CommandResult } from './runCommand';
 import { saveFinding } from './saveFinding';
@@ -26,6 +34,7 @@ const portAnswerMilliseconds = 10_000;
 const longestPortWaitMilliseconds = 10 * 60_000;
 /** A machine that has joined the tailnet is no longer being installed. It may only be starting again. */
 const longestTailscaleWaitMilliseconds = 2 * 60_000;
+const longestGatewayWaitMilliseconds = 2 * 60_000;
 const connectSeconds = 15;
 const commandMilliseconds = 60_000;
 const privateFolderMode = 0o700;
@@ -39,8 +48,14 @@ const tailscaleCheck = /requires an additional check/i;
 const expiredPassword = /password change required|password has expired/i;
 
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
-export async function waitForPort({ database, log, signal }: JobContext, access: Access) {
-  const { id, host, port } = access;
+export async function waitForPort(context: JobContext, access: Access) {
+  const { database, log, signal } = context;
+  const { id, host, port, route } = access;
+  if (route.kind === 'blocked') throw new StepFailure(route.problem, 'gateway_unavailable');
+  if (route.kind === 'gateway') {
+    await waitBehindGateway(context, access, route.gateway);
+    return;
+  }
   const isTailscale = isTailscaleSsh(database, access);
   const until = Date.now() + (isTailscale ? longestTailscaleWaitMilliseconds : longestPortWaitMilliseconds);
   let problem = await tryPort(host, port, signal);
@@ -67,6 +82,34 @@ export async function waitForPort({ database, log, signal }: JobContext, access:
     );
     await wait(portWaitMilliseconds, undefined, { signal });
     problem = await tryPort(host, port, signal);
+  }
+}
+
+/** The machine at home is on the owner's desk and not being installed at a provider, so Fleet does not wait as long for it. */
+async function waitBehindGateway(context: JobContext, access: Access, gateway: Gateway) {
+  const { database, log, signal } = context;
+  const { id, host, port } = access;
+  const files = writeKnownSshFiles(context, access);
+  const until = Date.now() + longestGatewayWaitMilliseconds;
+  for (;;) {
+    const running = { environment: commandEnvironment(context), signal };
+    const { answer, problem } = await probeThroughGateway(gateway, access, files, running);
+    if (answer === 'open') return;
+    const isRefused = answer === 'refused';
+    const fault = problem ?? `Port ${port} of ${host} ${isRefused ? refusedConnection : 'does not answer'}`;
+    if (Date.now() + portWaitMilliseconds > until) {
+      if (problem) throw new StepFailure(problem, 'gateway_unavailable');
+      markUnreachable(database, id);
+      throw new StepFailure(
+        `${fault}. Fleet asked through the home gateway ${gateway.name}. ` +
+          (isRefused
+            ? 'The SSH server of the machine is not running, or uses another port'
+            : `Check the address, that the machine is on, and that it is in the same network as ${gateway.name}`),
+        isRefused ? 'connection_refused' : 'no_answer',
+      );
+    }
+    log(`${fault}. Fleet tries again in 30 seconds, for up to 2 minutes`);
+    await wait(portWaitMilliseconds, undefined, { signal });
   }
 }
 
@@ -164,7 +207,7 @@ export function writeSshFiles(context: JobContext, access: Access): SshFiles {
 /** For a login that has worked before. The host key in its row is the one that the owner confirmed then. */
 export function writeKnownSshFiles(
   { directory, settings, protectSecret }: Pick<JobContext, 'directory' | 'settings' | 'protectSecret'>,
-  access: Access,
+  access: Pick<Access, 'machineId' | 'hostKey' | 'route'>,
 ): SshFiles {
   let keys: Record<FleetKeyType, string>;
   try {
@@ -188,22 +231,33 @@ export function writeKnownSshFiles(
   mkdirSync(controlDirectory, { recursive: true, mode: privateFolderMode });
   return {
     keyFiles: { ed25519: save('ed25519', keys.ed25519), rsa4096: save('rsa4096', keys.rsa4096) },
-    knownHostsFile: save('known-hosts', `${hostKeyName(access)} ${access.hostKey}\n`),
+    knownHostsFile: save('known-hosts', describeKnownHosts(access)),
     controlDirectory,
   };
 }
 
-/** One name for all addresses and ports of a machine, because its host key is the same on each of them. */
-const hostKeyName = ({ machineId }: Access) => `fleet-${machineId}`;
+/** Each machine under a name of its own, so that the gateway cannot pass for the machine behind it, nor the other way round. */
+function describeKnownHosts({ machineId, hostKey, route }: Pick<Access, 'machineId' | 'hostKey' | 'route'>): string {
+  const known = [{ machineId, hostKey }, ...(route.kind === 'gateway' ? [route.gateway] : [])];
+  return known.flatMap((one) => (one.hostKey ? [`${hostKeyNameOf(one.machineId)} ${one.hostKey}\n`] : [])).join('');
+}
+
+function routeOptions(access: Access, files: SshFiles): [name: string, value: string][] {
+  const { route } = access;
+  if (route.kind === 'direct') return [];
+  // Whoever asks has been told why before. This only makes sure that nothing connects.
+  return [['ProxyCommand', route.kind === 'blocked' ? 'false' : proxyCommandOf(route.gateway, access, files)]];
+}
 
 /** Never the owner's settings, never another key, and only the host key that the owner confirmed. */
-export const sshOptions = (access: Access, { knownHostsFile }: SshFiles): string[] =>
+export const sshOptions = (access: Access, files: SshFiles): string[] =>
   [
+    ...routeOptions(access, files),
     ['IdentitiesOnly', 'yes'],
     ['IdentityAgent', 'none'],
-    ['UserKnownHostsFile', knownHostsFile],
+    ['UserKnownHostsFile', files.knownHostsFile],
     ['GlobalKnownHostsFile', '/dev/null'],
-    ['HostKeyAlias', hostKeyName(access)],
+    ['HostKeyAlias', hostKeyNameOf(access.machineId)],
     ['StrictHostKeyChecking', 'yes'],
     ['UpdateHostKeys', 'no'],
     ['ConnectTimeout', String(connectSeconds)],
@@ -262,6 +316,10 @@ export async function runOnMachine(
   const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : command.loginWith;
   const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
   const result = await runSsh(context, access, files, { ...command, loginWith });
+  if (result.gatewayProblem) {
+    context.log(result.problems);
+    throw new StepFailure(result.gatewayProblem, 'gateway_unavailable');
+  }
   if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
     throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
   }
@@ -290,13 +348,31 @@ async function rememberLogin(context: JobContext) {
   await saveFinding(context, (transaction) => saveJobParameters(transaction, job.id, { hasLoggedIn: true }));
 }
 
+export interface SshResult extends CommandResult {
+  /** The home gateway is the reason of the failure, so it says nothing about the machine behind it. Also the last of the problems. */
+  gatewayProblem: string | null;
+}
+
+const describeChangedHostKey = ({ host, route }: Pick<Access, 'host' | 'route'>) =>
+  `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
+  'machine was installed again, read its fingerprint again. If not, ' +
+  (route.kind === 'gateway'
+    ? `another device at home may have this address now, or somebody is between ${route.gateway.name} and it`
+    : 'somebody may be between Fleet and the machine');
+
 /** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
-export function runSsh(
+export async function runSsh(
   { directory, signal }: Pick<JobContext, 'directory' | 'signal'>,
   access: Access,
   files: SshFiles,
   { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
-): Promise<CommandResult> {
+): Promise<SshResult> {
+  const { route } = access;
+  if (route.kind === 'blocked') {
+    const { problem } = route;
+    const nothing = { code: sshFailed, output: '', hasTimedOut: false, firstOutputAfter: null };
+    return { ...nothing, problems: problem, gatewayProblem: problem };
+  }
   const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
   const parameters = [
     '-F',
@@ -312,17 +388,27 @@ export function runSsh(
     access.host,
     command,
   ];
-  return runCommand(
+  const environment = commandEnvironment({ directory });
+  const result = await runCommand(
     isWithPassword ? 'sshpass' : 'ssh',
     isWithPassword ? ['-d', '3', 'ssh', ...parameters] : parameters,
     {
-      environment: commandEnvironment({ directory }),
+      environment,
       signal,
       timeoutMilliseconds,
       ...(input !== undefined && { input }),
       ...(isWithPassword && { secret: `${loginWith.password}\n` }),
     },
   );
+  const hasFailed = result.code === sshFailed || result.hasTimedOut;
+  const gatewayProblem =
+    hasFailed && route.kind === 'gateway'
+      ? await findGatewayFault(route.gateway, access, files, { environment, signal })
+      : null;
+  const hasOtherHostKey = hasFailed && route.kind === 'gateway' && changedHostKey.test(result.problems);
+  // The last line is what a scheduled check shows.
+  const reason = gatewayProblem ?? (hasOtherHostKey ? describeChangedHostKey(access) : null);
+  return { ...result, problems: [result.problems, reason].filter(Boolean).join('\n'), gatewayProblem };
 }
 
 /** What a program that Fleet starts may see. The worker's own environment has secrets. */
@@ -348,13 +434,9 @@ async function explainLoginFailure(
       if (readAccess(transaction, access.id)) setAccessStatus(transaction, access.id, status);
       if (isCounted) recordRefusedLogin(transaction, access);
     });
-  if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
+  if (changedHostKey.test(problems)) {
     await save('host_key_changed');
-    return new StepFailure(
-      `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
-        'machine was installed again, read its fingerprint again. If not, somebody may be between Fleet and the machine',
-      'host_key_changed',
-    );
+    return new StepFailure(describeChangedHostKey(access), 'host_key_changed');
   }
   if (tailscaleRefusal.test(problems) || tailscaleCheck.test(problems)) {
     await save('refused');

@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
 import { location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { saveAccess } from '../../src/server/ssh/access';
 import { StepFailure } from '../../src/worker/jobContext';
 import { exampleAuthKey, exampleClient, startFakeTailscale } from '../fakeTailscale';
 import type { RunningFleet } from '../startFleet';
@@ -290,6 +291,56 @@ test('starts a machine at home with the command', async ({ page, startOwnFleet }
   await expect(page.getByText('Tailscale is not set up. Enter its client')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-home');
+});
+
+test('sets up the second machine at home through the home gateway', async ({ page, startOwnFleet }) => {
+  const fleet = await startOwnFleet({
+    installer: true,
+    prepare: (database: Database) => {
+      prepare(database);
+      const draft = database.select().from(machine).where(eq(machine.name, draftName)).get();
+      const found = database.select().from(machine).where(eq(machine.name, 'machine-01')).get();
+      if (!draft || !found) throw new Error('The sample machines are missing');
+      database.update(machine).set({ hosting: 'home' }).where(eq(machine.id, draft.id)).run();
+      database
+        .update(machineAddress)
+        .set({ address: '192.168.1.20', scope: 'lan' })
+        .where(eq(machineAddress.machineId, draft.id))
+        .run();
+      const home = { kind: 'dedicated', hosting: 'home', isHomeGateway: true, alwaysOn: true } as const;
+      database
+        .update(machine)
+        .set({ ...home, locationId: draft.locationId })
+        .where(eq(machine.id, found.id))
+        .run();
+      const host = '100.64.0.77';
+      const tailnet = { family: 'ipv4', scope: 'tailnet', source: 'detected', firstSeenAt: new Date() } as const;
+      database
+        .insert(machineAddress)
+        .values({ machineId: found.id, address: host, ...tailnet })
+        .run();
+      const way = { machineId: found.id, host, port: 5822, username: 'alex' };
+      saveAccess(database, way, { method: 'fleet_key', status: 'working', hostKey: otherHostKey });
+    },
+  });
+  await openSetup(page, fleet);
+  await expect(page.getByText('through your home gateway machine-01')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-behind-gateway');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await button(page, 'Continue').click();
+  await expect(page.getByText('Looking for 192.168.1.20 on port 22')).toBeVisible(jobTime);
+  await work(fleet.dataDirectory, {
+    read_host_key: () => {
+      throw new StepFailure('The home gateway machine-01 does not answer over Tailscale', 'gateway_unavailable');
+    },
+  });
+  await expect(page.getByText('The home gateway machine-01 does not answer over Tailscale')).toBeVisible(jobTime);
+  await expect(button(page, 'Try again')).toBeVisible();
+  await expect(button(page, 'Connect without SSH')).toHaveCount(0);
+  await button(page, 'Change the connection').click();
+  await button(page, 'SSH does not work on this machine').click();
+  await expect(button(page, 'Back')).toBeVisible();
 });
 
 test('warns about another fingerprint until it is accepted', async ({ page, startOwnFleet }) => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.79.0 |
+| Version | 0.80.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -335,3 +335,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 323 | The firewall of a machine that Fleet only monitors is checked only after the owner asked for it on its page | Fleet did not set it up, and the finding would be there on every such machine |
 | 324 | The look from outside happens only with `NODE_ENV=production` | A development copy must not scan the owner's machines |
 | 325 | The scheduled checks of updates use the rules of the page Updates, and lists of packages older than 3 days make the check "unknown" | Two copies of the same days had already become different. Nobody knows what waits when the lists are old |
+| 326 | Fleet goes through a home gateway with its own key as the admin user on port 5822, and not with Tailscale SSH, although that allows the forwarding too (tried on 2026-12-31, Tailscale 1.106.6). No subnet router | No rule in the policy is needed after the setup, no root on the gateway, a Proxmox node can be a gateway, and the home is not opened to the tailnet |
+| 327 | A home is a location, with one gateway each. The route to an address is looked up at each use and never saved | Two homes can have the same private range. It needs no new column, and a saved gateway would be wrong after another was chosen. Two homes in one city need two locations |
+| 328 | A private address of a home is refused without a usable gateway | From the central machine it would be somebody else's |
+| 329 | Machines at home without Tailscale are asked over the network like network devices | Nothing else says whether they are on, and the rule for machines that are switched off needs that |
+| 330 | A device that has never answered is unknown, not down. A gateway that does not answer makes what is behind it unknown | Some devices answer nobody, and silence of the gateway says nothing about them |
+| 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
+| 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
+| 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |

@@ -39,7 +39,7 @@ export function FingerprintStep({ jobId, answers, onDone, ...failure }: Fingerpr
         job={job}
         hasNoAnswer={hasNoAnswer}
         onBack={failure.onBack}
-        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' ? 2 : 10} minutes.`}
+        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' || address.scope === 'lan' ? 2 : 10} minutes.`}
       />
     );
   }

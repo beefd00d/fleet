@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -68,11 +68,11 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `tag`, `machine_tag` | Tags | `machine` |
 | `machine_role` | Additional roles, never the main one | `machine`, `role` |
 | `machine_address` | IP addresses | `machine` |
-| `ssh_access` | How Fleet logs in | `machine`, and the one it goes through |
+| `ssh_access` | How Fleet logs in. `via_machine_id` is never filled: the way through a home gateway is looked up each time | `machine`, and the one it goes through |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -247,8 +247,8 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
   - A rented server needs an active public address first.
 - **The answers to "What is it?" on the page** are `possibleKinds` of `readMachine`. `listPossibleKinds` asks the same function as `updateMachine`,
   so the page offers nothing that the server refuses.
-- **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one.
-  It is only a mark for now: Fleet connects through nothing yet.
+- **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one for each location, because a location is one home.
+  Moving it to a location that has another one is refused. See "Machines at home" in `docs/architecture.md`.
 - A machine is not found by a private address, so two of them can have the same one. The screens ask first and name the other machine (`listPrivateOwners`), because private ranges repeat between networks. The server does not refuse it.
 - The location of a machine at home is suggested from the last one that was added there (`findHomeLocation`). Its address is never looked up.
 - The migration `home_and_devices` made drafts and failed setups of these kinds, and those with the main role `nas`, active.
@@ -516,7 +516,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `daily_summary`, `notifications_send` and, for each machine, `full_check` and `quick_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `tailscale_read`, `network_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check` and `quick_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -563,6 +563,7 @@ Wishes for columns, for whoever makes that migration. Remove a row once it is do
 | Column | Holds | Until then |
 |---|---|---|
 | `notification.deliveries`, JSON, may be null | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent` or `unknown` | The setting `notification_deliveries`, by the ID of the message. `changeDeliveries` and `readDeliveries` in `src/server/notifications/outbox.ts` are the only code that uses it. Move what is in it, or a message can be sent twice after the update |
+| `ssh_access.via_machine_id`: drop it, with its check | Nothing. It is never filled | The way through a home gateway is looked up at each use: `findRoute` in `src/server/home/homeGateway.ts` |
 
 ## Migrations
 

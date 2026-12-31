@@ -42,7 +42,7 @@ test('adds a server at home without a public address', async ({ page, startOwnFl
   await chooseHome(page);
   // A VPS cannot be at home, so the kind changes with the place.
   await expect(page.locator('.ant-select').filter({ hasText: 'Dedicated server' })).toBeVisible();
-  await expect(page.getByText('reaches this machine only over Tailscale')).toBeVisible();
+  await expect(page.getByText('reaches the first machine there over Tailscale')).toBeVisible();
   await expect(page.getByText('Do you have the machine already?')).toHaveCount(0);
   await page.getByLabel('IP address', { exact: true }).fill('192.168.1');
   await page.getByRole('radio', { name: /Applications/ }).check();

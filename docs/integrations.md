@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:53 CST |
 
 | Service | Client |
 |---|---|
@@ -212,6 +212,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Hosts of a Service | `GET /tailnet/-/services/svc:fleet/devices` |
 | Approve a host | `POST /tailnet/-/services/svc:fleet/device/{nodeId}/approved` with `{"approved":true}` |
 | Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
+| The public address of a home, asked on its gateway | `tailscale netcheck --format=json-line`: one line of JSON. Fleet reads only `GlobalV4`, in the form `192.0.2.7:41641`. It is empty without UDP to the relays |
 | Test of the client | The token, then a key with `ephemeral: true` and `expirySeconds: 1`, `DELETE /tailnet/-/keys/{id}`, and `GET /tailnet/-/devices` |
 
 ### The rule for Tailscale SSH

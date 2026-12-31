@@ -15,6 +15,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { findRoute, findRouteIntoHome, type Route } from '../home/homeGateway';
 import { jobParametersSchema, saveJobParameters } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
 import { readMainRoleCode } from '../machines/mainRole';
@@ -25,7 +26,11 @@ import { readFleetPublicKeys } from './fleetKeys';
 export const rootUser = 'root';
 const millisecondsPerMinute = 60_000;
 
-export type Access = typeof sshAccess.$inferSelect;
+type AccessRow = typeof sshAccess.$inferSelect;
+/** The route is looked up each time and never saved, because the owner can make another machine the home gateway. */
+export type Access = AccessRow & { route: Route };
+
+const withRoute = (database: Reader, row: AccessRow): Access => ({ ...row, route: findRoute(database, row) });
 
 export interface AccessSettings extends SecretSettings {
   FLEET_ADMIN_USER?: string | undefined;
@@ -117,6 +122,7 @@ export function readMachineAccess(
     fleetAddresses: { ipv4: findFleetAddress(database, 'ipv4'), ipv6: findFleetAddress(database, 'ipv6') },
     canUseTailscaleSsh: canUseTailscaleSsh(database, machineId),
     newAddressId: findNewAddress(database, machineId),
+    homeGateway: readHomeGateway(database, machineId),
     ways: listAccess(database, machineId).map((access) => {
       const { host, port, username, status } = access;
       const method = isTailscaleSsh(database, access) ? 'tailscale_ssh' : access.method;
@@ -135,6 +141,14 @@ export function readMachineAccess(
   };
 }
 
+/** For a machine at home whose home has a gateway that Fleet can use. */
+function readHomeGateway(database: Reader, machineId: string): MachineAccess['homeGateway'] {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (target?.hosting !== 'home' || target.isHomeGateway) return null;
+  const route = findRouteIntoHome(database, target);
+  return route.kind === 'gateway' ? { name: route.gateway.name } : null;
+}
+
 function findNewAddress(database: Reader, machineId: string): string | null {
   const [lastTry] = listAccess(database, machineId);
   if (!lastTry || lastTry.status === 'working') return null;
@@ -146,7 +160,7 @@ function findNewAddress(database: Reader, machineId: string): string | null {
         eq(machineAddress.machineId, machineId),
         eq(machineAddress.source, 'entered'),
         eq(machineAddress.status, 'active'),
-        inArray(machineAddress.scope, ['public', 'tailnet']),
+        inArray(machineAddress.scope, ['public', 'tailnet', 'lan']),
         gt(machineAddress.firstSeenAt, lastTry.updatedAt),
       ),
     )
@@ -203,7 +217,13 @@ export function readShownHostKey(database: Reader, { id, machineId, status, host
 
 /** The one that was used last comes first. */
 export const listAccess = (database: Reader, machineId: string): Access[] =>
-  database.select().from(sshAccess).where(eq(sshAccess.machineId, machineId)).orderBy(desc(sshAccess.updatedAt)).all();
+  database
+    .select()
+    .from(sshAccess)
+    .where(eq(sshAccess.machineId, machineId))
+    .orderBy(desc(sshAccess.updatedAt))
+    .all()
+    .map((row) => withRoute(database, row));
 
 export const findAccess = (database: Reader, { machineId, host, port, username }: Way): Access | undefined =>
   listAccess(database, machineId).find(
@@ -336,8 +356,10 @@ export function isTailscaleSsh(database: Reader, { machineId, host, port, userna
   return canUseTailscaleSsh(database, machineId);
 }
 
-export const readAccess = (database: Reader, accessId: string) =>
-  database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
+export function readAccess(database: Reader, accessId: string): Access | undefined {
+  const row = database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
+  return row && withRoute(database, row);
+}
 
 interface Way {
   machineId: string;
@@ -355,11 +377,11 @@ interface WayResult {
 
 /** Adds a way in, or changes what is known about it. */
 export function saveAccess(
-  database: Pick<Database, 'insert'>,
+  database: Pick<Database, 'insert' | 'select'>,
   { machineId, host, port, username }: Way,
   result: WayResult,
 ): Access {
-  return database
+  const row = database
     .insert(sshAccess)
     .values({ machineId, host, port, username, ...result })
     .onConflictDoUpdate({
@@ -368,6 +390,7 @@ export function saveAccess(
     })
     .returning()
     .get();
+  return withRoute(database, row);
 }
 
 export const setAccessStatus = (database: Pick<Database, 'update'>, accessId: string, status: SshAccessStatus) =>

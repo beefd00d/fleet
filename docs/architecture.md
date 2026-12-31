@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:51 CST |
+| Last modified | 2026-12-31 09:15 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -700,7 +700,7 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 | Step | Component in `src/components/bootstrap/` | What happens |
 |---|---|---|
 | Connection | `ConnectionForm` | Address, port, user, and a password, Fleet's key or Tailscale SSH. Checked with the schemas of the contract |
-| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` and the home has no gateway |
 | Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
 | Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
 | Review | `ReviewStep` | Every step, what is skipped and why, each record in DNS (`dns/NamesPreview`), and what cannot be undone. Its button calls `startSetup` |
@@ -722,7 +722,7 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
 - **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
-- Private addresses are not offered, because Fleet is outside those networks. `canConnectTo` in `ConnectionForm.tsx` is the rule.
+- Private addresses are not offered, because Fleet is outside those networks, except for a machine whose home has a gateway. `canConnectTo` in `ConnectionForm.tsx` is the rule.
 - **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
   An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
@@ -732,7 +732,37 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is the one
   of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees, or else one on the list,
   which can be from before a new installation.
-- Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
+- **Every other machine at home** needs no command once its home has a gateway (`MachineAccess.homeGateway`): the form then offers its address in the home network. See "Machines at home".
+
+## Machines at home
+
+Fleet is outside a home. One machine there, the home gateway, joins the tailnet, and Fleet reaches the private addresses of the same home through it. **A home is a location:** each has one gateway, so
+two homes with the same private range never get mixed up, and two homes in one city need two locations.
+
+| What | Where |
+|---|---|
+| How Fleet gets to an address | `findRoute` in `src/server/home/homeGateway.ts`: `direct`, through a `gateway`, or `blocked` with the reason |
+| The route of a login | `Access.route`. `listAccess`, `readAccess` and `saveAccess` add it each time, so code that logs in (`runSsh`, `runPlaybook`, `auditAlone`) knows nothing about gateways |
+| The connection | `src/worker/home/gatewayConnection.ts`: the option `ProxyCommand`, a probe of a port, and why the gateway fails |
+| Ask the port of a login | `probeAccess(context, access)`, never `probePort(access.host, …)`: that would ask the private address from the central machine |
+| The host key of a machine behind it | `readKeyThroughGateway`, because `ssh-keyscan` cannot go through another machine |
+
+- **A private address of a home is never asked directly.** Without a usable gateway the route is `blocked`, and nothing connects.
+- **The gateway must have been set up by Fleet.** Fleet goes through its own SSH server on port 5822 as the admin user, and not through Tailscale SSH. The reason is in `docs/security.md`, "The home gateway".
+- **After a failure through a gateway, Fleet first asks the gateway itself.** When that fails, the step ends with `gateway_unavailable`, names the gateway, and changes nothing about the login of the machine behind it.
+- When the setup has installed Tailscale, the login over the tailnet is preferred, as everywhere. Without it the machine stays behind the gateway.
+- `ssh_access.via_machine_id` is not filled: the owner can choose another gateway at any time, and a saved one would be wrong then.
+- A gateway that is the central machine itself makes the route `direct`.
+
+**What answers over the network.** `network_read` (`src/worker/home/readNetwork.ts`) asks every network device, and every machine at home without a Tailscale address, which nothing else watches (`listWatchedDevices`). From the gateway of
+its home it sends a ping and asks ports 443 and 80. One with a public address is asked from the worker, on 443, 80 and 22. The answer is the snapshot `network`, and "Network check" is one more source of the health status.
+
+- **Silence is `down` only after an answer.** One that has never answered at this address is unknown. So is everything behind a gateway that does not answer.
+- With **Always on** off it is "Offline", as every machine.
+- The addresses go into the script through stdin, and names are nowhere in it.
+
+**Open ports of a home.** `home_ports_check` (`src/worker/home/checkHomePorts.ts`) asks each gateway for its public IPv4 address with `tailscale netcheck`, connects from the worker to more than 100 ports, and asks for the address again. When it has changed, the
+result is thrown away and it looks once more. The snapshot `home_ports` of the gateway has the ports and never the address. Ports that are new since the last look are one critical message, sent at once. Those of the first look at a home are a warning for the daily summary, because the owner can have opened them on purpose. The page Checks and the status `at risk` do not know these ports: they are in no `check_result`. Choosing a gateway asks for both tasks at once.
 
 ## Reading and changing a machine
 
@@ -1038,7 +1068,7 @@ What is measured, in `schedule_run.timings` (`RunTimings`), for every task that 
   the wait: `due_at` can be weeks ago for a new machine or for a schedule that was off. Time in which the worker did not look counts as `fleet` (stopped, updating, disk full, or busy with a task in the loop), and time in which it looked and the task was not due
   counts as nothing. The first run of a task on a machine counts only from when the worker saw it. `window` is for an interval with a window: a cron expression with a window gives up a run that missed it. A restart of the worker forgets the reasons, and the time before it becomes `fleet`.
 - **Reads.** `auditAlone` adds an entry to `reads` for each login: until the first output, the program itself, and the size of the answer. An `echo` before the program marks the end of the login.
-  A task that logs in some other way can add an entry to `reads` of its `MachineReading`, or to the fourth argument of a `FleetTask`. **Only numbers and the ID of the machine**, never what a machine wrote.
+  `withGateway` does the same for each command on a home gateway. A task that logs in some other way can add an entry to `reads` of its `MachineReading`, or to the fourth argument of a `FleetTask`. **Only numbers and the ID of the machine**, never what a machine wrote.
 - **Cut off.** `isCutOff` when Fleet was stopped during the run. Its end is then the next start of the worker, so the page leaves it out of the times and the failures.
 
 Of a job, `queued_at` was added for the wait. **Run again** uses the row of the job again, so a job counts once, with its last try, and a failure before that is no longer counted.
@@ -1083,7 +1113,8 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
 | H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
 | I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
-| J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
+| J, home gateway | Done. See "Machines at home" | `Access.route`, `probeAccess` |
+| K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
 
 `readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
 
@@ -1276,6 +1307,8 @@ type that the worker does not know stays queued.
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 | `notifications_send` | Every 30 seconds | Beside the loop. A poll: see `integration_state` |
 | `daily_summary` | `0 8 * * *` | Beside the loop. Only writes the message |
+| `network_read` | Every 300 seconds | Beside the loop. A poll: its runs are only in `integration_state` |
+| `home_ports_check` | Every 86,400 seconds | Beside the loop |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall`, and the look from outside |
 
