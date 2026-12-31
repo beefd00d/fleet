@@ -1,0 +1,549 @@
+[
+  {
+    "name": "takes the deny in front of a range away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "takes it away for IPv6 only",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv6 deny tcp 5822 ::/0 any ::/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv6 allow tcp 5000:6000 ::/0 any ::/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv6 allow tcp 5000:6000 ::/0 any ::/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "nothing hides behind it",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv6 deny tcp 5822 ::/0 any ::/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": null
+  },
+  {
+    "name": "takes both away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": null
+  },
+  {
+    "name": "takes the range away first",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "puts the deny behind the range",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "puts another rule behind",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 443 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 443 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "changes the deny to one network",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 203.0.113.0/24 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "changes the deny to reject everything",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 reject any any 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "a rule from every address and port was behind it",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 22 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the deny is for a part of the internet",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny any any 0.0.0.0/0 any 203.0.113.0/24 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the rule behind it is for a part of the internet",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny any any 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 203.0.113.0/24 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 203.0.113.0/24 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the port was open before, so nothing is opened",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "takes one of two openings away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "something else is taken away while a port is open",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 443 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "public SSH is not closed",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null,
+    "is_locked": false
+  },
+  {
+    "name": "the deny is only for UDP",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny udp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow udp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow udp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "an application of UFW was behind it",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 22 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 OpenSSH - in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 OpenSSH - in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "a list of ports of an application",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 22,5822 0.0.0.0/0 any 0.0.0.0/0 Remote - in",
+      "ipv4 allow tcp 20:30 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 20:30 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "limit lets in too",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 limit tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 limit tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the deny is for one address of the machine",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 192.0.2.10 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the deny is for one network card",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in_eth0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in_eth0"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in_eth0"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the deny is for some sending ports",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 1024:65535 0.0.0.0/0 in",
+      "ipv4 allow tcp 5822 0.0.0.0/0 2000 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 2000 0.0.0.0/0 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the range is only for the tailnet",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 100.64.0.0/10 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 100.64.0.0/10 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "a rule for what is passed on says nothing about SSH",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 route:allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 route:allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "refused": null
+  },
+  {
+    "name": "UFW lets in what nothing refuses",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": "internet",
+    "lets_in_by_default": true
+  },
+  {
+    "name": "a private network away from home",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "refused": "internet"
+  },
+  {
+    "name": "the home network",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "refused": null,
+    "home_network": "192.168.1.0/24"
+  },
+  {
+    "name": "takes the rule of the tailnet away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "after": [
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": "tailnet"
+  },
+  {
+    "name": "takes the network of the tailnet away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 100.64.0.0/10 in"
+    ],
+    "after": [],
+    "refused": "tailnet"
+  },
+  {
+    "name": "uncovers a deny for the tailnet",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 100.64.0.0/10 in",
+      "ipv4 deny any any 0.0.0.0/0 any 100.64.0.0/10 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0"
+    ],
+    "after": [
+      "ipv4 deny any any 0.0.0.0/0 any 100.64.0.0/10 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0"
+    ],
+    "refused": "tailnet"
+  },
+  {
+    "name": "refuses one device of the tailnet",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "after": [
+      "ipv4 deny any any 0.0.0.0/0 any 100.64.0.9 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": "tailnet",
+    "is_locked": false
+  },
+  {
+    "name": "refuses the tailnet over IPv6",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "after": [
+      "ipv6 deny tcp 5822 ::/0 any fd7a:115c:a1e0::/48 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": "tailnet"
+  },
+  {
+    "name": "refuses a stranger",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "after": [
+      "ipv4 deny any any 0.0.0.0/0 any 203.0.113.7 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": null
+  },
+  {
+    "name": "takes the rule of the home network away",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "after": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0"
+    ],
+    "refused": "home",
+    "home_network": "192.168.1.0/24"
+  },
+  {
+    "name": "refuses one address at home",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "after": [
+      "ipv4 deny any any 0.0.0.0/0 any 192.168.1.9 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "refused": null,
+    "home_network": "192.168.1.0/24"
+  },
+  {
+    "name": "refuses half of the home network",
+    "before": [
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "after": [
+      "ipv4 deny any any 0.0.0.0/0 any 192.168.1.128/25 in",
+      "ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0",
+      "ipv6 allow any any ::/0 any ::/0 in_tailscale0",
+      "ipv4 allow tcp 5822 0.0.0.0/0 any 192.168.1.0/24 in"
+    ],
+    "refused": "home",
+    "home_network": "192.168.1.0/24"
+  }
+]

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:50 CST |
+| Last modified | 2026-12-31 13:33 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -563,6 +563,8 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
    `/var/lib/fleet/firewall-before-fleet/`.
 5. Arm the undo, apply, prove a new connection works, confirm.
 
+The comparison in step 3 also stops the role when one of its own rules that refuses would go away and SSH would be open to the internet then. It asks `fleet-firewall-rules judge` of the role `firewall_rules`. In a preview it says in words what changes, and which rules begin to count when UFW was off.
+
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
 "must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
 it worked, and the undo would take the firewall back afterwards. `proxmox_ssh` and `proxmox_firewall` do the same. Only the lockdown role, which arms it itself and refuses to begin while one waits, calls this role with its own undo armed.
@@ -870,7 +872,9 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 
 **`firewall_rules`** adds `fleet_firewall_owner_rules` with the comment `fleet owner`, and removes `fleet_firewall_rules_to_remove`, which are given as `fleet-audit` writes them. The role `firewall` removes only rules whose comment is exactly `fleet`, so a new setup leaves the owner's.
 
-- It refuses to remove a rule of Fleet or the one that lets the tailnet in, to add a refusal that covers a tailnet address, and to open an SSH port to the internet on a machine whose public SSH is closed. A range and a rule without a port count too.
+- It refuses to remove a rule of Fleet or the one that lets the tailnet in.
+- **It judges the rules as they would be after the change,** not only what is added: for each address family and each SSH port it goes through them in their order, as UFW does. It refuses when an address outside the tailnet and the home network would reach SSH that could not before, on a machine whose public SSH is closed, and when a part of the tailnet would lose SSH.
+  So it also refuses to remove a rule that refuses and that a wide rule stands behind, and it names the wide one. Ranges, rules without a port, sources, single addresses and rules of applications count. After it has changed the rules it judges those that are there, and stops before the confirmation when they are not right.
 - With `fleet_hosting: home` it also refuses to keep the home network from SSH. One address in it can be refused.
 - All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
 - A rule that refuses is put in front, because the first one that fits decides.
@@ -888,7 +892,10 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 
 - **`fleet-rollback` knows nothing of users and keys, so `/usr/local/sbin/fleet-remove-access` has an undo of its own.** `apply` saves what was there and starts a timer before it changes anything, `confirm` moves that file to `/var/lib/fleet/removed-access`, and without it the timer puts everything back.
   The timer is enabled, so it goes on after a restart, and asks every 15 seconds, because a reload of systemd starts the time of a timer again. The earlier of two clocks counts.
-- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For the keys of the admin user it never gives up.
+- **The undo needs no space.** `arm` writes everything that the undo will need before the change, with real data and not only a length: `.authorized_keys.fleet-undo` beside the file of keys, the four files of accounts in `/etc/fleet-access-undo`, and 8 MB in the folder of its state, which it frees before it starts a container or a server again. When there is no space for that, nothing is changed.
+  The undo of a user writes the files of accounts itself, under the lock that `usermod` uses, because `usermod` needs space for new files. `confirm` and `undo` take the reserve away.
+- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For the keys of the admin user, and when the disk is full, it never gives up.
+  While it is still being tried, `undo_problem` in `status` has the reason of the last try. It is kept in `/run`, which a full disk does not touch.
 - The file of keys belongs to a user who can put a link in its place, so it is opened without following links and replaced below a folder that is held open.
 - By hand: `fleet-remove-access status`, and `fleet-remove-access undo --now` while it is armed. After the confirmation the folder above has what it was before, readable by root only. For a user that includes the shell and the groups, not the password: `sudo usermod --unlock --expiredate '' --shell /bin/bash --groups sudo <user>`.
 

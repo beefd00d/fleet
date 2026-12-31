@@ -2,6 +2,7 @@ import {
   addressFamilies,
   ownerRuleSchema,
   ufwRuleSchema,
+  type AddressFamily,
   type JsonValue,
   type OwnerRule,
   type UfwRule,
@@ -11,7 +12,8 @@ import { markOf } from '../checks/observation';
 export const ownerComment = 'fleet owner';
 export const fleetComment = 'fleet';
 export const tailnetInterface = 'tailscale0';
-const everywhere: readonly string[] = ['0.0.0.0/0', '::/0', 'any'];
+export const everywhereOf: Readonly<Record<AddressFamily, string>> = { ipv4: '0.0.0.0/0', ipv6: '::/0' };
+const everywhere: readonly string[] = [...Object.values(everywhereOf), 'any'];
 const letsIn: readonly string[] = ['allow', 'limit'];
 
 export const isEverywhere = (address: string) => everywhere.includes(address);

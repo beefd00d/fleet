@@ -33,3 +33,6 @@ firewall_rules: >-
 # The network of the worker alone, in roles/fleet_app/files/compose.yaml. A bridge has at most 15 characters, and one
 # that does not start with br- would be closed by the rules for Docker.
 firewall_worker_bridge: br-fleet-worker
+
+# In the words of "ufw status verbose".
+firewall_right_policies: 'Default: deny \(incoming\), allow \(outgoing\)'

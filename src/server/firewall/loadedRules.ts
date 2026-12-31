@@ -1,0 +1,85 @@
+import type { AddressFamily, UfwRule } from '../../shared';
+import { isEverywhere, isLettingIn } from './rules';
+
+const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
+  '-A': 'chain',
+  '-s': 'source',
+  '-d': 'destination',
+  '-i': 'interfaceIn',
+  '-o': 'interfaceOut',
+  '-p': 'protocol',
+  '--dport': 'port',
+  '--dports': 'port',
+  '--sport': 'sendingPort',
+  '--sports': 'sendingPort',
+  '-j': 'target',
+};
+/** They only say how the ports are read. */
+const plainModules = ['tcp', 'udp', 'multiport'];
+
+interface LoadedParts {
+  chain?: string;
+  source?: string;
+  destination?: string;
+  interfaceIn?: string;
+  interfaceOut?: string;
+  protocol?: string;
+  port?: string;
+  sendingPort?: string;
+  target?: string;
+}
+
+/** What iptables prints for a rule. `isPlain` when nothing else is in it. */
+function readParts(line: string): LoadedParts & { isPlain: boolean } {
+  const words = line.split(' ');
+  const parts: LoadedParts = {};
+  let isPlain = words.length % 2 === 0;
+  for (let index = 0; index < words.length; index += 1) {
+    const field = fieldOfOption[words[index] ?? ''];
+    const value = words[index + 1];
+    const isModule = words[index] === '-m' && plainModules.includes(value ?? '');
+    if (field && value !== undefined && parts[field] === undefined) parts[field] = value;
+    else if (!isModule) {
+      isPlain = false;
+      continue;
+    }
+    index += 1;
+  }
+  return { ...parts, isPlain };
+}
+
+const withoutLength = (address: string) => address.replace(/\/(32|128)$/, '');
+const isSamePlace = (address: string, loaded: string | undefined) =>
+  loaded === undefined ? isEverywhere(address) : withoutLength(loaded) === withoutLength(address);
+const isSamePort = (port: string, loaded: string | undefined) => (loaded ?? 'any') === port;
+
+const prefixOf: Readonly<Record<AddressFamily, string>> = { ipv4: 'ufw', ipv6: 'ufw6' };
+const chainOfDirection: Readonly<Record<string, string>> = { in: 'input', out: 'output', routed: 'forward' };
+
+function isForSame(rule: UfwRule, family: AddressFamily, parts: LoadedParts): boolean {
+  return (
+    rule.family === family &&
+    parts.chain === `${prefixOf[family]}-user-${chainOfDirection[rule.direction] ?? ''}` &&
+    isSamePlace(rule.from_address, parts.source) &&
+    isSamePlace(rule.to_address, parts.destination) &&
+    isSamePort(rule.to_port, parts.port) &&
+    isSamePort(rule.from_port, parts.sendingPort) &&
+    (rule.interface_in ?? undefined) === parts.interfaceIn &&
+    (rule.interface_out ?? undefined) === parts.interfaceOut &&
+    // UFW makes one for TCP and one for UDP when a rule with a port names neither.
+    (rule.protocol === 'any' || rule.protocol === parts.protocol)
+  );
+}
+
+/** Whether this loaded rule is what UFW makes of a rule, and nothing more. For rules in the form that Fleet adds. */
+export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): boolean {
+  const { isPlain, ...parts } = readParts(line);
+  if (!isPlain || rule.log || !isForSame(rule, family, parts)) return false;
+  if (rule.protocol === 'any' && parts.protocol && (rule.to_port === 'any' || !['tcp', 'udp'].includes(parts.protocol)))
+    return false;
+  return parts.target === (isLettingIn(rule) ? 'ACCEPT' : 'DROP') && ['allow', 'deny'].includes(rule.action);
+}
+
+/** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */
+export const mayBelongTo = (rule: UfwRule, family: AddressFamily, line: string) =>
+  isForSame(rule, family, readParts(line));

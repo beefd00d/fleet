@@ -13,14 +13,15 @@ import { showText } from '../checks/observation';
 import type { Database, Reader } from '../database/connection';
 import { checkResult, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
-import { findCentralRuleProblem } from '../firewall/findCentralRuleProblem';
+import { findRuleProblem } from '../firewall/findRuleProblem';
 import { groupRules, readUfwRules } from '../firewall/rules';
 import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
+import { fingerprintOf } from '../ssh/fingerprint';
 import { describeCentralFix } from './centralCommands';
 import { findChangeProblem } from './findChangeProblem';
-import { resolveFinding, type Resolution } from './resolveFinding';
+import { needsLockdown, resolveFinding, type Resolution } from './resolveFinding';
 
 const incomplete = 'This preview is not complete. Start again';
 const findingGone = 'This finding is not open any more. Look at what is there now';
@@ -34,19 +35,34 @@ function findOpenDifference(database: Reader, { machineId, checkKey, mark }: Fix
   return row?.differences?.find((difference) => markOfDifference(difference) === mark);
 }
 
+function closeSshFirst(database: Reader, machineId: string): Resolution {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const reason = 'Public SSH is not closed on this machine yet. Closing it puts this right too';
+  return target?.isCentral
+    ? {
+        reason: `${reason}. Fleet runs on this machine, so do it on the workstation that installed it, in the same folder`,
+        commands: [`./bootstrap/install.sh --lockdown ${target.name ?? '<name>'}`],
+      }
+    : { reason: `${reason}. Press "Close public SSH" on the page of the machine` };
+}
+
 function resolve(database: Reader, finding: FixFinding, settings: AccessSettings): Resolution | null {
   const difference = findOpenDifference(database, finding);
   if (!difference) return null;
   const audit = readSavedAudit(database, finding.machineId)?.audit;
   if (!audit) return { reason: 'Fleet has no answer of this machine that it could work from. Press "Check now"' };
   const fingerprints = database.select({ fingerprint: fleetKey.fingerprint }).from(fleetKey).all();
-  return resolveFinding({
+  const resolution = resolveFinding({
     key: finding.checkKey,
     difference,
     audit,
     adminUser: settings.FLEET_ADMIN_USER,
     fleetFingerprints: new Set(fingerprints.map(({ fingerprint }) => fingerprint)),
+    adminFingerprints: new Set(settings.FLEET_ADMIN_SSH_KEYS.map(fingerprintOf)),
   });
+  const isLockdownMissing =
+    'change' in resolution && resolution.change.type === 'role' && needsLockdown(finding.checkKey, difference, audit);
+  return isLockdownMissing ? closeSshFirst(database, finding.machineId) : resolution;
 }
 
 /** **Fix it**: finds out what puts the finding right, and lets the worker look at what that would change. Changes nothing. */
@@ -64,6 +80,8 @@ export function startFix(
   if (!('change' in resolution)) return byHand(resolution.reason, resolution.commands);
   const { change } = resolution;
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const ruleProblem = target && change.type === 'firewall_rules' ? findProblem(database, target, change) : null;
+  if (ruleProblem) return byHand(ruleProblem);
   if (target?.isCentral) {
     const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER);
     return byHand(reason, commands);
@@ -78,6 +96,18 @@ export function startFix(
   return result.ok ? { ok: true, start: { kind: 'preview', jobId: result.jobId } } : result;
 }
 
+type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
+
+const readRules = (database: Reader, machineId: string) =>
+  readUfwRules(database.select().from(firewallState).where(eq(firewallState.machineId, machineId)).get()?.rules ?? []);
+
+const findProblem = (database: Reader, target: typeof machine.$inferSelect, change: RuleChange) =>
+  findRuleProblem(database, target, {
+    change,
+    rules: readRules(database, target.id),
+    audit: readSavedAudit(database, target.id)?.audit ?? null,
+  });
+
 /** Looks at what adding, editing or removing a rule would change. */
 export function startFirewallChange(
   database: Database,
@@ -85,21 +115,20 @@ export function startFirewallChange(
   options: JobOptions,
 ): ChangeResult<{ start: FixStart }> {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (target?.isCentral) {
-    const problem = add && findCentralRuleProblem(add, target.hosting === 'home');
-    if (problem) return { ok: false, problem };
-    const change: MachineChange = { type: 'firewall_rules', add: add ? [add] : [], remove: [] };
+  const removed =
+    remove === null ? [] : groupRules(readRules(database, machineId)).find(({ mark }) => mark === remove)?.rules;
+  if (!target || !removed) return { ok: false, problem: 'This rule is not there any more. Load the page again' };
+  if (!add && removed.length === 0) return { ok: false, problem: 'There is nothing to change' };
+  const change: RuleChange = { type: 'firewall_rules', add: add ? [add] : [], remove: removed };
+  const problem = findProblem(database, target, change);
+  if (problem) return { ok: false, problem };
+  if (target.isCentral) {
     return { ok: true, start: { kind: 'by_hand', ...describeCentralFix(change, options.settings.FLEET_ADMIN_USER) } };
   }
-  const state = database.select().from(firewallState).where(eq(firewallState.machineId, machineId)).get();
-  const removed =
-    remove === null ? [] : groupRules(readUfwRules(state?.rules ?? [])).find(({ mark }) => mark === remove)?.rules;
-  if (!removed) return { ok: false, problem: 'This rule is not there any more. Load the page again' };
-  if (!add && removed.length === 0) return { ok: false, problem: 'There is nothing to change' };
   const result = startMachineChange(database, 'preview_change', {
     machineId,
     options,
-    parameters: { change: { type: 'firewall_rules', add: add ? [add] : [], remove: removed } },
+    parameters: { change },
   });
   return result.ok ? { ok: true, start: { kind: 'preview', jobId: result.jobId } } : result;
 }

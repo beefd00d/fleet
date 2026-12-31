@@ -108,16 +108,11 @@ async function tryFromHere(asked: AskedPort[], signal: AbortSignal): Promise<Por
   return found;
 }
 
-const describeSsh = (answers: OutsideAnswer[]) => {
-  const list = (kind: OutsideAnswer['answer']) =>
-    answers
-      .filter(({ port, answer }) => sshPorts.includes(port) && answer === kind)
-      .map(({ address, port }) => ({ host: address, port }));
-  return {
-    answered: [...list('open'), ...list('refused')],
-    refused: list('refused'),
-    openPorts: answers
-      .filter(({ port, answer, isSsh }) => answer === 'open' && (isSsh || sshPorts.includes(port)))
-      .map(({ port }) => port),
-  };
-};
+const describeSsh = (answers: OutsideAnswer[]) => ({
+  looked: answers.filter(({ port }) => sshPorts.includes(port)).map(toPortSeen),
+  openPorts: answers
+    .filter(({ port, answer, isSsh }) => answer === 'open' && (isSsh || sshPorts.includes(port)))
+    .map(({ port }) => port),
+});
+
+export const toPortSeen = ({ address, port, answer }: OutsideAnswer) => ({ host: address, port, answer });

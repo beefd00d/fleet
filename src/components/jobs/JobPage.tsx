@@ -1,7 +1,7 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
+import { Alert, App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
 import {
@@ -35,6 +35,10 @@ export function JobPage({ jobId }: { jobId: string }) {
     void queryClient.invalidateQueries({ predicate: isOther });
   }, [hasEnded, jobId, queryClient]);
   if (!job) return null;
+  // The setup went on without it, and only the checks can put it right.
+  const leftBehind = job.steps.find(
+    ({ key, state, note }) => key === 'finalize' && state === 'succeeded' && note,
+  )?.note;
   const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (
     <PageContainer
@@ -71,6 +75,23 @@ export function JobPage({ jobId }: { jobId: string }) {
             )}
           </MovingNote>
         </div>
+      )}
+      {leftBehind && job.machineId && (
+        <Alert
+          className="mb-4"
+          type="warning"
+          showIcon
+          title="The setup is done, but something is left"
+          description={
+            <>
+              <span className="wrap-anywhere">{leftBehind}. </span>
+              <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
+                The checks of this machine
+              </Link>{' '}
+              show it soon, with <strong>Fix it</strong>.
+            </>
+          }
+        />
       )}
       <Card size="small">
         <StepList steps={job.steps} lines={lines} />

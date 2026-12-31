@@ -12,7 +12,9 @@ export function listWarnings(database: Reader): Map<string, string[]> {
   const warnings = new Map<string, string[]>();
   const warn = (machineId: string, text: string) => warnings.set(machineId, [...(warnings.get(machineId) ?? []), text]);
 
-  const reached = new Set(listMachinesReachedFromOutside(database));
+  const reached = new Map(
+    listMachinesReachedFromOutside(database).map(({ machineId, isSilentNow }) => [machineId, isSilentNow]),
+  );
   database
     .select({ id: machine.id, kind: machine.kind, mainRoleCode: role.code })
     .from(machine)
@@ -22,7 +24,9 @@ export function listWarnings(database: Reader): Map<string, string[]> {
     // Fleet does not close SSH on the others, and their pages say nothing about it. See `readPublicSsh`.
     .filter(({ kind, mainRoleCode }) => !isProxmoxNode(mainRoleCode) && !findSetupExclusion(kind, mainRoleCode))
     .filter(({ id }) => reached.has(id))
-    .forEach(({ id }) => warn(id, 'SSH is open to the internet'));
+    .forEach(({ id }) =>
+      warn(id, reached.get(id) ? 'SSH was open to the internet, and is silent now' : 'SSH is open to the internet'),
+    );
 
   const changed = database
     .select({ machineId: sshAccess.machineId })

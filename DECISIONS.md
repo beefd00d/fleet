@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.90.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:27 CST |
+| Last modified | 2026-12-31 13:33 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -374,3 +374,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
 | 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |
 | 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |
+| 424 | A change of the firewall is judged by the rules that would be there afterwards, and refused when it makes something worse than before. What was wrong already does not stop another change | Looking only at added rules missed what a removal uncovers. A rule that opens SSH already must not keep the owner from removing it |
+| 425 | The same calculation is there twice, in Python on the machine and in TypeScript in the app, with one table of cases for both | The machine has the last word, because the saved rules can be old. The app has to refuse too, because the central machine only gets commands |
+| 426 | Only a job that succeeded brings something into the expected state, and only the rules that it says it made or that the role lists | A preview and a comment prove nothing. A test keeps the second list of the role's rules the same as the first |
+| 427 | The undo of `remove_access` reserves its space before the change and writes the files of accounts by itself | `usermod` writes new files and fails on a full disk. An undo that waits for space leaves the owner locked out |
+| 428 | After SSH answered from outside, silence alone makes the state "not known" and never "closed" | A stale "open" is wrong, and so is "closed" without a look at the machine |

@@ -3,7 +3,9 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { takeOrder } from './adoptOwnChanges';
 import { readActual, readExpected, toExpected, worstOf, type Actual, type ExpectedItem } from './compare';
+import { orderId } from './judges/firewall';
 import { markOf } from './observation';
 
 const changedMeanwhile =
@@ -50,6 +52,8 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
         if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
         items = acceptDifferences(known ?? [], chosen, actual);
+        const isOrderOpen = open.some((entry) => entry.id === orderId && !chosen.includes(entry));
+        if (checkKey === 'firewall_rules' && !isOrderOpen) items = takeOrder(items, actual.items);
         accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
       }
       const expected = { items: items.map((item) => ({ ...item })) };

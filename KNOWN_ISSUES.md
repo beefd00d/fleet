@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:27 CST |
+| Last modified | 2026-12-31 13:33 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -157,7 +157,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 178 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
 | 179 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
 | 180 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
-| 181 | The warning that SSH is open stays on the dashboard while no closing of public SSH can get to its end, also when SSH is closed meanwhile, such as on a machine whose login over the tailnet is lost. The daily look does not take it away, because silence from outside can have other reasons | Make the login over the tailnet work, then close public SSH from the page |
+| 181 | While no login over the tailnet works, a machine on which SSH answered from outside is never called closed again, also when it is. After a look without an answer the dashboard says that SSH was open and is silent now, and the page of the machine has the time | The warning stays until a check works, because silence from outside can have other reasons | Make the login over the tailnet work, then press **Check now** |
 | 182 | The warning that SSH is open again can be lost in two cases: a setup is run again on a machine that was never closed to the end and then fails, or the lockdown mark is set by hand on the machine | Look at the page of the machine and close public SSH again |
 | 183 | The headline of the SSH state names ports also when they come from an earlier look; the sentence below it says so. And a step's log stores a flood of empty lines without counting them towards its limit of 1 MB | |
 | 184 | Browser tests: a test that restarts Fleet on its port (`update.spec.ts`) can fail with `EADDRINUSE` when another browser test run is going on the same computer | Run that test alone |
@@ -193,7 +193,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time | Two restarts | Wait until the machine answers before you run the job again |
 | 216 | When an installation outlives its job, the next job compares the services with those that ran at its own start, not at the start of the first one. A service that the first one stopped is then not named | The output of the first one is shown | Look at the services after a job that was cut off |
 | 217 | A published port of a container from 32768 to 60999 that the owner chose is shown once as gone and as new, at the first check with `fleet-audit` 1.7.0 or newer after one with an older program, which does not say who chose the number | One false change for each such port | None. It happens once |
-| 218 | A rule of the firewall with the comment `fleet` that somebody with root adds while a setup, a lockdown or a fix with the role `firewall` runs that succeeds is taken for the work of that job. Rules of the owner are compared with what the job made | The rules that these jobs wrote are not recorded anywhere |
 | 219 | When `install.sh` runs again on the central machine and changes rules of the firewall, Fleet shows its own rules as findings | No job of Fleet did it. The owner accepts them |
 | 220 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
 | 221 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 318 |
@@ -207,7 +206,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 230 | Fix it for sudo rules, lines in a file of keys that are no keys, `AuthorizedKeysCommand` and `TrustedUserCAKeys` only shows commands | A wrong guess there can take away root | Run the commands that are shown |
 | 231 | Locking a user leaves lines about it in `/etc/sudoers` and services that run as it | Nothing is deleted. The preview and the log of the job name them | Remove them by hand |
 | 232 | "docker compose up" starts a container again that Fix it has stopped. The preview says so when Compose made it | Fleet does not change files of others | Take the port out of the file of Compose |
-| 234 | On a full disk the undo of a key waits until there is space, because it writes the file anew | Root has a reserve on ext4, and the login over the tailnet was proven before | Make space |
 | 235 | A run of the roles over port 22 of a tailnet address may be cut off when the role `tailscale` turns Tailscale SSH on, because Tailscale takes over that port. Not tried | Fleet uses port 5822 | Run it again |
 | 233 | Fix it was tried on guests with a tailnet, not on a machine at home, over a real public address or with a real Dokploy: its containers were stand-ins with the same names | None known | None needed |
 | 238 | Adding a Proxmox node to Pulse is written after the source of Pulse and tested only with a made-up node, which was never read. No real node was connected | It can fail in the step `pulse` of the setup of a node, or its values can be missing | Add the node in Pulse by hand, with the account `fleet@pve` |
@@ -233,3 +231,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
 | 312 | The page of all schedules asks the database about 7 times per machine: 769 queries with 100 machines. Nothing measures how long that page takes | It answers later with many machines. Read the runs of all machines at once, as `readSchedules` does for the schedules |
+| 332 | On a Proxmox node a rule of the firewall with the comment `fleet` that somebody adds while the setup of the node runs is taken for the work of the setup. On other machines rules are compared with the list of the role | Fleet has no list of the rules of a node | Look at the tab Firewall after the setup |
+| 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
+| 334 | An undo of UFW or SSH that runs puts the whole settings back, so what somebody changed by hand in these minutes is lost | The preview says it | Change nothing on the machine by hand while a job runs |

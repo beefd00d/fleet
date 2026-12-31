@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Adds and removes single rules of UFW for the owner of the machine. Used by the role firewall_rules only.
+"""Adds and removes single rules of UFW for the owner of the machine. Used by the roles firewall_rules and firewall.
 
 fleet-firewall-rules plan <request>    Say what would change, and change nothing
 fleet-firewall-rules apply <request>   Change it. The caller has armed fleet-rollback before
+fleet-firewall-rules judge <request>   Only refuse, when a refusing rule with the comment "fleet", which the role firewall
+                                       takes away because Fleet makes none, is what keeps SSH closed
 
 The request is JSON in base64, so that nothing in it is ever read by a shell:
   add        rules that must be there, with the comment "fleet owner": action, protocol, port, source
   remove     rules that must not be there, with the fields that fleet-audit gives them
   ssh_ports, is_locked, home_network   what the machine is, for what is refused. home_network is empty for one that is not at home
+  judge needs only the last line
 Prints one line of JSON: changes, notes, refusal.
 """
 import base64
@@ -26,6 +29,9 @@ TAILNETS = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:11
 # is_private of ipaddress is not the same in every version of Python.
 PRIVATE = [ipaddress.ip_network(text) for text in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10")]
 TAILNET_INTERFACE = "tailscale0"
+LOOPBACK_INTERFACE = "lo"
+# Any network card that no rule names.
+OTHER_INTERFACE = ""
 REFUSING = ("deny", "reject")
 PORT = re.compile(r"[1-9][0-9]{0,4}(:[1-9][0-9]{0,4})?")
 LARGEST_PORT = 65535
@@ -90,9 +96,15 @@ def read_rules():
     return rules
 
 
-def is_ipv6_on():
+def read_settings():
+    """Whether UFW covers IPv6, and whether it lets in what no rule refuses."""
     with open("/etc/default/ufw", encoding="utf-8", errors="replace") as file:
-        return re.search(r"^IPV6=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE) is not None
+        text = file.read()
+
+    def has(line):
+        return re.search(rf"^{line}", text, re.MULTILINE | re.IGNORECASE) is not None
+
+    return has(r"IPV6=[\"']?yes"), has(r"DEFAULT_INPUT_POLICY=[\"']?ACCEPT")
 
 
 def normalize_address(address):
@@ -182,14 +194,17 @@ def expand(wanted, has_ipv6):
     ]
 
 
+def split_ports(text):
+    parts = [part.partition(":") for part in text.split(",")]
+    return [(int(first), int(last or first)) for first, _, last in parts]
+
+
+def has_port(text, port):
+    return text == "any" or any(first <= port <= last for first, last in split_ports(text))
+
+
 def fits_port(rule, port):
-    if rule["to_port"] == "any":
-        return True
-    for part in rule["to_port"].split(","):
-        first, _, last = part.partition(":")
-        if int(first) <= port <= int(last or first):
-            return True
-    return False
+    return has_port(rule["to_port"], port)
 
 
 def overlaps_tailnet(network):
@@ -200,13 +215,19 @@ def is_inside(network, others):
     return any(network.version == other.version and network.subnet_of(other) for other in others)
 
 
-def refuse_dangerous(rule, request):
+def refuse_dangerous(rule, wanted, request):
+    """What a rule itself must not say, also where another rule hides it now."""
     network = ipaddress.ip_network(rule["from_address"], strict=False)
     if rule["action"] in REFUSING:
-        if overlaps_tailnet(network):
+        if overlaps_tailnet(network) and wanted["source"] is None:
             raise Refusal(
                 "This would refuse your tailnet too, over which Fleet and you get in. What no rule allows is refused "
                 "already, so remove the rule that lets it in, or name the address to refuse"
+            )
+        if overlaps_tailnet(network):
+            raise Refusal(
+                f"{show(wanted['source'])} has addresses of your tailnet, over which Fleet and you get in, so this would "
+                "refuse your tailnet too. Name only addresses outside it"
             )
         home = ipaddress.ip_network(request["home_network"], strict=False) if request["home_network"] else None
         # One address in it can be refused, but not the network that has the second way in.
@@ -214,14 +235,123 @@ def refuse_dangerous(rule, request):
         if is_wide and rule["protocol"] != "udp" and any(fits_port(rule, port) for port in request["ssh_ports"]):
             raise Refusal("This would refuse SSH from your home network, which is your way in when Tailscale does not work")
         return
-    if not request["is_locked"] or rule["protocol"] == "udp":
-        return
-    # On a machine at home SSH from its own network is the owner's second way in.
-    if is_inside(network, TAILNETS) or (request["home_network"] and is_inside(network, PRIVATE)):
+    if not request["is_locked"] or rule["protocol"] == "udp" or is_known_source(network, request):
         return
     for port in request["ssh_ports"]:
         if fits_port(rule, port):
             raise Refusal(f"Public SSH is closed on this machine, and this rule would open port {port} for SSH again")
+
+
+def is_known_source(network, request):
+    """On a machine at home SSH from its own network is the owner's second way in."""
+    return is_inside(network, TAILNETS) or bool(request["home_network"] and is_inside(network, PRIVATE))
+
+
+# --- What the rules do together
+
+
+def is_interface(named, interface):
+    """UFW takes eth+ for every name that begins with eth."""
+    return named is None or named == interface or (named.endswith("+") and interface.startswith(named[:-1]))
+
+
+class Order:
+    """The rules that fit one kind of connection. Tells for a network of senders which of them comes first."""
+
+    def __init__(self, rules, family, destination, interface, from_port):
+        self.bits = destination.max_prefixlen
+        self.first = {}
+        for place, rule in enumerate(rules):
+            if (
+                rule["family"] == family
+                and is_interface(rule["interface_in"], interface)
+                and has_port(rule["from_port"], from_port)
+                and destination.subnet_of(read_network_of(rule, "to"))
+            ):
+                self.first.setdefault(self.key(read_network_of(rule, "from")), (place, rule))
+        self.lengths = sorted({length for length, _ in self.first})
+
+    def key(self, network, length=None):
+        length = network.prefixlen if length is None else length
+        return length, int(network.network_address) >> (self.bits - length)
+
+    def find(self, network):
+        """The first rule for all of this network, or None."""
+        found = [
+            self.first[key] for length in self.lengths if length <= network.prefixlen
+            for key in [self.key(network, length)] if key in self.first
+        ]
+        return min(found, key=lambda entry: entry[0])[1] if found else None
+
+
+def read_network_of(rule, end):
+    address = rule[f"{end}_address"]
+    return ipaddress.ip_network(ANYWHERE[rule["family"]] if address == "any" else address, strict=False)
+
+
+def list_starts(rules):
+    """One sending port for every part into which the rules divide them."""
+    starts = {1}
+    for rule in rules:
+        if rule["from_port"] != "any":
+            starts.update(port for first, last in split_ports(rule["from_port"]) for port in (first, last + 1))
+    return sorted(port for port in starts if 1 <= port <= LARGEST_PORT)
+
+
+def refuse_result(before, after, request, lets_in_by_default=False):
+    """
+    Compares what all rules do together before and after a change, because the first rule that fits decides: taking one
+    away can uncover another. Every network that a rule names stands for its addresses that no smaller one has, and each
+    of these parts has one answer.
+    """
+    home = [ipaddress.ip_network(request["home_network"], strict=False)] if request["home_network"] else []
+
+    def is_let_in(rule):
+        return lets_in_by_default if rule is None else rule["action"] not in REFUSING
+
+    for port in request["ssh_ports"]:
+        ways = [
+            [rule for rule in rules if rule["direction"] == "in" and rule["protocol"] in ("any", "tcp") and fits_port(rule, port)]
+            for rules in (before, after)
+        ]
+        for family, anywhere in ANYWHERE.items():
+            both = [rule for rules in ways for rule in rules if rule["family"] == family]
+            whole = ipaddress.ip_network(anywhere)
+            named = {read_network_of(rule, "from") for rule in both}
+            senders = sorted({whole, *named, *(one for one in (*TAILNETS, *PRIVATE, *home) if one.version == whole.version)})
+            interfaces = {OTHER_INTERFACE, TAILNET_INTERFACE, *(rule["interface_in"] for rule in both if rule["interface_in"])}
+            for destination in sorted({whole, *(read_network_of(rule, "to") for rule in both)}):
+                for interface in sorted(interfaces - {LOOPBACK_INTERFACE}):
+                    for from_port in list_starts(both):
+                        orders = [Order(rules, family, destination, interface, from_port) for rules in ways]
+                        for network in senders:
+                            was, now = (order.find(network) for order in orders)
+                            if is_let_in(was) == is_let_in(now):
+                                continue
+                            refuse_difference(now, port, network, interface, request, is_opened=is_let_in(now))
+
+
+def refuse_difference(rule, port, network, interface, request, is_opened):
+    """Something reaches a port of SSH that did not before, or the other way round."""
+    if is_opened:
+        if not request["is_locked"] or interface == TAILNET_INTERFACE or is_known_source(network, request):
+            return
+        reason = (
+            f"This rule lets it in, so remove that one first: {describe(rule)}" if rule
+            else "UFW is set to let in what no rule refuses, so change that first with: sudo ufw default deny incoming"
+        )
+        raise Refusal(
+            f"Public SSH is closed on this machine, and after this change port {port} for SSH would be open to the internet again. {reason}"
+        )
+    if interface == TAILNET_INTERFACE and is_inside(network, TAILNETS):
+        raise Refusal(f"After this change port {port} would be closed to your tailnet, over which Fleet and you get in")
+    home = request["home_network"]
+    if home and interface == OTHER_INTERFACE and network.num_addresses > 1:
+        if is_inside(network, [ipaddress.ip_network(home, strict=False)]):
+            raise Refusal(
+                f"After this change port {port} for SSH would be closed to your home network, which is your way in when "
+                "Tailscale does not work"
+            )
 
 
 def is_fleets(rule):
@@ -232,8 +362,27 @@ def is_way_from_tailnet(rule):
     return rule["interface_in"] == TAILNET_INTERFACE and rule["action"] not in REFUSING
 
 
-def plan(request, existing, has_ipv6):
+def list_after(existing, removed, added):
+    """In the order that `apply` makes."""
+    refusing = [rule for rule in added if rule["action"] in REFUSING]
+    letting_in = [rule for rule in added if rule["action"] not in REFUSING]
+    return [*reversed(refusing), *(rule for rule in existing if rule not in removed), *letting_in]
+
+
+def plan(request, existing, has_ipv6, lets_in_by_default=False):
     """Returns the rules to remove and those to add."""
+    removed, added = compare(request, existing, has_ipv6)
+    refuse_result(existing, list_after(existing, removed, added), request, lets_in_by_default)
+    return removed, added
+
+
+def judge_own(request, existing, lets_in_by_default):
+    """The role firewall takes away what has the comment of Fleet and is not in its list. Fleet makes no rule that refuses."""
+    after = [rule for rule in existing if not (is_fleets(rule) and rule["action"] in REFUSING)]
+    refuse_result(existing, after, request, lets_in_by_default)
+
+
+def compare(request, existing, has_ipv6):
     # The same rule for the other family is one rule for UFW, and one command removes both. So are all ports of an application.
     def without_family(rule):
         left_out = {"family"}
@@ -258,7 +407,7 @@ def plan(request, existing, has_ipv6):
     added = []
     for wanted in request["add"]:
         for rule in expand(wanted, has_ipv6):
-            refuse_dangerous(rule, request)
+            refuse_dangerous(rule, wanted, request)
             present = kept.get(identify(rule))
             if present is None:
                 added.append(rule)
@@ -337,19 +486,26 @@ def describe_changes(removed, added):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply", "judge"):
         sys.exit(__doc__)
     request = json.loads(base64.b64decode(sys.argv[2], validate=True))
     answer = {"changes": [], "notes": [], "refusal": None}
     try:
-        has_ipv6 = is_ipv6_on()
-        removed, added = plan(request, read_rules(), has_ipv6)
-        answer["changes"] = describe_changes(removed, added)
+        has_ipv6, lets_in_by_default = read_settings()
+        existing = read_rules()
+        if sys.argv[1] == "judge":
+            judge_own(request, existing, lets_in_by_default)
+        else:
+            removed, added = plan(request, existing, has_ipv6, lets_in_by_default)
+            answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
             apply(removed, added)
-            left, missing = plan(request, read_rules(), has_ipv6)
+            present = read_rules()
+            left, missing = compare(request, present, has_ipv6)
             if left or missing:
                 raise Refusal(f"UFW did not do all of it. Still to do: {'. '.join(describe_changes(left, missing))}")
+            # Somebody else can have changed a rule in the meantime.
+            refuse_result(existing, present, request, lets_in_by_default)
     except Refusal as refusal:
         answer["refusal"] = str(refusal)
     print(json.dumps(answer))

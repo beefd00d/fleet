@@ -16,7 +16,9 @@ Nothing is deleted. What it was before stays in /var/lib/fleet/removed-access.
 """
 import base64
 import binascii
+import contextlib
 import datetime
+import errno
 import fcntl
 import grp
 import hashlib
@@ -33,6 +35,16 @@ import time
 STATE_FOLDER = "/var/lib/fleet/access-undo"
 STATE = f"{STATE_FOLDER}/state.json"
 KEPT_FOLDER = "/var/lib/fleet/removed-access"
+# In memory, because the usual reason is a full disk.
+PROBLEM = "/run/fleet-remove-access.problem"
+# The undo has to work on a full disk, so what it writes goes into files that are there with their whole size before the change.
+SPARE_ROOM = 64 * 1024
+BALLAST = f"{STATE_FOLDER}/ballast"
+BALLAST_BYTES = 8 * 1024 * 1024
+ACCOUNTS_FOLDER = "/etc"
+ACCOUNTS_SPARES = "/etc/fleet-access-undo"
+ACCOUNTS_LOCK = "/etc/.pwd.lock"
+LOCK_TRIES = 15
 LOCK = "/run/fleet-remove-access.lock"
 UNIT = "fleet-access-undo"
 UNIT_FOLDER = "/etc/systemd/system"
@@ -45,6 +57,8 @@ STOP_TRIES = 10
 NOT_ARMED = 3
 LONGEST_TEXT = 300
 LARGEST_KEY_FILE = 1024 * 1024
+# With the number of fields that a line needs to be one of them. The password comes last, so that nobody gets in half restored.
+ACCOUNT_FILES = {"passwd": 7, "group": 4, "gshadow": 4, "shadow": 8}
 NO_LOGIN_SHELL = "/usr/sbin/nologin"
 FIRST_USUAL_USER = 1000
 ADMIN_GROUPS = ("sudo", "admin", "wheel")
@@ -104,7 +118,137 @@ def write_whole(path, text, mode=0o600):
     sync_folder(os.path.dirname(path))
 
 
+# --- Space for the undo
+
+
+@contextlib.contextmanager
+def open_folder(path):
+    folder = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def remove_file(name, folder):
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(name, dir_fd=folder)
+
+
+def create_file(name, folder, content):
+    """Leaves nothing behind when the disk is full."""
+    remove_file(name, folder)
+    file = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(file, "wb") as opened:
+            opened.write(content)
+            opened.flush()
+            os.fsync(opened.fileno())
+    except OSError:
+        remove_file(name, folder)
+        raise
+
+
+def open_spare(name, folder):
+    """The folder can belong to a user, who can have put something else there. That is not written to."""
+    try:
+        file = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except OSError:
+        file = None
+    if file is not None:
+        status = os.fstat(file)
+        if stat.S_ISREG(status.st_mode) and status.st_nlink == 1 and status.st_uid == os.geteuid():
+            return file
+        os.close(file)
+    create_file(name, folder, b"")
+    return os.open(name, os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder)
+
+
+def replace_with_spare(spare, spare_folder, name, folder, content, like):
+    """Writes over what the spare file has already, then moves it into place. `like` is owner, group and mode."""
+    owner, group, mode = like
+    with os.fdopen(open_spare(spare, spare_folder), "r+b") as opened:
+        opened.write(content)
+        opened.flush()
+        opened.truncate(len(content))
+        os.fchown(opened.fileno(), owner, group)
+        os.fchmod(opened.fileno(), mode)
+        os.fsync(opened.fileno())
+    os.replace(spare, name, src_dir_fd=spare_folder, dst_dir_fd=folder)
+    os.fsync(folder)
+
+
+def is_disk_full(error):
+    return getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or "no space left" in str(error).lower()
+
+
+class Ballast:
+    """For an undo that programs of others make: it frees this file first."""
+
+    def reserve(self, _saved):
+        with open_folder(STATE_FOLDER) as folder:
+            create_file(os.path.basename(BALLAST), folder, b"\0" * BALLAST_BYTES)
+
+    def release(self):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(BALLAST)
+
+
 # --- Users
+
+
+@contextlib.contextmanager
+def locked_accounts():
+    """As usermod and its like do it, with the lock of lckpwdf(3)."""
+    file = os.open(ACCOUNTS_LOCK, os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        for attempt in range(LOCK_TRIES):
+            try:
+                fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if attempt == LOCK_TRIES - 1:
+                    raise Refusal("Another program is changing the users of this machine") from None
+                time.sleep(1)
+        yield
+    finally:
+        os.close(file)
+
+
+def edit_accounts(name, saved):
+    """
+    What usermod would do, without its new files: gives a user back the shell, the password, the end date and the groups.
+    What else changed meanwhile stays.
+    """
+    def edit(file, fields):
+        if file in ("group", "gshadow"):
+            members = [member for member in fields[3].split(",") if member]
+            if fields[0] in saved["groups"] and name not in members:
+                fields[3] = ",".join([*members, name])
+        elif fields[0] == name and file == "passwd":
+            fields[6] = saved["shell"]
+        elif fields[0] == name:
+            # A user without a password stays locked, because anybody could log in then.
+            if saved["had_password"] and not saved["was_locked"]:
+                fields[1] = fields[1].removeprefix("!")
+            fields[7] = saved["expires"]
+        return ":".join(fields)
+
+    os.makedirs(ACCOUNTS_SPARES, mode=0o700, exist_ok=True)
+    with locked_accounts(), open_folder(ACCOUNTS_FOLDER) as folder, open_folder(ACCOUNTS_SPARES) as spares:
+        for file, least_fields in ACCOUNT_FILES.items():
+            path = f"{ACCOUNTS_FOLDER}/{file}"
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8", errors="surrogateescape", newline="") as opened:
+                text, status = opened.read(), os.fstat(opened.fileno())
+            lines = [
+                edit(file, line.split(":")) if line.count(":") >= least_fields - 1 else line for line in text.split("\n")
+            ]
+            if "\n".join(lines) == text:
+                continue
+            like = (status.st_uid, status.st_gid, stat.S_IMODE(status.st_mode))
+            replace_with_spare(file, spares, file, folder, "\n".join(lines).encode("utf-8", "surrogateescape"), like)
 
 
 def read_shadow(name):
@@ -178,14 +322,24 @@ class User:
             pwd.getpwnam(self.name)
         except KeyError:
             return
-        present = {group.gr_name for group in grp.getgrall()}
-        groups = [group for group in saved["groups"] if group in present]
-        # usermod refuses to unlock a user without a password, because anybody could log in then.
-        unlock = ["--unlock"] if saved["had_password"] and not saved["was_locked"] else []
-        run([
-            "usermod", *unlock, "--expiredate", saved["expires"], "--shell", saved["shell"],
-            "--groups", ",".join(groups), "--", self.name,
-        ])
+        edit_accounts(self.name, saved)
+
+    def reserve(self, _saved):
+        os.makedirs(ACCOUNTS_SPARES, mode=0o700, exist_ok=True)
+        os.chmod(ACCOUNTS_SPARES, 0o700)
+        with open_folder(ACCOUNTS_SPARES) as folder:
+            for file in ACCOUNT_FILES:
+                path = f"{ACCOUNTS_FOLDER}/{file}"
+                if os.path.exists(path):
+                    create_file(file, folder, b"\0" * (os.path.getsize(path) + SPARE_ROOM))
+
+    def release(self):
+        if not os.path.isdir(ACCOUNTS_SPARES):
+            return
+        with open_folder(ACCOUNTS_SPARES) as folder:
+            for file in ACCOUNT_FILES:
+                remove_file(file, folder)
+        os.rmdir(ACCOUNTS_SPARES)
 
     def finish(self):
         """Comes after the confirmation, because no undo brings programs back."""
@@ -283,6 +437,7 @@ class KeyFile:
     def __init__(self, path):
         self.path = os.path.realpath(path)
         self.name = os.path.basename(self.path)
+        self.spare = f".{self.name}.fleet-undo"
         folder = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
         for part in os.path.dirname(self.path).split("/"):
             if part:
@@ -300,21 +455,29 @@ class KeyFile:
             content = opened.read().decode("utf-8", "surrogateescape")
         return content, status
 
-    def write(self, text, owner, group, mode):
+    def write(self, text, like):
+        """The change itself, which may need space."""
         partial = f".{self.name}.fleet-partial"
+        create_file(partial, self.folder, b"")
         try:
-            os.unlink(partial, dir_fd=self.folder)
-        except FileNotFoundError:
-            pass
-        file = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.folder)
-        with os.fdopen(file, "wb") as opened:
-            opened.write(text.encode("utf-8", "surrogateescape"))
-            os.fchown(opened.fileno(), owner, group)
-            os.fchmod(opened.fileno(), mode)
-            opened.flush()
-            os.fsync(opened.fileno())
-        os.replace(partial, self.name, src_dir_fd=self.folder, dst_dir_fd=self.folder)
+            replace_with_spare(partial, self.folder, self.name, self.folder, encode_keys(text), like)
+        except OSError:
+            remove_file(partial, self.folder)
+            raise
+
+    def reserve(self, size):
+        create_file(self.spare, self.folder, b"\0" * (size + SPARE_ROOM))
         os.fsync(self.folder)
+
+    def write_back(self, text, like):
+        replace_with_spare(self.spare, self.folder, self.name, self.folder, encode_keys(text), like)
+
+    def release(self):
+        remove_file(self.spare, self.folder)
+
+
+def encode_keys(text):
+    return text.encode("utf-8", "surrogateescape")
 
 
 class Key:
@@ -369,10 +532,19 @@ class Key:
         return changes, notes, saved
 
     def change(self, saved):
-        self.write(saved["rest"], saved)
+        KeyFile(self.path).write(saved["rest"], self.like(saved))
 
-    def write(self, text, saved):
-        KeyFile(self.path).write(text, saved["owner"], saved["group"], saved["mode"])
+    @staticmethod
+    def like(saved):
+        return saved["owner"], saved["group"], saved["mode"]
+
+    def reserve(self, saved):
+        KeyFile(self.path).reserve(len(encode_keys(saved["text"])))
+
+    def release(self):
+        # Without the folder, or with a link in its place, there is nothing to take away.
+        with contextlib.suppress(OSError):
+            KeyFile(self.path).release()
 
     def undo(self, saved):
         try:
@@ -383,11 +555,11 @@ class Key:
                 # Without the folder there is no place for the file, and whoever took it away took the keys with it.
                 return
         if text == saved["rest"]:
-            self.write(saved["text"], saved)
+            KeyFile(self.path).write_back(saved["text"], self.like(saved))
         elif not split_keys(text, self.fingerprints)[0]:
             # Somebody changed the file meanwhile, and that has to stay.
             end = "" if not text or text.endswith("\n") else "\n"
-            self.write(text + end + "".join(saved["taken"]), saved)
+            KeyFile(self.path).write_back(text + end + "".join(saved["taken"]), self.like(saved))
 
     def finish(self):
         return []
@@ -396,7 +568,7 @@ class Key:
 # --- Containers
 
 
-class Container:
+class Container(Ballast):
     def __init__(self, request):
         self.name = request["name"]
         self.protocol = request["protocol"]
@@ -457,6 +629,7 @@ class Container:
             run(["docker", "stop", saved["id"]])
 
     def undo(self, saved):
+        self.release()
         found = run(["docker", "container", "inspect", "--", saved["id"]], accepted_codes=())
         if found.returncode != 0 and "no such container" in found.stderr.lower():
             return
@@ -471,7 +644,7 @@ class Container:
 # --- SSH servers
 
 
-class SshServer:
+class SshServer(Ballast):
     def __init__(self, request):
         self.port = int(request["port"])
         self.units = request["units"]
@@ -535,6 +708,7 @@ class SshServer:
         raise Refusal(f"Something still listens on port {self.port}")
 
     def undo(self, saved):
+        self.release()
         for unit, state in saved["units"].items():
             if state["is_enabled"]:
                 run(["systemctl", "enable", "--", unit])
@@ -607,11 +781,12 @@ def seconds_left(state):
     return max(0, min(state["wall_until"] - time.time(), until - running))
 
 
-def arm(request, changes, saved, minutes):
+def arm(request, target, changes, saved, minutes):
     boot, running = read_boot()
     seconds = minutes * 60
     os.makedirs(STATE_FOLDER, mode=0o700, exist_ok=True)
     os.chmod(STATE_FOLDER, 0o700)
+    save_problem(None)
     write_whole(f"{UNIT_FOLDER}/{UNIT}.service", (
         "[Unit]\nDescription=Undo a change of Fleet to who gets in when nobody confirms it\n"
         f"[Service]\nType=oneshot\nExecStart={PROGRAM} undo\n"
@@ -621,14 +796,16 @@ def arm(request, changes, saved, minutes):
         "[Unit]\nDescription=Look whether a change of Fleet to who gets in has to be undone\n"
         f"[Timer]\nOnActiveSec=1s\nOnUnitInactiveSec={LOOK_SECONDS}s\nAccuracySec=1s\n[Install]\nWantedBy=timers.target\n"
     ), 0o644)
-    write_whole(STATE, json.dumps({
-        "request": request, "changes": changes, "saved": saved, "armed_at": now_text(),
-        "wall_until": time.time() + seconds, "boot": boot, "running_until": running + seconds, "seconds": seconds,
-    }))
+    target.reserve(saved)
     run(["systemctl", "daemon-reload"])
     run(["systemctl", "enable", "--quiet", f"{UNIT}.timer"])
     run(["systemctl", "restart", f"{UNIT}.timer"])
     run(["systemctl", "is-active", "--quiet", f"{UNIT}.timer"])
+    # Last, because a record without a timer would stop every later change. The timer waits for the lock of this run.
+    write_whole(STATE, json.dumps({
+        "request": request, "changes": changes, "saved": saved, "armed_at": now_text(),
+        "wall_until": time.time() + seconds, "boot": boot, "running_until": running + seconds, "seconds": seconds,
+    }))
     os.sync()
 
 
@@ -656,12 +833,14 @@ def undo(is_now):
     if not is_now and seconds_left(state) > EARLY_SECONDS:
         return {"undone": False}
     problem = None
+    target = open_target(state["request"])
     try:
-        open_target(state["request"]).undo(state["saved"])
+        target.undo(state["saved"])
     except (OSError, Refusal, subprocess.TimeoutExpired) as error:
         # All of it stays, and the timer tries again.
-        if is_now or not may_give_up(state):
-            raise
+        if is_now or not may_give_up(state, error):
+            save_problem(show(error))
+            sys.exit(f"The undo did not work and is tried again: {show(error)}")
         problem = show(error)
     os.sync()
     if problem:
@@ -669,12 +848,34 @@ def undo(is_now):
         write_whole(STATE, json.dumps({**state, "problem": problem}))
     os.replace(STATE, f"{STATE_FOLDER}/last-undone.json")
     sync_folder(STATE_FOLDER)
+    target.release()
+    save_problem(None)
     take_timer_away()
     return {"undone": True, "problem": problem}
 
 
-def may_give_up(state):
+def save_problem(text):
+    if text is None:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(PROBLEM)
+        return
+    with open(PROBLEM, "w", encoding="utf-8") as file:
+        file.write(text)
+
+
+def read_problem():
+    try:
+        with open(PROBLEM, encoding="utf-8") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+
+
+def may_give_up(state, error):
     request = state["request"]
+    # A full disk is no reason to leave a change that nobody has confirmed.
+    if is_disk_full(error):
+        return False
     if request["kind"] == "key" and request["user"] in (None, request["admin_user"]):
         return False
     boot, running = read_boot()
@@ -694,8 +895,11 @@ def confirm():
     os.replace(STATE, f"{KEPT_FOLDER}/{now_text()}-{state['request']['kind']}-{time.time_ns()}.json")
     sync_folder(KEPT_FOLDER)
     sync_folder(STATE_FOLDER)
+    target = open_target(state["request"])
+    target.release()
+    save_problem(None)
     take_timer_away()
-    return {"confirmed": True, "notes": open_target(state["request"]).finish()}
+    return {"confirmed": True, "notes": target.finish()}
 
 
 def apply(request, minutes):
@@ -708,12 +912,13 @@ def apply(request, minutes):
     if not changes:
         return answer
     try:
-        arm(request, changes, saved, minutes)
+        arm(request, target, changes, saved, minutes)
     except (OSError, Refusal, subprocess.TimeoutExpired) as error:
         if os.path.exists(STATE):
             os.unlink(STATE)
+        target.release()
         take_timer_away()
-        raise Refusal(f"The undo could not be armed: {show(error)}. Nothing was changed") from None
+        raise Refusal(f"The undo could not be armed, so nothing was changed: {show(error)}") from None
     try:
         target.change(saved)
     except (OSError, Refusal, subprocess.TimeoutExpired) as error:
@@ -733,6 +938,8 @@ def describe_status():
         "armed": state is not None,
         "seconds_left": round(seconds_left(state)) if state else None,
         "armed_at": state["armed_at"] if state else None,
+        # Why the undo that is due has not worked yet, or null.
+        "undo_problem": read_problem() if state else None,
         # Of the change that was undone last.
         "last_undone": last.get("armed_at"),
         # Why it could not put everything back, or null.

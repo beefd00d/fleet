@@ -28,7 +28,7 @@ interface Undo {
   secondsLeft: number | null;
   /** Stands for the undo that ran last. */
   lastUndoAt: string | null;
-  /** What the last undo could not put back. */
+  /** Why an undo that is due does not work yet, or what the last one could not put back. */
   undoProblem?: string | null;
 }
 
@@ -178,7 +178,7 @@ async function followUndo(
   }
   if (state.isArmed) {
     return {
-      sentence: 'The undo on the machine is still armed and has not worked yet. It tries again by itself',
+      sentence: `The undo on the machine is still armed and has not worked yet. It tries again by itself${state.undoProblem ? `. The reason: ${state.undoProblem}` : ''}`,
       isKept: false,
     };
   }

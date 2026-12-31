@@ -18,7 +18,8 @@ import {
 } from '../../src/server/database/schema';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { parseAudit, type CheckKey, type JobType } from '../../src/shared';
+import { forgetRules } from '../../src/server/firewall/forgetRules';
+import { parseAudit, ufwRuleSchema, type CheckKey, type JobType } from '../../src/shared';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
@@ -374,6 +375,76 @@ describe('a machine that Fleet has set up', () => {
     check();
     expect(read('firewall_rules').differences.map(({ actual }) => actual)).toEqual(
       expect.arrayContaining([expect.stringContaining('9000')]),
+    );
+  });
+
+  it('takes nothing for the work of a preview, or of a job that has not ended well', () => {
+    addRule(rule('8443', 'fleet owner'));
+    finishJob('preview_change', addsPort('8443'));
+    check();
+    expect(read('firewall_rules').state).toBe('changed');
+    database.delete(job).run();
+    finishJob('change_firewall', addsPort('8443'));
+    for (const status of ['running', 'failed', 'cancelled'] as const) {
+      database.update(job).set({ status }).run();
+      check();
+      expect(read('firewall_rules').state, status).toBe('changed');
+    }
+  });
+
+  it('expects what a check has found while the job was still running, once it has ended', () => {
+    const startedAt = new Date(now.getTime() + 5 * hour);
+    addRule(rule('8443', 'fleet owner'));
+    check();
+    expect(read('firewall_rules').state).toBe('changed');
+    finishJob('change_firewall', addsPort('8443'));
+    database.update(job).set({ startedAt }).run();
+    check();
+    expect(read('firewall_rules').state).toBe('ok');
+  });
+
+  it("makes no finding of what is loaded for the owner's own rule while a rule of somebody else is open", () => {
+    addRule(rule('4444'));
+    check();
+    const before = read('firewall_rules').differences.map(({ id }) => id);
+    addRule(rule('8443', 'fleet owner'));
+    finishJob('change_firewall', addsPort('8443'));
+    check();
+    expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(before);
+    expect(JSON.stringify(read('firewall_rules').differences)).not.toContain('8443');
+  });
+
+  it("expects neither a rule that the owner removed nor what was loaded for it, while another one's is open", () => {
+    const own = rule('8443', 'fleet owner');
+    addRule(own);
+    finishJob('change_firewall', addsPort('8443'));
+    check();
+    addRule(rule('4444'));
+    check();
+    const before = read('firewall_rules').differences.map(({ id }) => id);
+    const answer = valueOf<{ rules: { to_port: string }[] }>('firewall.ufw_rules');
+    set('firewall.ufw_rules', { ...answer, rules: answer.rules.filter(({ to_port }) => to_port !== '8443') });
+    const loaded = valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4;
+    loaded.rules = loaded.rules.filter((text) => !text.includes('8443'));
+    database.transaction((transaction) => forgetRules(transaction, machineId, [ufwRuleSchema.parse(own)]));
+    finishJob('change_firewall', {
+      change: { type: 'firewall_rules', add: [], remove: [own] },
+      preview: { changes: ['Removes the rule'], notes: [], hash: 'a' },
+    });
+    check();
+    expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(before);
+  });
+
+  it.each([
+    ['set_up_machine', {}],
+    ['lock_down_machine', {}],
+    ['fix_check', { change: { type: 'role', tag: 'firewall' } }],
+  ] as [JobType, object][])('does not credit %s with a rule that only has the comment of Fleet', (type, parameters) => {
+    addRule(rule('8700', 'fleet'));
+    finishJob(type, parameters);
+    check();
+    expect(read('firewall_rules').differences).toEqual(
+      expect.arrayContaining([expect.objectContaining({ actual: expect.stringContaining('8700') })]),
     );
   });
 
