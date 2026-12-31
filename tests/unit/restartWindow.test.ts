@@ -297,6 +297,7 @@ describe('a restart in the window', () => {
     async (state, title, reason) => {
       const other = addManaged('cobalt');
       write(state);
+      later(minute);
       await open();
       // The clock jumps with each look, instead of 15 minutes of waiting.
       let clock = Date.now();

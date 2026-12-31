@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.90.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:27 CST |
+| Last modified | 2026-12-31 13:13 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -374,3 +374,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
 | 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |
 | 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |
+| 414 | Updates on several machines come one machine at a time, also when Settings > Diagnostics allows more jobs at once | Section 6 of the spec: one first, 10 minutes of watching, then one after the other, and a stop at the first problem. More at once would spread a bad update before anybody sees it |
+| 415 | A machine counts as updated only after a full check that began after the installation and found nothing new. Findings that were open before, and those about updates, do not stop the others | The spec wants the scheduled checks to run afterwards. Old findings would make it impossible to update a machine that has one |
+| 416 | One wrong machine in the list refuses the whole request | Leaving it out silently would let the owner believe that it was updated |
+| 417 | Fleet never restarts a machine by itself while it has an open critical finding about SSH, the firewall or Tailscale, is not connected to Tailscale, or its last full check failed | It might not come back within reach, at a time when nobody looks |
+| 418 | The restart window is in the timezone of Fleet, and has no timezone for each machine | The spec has one timezone for all schedules |
+| 419 | For a restart in the window, a machine with the same main role that restarted well must also have been seen by a full check since. For a restart that the owner asks for, only one that did not end well counts | The spec: wait until one is healthy before the next. The owner can see for themselves whether the first is back |
+| 420 | A restart that has not begun when the window ends is left out until the next window | Decision 275. A restart outside of the window is what the owner did not want |
+| 421 | No job starts on a home gateway while one runs on another machine of that home, and the other way round. It holds for all jobs, not only updates | A gateway that restarts cuts the connection of every job behind it |

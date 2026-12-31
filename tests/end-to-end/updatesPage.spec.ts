@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
-import type { Database } from '../../src/server/database/connection';
-import { machine, sshAccess, updateState } from '../../src/server/database/schema';
+import { openDatabase, type Database } from '../../src/server/database/connection';
+import { job, machine, sshAccess, updateState } from '../../src/server/database/schema';
+import { databaseFileIn } from '../../src/server/settings';
+import { readUpdateRun } from '../../src/server/updatesOfMachines/updateRun';
 import type { WaitingPackage } from '../../src/shared';
 import {
   expect,
@@ -138,3 +140,72 @@ test('answers in under 500 ms with 100 machines', async ({ page, startOwnFleet }
   console.log(`milliseconds: ${milliseconds.join(', ')}`);
   expect(Math.min(...milliseconds)).toBeLessThan(answerMilliseconds);
 });
+
+test('installs on several chosen machines, and says which were done, failed and not started', async ({
+  page,
+  startOwnFleet,
+}, { project }) => {
+  const { address, dataDirectory } = await startOwnFleet({ installer: true, prepare: addUpdates });
+  await openPage(page, `${address}/updates?show=security`);
+  await expect(page.getByText('Choose the machines first')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Install all updates' })).toBeDisabled();
+  const choices = (
+    isPhone(project.name) ? page.getByRole('list', { name: 'Updates of machines' }) : page.locator('tbody')
+  ).getByRole('checkbox', { name: /^Choose / });
+  // The other way round than they are in the list.
+  for (const place of [2, 1, 0]) await choices.nth(place).check();
+  await expect(page.getByText('3 chosen')).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'updates-chosen');
+  const names = await choices.evaluateAll((boxes) =>
+    boxes.slice(0, 3).map((box) => (box.getAttribute('aria-label') ?? '').replace('Choose ', '')),
+  );
+
+  await page.getByRole('button', { name: 'Install security updates' }).click();
+  const question = page.getByRole('dialog', { name: 'Install security updates on 3 machines?' });
+  const planned = question.getByRole('list', { name: 'What is installed' }).getByRole('listitem');
+  await expect(planned).toHaveCount(3);
+  await expect(planned.first()).toContainText('4: library-0, library-1, library-2, library-3.');
+  for (const [index, name] of names.entries()) await expect(planned.nth(index)).toContainText(name);
+  await expect(question).toContainText('10 minutes');
+  await takeScreenshot(page, 'updates-several-question');
+  await question.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  const states = page.getByRole('list', { name: 'Machines of this job' }).getByRole('listitem');
+  await expect(states).toHaveText(names.map((name) => new RegExp(`${name}.*Waiting`)));
+
+  endRun(dataDirectory);
+  await openPage(page, `${address}/updates`);
+  const last = page.getByRole('list', { name: 'Machines of this job' }).getByRole('listitem');
+  await expect(last.nth(0)).toContainText('Done');
+  await expect(last.nth(1)).toContainText('Failed');
+  await expect(last.nth(1)).toContainText('Another program installed packages');
+  await expect(last.nth(2)).toContainText('Not started');
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+  await takeScreenshot(page, 'updates-last-run');
+  await page.getByRole('link', { name: /^Started / }).click();
+  await page.getByRole('button', { name: 'Go on with the rest' }).click();
+  await expect(states).toContainText(['Done', 'Waiting', 'Waiting']);
+});
+
+/** As the worker leaves it when the second machine fails. */
+function endRun(dataDirectory: string) {
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  const row = database.select().from(job).where(eq(job.type, 'update_machines')).get();
+  const run = row && readUpdateRun(row);
+  if (!run) throw new Error('No job updates several machines');
+  const [done, failed, ...others] = run.machines;
+  if (!done || !failed) throw new Error('The job has too few machines');
+  const machines = [
+    { ...done, state: 'done' as const },
+    { ...failed, state: 'failed' as const, note: 'Another program installed packages' },
+    ...others,
+  ];
+  database
+    .update(job)
+    .set({ status: 'failed', finishedAt: new Date(), parameters: { updateRun: { ...run, machines } } })
+    .where(eq(job.id, row.id))
+    .run();
+  database.$client.close();
+}

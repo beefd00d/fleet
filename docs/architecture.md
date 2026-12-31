@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:33 CST |
+| Last modified | 2026-12-31 13:13 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -526,6 +526,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
 | `preview_change` | `preview_change` | `lookAtMachine` in `src/worker/fixes/previewChange.ts`. Changes nothing. See "Fixes" |
 | `fix_check`, `change_firewall` | The same name | `applyChange` in `src/worker/fixes/applyChange.ts` |
+| `update_machines` | `update_machines` | `look` in `src/worker/updates/updateMachines.ts`. Looks again every 5 seconds until all machines are done |
+| `restart_machine` | `restart_machine` | `restart` in `src/worker/updates/restartMachine.ts`, at once or in the window of the machine |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
@@ -534,7 +536,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `change_records` | `change_records` | `changeRecords` in the same file |
 | `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
 
-`update_machines` is a stand-in: its one step fails with "Fleet cannot do this step yet", and nothing starts it. See "Where each package plugs in".
+`update_machines` belongs to no machine: it starts a job `install_updates` for one machine after the other. See "The updates of several machines".
 
 The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
 
@@ -1051,7 +1053,7 @@ once. The arithmetic is in `timing.ts` beside it.
 - **`requestTask`** adds a row to `task_request`. That run ignores the schedule and the window, also when the schedule is off. Asking twice before it starts gives one run. Asking
   during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
 - **After Fleet was off,** each machine is read at once and then at its own place on the grid, which can be soon after.
-- **`isBuilt: false`** in `taskDefinitions` keeps a task away from the table, the worker and the pages. **`isKeptByMachine`** is for a schedule that the machine follows by itself (`automatic_updates`): the worker never runs it.
+- **`isKeptByMachine`** is for a schedule that the machine follows by itself (`automatic_updates`): the worker never runs it. **`needsWindow`** is for one that only works inside its window: it has no **Run now**, and cannot be saved without a beginning and an end.
 - **A task with `integration` is a poll.** Its runs are only in `integration_state`, never in `schedule_run`, which would grow by 2,880 rows a day. `enabled` there switches it off too, also for `requestTask`. When the clock was set back, it runs at once. The log has a failure only when its text changes.
 
 **Never write a limit for "old data" yourself.** `readOldestAcceptable(database, taskKey, machineId)` gives it from the schedule that counts, as three times the longest pause, and null when it is off.
@@ -1104,7 +1106,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **The page Updates** (`/updates`, `listMachineUpdates`) reads `update_state` of all machines in one query, and no audit. `judgeUrgency` has the days of the table "Warnings" in section 6 of the spec, and is the only place on this page that
   judges. A package that automatic updates leave out, such as Docker, or that is held counts as late after 7 days and not after 2, because nothing should have installed it. Waiting times end at the last look, so a machine that does not answer becomes `unknown` and not
   critical. `unknown` is also one without a known end of support or need for a restart. It comes before those where updates only wait. A machine that may be switched off, and is, is `offline` without reasons.
-  It installs nothing: a row leads to the tab of its machine. 101 machines with 60 packages each take about 110 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
+  A row leads to the tab of its machine, and updates start here for all chosen machines: see "The updates of several machines". 101 machines with 60 packages each take about 110 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
   A list never asks the database once per machine: making a query costs far more than running it. `readAutomaticStates`, `readUpdatesProblems` and
   `readSchedules` read for all machines at once, by the same rules as their counterparts for one machine. `queriesPerPage.test.ts` counts the queries.
 - **`countSecurityUpdates`** decides for the page and for the line on the dashboard (`UpdatesCount`) whether a count can be trusted: null for a zero from old lists.
@@ -1117,13 +1119,38 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
   same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
-- **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
+- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
 
+### The updates of several machines
+
+`startUpdateRun` queues one job `update_machines` for the machines that were chosen on `/updates`, in the order of that page. Its parameters (`updateRun`) hold the state of each machine. `advanceRun.ts` has the rules.
+
+- **One machine at a time, whatever the limits of Settings > Diagnostics allow.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
+- **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits, and goes on after a restart of the worker. When nobody looked for over an hour, such as with a restored backup, it ends and starts nothing more.
+- **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, and no finding is open that was not open before, except about updates. The first machine is watched for 10 minutes. The checks may take 20 minutes.
+- **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
+- **Cancelling** starts no other machine. An installation that runs goes on to its end.
+- A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way. After an hour the run ends.
+- **Refused as a whole** when one of the machines is one that `findUpdatesProblem` refuses, or while another run goes on. No machine is restarted.
+- Pausing uptime alerts, which the spec wants meanwhile, has to come with the uptime monitors.
+
+### The restart window
+
+The task `restart_window` is off until the owner turns it on, for all machines or for one. The spec has no timezone for a machine, so the window is in the timezone of Fleet, as all schedules are.
+
+1. When the machine's time in the window has come, `tasks/restartInWindow.ts` queues a `restart_machine` with `restartUntil`, the end of the window. A machine that needs no restart is skipped with the reason. While a job runs on the machine the task stays due until the window ends.
+2. The job looks every 30 seconds, without a place, until nothing is in the way (`findRestartRefusal`, `findRestartWait` in `automaticRestart.ts`) or the window has ended. Both are asked again in the transaction that saves `restart` in the parameters. **This mark is what other machines see**, so two with the same main role never go together, and a job that only waits blocks nobody.
+3. It never restarts a machine that has an open critical finding about SSH, the firewall or Tailscale, that is not connected to Tailscale, or whose last full check failed: it might not come back within reach. Nor one that has restarted since that check.
+4. A machine with the same main role that restarted within the last day must have been seen by a full check since, and must not be down.
+5. After a stop of the worker, a job with the mark only waits for the return and does not send the restart again.
+
+Each restart is an event `machine_restarted`. When the machine is not back after 15 minutes, or something that ran before is missing, a critical message goes out (`tellAboutRestart`). **Run again** on such a job is an ordinary restart now.
+
 ### Where each package plugs in
 
-A stand-in is there to be replaced: keep its file, its key and its signature. To switch on a task set `isBuilt: true`. To show a tab, give it `children` and take `isHidden` away in `MachinePage.tsx`.
+A stand-in is there to be replaced: keep its file, its key and its signature. To show a tab, give it `children` and take `isHidden` away in `MachinePage.tsx`.
 
 | Package | Add your work to | Keys and types |
 |---|---|---|
@@ -1133,7 +1160,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | D, schedules and notifications | Built: see "The pages of schedules" and "Notifications" below | |
 | E, Pulse and traffic | Built. See "Pulse and traffic" | |
 | G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
-| H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
+| H2, updates of several machines | Built. See "The updates of several machines" and "The restart window" | `startUpdateRun`, `advanceRun`, `queueWindowRestart` |
 | I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
 | J, home gateway | Done. See "Machines at home" | `Access.route`, `probeAccess` |
 | K, TrueNAS | Done. See "TrueNAS" | `listTrueNasMachines`, `readTrueNasSnapshot`, `trueNasCheckKeys` |
@@ -1205,7 +1232,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 
 ### The pages of schedules
 
-- `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. A task with `isBuilt` is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
+- `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
 - **A machine whose schedule equals the default has no row.** Saving the same values deletes it, so it follows later changes of the default.
 - **The minimum of a cron expression** is the shortest time between two of its runs, counted in UTC (`findShortestPause`). In a timezone, a daily task would be under a day when the clocks change.
@@ -1397,7 +1424,7 @@ type that the worker does not know stays queued.
 1. In `src/shared/schedules.ts`, add its key to `fleetTaskKeys` or `machineTaskKeys`, and its title, first schedule and shortest interval to
    `taskDefinitions`. A new key needs no migration.
 2. Write the work in a file of its own below `src/worker/`, as a `FleetTask` or `MachineTask` (`src/worker/tasks/task.ts`), and add it to `fleetTasks` or
-   `machineTasks` in `src/worker/scheduledTasks.ts`. `pnpm typecheck` fails until both have the key. With `isBuilt: true` the worker adds the default row to `schedule` at its next start.
+   `machineTasks` in `src/worker/scheduledTasks.ts`. `pnpm typecheck` fails until both have the key. The worker adds the default row to `schedule` at its next start.
 3. Throw an `Error` when it failed. It must be safe to run twice. Return `{ skipped: 'why' }` when it could not do its work and that is no failure. A
    task whose outside service is not set up returns without an error, as `fleet_release_check` does.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what

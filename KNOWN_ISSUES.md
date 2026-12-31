@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:27 CST |
+| Last modified | 2026-12-31 13:13 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -232,4 +232,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
-| 312 | The page of all schedules asks the database about 7 times per machine: 769 queries with 100 machines. Nothing measures how long that page takes | It answers later with many machines. Read the runs of all machines at once, as `readSchedules` does for the schedules |
+| 322 | While Fleet updates several machines, alerts about uptime are not paused, because Fleet has no uptime monitors yet. For the health of a machine it uses Tailscale, Pulse and the full check | A machine whose services run and whose site is broken counts as good, and the next one is updated | Pause and ask the monitors in `advanceRun.ts` when they are built |
+| 323 | A job without a machine that asks through one, such as the look for a service before a name is pointed, does not count for the rule about home gateways | A gateway can restart while Fleet asks a machine behind it. The look fails and changes nothing | Ask again |

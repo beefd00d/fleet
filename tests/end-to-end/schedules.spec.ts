@@ -135,3 +135,25 @@ test('a machine has a schedule of its own, and a task runs when asked', async ({
   await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
   await expect(check.getByText('Every 6 hours')).toBeVisible();
 });
+
+test('the restart window needs a beginning and an end, and nobody starts it by hand', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({ prepare, environment });
+  await openPage(page, `${address}/settings/schedules`);
+  const card = page.getByTestId('schedule-restart_window');
+  await expect(card.getByText('Off', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Change' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch', { name: 'On' }).click();
+  await dialog.getByLabel('From').fill('23:00');
+  await dialog.getByLabel('Until').fill('');
+  await expect(dialog.getByRole('alert')).toContainText('when the window begins and ends');
+  await dialog.getByLabel('Until').fill('01:00');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await takeScreenshot(page, 'schedule-restart-window');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Weekly, on Sunday, between 23:00 and 01:00')).toBeVisible();
+});
