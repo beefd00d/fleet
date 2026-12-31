@@ -1004,6 +1004,7 @@ describe('setting up a machine', () => {
         writeFileSync(join(fakes, name), JSON.stringify(audit));
       }
       if (fails) writeFileSync(join(fakes, 'fail-remove_access'), '');
+      ports.probe.mockImplementation((host: string) => Promise.resolve(host === '100.64.0.9' ? 'open' : 'silent'));
       const id = await setUp(passwordLogin);
       expect(read(id)?.state).toBe('succeeded');
       const inventory = readFileSync(join(fakes, 'inventory-remove_access'), 'utf8');
@@ -1011,8 +1012,8 @@ describe('setting up a machine', () => {
       expect(inventory).toContain('"path": "/root/.ssh/authorized_keys"');
       expect(inventory).toContain('"ansible_user": "alex"');
       expect(existsSync(join(fakes, 'key-armed'))).toBe(false);
-      const root = database.select().from(sshAccess).where(eq(sshAccess.username, 'root')).all();
-      expect(root.some(({ status }) => status === 'refused')).toBe(!fails);
+      const output = database.select().from(jobStep).where(eq(jobStep.key, 'finalize')).get()?.output;
+      expect(output?.includes("Fleet's key for the setup may still be there")).toBe(fails);
     },
   );
 
