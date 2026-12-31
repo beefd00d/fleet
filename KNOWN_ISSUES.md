@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:57 CST |
+| Last modified | 2026-12-31 01:25 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -151,5 +151,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
 | 173 | Fixed on the development branch, not yet in a release: a preview of a setup (`ansible-playbook machine.yml --check`) stopped in the `tailscale` role on a machine that has joined, and on a new one in `tailscale`, `firewall` and `docker`. It now reaches the end on both. Shown on guests of Debian 13, Ubuntu 24.04 and 26.04 | On a machine that has joined: with 0.1.4 `--skip-tags tailscale`, with 0.1.3 `--skip-tags tailscale,firewall` |
-| 174 | Undo, fixed on the development branch, not yet in a release: a state that 0.1.3 or older saved, with a damaged `00-fleet.conf` in it, counted as good. `fleet-restore-ssh` then said "Restored", but SSH listened on 22 alone, and root could log in with a key where the image allows it. Nobody was locked out, and passwords stayed off | In a release: run the setup again afterwards. It writes the file again |
-| 175 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
+| 174 | Undo, fixed on the development branch, not in 0.1.4: a state that 0.1.3 or older saved, with a damaged `00-fleet.conf` in it, counted as good. `fleet-restore-ssh` then said "Restored", but SSH listened on 22 alone, and root could log in with a key where the image allows it. Seen from the internet on Debian 13, 4 of 4. Nobody was locked out, and passwords stayed off | In a release: run the setup again afterwards. It writes the file again |
+| 175 | A machine that was added without SSH (by the join command): after a closing that failed and was undone, the job does not see that SSH answers again and sends the owner to the console. Seen once on Ubuntu 24.04. Being fixed | Try to log in; the machine has put SSH back |
+| 176 | The `web` container was killed once at its memory limit of 512 MB, 73 minutes after its start, while running jobs were followed. Docker started it again at once. Cause not known. Being looked into | None needed; the page loads again |
+| 177 | Final test from the internet (2026-12-31, on the development branch before the last merges): not tried were the console fallback and the central machine closing itself on Debian 13 and Ubuntu 26.04, a stand-in for a home machine on both Ubuntu versions, cancelling or killing a whole setup, the update and restore buttons, a real provider console and a real home router | |
+| 178 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
