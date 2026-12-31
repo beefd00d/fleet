@@ -198,6 +198,8 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 `dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
 The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes, and
 the three playbooks are named one by one: a new playbook has to be added to the command in `ci.yml` and here.
+The scripts of the roles have no file ending, so a search for `*.sh` misses them.
+Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
 
 The pinned ansible-core runs on Python 3.12 to 3.14 only. On 3.15 it stops with `module 'dataclasses' has no attribute
 '_is_type'`. `uv venv --python 3.13 .venv` helps.
