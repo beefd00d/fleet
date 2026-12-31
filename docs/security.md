@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:47 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -270,6 +270,7 @@ How they work: "Fixes" in `docs/architecture.md`.
 - **Nothing is deleted.** A locked user keeps its files, a stopped container its data, and a key that was taken out is kept in `/var/lib/fleet/removed-access`, readable by root only. The folder never holds a password.
 - **Locking a user is not cleaning up after an intruder.** Lines in `/etc/sudoers`, files that belong to it and services that run as it stay, and the preview says so. Somebody who had root may have left other ways in: such a machine has to be set up anew.
 - **An open connection stays open** when its key is taken out.
+- **The commands for the central machine pass the same refusals,** because nothing undoes them there.
 - **Names, comments and paths from a machine never reach a shell or a template.** They go to the programs as JSON in base64, and into the inventory marked as unsafe. A command that the owner is shown has them only when they consist of plain letters (`isPlainText`), and else a placeholder.
 - **Only over the tailnet.** A machine that Fleet reaches through the home gateway is refused, because the change could not prove the way in that has to stay.
 

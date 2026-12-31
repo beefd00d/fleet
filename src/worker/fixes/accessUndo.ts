@@ -16,6 +16,7 @@ const statusSchema = z.object({
   armed: z.boolean(),
   seconds_left: z.number().nullable(),
   last_undone: z.string().nullable(),
+  last_problem: z.string().nullish(),
 });
 const confirmedSchema = z.object({ notes: z.array(z.string()) });
 
@@ -32,7 +33,12 @@ export async function readAccessUndo(context: JobContext, wayIn: WayIn) {
   const { output, problems } = await readFromMachine(context, wayIn, statusCommand);
   const status = readLastLine(output, statusSchema);
   if (!status) throw new StepFailure(`The machine does not say whether an undo is armed. ${problems}`);
-  return { isArmed: status.armed, secondsLeft: status.seconds_left, lastUndoAt: status.last_undone };
+  return {
+    isArmed: status.armed,
+    secondsLeft: status.seconds_left,
+    lastUndoAt: status.last_undone,
+    undoProblem: status.last_problem ?? null,
+  };
 }
 
 export const readConfirmationNotes = (output: string) => readLastLine(output, confirmedSchema)?.notes ?? [];

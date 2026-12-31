@@ -5,6 +5,7 @@ import {
   type FirewallChangeRequest,
   type FixFinding,
   type FixStart,
+  type MachineChange,
   type ShownPreview,
 } from '../../shared';
 import { markOfDifference } from '../checks/accept';
@@ -12,6 +13,7 @@ import { showText } from '../checks/observation';
 import type { Database, Reader } from '../database/connection';
 import { checkResult, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
+import { findCentralRuleProblem } from '../firewall/findCentralRuleProblem';
 import { groupRules, readUfwRules } from '../firewall/rules';
 import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
@@ -81,17 +83,25 @@ export function startFirewallChange(
   database: Database,
   { machineId, add, remove }: FirewallChangeRequest,
   options: JobOptions,
-): ChangeResult<{ jobId: string }> {
+): ChangeResult<{ start: FixStart }> {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (target?.isCentral) {
+    const problem = add && findCentralRuleProblem(add, target.hosting === 'home');
+    if (problem) return { ok: false, problem };
+    const change: MachineChange = { type: 'firewall_rules', add: add ? [add] : [], remove: [] };
+    return { ok: true, start: { kind: 'by_hand', ...describeCentralFix(change, options.settings.FLEET_ADMIN_USER) } };
+  }
   const state = database.select().from(firewallState).where(eq(firewallState.machineId, machineId)).get();
   const removed =
     remove === null ? [] : groupRules(readUfwRules(state?.rules ?? [])).find(({ mark }) => mark === remove)?.rules;
   if (!removed) return { ok: false, problem: 'This rule is not there any more. Load the page again' };
   if (!add && removed.length === 0) return { ok: false, problem: 'There is nothing to change' };
-  return startMachineChange(database, 'preview_change', {
+  const result = startMachineChange(database, 'preview_change', {
     machineId,
     options,
     parameters: { change: { type: 'firewall_rules', add: add ? [add] : [], remove: removed } },
   });
+  return result.ok ? { ok: true, start: { kind: 'preview', jobId: result.jobId } } : result;
 }
 
 const readPreviewJob = (database: Reader, jobId: string) => {

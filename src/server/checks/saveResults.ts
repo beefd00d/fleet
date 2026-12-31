@@ -25,6 +25,7 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
+import { jobParametersSchema } from '../jobs/jobParameters';
 import { judges } from './judges';
 import { isDerivedFromRules } from './judges/firewall';
 import { showText, type ItemOrigin, type Observation, type Subject } from './observation';
@@ -44,6 +45,8 @@ const longestLine = 300;
 interface OwnChange {
   keys: readonly CheckKey[];
   origins: readonly ItemOrigin[];
+  /** When it is known which ones the job made. Others of the same origin are then not its work. */
+  values?: ReadonlySet<string>;
 }
 const setupChange: OwnChange = {
   keys: ['firewall_rules', 'ssh_keys', 'accounts_logins', 'accounts_sudo'],
@@ -57,9 +60,21 @@ const changesOfJobs: Readonly<Partial<Record<JobType, OwnChange>>> = {
   set_up_machine: setupChange,
   set_up_proxmox_node: setupChange,
   lock_down_machine: { keys: ['firewall_rules'], origins: ['fleet'] },
-  change_firewall: { keys: ['firewall_rules'], origins: ['fleet', 'fleet owner'] },
-  fix_check: { keys: setupChange.keys, origins: ['fleet', 'fleet owner'] },
 };
+
+const addsRule = 'Adds the rule ';
+
+function findOwnChange({ type, parameters }: Pick<typeof job.$inferSelect, 'type' | 'parameters'>): OwnChange | null {
+  const { change, preview } = jobParametersSchema.safeParse(parameters).data ?? {};
+  if (!change) return changesOfJobs[type as JobType] ?? null;
+  if (change.type === 'role')
+    return change.tag === 'firewall' ? { keys: ['firewall_rules'], origins: ['fleet'] } : null;
+  if (change.type !== 'firewall_rules') return null;
+  // The machine writes a rule in the preview as the check does.
+  const added = (preview?.changes ?? []).filter((text) => text.startsWith(addsRule));
+  const values = new Set(added.map((text) => text.slice(addsRule.length)));
+  return { keys: ['firewall_rules'], origins: ['fleet owner'], values };
+}
 
 /** Fleet did not set up the firewall of a machine that it only monitors, so it is checked only when the owner has said so. */
 export const isFirewallSkipped = (
@@ -150,31 +165,30 @@ function adoptOwnChanges(
   },
 ): ExpectedItem[] | null {
   if (!expected || !previous) return expected;
-  const origins = new Set(
-    transaction
-      .select({ type: job.type })
-      .from(job)
-      .where(
-        and(
-          eq(job.machineId, machineId),
-          // One that failed can have changed nothing, and then nothing here is its work.
-          eq(job.status, 'succeeded'),
-          isNotNull(job.startedAt),
-          gt(job.finishedAt, previous.checkedAt),
-        ),
-      )
-      .all()
-      .flatMap(({ type }) => changesOfJobs[type as JobType] ?? [])
-      .filter((change) => change.keys.includes(key))
-      .flatMap((change) => change.origins),
-  );
-  if (origins.size === 0) return expected;
+  const changes = transaction
+    .select({ type: job.type, parameters: job.parameters })
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        // One that failed can have changed nothing, and then nothing here is its work.
+        eq(job.status, 'succeeded'),
+        isNotNull(job.startedAt),
+        gt(job.finishedAt, previous.checkedAt),
+      ),
+    )
+    .all()
+    .flatMap((row) => findOwnChange(row) ?? [])
+    .filter((change) => change.keys.includes(key));
+  if (changes.length === 0) return expected;
   const { items, problem } = observation;
   // What was a finding before the job is not its work. Only the owner ends it, or the thing itself.
   const wasOpen = ({ id }: { id: string }) => (previous.differences ?? []).some((entry) => entry.id === id);
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
-  const isOwn = (item: { id: string; origin?: ItemOrigin | undefined }) =>
-    item.origin !== undefined && origins.has(item.origin) && !wasOpen(item);
+  const isOwn = ({ id, value, origin }: { id: string; value: string; origin?: ItemOrigin | undefined }) =>
+    origin !== undefined &&
+    changes.some(({ origins, values }) => origins.includes(origin) && (!values || values.has(value))) &&
+    !wasOpen({ id });
   const own = items.filter(isOwn);
   const adopted = [
     ...expected.filter(

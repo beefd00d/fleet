@@ -11,7 +11,7 @@ The request is JSON in base64, so that nothing in it is ever read by a shell. "k
   user        name: is locked and expired, loses its groups, and what it runs is stopped
   key         user (or null), path, fingerprints: the keys are taken out of the file
   container   name, protocol, port: is stopped, and Docker does not start it again
-  ssh_server  port, units: an SSH server that is not the one of the machine is stopped
+  ssh_server  port, units: an SSH server that is not the one of the machine is stopped. Never another program before one
 Nothing is deleted. What it was before stays in /var/lib/fleet/removed-access.
 """
 import base64
@@ -47,6 +47,7 @@ LONGEST_TEXT = 300
 LARGEST_KEY_FILE = 1024 * 1024
 NO_LOGIN_SHELL = "/usr/sbin/nologin"
 FIRST_USUAL_USER = 1000
+ADMIN_GROUPS = ("sudo", "admin", "wheel")
 DOKPLOY = "dokploy"
 SECONDS_PER_DAY = 86400
 # The same as in fleet-audit, which a test compares.
@@ -55,6 +56,11 @@ KEY_LINE = re.compile(
     r"(?P<type>(?:ssh|ecdsa|sk)-[\w@.-]+)\s+(?P<key>[A-Za-z0-9+/]+=*)(?:\s+(?P<comment>.*))?"
 )
 UNIT_NAME = re.compile(r"[\w@.:\\-]+\.(service|socket)")
+# The same as in fleet-audit, which a test compares.
+SSH_SERVERS = r"(sshd|dropbear|tinysshd)\b"
+PORT_TRIES = 10
+# After this an undo that fails gives up, so that it does not stop every later change. Never for the keys of the admin user.
+UNDO_TRY_SECONDS = 600
 OWN_SSH_UNITS = ("ssh.service", "ssh.socket", "sshd.service", "tailscaled.service")
 # These run something for a login or a schedule of the user. Other services belong to the machine.
 LOGIN_UNITS = re.compile(r"(user@.*|cron|atd|ssh|ssh@.*|sshd.*|tailscaled)\.service")
@@ -110,6 +116,13 @@ def read_shadow(name):
     raise Refusal(f"{show(name)} is no user of this machine alone, so it cannot be locked here")
 
 
+def read_group(number):
+    try:
+        return grp.getgrgid(number).gr_name
+    except KeyError:
+        return ""
+
+
 def is_expired(expires):
     return expires.isdecimal() and int(expires) <= int(time.time()) // SECONDS_PER_DAY
 
@@ -138,6 +151,9 @@ class User:
         if changes:
             changes.append(f"Stops the programs that {shown} runs, once the change is confirmed")
             notes.append(f"The files of {shown} stay, and so do lines about it in /etc/sudoers")
+            main_group = read_group(account.pw_gid)
+            if main_group in ADMIN_GROUPS:
+                notes.append(f"{main_group} is the main group of {shown} and stays. To change it: usermod --gid <group> <user>")
         else:
             notes.append(f"{shown} is locked already, and is in no other group")
         if changes and account.pw_uid < FIRST_USUAL_USER:
@@ -363,6 +379,9 @@ class Key:
             text, _ = KeyFile(self.path).read()
         except FileNotFoundError:
             text = saved["rest"]
+            if not os.path.isdir(os.path.dirname(self.path)):
+                # Without the folder there is no place for the file, and whoever took it away took the keys with it.
+                return
         if text == saved["rest"]:
             self.write(saved["text"], saved)
         elif not split_keys(text, self.fingerprints)[0]:
@@ -466,17 +485,30 @@ class SshServer:
         units = {unit for unit in self.units if UNIT_NAME.fullmatch(unit)}
         loose = []
         for process in processes:
-            unit = read_unit(process)
-            if unit and unit.endswith(".service"):
-                units.add(unit)
             # systemd itself listens for a socket, whose name is among the units of the request.
-            elif process != 1:
+            if process == 1:
+                continue
+            name = read_program(process)
+            if not re.match(SSH_SERVERS, name):
+                raise Refusal(
+                    f"{show(name)} listens on port {self.port}, which is no SSH server itself but leads to one. "
+                    "Fleet does not stop it, because other things may need it"
+                )
+            unit = read_unit(process)
+            if unit and re.search(r"(docker|libpod|containerd|crio)", unit):
+                raise Refusal(f"The SSH server on port {self.port} runs in a container. Stop that container instead")
+            if unit in OWN_SSH_UNITS or (unit and unit.endswith(".service") and starts_ssh(unit)):
+                units.add(unit)
+            else:
                 loose.append(process)
         if 1 in processes and not any(unit.endswith(".socket") for unit in units):
             raise Refusal(f"systemd listens on port {self.port} for a socket that Fleet does not know. Look at: systemctl list-sockets")
         own = sorted(units & set(OWN_SSH_UNITS))
         if own:
             raise Refusal(f"Port {self.port} belongs to {own[0]}, which the role sshd sets up")
+        units = {unit for unit in units if starts_ssh(unit)}
+        if 1 in processes and not units:
+            raise Refusal(f"systemd listens on port {self.port} for something that is no SSH server. Look at: systemctl list-sockets")
         states = {unit: read_unit_state(unit) for unit in sorted(units)}
         states = {unit: state for unit, state in states.items() if state["is_active"] or state["is_enabled"]}
         changes, notes = [], []
@@ -496,6 +528,11 @@ class SshServer:
                 os.kill(process, signal.SIGTERM)
             except ProcessLookupError:
                 pass
+        for _ in range(PORT_TRIES):
+            if not run(["ss", "-Hltn", f"sport = :{self.port}"]).stdout.strip():
+                return
+            time.sleep(1)
+        raise Refusal(f"Something still listens on port {self.port}")
 
     def undo(self, saved):
         for unit, state in saved["units"].items():
@@ -506,6 +543,22 @@ class SshServer:
 
     def finish(self):
         return []
+
+
+def read_program(process):
+    try:
+        return os.path.basename(os.readlink(f"/proc/{process}/exe")).removesuffix(" (deleted)")
+    except OSError:
+        return "a program that has just ended"
+
+
+def starts_ssh(unit):
+    """Whether the files of the unit start an SSH server. A socket has none in its own, but in those of its service."""
+    name = unit.removesuffix(".socket")
+    names = [unit] if name == unit else [f"{name}.service", f"{name}@.service"]
+    return any(
+        re.search(SSH_SERVERS, run(["systemctl", "cat", "--", one], accepted_codes=()).stdout) for one in names
+    )
 
 
 def read_unit_state(unit):
@@ -602,13 +655,32 @@ def undo(is_now):
         return {"undone": False}
     if not is_now and seconds_left(state) > EARLY_SECONDS:
         return {"undone": False}
-    # When it fails, all of it stays and the timer tries again.
-    open_target(state["request"]).undo(state["saved"])
+    problem = None
+    try:
+        open_target(state["request"]).undo(state["saved"])
+    except (OSError, Refusal, subprocess.TimeoutExpired) as error:
+        # All of it stays, and the timer tries again.
+        if is_now or not may_give_up(state):
+            raise
+        problem = show(error)
     os.sync()
+    if problem:
+        # Without space the record stays as it was, and the next try writes it.
+        write_whole(STATE, json.dumps({**state, "problem": problem}))
     os.replace(STATE, f"{STATE_FOLDER}/last-undone.json")
     sync_folder(STATE_FOLDER)
     take_timer_away()
-    return {"undone": True}
+    return {"undone": True, "problem": problem}
+
+
+def may_give_up(state):
+    request = state["request"]
+    if request["kind"] == "key" and request["user"] in (None, request["admin_user"]):
+        return False
+    boot, running = read_boot()
+    is_same_start = state["boot"] == boot
+    late = running - state["running_until"] if is_same_start else time.time() - state["wall_until"]
+    return late > UNDO_TRY_SECONDS
 
 
 def confirm():
@@ -654,15 +726,17 @@ def describe_status():
     state = read_state()
     try:
         with open(f"{STATE_FOLDER}/last-undone.json", encoding="utf-8") as file:
-            last = json.load(file)["armed_at"]
+            last = json.load(file)
     except FileNotFoundError:
-        last = None
+        last = {}
     return {
         "armed": state is not None,
         "seconds_left": round(seconds_left(state)) if state else None,
         "armed_at": state["armed_at"] if state else None,
         # Of the change that was undone last.
-        "last_undone": last,
+        "last_undone": last.get("armed_at"),
+        # Why it could not put everything back, or null.
+        "last_problem": last.get("problem"),
     }
 
 

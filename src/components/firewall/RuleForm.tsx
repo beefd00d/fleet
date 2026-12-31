@@ -1,7 +1,7 @@
 import { Form, Input, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { previewFirewallChange } from '../../functions/firewall';
-import { ownerRuleSchema, writeUfwCommand, type FixStart, type OwnerRule } from '../../shared';
+import { ownerRuleSchema, type FixStart, type OwnerRule } from '../../shared';
 import { useChange } from '../common/useChange';
 
 const actions: { value: OwnerRule['action']; label: string }[] = [
@@ -52,21 +52,12 @@ export function RuleForm({ machineId, edited, isByHand, onStart, onClose }: Rule
       );
       return;
     }
-    if (isByHand) {
-      onStart({
-        kind: 'by_hand',
-        reason:
-          'Fleet runs on this machine and never changes it. Run this on the machine itself, and keep a second connection open until a new login works',
-        commands: [writeUfwCommand(parsed.data)],
-      });
-      return;
-    }
     setIsAsking(true);
     const result = await change(() =>
       previewFirewallChange({ data: { machineId, add: parsed.data, remove: edited?.mark ?? null } }),
     );
     setIsAsking(false);
-    if (result) onStart({ kind: 'preview', jobId: result.jobId });
+    if (result) onStart(result.start);
   };
   return (
     <Modal

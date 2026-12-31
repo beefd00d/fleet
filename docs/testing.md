@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.82.0 |
+| Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:47 CST |
 
 ## The web app
 
@@ -558,6 +558,8 @@ On a machine that is set up and locked down, for each system. Look at `fleet-rem
 | Refuse port 5822, or open 22, in the form | Refused in the preview, nothing changed |
 | Lock the admin user, take out Fleet's own key there, stop a container of Swarm, of Dokploy or one with `--rm` | Refused |
 | A comment such as `x"; touch /tmp/owned $(touch /tmp/owned) {{ 7*7 }}` on a rule or key | Shown as it is, and `/tmp/owned` does not exist |
+| A container that publishes an SSH server, and `ExecStart=/usr/sbin/sshd -D -p 2300` in a unit of its own, both let in by UFW | Fix it stops the container and the unit. Docker goes on |
+| `ufw allow 4444/tcp comment 'fleet owner'` by hand, then another rule in Fleet | 4444 is a finding |
 | Each role twice | `changed=0` the second time |
 
 ### Tailscale, firewall, Docker and the undo

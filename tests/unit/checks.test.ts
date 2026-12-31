@@ -124,11 +124,12 @@ const removeUser = (name: string) =>
     'accounts.login_users',
     valueOf<{ name: string }[]>('accounts.login_users').filter((user) => user.name !== name),
   );
-const finishJob = (type: JobType) =>
+const finishJob = (type: JobType, parameters: object = {}) =>
   database
     .insert(job)
     .values({
       type,
+      parameters: parameters as never,
       machineId,
       status: 'succeeded',
       startedAt: new Date(now.getTime() + hour),
@@ -347,19 +348,40 @@ describe('a machine that Fleet has set up', () => {
     expect(read('accounts_logins').state).toBe('unknown');
   });
 
-  it('takes only the rules of Fleet into the expected state after its own job', () => {
+  const addsPort = (port: string) => ({
+    change: {
+      type: 'firewall_rules',
+      add: [{ action: 'allow', protocol: 'tcp', port, source: null }],
+      remove: [],
+    },
+    preview: {
+      changes: [`Adds the rule IPv4: allow in tcp to anywhere port ${port} from anywhere (fleet owner)`],
+      notes: [],
+      hash: 'a',
+    },
+  });
+
+  it('takes only the rule that the job made into the expected state', () => {
     addRule(rule('8443', 'fleet owner'));
     addUser('mallory');
-    finishJob('change_firewall');
+    finishJob('change_firewall', addsPort('8443'));
     check();
     expect(read('firewall_rules').state).toBe('ok');
     expect(open()).toEqual(expect.arrayContaining(['accounts_logins']));
-    addRule(rule('9000'));
-    finishJob('change_firewall');
+    // Somebody else gives a rule the same comment while the job runs.
+    addRule(rule('9000', 'fleet owner'));
+    finishJob('change_firewall', addsPort('9001'));
     check();
     expect(read('firewall_rules').differences.map(({ actual }) => actual)).toEqual(
       expect.arrayContaining([expect.stringContaining('9000')]),
     );
+  });
+
+  it.each(['hostname', 'sshd'])('takes no rule for the work of a fix with the role %s', (tag) => {
+    addRule(rule('4444', 'fleet'));
+    finishJob('fix_check', { change: { type: 'role', tag } });
+    check();
+    expect(read('firewall_rules').state).toBe('changed');
   });
 
   it('finds a rule of Fleet that was made without a job, and one that is gone', () => {

@@ -7,7 +7,7 @@ fleet-firewall-rules apply <request>   Change it. The caller has armed fleet-rol
 The request is JSON in base64, so that nothing in it is ever read by a shell:
   add        rules that must be there, with the comment "fleet owner": action, protocol, port, source
   remove     rules that must not be there, with the fields that fleet-audit gives them
-  ssh_ports, is_locked, is_home   what the machine is, for what is refused
+  ssh_ports, is_locked, home_network   what the machine is, for what is refused. home_network is empty for one that is not at home
 Prints one line of JSON: changes, notes, refusal.
 """
 import base64
@@ -23,6 +23,8 @@ FLEET_COMMENT = "fleet"
 RULE_FILES = {"ipv4": "/etc/ufw/user.rules", "ipv6": "/etc/ufw/user6.rules"}
 ANYWHERE = {"ipv4": "0.0.0.0/0", "ipv6": "::/0"}
 TAILNETS = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
+# is_private of ipaddress is not the same in every version of Python.
+PRIVATE = [ipaddress.ip_network(text) for text in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10")]
 TAILNET_INTERFACE = "tailscale0"
 REFUSING = ("deny", "reject")
 PORT = re.compile(r"[1-9][0-9]{0,4}(:[1-9][0-9]{0,4})?")
@@ -144,6 +146,8 @@ def expand(wanted, has_ipv6):
             network = ipaddress.ip_network(source, strict=False)
         except ValueError:
             raise Refusal(f"{show(source)} is no address and no network") from None
+        if network.prefixlen == 0:
+            raise Refusal(f"{show(source)} is every address. Leave the address out for that")
     port = wanted.get("port")
     if port is not None:
         numbers = [int(part) for part in port.split(":")] if PORT.fullmatch(port) else []
@@ -153,7 +157,7 @@ def expand(wanted, has_ipv6):
             raise Refusal("A range of ports needs TCP or UDP")
     if wanted["action"] not in ("allow", "deny") or wanted["protocol"] not in ("any", "tcp", "udp"):
         raise Refusal("This rule has an unknown form")
-    families = [f"ipv{network.version}"] if network and network.prefixlen > 0 else ["ipv4", "ipv6"]
+    families = [f"ipv{network.version}"] if network else ["ipv4", "ipv6"]
     if families == ["ipv6"] and not has_ipv6:
         raise Refusal("IPv6 is turned off in UFW. Run the role firewall first")
     return [
@@ -165,7 +169,7 @@ def expand(wanted, has_ipv6):
             "to_address": ANYWHERE[family],
             "to_port": port or "any",
             "to_application": None,
-            "from_address": write_source(network) if network and network.prefixlen > 0 else ANYWHERE[family],
+            "from_address": write_source(network) if network else ANYWHERE[family],
             "from_port": "any",
             "from_application": None,
             "interface_in": None,
@@ -192,6 +196,10 @@ def overlaps_tailnet(network):
     return any(network.version == tailnet.version and network.overlaps(tailnet) for tailnet in TAILNETS)
 
 
+def is_inside(network, others):
+    return any(network.version == other.version and network.subnet_of(other) for other in others)
+
+
 def refuse_dangerous(rule, request):
     network = ipaddress.ip_network(rule["from_address"], strict=False)
     if rule["action"] in REFUSING:
@@ -200,13 +208,16 @@ def refuse_dangerous(rule, request):
                 "This would refuse your tailnet too, over which Fleet and you get in. What no rule allows is refused "
                 "already, so remove the rule that lets it in, or name the address to refuse"
             )
+        home = ipaddress.ip_network(request["home_network"], strict=False) if request["home_network"] else None
+        # One address in it can be refused, but not the network that has the second way in.
+        is_wide = home is not None and network.version == home.version and network.overlaps(home) and network.num_addresses > 1
+        if is_wide and rule["protocol"] != "udp" and any(fits_port(rule, port) for port in request["ssh_ports"]):
+            raise Refusal("This would refuse SSH from your home network, which is your way in when Tailscale does not work")
         return
     if not request["is_locked"] or rule["protocol"] == "udp":
         return
     # On a machine at home SSH from its own network is the owner's second way in.
-    is_from_home = request["is_home"] and network.is_private and network.prefixlen > 0
-    is_from_tailnet = any(network.version == tailnet.version and network.subnet_of(tailnet) for tailnet in TAILNETS)
-    if is_from_home or is_from_tailnet:
+    if is_inside(network, TAILNETS) or (request["home_network"] and is_inside(network, PRIVATE)):
         return
     for port in request["ssh_ports"]:
         if fits_port(rule, port):
@@ -223,9 +234,17 @@ def is_way_from_tailnet(rule):
 
 def plan(request, existing, has_ipv6):
     """Returns the rules to remove and those to add."""
-    # The same rule for the other family is one rule for UFW, and one command removes both.
+    # The same rule for the other family is one rule for UFW, and one command removes both. So are all ports of an application.
     def without_family(rule):
-        places = tuple("anywhere" if rule[name] in ANYWHERE.values() else rule[name] for name in IDENTITY[1:])
+        left_out = {"family"}
+        if rule["to_application"] or rule["from_application"]:
+            left_out.add("protocol")
+        for place in ("to", "from"):
+            if rule[f"{place}_application"]:
+                left_out.add(f"{place}_port")
+        places = tuple(
+            "anywhere" if rule[name] in ANYWHERE.values() else rule[name] for name in IDENTITY if name not in left_out
+        )
         return (*places, rule["action"], rule["log"])
 
     unwanted = {without_family(rule) for rule in request["remove"]}
@@ -245,6 +264,16 @@ def plan(request, existing, has_ipv6):
                 added.append(rule)
             elif present["action"] != rule["action"] or present["comment"] != OWNER_COMMENT or present["log"]:
                 raise Refusal(f"There is a rule for the same already: {describe(present)}. Remove that one first")
+    # An edit that changes nothing, or only brings back the rule for the other family.
+    same = [identify(rule) for rule in added]
+    stays = [
+        rule for rule in removed
+        if rule["comment"] == OWNER_COMMENT and not rule["log"] and identify(rule) in same
+        and added[same.index(identify(rule))]["action"] == rule["action"]
+    ]
+    if len(stays) == len(removed):
+        kept_places = [identify(rule) for rule in stays]
+        return [], [rule for rule in added if identify(rule) not in kept_places]
     return removed, added
 
 

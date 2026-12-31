@@ -5,6 +5,6 @@ firewall_rules_request:
   remove: "{{ fleet_firewall_rules_to_remove }}"
   ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
   is_locked: "{{ fleet_is_locked_down | bool }}"
-  is_home: "{{ fleet_hosting == 'home' }}"
+  home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
 # Over SSH the script runs in a terminal, and sudo sometimes leaves an empty line there.
 firewall_rules_plan: "{{ firewall_rules_answer.stdout_lines | select('match', '^{') | first | from_json }}"

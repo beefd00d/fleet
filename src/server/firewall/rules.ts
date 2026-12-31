@@ -1,4 +1,11 @@
-import { ownerRuleSchema, ufwRuleSchema, type JsonValue, type OwnerRule, type UfwRule } from '../../shared';
+import {
+  addressFamilies,
+  ownerRuleSchema,
+  ufwRuleSchema,
+  type JsonValue,
+  type OwnerRule,
+  type UfwRule,
+} from '../../shared';
 import { markOf } from '../checks/observation';
 
 export const ownerComment = 'fleet owner';
@@ -14,6 +21,10 @@ export const isLettingIn = ({ action }: Pick<UfwRule, 'action'>) => letsIn.inclu
 const withoutFamily = (rule: UfwRule) => ({
   ...rule,
   family: null,
+  // UFW has one rule for each protocol of an application, and removes them together.
+  ...((rule.to_application ?? rule.from_application) && { protocol: null }),
+  ...(rule.to_application && { to_port: null }),
+  ...(rule.from_application && { from_port: null }),
   to_address: isEverywhere(rule.to_address) ? 'any' : rule.to_address,
   from_address: isEverywhere(rule.from_address) ? 'any' : rule.from_address,
 });
@@ -99,22 +110,46 @@ export function toOwnerRule(rule: UfwRule): OwnerRule | null {
 
 const isNumber = (text: string) => /^\d+$/.test(text);
 
-export const fitsPort = ({ to_port: ports }: UfwRule, port: number): boolean =>
+export const fitsPort = ({ to_port: ports }: Pick<UfwRule, 'to_port'>, port: number): boolean =>
   ports === 'any' ||
   ports.split(',').some((part) => {
     const [first = '', last = first] = part.split(':');
     return isNumber(first) && isNumber(last) && Number(first) <= port && port <= Number(last);
   });
 
-/** Who gets through UFW to a port. The first rule that fits counts, and a rule for some addresses says nothing about the others. */
-export function findWhoGetsIn(
+interface PortUse {
+  protocol: string;
+  port: number;
+}
+interface WhoGetsIn {
+  isForEverybody: boolean;
+  places: string[];
+}
+
+/** Who gets through UFW to a port, over IPv4 or IPv6. */
+export function findWhoGetsIn(rules: readonly UfwRule[], use: PortUse, defaultIn: string | null): WhoGetsIn {
+  const found = addressFamilies.map((family) =>
+    findWhoGetsInOver(
+      rules.filter((rule) => rule.family === family),
+      use,
+      defaultIn,
+    ),
+  );
+  return {
+    isForEverybody: found.some(({ isForEverybody }) => isForEverybody),
+    places: found.flatMap(({ places }) => places),
+  };
+}
+
+/** The first rule that fits counts, and a rule for some addresses says nothing about the others. */
+function findWhoGetsInOver(
   rules: readonly UfwRule[],
-  { protocol, port }: { protocol: string; port: number },
+  { protocol, port }: PortUse,
   defaultIn: string | null,
-): { isForEverybody: boolean; places: string[] } {
+): WhoGetsIn {
   const places: string[] = [];
   for (const rule of rules) {
-    if (rule.direction !== 'in' || rule.to_application) continue;
+    if (rule.direction !== 'in') continue;
     if ((rule.protocol !== 'any' && rule.protocol !== protocol) || !fitsPort(rule, port)) continue;
     const isForEverybody = isEverywhere(rule.from_address) && !rule.interface_in && rule.from_port === 'any';
     if (isForEverybody && isEverywhere(rule.to_address)) return { isForEverybody: isLettingIn(rule), places };

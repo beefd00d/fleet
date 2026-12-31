@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:47 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -869,6 +869,8 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 **`firewall_rules`** adds `fleet_firewall_owner_rules` with the comment `fleet owner`, and removes `fleet_firewall_rules_to_remove`, which are given as `fleet-audit` writes them. The role `firewall` removes only rules whose comment is exactly `fleet`, so a new setup leaves the owner's.
 
 - It refuses to remove a rule of Fleet or the one that lets the tailnet in, to add a refusal that covers a tailnet address, and to open an SSH port to the internet on a machine whose public SSH is closed. A range and a rule without a port count too.
+- With `fleet_hosting: home` it also refuses to keep the home network from SSH. One address in it can be refused.
+- All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
 - A rule that refuses is put in front, because the first one that fits decides.
 - `fleet-rollback` is armed under the name `firewall_rules` and confirmed only after a new connection.
 - **Do not name a variable of it `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
@@ -880,11 +882,11 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 | `user` | Locked, expired, shell `nologin`, out of all other groups. After the confirmation its programs end. A service that runs as this user is only named | `root`, the admin user, a user from a directory |
 | `key` | The lines with this key leave the file | A key with which Fleet or the owner log in as the admin user, and there the one with the comment `dokploy` |
 | `container` | Stopped, and its restart policy is `no` | Swarm services, what Dokploy manages, one started with `--rm` |
-| `ssh_server` | An SSH server other than the machine's own is stopped and disabled | The port of Fleet, the units of the machine's own server and `tailscaled` |
+| `ssh_server` | An SSH server other than the machine's own is stopped and disabled. One that a user or a schedule started ends, and its port has to be closed then | The port of Fleet, the units of the machine's own server and `tailscaled`, a server in a container, and every program that only leads to an SSH server, such as `docker-proxy` or nginx |
 
 - **`fleet-rollback` knows nothing of users and keys, so `/usr/local/sbin/fleet-remove-access` has an undo of its own.** `apply` saves what was there and starts a timer before it changes anything, `confirm` moves that file to `/var/lib/fleet/removed-access`, and without it the timer puts everything back.
   The timer is enabled, so it goes on after a restart, and asks every 15 seconds, because a reload of systemd starts the time of a timer again. The earlier of two clocks counts.
-- A second change is refused while one waits.
+- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For the keys of the admin user it never gives up.
 - The file of keys belongs to a user who can put a link in its place, so it is opened without following links and replaced below a folder that is held open.
 - By hand: `fleet-remove-access status`, and `fleet-remove-access undo --now` while it is armed. After the confirmation the folder above has what it was before, readable by root only. For a user that includes the shell and the groups, not the password: `sudo usermod --unlock --expiredate '' --shell /bin/bash --groups sudo <user>`.
 

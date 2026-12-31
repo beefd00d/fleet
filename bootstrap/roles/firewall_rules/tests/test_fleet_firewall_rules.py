@@ -25,7 +25,7 @@ TAILNET, WEB, LOGGED, NGINX = EXISTING
 
 
 def request(add=(), remove=(), **changes):
-    machine = {"ssh_ports": [22, 5822], "is_locked": True, "is_home": False, **changes}
+    machine = {"ssh_ports": [22, 5822], "is_locked": True, "home_network": "", **changes}
     return {"add": list(add), "remove": list(remove), **machine}
 
 
@@ -55,13 +55,13 @@ class Plan(unittest.TestCase):
     def test_never_opens_ssh_on_a_locked_machine(self):
         for wanted in (
             rule(port="22"), rule(port="5822"), rule(port="20:30"), rule(protocol="any"), rule(),
-            rule(port="22", source="203.0.113.7"), rule(port="22", source="0.0.0.0/0"), rule(port="22", source="192.168.1.0/24"),
+            rule(port="22", source="203.0.113.7"), rule(port="22", source="0.0.0.0/1"), rule(port="22", source="192.168.1.0/24"),
         ):
             with self.subTest(wanted):
                 self.assert_refused("for SSH again", [wanted])
         self.assertTrue(self.plan([rule(port="22")], is_locked=False)[1])
-        self.assertTrue(self.plan([rule(port="22", source="192.168.1.0/24")], is_home=True)[1])
-        self.assert_refused("for SSH again", [rule(port="22")], is_home=True)
+        self.assertTrue(self.plan([rule(port="22", source="192.168.1.0/24")], home_network="192.168.1.0/24")[1])
+        self.assert_refused("for SSH again", [rule(port="22")], home_network="192.168.1.0/24")
         self.assertTrue(self.plan([rule(port="22", source="100.64.0.9")])[1])
         self.assertTrue(self.plan([rule(protocol="udp", port="22")])[1])
 
@@ -77,7 +77,7 @@ class Plan(unittest.TestCase):
     def test_refuses_what_is_no_rule(self):
         for wanted in (
             rule(port="0"), rule(port="70000"), rule(port="90:80"), rule(port="80; reboot"), rule(source="$(id)"),
-            rule(protocol="any", port="8000:8010"), rule("limit"), rule(protocol="icmp"),
+            rule(source="::/0"), rule(source="0.0.0.0/0"), rule(protocol="any", port="8000:8010"), rule("limit"), rule(protocol="icmp"),
         ):
             with self.subTest(wanted), self.assertRaises(rules.Refusal):
                 self.plan([wanted])
@@ -89,6 +89,31 @@ class Plan(unittest.TestCase):
         with self.assertRaises(rules.Refusal) as caught:
             rules.plan(request(remove=[foreign]), [foreign], has_ipv6=True)
         self.assertIn("get in with this rule", str(caught.exception))
+
+    def test_keeps_the_second_way_in_at_home(self):
+        for wanted in (
+            rule("deny", port="5822", source="192.168.1.0/24"), rule("deny", "any", source="192.168.0.0/16"),
+            rule("deny", port="22", source="192.168.1.128/25"),
+        ):
+            with self.subTest(wanted):
+                self.assert_refused("home network", [wanted], home_network="192.168.1.0/24")
+        for wanted in (rule("deny", source="192.168.1.9"), rule("deny", port="80", source="192.168.1.0/24")):
+            self.assertTrue(self.plan([wanted], home_network="192.168.1.0/24")[1])
+
+    def test_an_edit_that_changes_nothing_does_nothing(self):
+        both = self.plan([rule(port="8080")])[1]
+        self.assertEqual(rules.plan(request([rule(port="8080")], both), both, has_ipv6=True), ([], []))
+        removed, added = rules.plan(request([rule(port="8080")], both[:1]), both[:1], has_ipv6=True)
+        self.assertEqual((removed, [entry["family"] for entry in added]), ([], ["ipv6"]))
+        removed, added = rules.plan(request([rule(port="8081")], both), both, has_ipv6=True)
+        self.assertEqual((len(removed), len(added)), (2, 2))
+
+    def test_names_every_rule_of_an_application(self):
+        first = {**NGINX, "protocol": "udp", "to_port": "137,138", "to_application": "Samba"}
+        second = {**first, "protocol": "tcp", "to_port": "139,445"}
+        removed, _ = rules.plan(request(remove=[first]), [first, second, NGINX], has_ipv6=True)
+        self.assertEqual(removed, [first, second])
+        self.assertEqual(len(rules.unique(rules.compose_command(entry, ["delete"]) for entry in removed)), 1)
 
     def test_refuses_a_second_rule_for_the_same(self):
         self.assert_refused("There is a rule for the same already", [rule(port="443")])

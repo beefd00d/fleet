@@ -172,10 +172,12 @@ class Containers(unittest.TestCase):
 
 
 class SshServers(unittest.TestCase):
-    def plan(self, port=2222, units=(), process_unit="session-1.scope", processes="pid=77"):
+    def plan(self, port=2222, units=(), process_unit="session-1.scope", processes="pid=77", program="sshd", is_ssh=True):
         answer = subprocess.CompletedProcess([], 0, f"LISTEN {processes}", "")
         with mock.patch.object(access, "run", return_value=answer), \
                 mock.patch.object(access, "read_unit", return_value=process_unit), \
+                mock.patch.object(access, "read_program", return_value=program), \
+                mock.patch.object(access, "starts_ssh", return_value=is_ssh), \
                 mock.patch.object(access, "read_unit_state", return_value={"is_active": True, "is_enabled": True}):
             return access.SshServer({"port": port, "units": list(units), "ssh_port": 5822}).plan()
 
@@ -183,6 +185,27 @@ class SshServers(unittest.TestCase):
         for case in ({"port": 5822}, {"units": ["ssh.service"]}, {"process_unit": "ssh.service"}, {"processes": "pid=1"}):
             with self.subTest(case), self.assertRaises(access.Refusal):
                 self.plan(**case)
+
+    def test_knows_the_servers_of_the_audit(self):
+        self.assertEqual(access.SSH_SERVERS, audit.SSH_SERVERS)
+
+    def test_never_stops_what_only_leads_to_an_ssh_server(self):
+        for case in (
+            {"program": "docker-proxy", "process_unit": "docker.service"}, {"program": "nginx", "process_unit": "nginx.service"},
+            {"process_unit": "docker-0123.scope"}, {"processes": "pid=1", "units": ["web.socket"], "is_ssh": False},
+        ):
+            with self.subTest(case), self.assertRaises(access.Refusal):
+                self.plan(**case)
+        # The server that a user or a schedule has started ends, and not all else of that user.
+        for unit in ("user@1000.service", "cron.service"):
+            saved = self.plan(process_unit=unit, is_ssh=False)[2]
+            self.assertEqual((list(saved["units"]), saved["processes"]), ([], [77]))
+
+    def test_says_when_the_port_stays_open(self):
+        still = subprocess.CompletedProcess([], 0, "LISTEN", "")
+        with mock.patch.object(access, "run", return_value=still), mock.patch.object(access.time, "sleep"), \
+                self.assertRaises(access.Refusal):
+            access.SshServer({"port": 2222, "units": [], "ssh_port": 5822}).change({"units": {}, "processes": []})
 
     def test_ends_only_what_is_no_service(self):
         self.assertEqual(self.plan()[2]["processes"], [77])
@@ -214,9 +237,37 @@ class Undo(Folder):
         self.assertEqual(access.undo(False), {"undone": False})
         self.assert_refused("waits for its undo", lambda: access.apply(self.request, 5))
         with mock.patch.object(access.time, "time", return_value=time.time() + 299):
-            self.assertEqual(access.undo(False), {"undone": True})
+            self.assertEqual(access.undo(False), {"undone": True, "problem": None})
         self.assertEqual(self.path.read_text(), self.before)
         self.assertIsNotNone(access.describe_status()["last_undone"])
+
+    def test_gives_up_in_the_end_but_never_for_the_admin_user(self):
+        for user, gives_up in (("root", True), (ANOTHER_USER, False)):
+            with self.subTest(user):
+                access.apply({**self.request, "kind": "key", "user": user, "admin_user": ANOTHER_USER}, 5)
+                late = time.clock_gettime(time.CLOCK_BOOTTIME) + 300 + access.UNDO_TRY_SECONDS + 1
+                with mock.patch.object(access.Key, "undo", side_effect=OSError("full")):
+                    with mock.patch.object(access, "seconds_left", return_value=0), self.assertRaises(OSError):
+                        access.undo(False)
+                    with mock.patch.object(access, "seconds_left", return_value=0), \
+                            mock.patch.object(access, "read_boot", return_value=(access.read_boot()[0], late)):
+                        if gives_up:
+                            self.assertEqual(access.undo(False), {"undone": True, "problem": "full"})
+                            self.assertEqual(access.describe_status()["last_problem"], "full")
+                        else:
+                            with self.assertRaises(OSError):
+                                access.undo(False)
+                self.assertEqual(access.describe_status()["armed"], not gives_up)
+                self.path.write_text(self.before)
+
+    def test_a_folder_that_is_gone_does_not_keep_the_undo_waiting(self):
+        folder = self.folder / "ssh"
+        folder.mkdir()
+        (folder / "keys").write_text(self.before)
+        access.apply({**self.request, "path": str(folder / "keys")}, 5)
+        (folder / "keys").unlink()
+        folder.rmdir()
+        self.assertTrue(access.undo(True)["undone"])
 
     def test_a_restart_does_not_make_the_wait_longer(self):
         state = {"boot": "another", "wall_until": time.time() + 100, "seconds": 300, "running_until": 10**9}

@@ -32,6 +32,9 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
   const fill = (text: string, place: string) => (isPlainText(text) ? text : place);
   if (access.kind === 'user') return onMachine(turnOffCommand(fill(access.name, '<user>')));
   if (access.kind === 'key') return onMachine(`sudo nano ${fill(access.path, '<file>')}`);
+  if (access.kind === 'container' && /^dokploy([-.]|$)/.test(access.name)) {
+    return { reason: 'Dokploy manages this container, and would start it again. Stop it in Dokploy', commands: [] };
+  }
   if (access.kind === 'container') {
     const name = fill(access.name, '<container>');
     return onMachine(`sudo docker update --restart=no ${name}`, `sudo docker stop ${name}`);

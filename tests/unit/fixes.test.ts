@@ -19,6 +19,7 @@ import {
 } from '../../src/server/database/schema';
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
+import { findWhoGetsIn, groupRules } from '../../src/server/firewall/rules';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -30,6 +31,7 @@ import {
   type CheckKey,
   type JobType,
   type OwnerRule,
+  type UfwRule,
 } from '../../src/shared';
 import { PlaybookReport } from '../../src/worker/ansible';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -272,6 +274,35 @@ describe('what puts a finding right', () => {
     }
   });
 
+  it('stops the container behind an SSH greeting, and never the program in front', () => {
+    const answers = (port: number, program: string, unit: string) =>
+      add('ssh.listening', {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        interface: null,
+        port,
+        scope: 'any',
+        processes: [{ program, executable: `/usr/bin/${program}`, user: 'root', unit }],
+      });
+    answers(2222, 'docker-proxy', 'docker.service');
+    answers(2223, 'nginx', 'nginx.service');
+    valueOf<{ containers: object[] }>(audit, 'exposure.container_ports').containers.push({
+      protocol: 'tcp',
+      address: '0.0.0.0',
+      port: 2222,
+      container: 'git',
+      container_port: 22,
+      image: 'example/git:1',
+      scope: 'any',
+    });
+    check();
+    expect(fix('ssh_listening', '2223')).toMatchObject({
+      start: { kind: 'by_hand', reason: expect.stringContaining('nginx') },
+    });
+    expect(fix('ssh_listening', '2222')).toMatchObject({ start: { kind: 'preview' } });
+    expect(lastChange()).toMatchObject({ access: { kind: 'container', name: 'git', port: 2222 } });
+  });
+
   it('takes only the keys of Fleet away from the user of the first login', () => {
     const fingerprint = database.select().from(fleetKey).all()[0]?.fingerprint ?? '';
     const [root] = valueOf<{ keys: { fingerprint: string }[] }[]>(audit, 'ssh.authorized_keys');
@@ -403,7 +434,7 @@ describe('making the change that the owner saw', () => {
 
 describe('the tab Firewall', () => {
   const rule: OwnerRule = { action: 'allow', protocol: 'tcp', port: '8080', source: null };
-  const ruleOnMachine = (values: object = {}) => ({
+  const ruleOnMachine = (values: Partial<UfwRule> = {}): UfwRule => ({
     family: 'ipv4',
     action: 'allow',
     direction: 'in',
@@ -491,6 +522,47 @@ describe('the tab Firewall', () => {
       const parsed = changeFirewallSchema.safeParse({ machineId, add: { ...rule, ...wrong }, remove: null });
       expect(parsed.success, JSON.stringify(wrong)).toBe(false);
     }
+  });
+
+  it('says who gets in through a rule for an application, and over each address family', () => {
+    const use = { protocol: 'tcp', port: 443 };
+    const application = { to_port: '80,443', to_application: 'Nginx Full' };
+    expect(findWhoGetsIn([ruleOnMachine(application)], use, 'deny').isForEverybody).toBe(true);
+    const refused = ruleOnMachine({ action: 'deny', to_port: '443' });
+    const open6 = ruleOnMachine({ family: 'ipv6', to_port: '443', to_address: '::/0', from_address: '::/0' });
+    expect(findWhoGetsIn([refused, open6], use, 'deny').isForEverybody).toBe(true);
+    expect(findWhoGetsIn([refused], use, 'deny').isForEverybody).toBe(false);
+  });
+
+  it('shows all rules of an application as one', () => {
+    const samba = { to_application: 'Samba', comment: '' };
+    const parts = [
+      ruleOnMachine({ ...samba, protocol: 'udp', to_port: '137,138' }),
+      ruleOnMachine({ ...samba, to_port: '139,445' }),
+    ];
+    expect(groupRules(parts)).toHaveLength(1);
+  });
+
+  it('shows no command for the central machine that would lock the owner out or open SSH', () => {
+    database.update(machine).set({ isCentral: true }).run();
+    const start = (values: Partial<OwnerRule>) =>
+      startFirewallChange(database, { machineId, add: { ...rule, ...values }, remove: null }, options());
+    expect(start({})).toMatchObject({ ok: true, start: { kind: 'by_hand', commands: [writeUfwCommand(rule)] } });
+    for (const refused of [
+      { action: 'deny', port: '5822' },
+      { action: 'deny', source: '100.0.0.0/8' },
+      { action: 'deny', source: '100.64.0.9' },
+      { action: 'deny', source: 'fd7a:115c:a1e0::9' },
+      { port: '22' },
+      { port: '20:30' },
+      { protocol: 'any', port: null, source: '203.0.113.7' },
+      { port: '22', source: '192.168.1.0/24' },
+    ] as const) {
+      expect(start(refused).ok, JSON.stringify(refused)).toBe(false);
+    }
+    expect(start({ action: 'deny', source: '203.0.113.7' }).ok).toBe(true);
+    expect(start({ port: '22', source: '100.64.0.0/10' }).ok).toBe(true);
+    expect(database.select().from(job).all()).toEqual([]);
   });
 
   it('writes the command for the central machine', () => {

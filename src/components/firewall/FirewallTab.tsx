@@ -109,7 +109,7 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
     setAsked(mark);
     const result = await change(() => previewFirewallChange({ data: { machineId, add: null, remove: mark } }));
     setAsked(null);
-    if (result) setStart({ kind: 'preview', jobId: result.jobId });
+    if (result) setStart(result.start);
   };
   return (
     <section aria-label="Rules">

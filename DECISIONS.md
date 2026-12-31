@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.86.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:47 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -351,6 +351,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 339 | Editing a rule removes the old one and adds the new one in one change with one undo | UFW cannot edit, and two jobs would leave a machine without the rule in between |
 | 340 | In the inventory a text is marked as unsafe only when it has a `{` | Ansible reads a marked `"8443"` as a number and `"0123"` as another one, also in a sudo password of digits. Without a brace there is nothing for a template |
 | 341 | The role `tailscale` turns Tailscale SSH on for a machine that had joined with it off | The check expects it, and the fix has to be the step of the setup |
+| 342 | Fix it stops a program for an SSH finding only when that program is an SSH server. Behind `docker-proxy` it stops the container, and for any other proxy the owner gets a text | The audit also reports ports that only lead to one. Stopping Docker or nginx would take everything else down, and no undo would notice |
+| 343 | The role `firewall` names in a preview which of its rules come and go. It is the only change of that role | UFW's own module names none, so the owner would agree without seeing it |
 | 344 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
 | 345 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
 | 346 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |

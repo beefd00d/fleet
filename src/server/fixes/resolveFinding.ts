@@ -72,6 +72,8 @@ export function resolveFinding(finding: Finding): Resolution {
   return byHand('Fleet cannot put this right by itself');
 }
 
+/** The programs that `fleet-audit` knows as SSH servers. */
+const sshServers = /^(sshd|dropbear|tinysshd)/;
 const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
 
 /** The role `sshd` sets up the SSH server of the system. Any other one is stopped. */
@@ -82,12 +84,21 @@ function resolveSshServer({ audit, difference }: Finding): Resolution {
   );
   const port = now[0]?.port ?? later[0]?.ports.find((one) => portId('tcp', one) === difference.id);
   if (port === undefined) return byHand(changedMeanwhile);
-  const units = [
-    ...new Set([
-      ...now.flatMap(({ processes }) => processes.flatMap(({ unit }) => unit ?? [])),
-      ...later.map(({ unit }) => unit),
-    ]),
-  ];
+  const processes = now.flatMap((entry) => entry.processes);
+  if (processes.some(({ executable }) => executable?.endsWith('/docker-proxy'))) {
+    const published = valueOf(audit, 'exposure.container_ports');
+    const container = published?.containers.find((entry) => entry.protocol === 'tcp' && entry.port === port);
+    return container
+      ? stopContainer(published, container)
+      : byHand('A container has this port. Stop it on the machine');
+  }
+  const other = processes.find(({ program }) => program && program !== 'systemd' && !sshServers.test(program));
+  if (other) {
+    return byHand(
+      `${showText(other.program ?? '')} listens there and leads to an SSH server. Fleet does not stop it, because other things may need it. Change its settings on the machine`,
+    );
+  }
+  const units = [...new Set([...processes.flatMap(({ unit }) => unit ?? []), ...later.map(({ unit }) => unit)])];
   const isOwn = units.some((unit) => ownSshUnits.includes(unit));
   if (isOwn || port === defaultSshPort || port === fleetSshPort) return runRole('sshd');
   const strangers = units.filter((unit) => /\.(service|socket)$/.test(unit));
@@ -133,17 +144,28 @@ function resolveContainer({ audit, difference }: Finding): Resolution {
   const container = published?.containers.find(
     ({ protocol, port, container: name }) => portId(protocol, port, `container ${showText(name)}`) === difference.id,
   );
+  if (container) return stopContainer(published, container);
+  const service = published?.services.find(
+    ({ protocol, port, service: name }) => portId(protocol, port, `service ${showText(name)}`) === difference.id,
+  );
+  return service ? describeService(service) : byHand(changedMeanwhile);
+}
+
+type Published = AuditValue<'exposure.container_ports'>;
+
+function stopContainer(
+  published: Published | null,
+  { container: name, protocol, port }: Published['containers'][number],
+): Resolution {
   // The program on the machine gives the containers of a service the name of the service.
   const service = published?.services.find(
-    ({ protocol, port, service: name }) =>
-      portId(protocol, port, `service ${showText(name)}`) === difference.id ||
-      (container?.container === name && container.port === port && container.protocol === protocol),
+    (entry) => entry.service === name && entry.port === port && entry.protocol === protocol,
   );
-  if (container && !service) {
-    const { container: name, protocol, port } = container;
-    return { change: { type: 'remove_access', access: { kind: 'container', name, protocol, port } } };
-  }
-  if (!service) return byHand(changedMeanwhile);
+  if (service) return describeService(service);
+  return { change: { type: 'remove_access', access: { kind: 'container', name, protocol, port } } };
+}
+
+function describeService(service: Published['services'][number]): Resolution {
   return byHand(
     'Swarm runs this service and would start it again. Take the port away in Dokploy, or on the machine that manages the swarm',
     ...(isPlainText(service.service)

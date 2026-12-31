@@ -27,6 +27,7 @@ export const ownerRuleSchema = z
     /** Null for everybody. */
     source: z
       .union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()], 'Enter an address such as 203.0.113.7, or a network')
+      .refine((source) => !/\/0+$/.test(source), 'Leave this empty for everybody')
       .nullable(),
   })
   .refine(({ port, protocol }) => !port?.includes(':') || protocol !== 'any', {

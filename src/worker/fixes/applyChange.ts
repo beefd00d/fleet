@@ -20,12 +20,16 @@ const rollback = 'sudo -n /usr/local/sbin/fleet-rollback';
 const nothingArmed = 3;
 /** The role `sshd` can install packages while its undo waits. */
 const sshdUndoMinutes = 15;
+/** The role is stopped before its undo runs, because it would go on afterwards with nothing armed. */
+const sshdRoleMilliseconds = (sshdUndoMinutes - 1) * 60_000;
 
 interface Undo {
   isArmed: boolean;
   secondsLeft: number | null;
   /** Stands for the undo that ran last. */
   lastUndoAt: string | null;
+  /** What the last undo could not put back. */
+  undoProblem?: string | null;
 }
 
 /** A change that the machine undoes by itself unless Fleet confirms it. */
@@ -115,7 +119,9 @@ async function changeWithUndo(
       if (code !== 0) throw new StepFailure(`The machine did not arm its undo, so nothing was changed: ${problems}`);
     }
     const { tag, variables: ofChange } = describeRun(change);
-    await runPlaybook(context, {
+    const deadline = armCommand ? AbortSignal.timeout(sshdRoleMilliseconds) : null;
+    const limited = deadline ? { ...context, signal: AbortSignal.any([signal, deadline]) } : context;
+    const running = runPlaybook(limited, {
       ...wayIn,
       tags: [tag],
       variables: {
@@ -125,6 +131,10 @@ async function changeWithUndo(
         fleet_rollback_minutes: undoMinutes,
       },
       isLoginProvenNext: true,
+    });
+    await running.catch((error: unknown) => {
+      if (!deadline?.aborted || signal.aborted) throw error;
+      throw new StepFailure('The change took too long, so Fleet stopped it before the undo of the machine runs');
     });
     log(`Now the login that decides, over a new connection to port ${fleetSshPort}`);
     await proveTailnetLogin(context, wayIn, wayIn.access.host);
@@ -171,6 +181,9 @@ async function followUndo(
       sentence: 'The undo on the machine is still armed and has not worked yet. It tries again by itself',
       isKept: false,
     };
+  }
+  if (state.lastUndoAt !== before.lastUndoAt && state.undoProblem) {
+    return { sentence: `The machine could not undo all of the change: ${state.undoProblem}`, isKept: false };
   }
   if (state.lastUndoAt !== before.lastUndoAt) {
     context.log('The machine has undone the change');

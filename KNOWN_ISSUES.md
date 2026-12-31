@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.92.0 |
+| Version | 0.93.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:47 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -193,7 +193,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time | Two restarts | Wait until the machine answers before you run the job again |
 | 216 | When an installation outlives its job, the next job compares the services with those that ran at its own start, not at the start of the first one. A service that the first one stopped is then not named | The output of the first one is shown | Look at the services after a job that was cut off |
 | 217 | A published port of a container from 32768 to 60999 that the owner chose is shown once as gone and as new, at the first check with `fleet-audit` 1.7.0 or newer after one with an older program, which does not say who chose the number | One false change for each such port | None. It happens once |
-| 218 | A rule of the firewall with the comment `fleet` that somebody with root adds while a job of Fleet runs that succeeds is taken for the work of that job | The rules that the job wrote are not recorded anywhere. Package C, which knows them, could compare |
+| 218 | A rule of the firewall with the comment `fleet` that somebody with root adds while a setup, a lockdown or a fix with the role `firewall` runs that succeeds is taken for the work of that job. Rules of the owner are compared with what the job made | The rules that these jobs wrote are not recorded anywhere |
 | 219 | When `install.sh` runs again on the central machine and changes rules of the firewall, Fleet shows its own rules as findings | No job of Fleet did it. The owner accepts them |
 | 220 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
 | 221 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 318 |
@@ -207,6 +207,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 230 | Fix it for sudo rules, lines in a file of keys that are no keys, `AuthorizedKeysCommand` and `TrustedUserCAKeys` only shows commands | A wrong guess there can take away root | Run the commands that are shown |
 | 231 | Locking a user leaves lines about it in `/etc/sudoers` and services that run as it | Nothing is deleted. The preview and the log of the job name them | Remove them by hand |
 | 232 | "docker compose up" starts a container again that Fix it has stopped. The preview says so when Compose made it | Fleet does not change files of others | Take the port out of the file of Compose |
+| 234 | On a full disk the undo of a key waits until there is space, because it writes the file anew | Root has a reserve on ext4, and the login over the tailnet was proven before | Make space |
+| 235 | A run of the roles over port 22 of a tailnet address may be cut off when the role `tailscale` turns Tailscale SSH on, because Tailscale takes over that port. Not tried | Fleet uses port 5822 | Run it again |
 | 233 | Fix it was tried on guests with a tailnet, not on a machine at home, over a real public address or with a real Dokploy: its containers were stand-ins with the same names | None known | None needed |
 | 238 | Adding a Proxmox node to Pulse is written after the source of Pulse and tested only with a made-up node, which was never read. No real node was connected | It can fail in the step `pulse` of the setup of a node, or its values can be missing | Add the node in Pulse by hand, with the account `fleet@pve` |
 | 239 | The rules for the Tailscale policy and the Service `svc:pulse` were never tried, because the tests may not change the policy | Agents may not reach Pulse. The role stops before it installs anything and says why | Change the rule in Tailscale and run the job again |
