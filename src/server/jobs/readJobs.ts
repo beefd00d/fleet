@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
+  describeTemporaryKey,
+  isTrueNasJob,
   jobStepTitles,
   jobTitles,
   jobTypes,
@@ -37,6 +39,14 @@ function summarize({ id, type, status, createdAt, finishedAt }: Job, isInterrupt
     createdAt: formatMoment(createdAt),
     finishedAt: finishedAt && formatMoment(finishedAt),
   };
+}
+
+function describeKeyLeft({ type, parameters }: Job): JobPage['temporaryKey'] {
+  const trueNas = jobParametersSchema.safeParse(parameters).data?.trueNas;
+  // Without a user only the certificate was read, and Fleet got no key.
+  if (!isTrueNasJob(type) || !trueNas?.username) return null;
+  const { temporaryKey = null, keyName = null } = trueNas;
+  return { isGone: temporaryKey === 'dead', text: describeTemporaryKey(temporaryKey, keyName) };
 }
 
 const isKnownType = ({ type }: Job) => (jobTypes as readonly string[]).includes(type);
@@ -136,11 +146,12 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
       domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
-      canRunAgain: !isActive,
+      canRunAgain: !isActive && !isTrueNasJob(row.job.type),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, adminUser),
       refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
+      temporaryKey: isActive ? null : describeKeyLeft(row.job),
     };
   });
 }

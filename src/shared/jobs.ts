@@ -24,6 +24,8 @@ export const jobTypes = [
   'install_pulse_agent',
   'restart_machine',
   'update_machines',
+  'look_at_truenas',
+  'set_up_truenas',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -48,6 +50,8 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   install_pulse_agent: 'Install the Pulse agent',
   restart_machine: 'Restart the machine',
   update_machines: 'Install updates on several machines',
+  look_at_truenas: 'Look at TrueNAS before its setup',
+  set_up_truenas: 'Set up TrueNAS',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -103,11 +107,20 @@ export const jobStepKeys = {
   install_pulse_agent: ['pulse'],
   restart_machine: ['restart_machine'],
   update_machines: ['update_machines'],
+  look_at_truenas: ['look_at_truenas'],
+  // The temporary key is deleted last, because everything before needs it.
+  set_up_truenas: ['truenas_check', 'truenas_tailscale', 'truenas_user', 'truenas_pulse', 'truenas_temporary_key'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
 const domainJobTypes = ['read_domains', 'check_service', 'change_records', 'point_name'] as const satisfies JobType[];
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
+
+/** The only job that changes a TrueNAS system. Every other one refuses such a machine. */
+export const trueNasSetupJob = 'set_up_truenas' satisfies JobType;
+/** They need the temporary key again, so they never run again as they are. */
+const trueNasJobTypes: readonly string[] = ['look_at_truenas', trueNasSetupJob] satisfies JobType[];
+export const isTrueNasJob = (type: string) => trueNasJobTypes.includes(type);
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
 export const setupJobTypes = ['set_up_machine', 'set_up_proxmox_node'] as const satisfies JobType[];
@@ -152,6 +165,12 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   apply_update_schedule: 'Save the time on the machine',
   restart_machine: 'Restart the machine',
   update_machines: 'Update one machine after the other',
+  look_at_truenas: 'Look, and change nothing',
+  truenas_check: 'Log in and compare with what you approved',
+  truenas_tailscale: 'Install the Tailscale app',
+  truenas_user: 'Create the user for Pulse',
+  truenas_pulse: 'Give Pulse a key, and test it',
+  truenas_temporary_key: 'Delete the temporary key, and prove it',
 };
 
 /**
@@ -351,6 +370,8 @@ export interface JobPage extends JobSummary {
   failureReason: FailureReason | null;
   /** Refused logins to this machine in the last `refusedLoginMinutes`. */
   refusedLogins: number;
+  /** Whether the temporary key of a setup of TrueNAS still exists there. Null for other jobs, and while the job is active. */
+  temporaryKey: { isGone: boolean; text: string } | null;
 }
 
 export interface JobLogLine {

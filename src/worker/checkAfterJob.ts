@@ -10,6 +10,7 @@ const harmlessTypes: readonly string[] = [
   'test_login',
   'update_names',
   'preview_change',
+  'look_at_truenas',
 ] satisfies JobType[];
 
 /** Asks for a full check after a job, also after one that failed in the middle: that is when a machine is half changed. */

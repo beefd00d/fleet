@@ -1,0 +1,311 @@
+import { useQuery } from '@tanstack/react-query';
+import { Alert, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Spin } from 'antd';
+import { useState } from 'react';
+import {
+  previewSetupOfTrueNas,
+  readCertificateOfTrueNas,
+  setUpTrueNas,
+  trueNasLookQuery,
+} from '../../../functions/trueNas';
+import {
+  describeTemporaryKey,
+  httpsPort,
+  listTrueNasChanges,
+  previewTrueNasSetupSchema,
+  type TrueNasPlan,
+  type TrueNasPreviewStart,
+} from '../../../shared';
+import { useChange } from '../../common/useChange';
+import { GuideLink } from '../../guides/GuideLink';
+import { guideLinks } from '../../guides/guideLinks';
+import { fieldRule } from '../../integrations/savedKeys';
+import { useStartJob } from '../../machineUpdates/useStartJob';
+
+type Place = Pick<TrueNasPreviewStart, 'address' | 'port'>;
+type Login = Pick<TrueNasPreviewStart, 'username' | 'apiKey'>;
+const { shape } = previewTrueNasSetupSchema;
+
+interface TrueNasSetupProps {
+  machineId: string;
+  addresses: string[];
+  /** Pulse or Fleet reads the system already. */
+  isRead: boolean;
+}
+
+/** The only place from which Fleet changes a TrueNAS system. */
+export function TrueNasSetup({ machineId, addresses, isRead }: TrueNasSetupProps) {
+  return (
+    <section aria-label="Set up with a temporary key">
+      <Collapse
+        defaultActiveKey={isRead ? [] : ['setup']}
+        items={[
+          {
+            key: 'setup',
+            label: 'Set up with a temporary key',
+            children:
+              addresses.length === 0 ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  title="This machine has no IPv4 address yet. Add it on the tab Addresses first"
+                />
+              ) : (
+                <Setup machineId={machineId} addresses={addresses} />
+              ),
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function Setup({ machineId, addresses }: Pick<TrueNasSetupProps, 'machineId' | 'addresses'>) {
+  const change = useChange();
+  const [place, setPlace] = useState<Place | null>(null);
+  const [lookId, setLookId] = useState<string | null>(null);
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
+  const readCertificate = async (entered: Place) => {
+    setIsAsking(true);
+    setFingerprint(null);
+    const result = await change(() => readCertificateOfTrueNas({ data: { machineId, ...entered } }));
+    setIsAsking(false);
+    setPlace(entered);
+    setLookId(result?.jobId ?? null);
+  };
+  return (
+    <>
+      <p className="mt-0 mb-3">
+        Fleet shows every change first and makes none before you agree. It can install the Tailscale app, and give Pulse
+        a user and a key that may only look. At the end it deletes the temporary key from TrueNAS and proves that it no
+        longer works. Sending logs to the log servers is not part of this yet.{' '}
+        <GuideLink to={guideLinks.trueNasTemporaryKey}>How to make the key</GuideLink>
+      </p>
+      <Form<Place>
+        name="truenas-place"
+        layout="vertical"
+        initialValues={{ address: addresses[0], port: httpsPort }}
+        // What was read before is about another place.
+        onValuesChange={() => {
+          setLookId(null);
+          setFingerprint(null);
+        }}
+        onFinish={(entered) => void readCertificate(entered)}
+      >
+        <Form.Item name="address" label="Address" rules={[fieldRule(shape.address)]}>
+          <Select options={addresses.map((address) => ({ value: address, label: address }))} />
+        </Form.Item>
+        <Form.Item
+          name="port"
+          label="Port"
+          extra="Of its web page over HTTPS."
+          validateTrigger="onBlur"
+          rules={[fieldRule(shape.port)]}
+        >
+          <InputNumber className="w-32" controls={false} />
+        </Form.Item>
+        <Button htmlType="submit" type={lookId ? 'default' : 'primary'} loading={isAsking}>
+          Read the certificate
+        </Button>
+      </Form>
+      {lookId && !fingerprint && <Certificate jobId={lookId} onConfirm={setFingerprint} />}
+      {place && fingerprint && <KeyAndPreview machineId={machineId} place={place} fingerprint={fingerprint} />}
+    </>
+  );
+}
+
+function Looking({ text }: { text: string }) {
+  return (
+    <div className="mt-4 flex items-center gap-2 text-text-secondary" aria-live="polite">
+      <Spin size="small" /> {text}
+    </div>
+  );
+}
+
+function Certificate({ jobId, onConfirm }: { jobId: string; onConfirm: (fingerprint: string) => void }) {
+  const { data: look = { state: 'looking' } } = useQuery(trueNasLookQuery(jobId));
+  if (look.state === 'looking') return <Looking text="Reading the certificate" />;
+  if (look.state !== 'certificate') {
+    const problem = look.state === 'failed' ? look.problem : 'Start again';
+    return <Alert className="mt-4" type="error" showIcon title="Fleet could not read it" description={problem} />;
+  }
+  return (
+    <Alert
+      className="mt-4"
+      type="warning"
+      showIcon
+      title="Is this the certificate of your TrueNAS?"
+      description={
+        <>
+          <p className="mt-0 mb-1">Its fingerprint (SHA-256):</p>
+          <code className="mb-2 block break-all">{look.fingerprint}</code>
+          <p className="mt-0 mb-2">
+            Fleet sends the temporary key only to whoever has this certificate.{' '}
+            <GuideLink to={guideLinks.trueNasCertificate}>Where to compare it</GuideLink>
+          </p>
+          <Button type="primary" onClick={() => onConfirm(look.fingerprint)}>
+            It is the same
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+interface KeyAndPreviewProps {
+  machineId: string;
+  place: Place;
+  fingerprint: string;
+}
+
+/** The key stays in this form between the look and the setup, because Fleet erases its copy after each. */
+function KeyAndPreview({ machineId, place, fingerprint }: KeyAndPreviewProps) {
+  const [form] = Form.useForm<Login>();
+  const change = useChange();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
+  const preview = async (login: Login) => {
+    setIsAsking(true);
+    const result = await change(() => previewSetupOfTrueNas({ data: { machineId, ...place, ...login, fingerprint } }));
+    setIsAsking(false);
+    setPreviewId(result?.jobId ?? null);
+  };
+  return (
+    <>
+      <Form
+        className="mt-4!"
+        form={form}
+        name="truenas-temporary-key"
+        layout="vertical"
+        onValuesChange={() => setPreviewId(null)}
+        onFinish={(login) => void preview(login)}
+      >
+        <Form.Item
+          name="username"
+          label="Administrator"
+          extra="The user of TrueNAS that the temporary key belongs to."
+          validateTrigger="onBlur"
+          rules={[fieldRule(shape.username)]}
+        >
+          <Input autoComplete="off" autoCapitalize="none" />
+        </Form.Item>
+        <Form.Item
+          name="apiKey"
+          label="Temporary key"
+          extra="Fleet deletes this key from TrueNAS at the end, so use one that nothing else needs."
+          validateTrigger="onBlur"
+          rules={[fieldRule(shape.apiKey)]}
+        >
+          <Input.Password autoComplete="new-password" visibilityToggle={false} />
+        </Form.Item>
+        <Button htmlType="submit" type={previewId ? 'default' : 'primary'} loading={isAsking}>
+          Show what Fleet would change
+        </Button>
+      </Form>
+      {previewId && <Preview jobId={previewId} readKey={() => form.getFieldsValue().apiKey} />}
+    </>
+  );
+}
+
+function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
+  const { data: look = { state: 'looking' } } = useQuery(trueNasLookQuery(jobId));
+  if (look.state === 'looking') return <Looking text="Looking at TrueNAS and Pulse. Nothing is changed yet" />;
+  if (look.state === 'plan') return <Approval jobId={jobId} plan={look.plan} readKey={readKey} />;
+  const problem = look.state === 'failed' ? look.problem : 'Start again';
+  return (
+    <Alert
+      className="mt-4"
+      type="error"
+      showIcon
+      title="Nothing was changed"
+      description={
+        <>
+          <p className="mt-0 mb-2 wrap-anywhere">{problem}.</p>
+          <p className="m-0">{describeTemporaryKey(null, null)}.</p>
+        </>
+      }
+    />
+  );
+}
+
+function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; readKey: () => string }) {
+  const [withoutTailscale, setWithoutTailscale] = useState(false);
+  const { isStarting, start } = useStartJob();
+  const { tailscale, problems, notes } = plan;
+  const changes = listTrueNasChanges(plan, { withoutTailscale });
+  const isBlocked = problems.length > 0 || (tailscale.action === 'blocked' && !withoutTailscale);
+  const allNotes = [
+    ...notes,
+    ...(tailscale.action === 'install' && !withoutTailscale
+      ? ['The app gets a Tailscale key that works once, for 15 minutes. TrueNAS keeps it in the settings of the app']
+      : []),
+  ];
+  return (
+    <section className="mt-4" aria-label="What Fleet would change">
+      {problems.length > 0 && (
+        <Alert
+          className="mb-3"
+          type="error"
+          showIcon
+          title="Fleet cannot set it up now"
+          description={
+            <>
+              <p className="mt-0 mb-2 wrap-anywhere">{problems.join('. ')}.</p>
+              <p className="m-0">{describeTemporaryKey(null, null)}.</p>
+            </>
+          }
+        />
+      )}
+      {tailscale.action === 'blocked' && (
+        <Alert
+          className="mb-3"
+          type="warning"
+          showIcon
+          title="Fleet cannot install the Tailscale app"
+          description={
+            <>
+              <p className="mt-0 mb-2 wrap-anywhere">{tailscale.problem}.</p>
+              <GuideLink to={guideLinks.trueNasTailscale}>How to install it by hand</GuideLink>
+            </>
+          }
+        />
+      )}
+      {tailscale.action !== 'none' && (
+        <Checkbox
+          className="mb-3!"
+          checked={withoutTailscale}
+          onChange={({ target }) => setWithoutTailscale(target.checked)}
+        >
+          Go on without the Tailscale app
+        </Checkbox>
+      )}
+      <p className="mt-0 mb-2">
+        {changes.length > 0 ? 'Fleet makes these changes, and no others:' : 'Everything is there already.'}
+      </p>
+      <ol className="mt-0 mb-3 pl-5">
+        {changes.map((text) => (
+          <li key={text} className="wrap-anywhere">
+            {text}
+          </li>
+        ))}
+        <li>In TrueNAS: deletes the temporary key, and tries a login with it that has to fail</li>
+      </ol>
+      {allNotes.map((text) => (
+        <p key={text} className="mt-0 mb-2 wrap-anywhere text-text-secondary">
+          {text}.
+        </p>
+      ))}
+      <Button
+        type="primary"
+        danger
+        disabled={isBlocked}
+        loading={isStarting}
+        onClick={() =>
+          void start(() => setUpTrueNas({ data: { previewJobId: jobId, apiKey: readKey(), withoutTailscale } }))
+        }
+      >
+        {changes.length > 0 ? 'Make these changes' : 'Delete the temporary key'}
+      </Button>
+    </section>
+  );
+}

@@ -18,6 +18,9 @@ export const guideLinks = {
   withoutSsh: { guide: 'machine-without-ssh', heading: 'steps' },
   behindGateway: { guide: 'machines-at-home', heading: 'the-others' },
   openHomePorts: { guide: 'network-devices', heading: 'open-ports-at-home' },
+  trueNasTemporaryKey: { guide: 'truenas', heading: 'make-a-temporary-key' },
+  trueNasSetupProblems: { guide: 'truenas', heading: 'if-the-setup-stops' },
+  trueNasTailscale: { guide: 'truenas', heading: 'install-tailscale-by-hand' },
   trueNasInPulse: { guide: 'truenas', heading: 'connect-it-in-pulse' },
   trueNasKey: { guide: 'truenas', heading: 'extra-a-key-in-fleet' },
   trueNasCertificate: { guide: 'truenas', heading: 'compare-the-certificate' },
@@ -80,4 +83,6 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   install_pulse_agent: null,
   restart_machine: null,
   update_machines: null,
+  look_at_truenas: null,
+  set_up_truenas: guideLinks.trueNasSetupProblems,
 };

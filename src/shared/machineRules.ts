@@ -34,7 +34,7 @@ export const publicWebRoles: readonly string[] = ['app', 'prx'];
 export function findSetupExclusion(kind: MachineKind, mainRoleCode: string | null): string | null {
   if (kind === 'network_device') return 'Fleet never sets up a network device and never changes anything on it';
   if (kind === 'sftp') return 'SFTP storage is only a login, so there is nothing for Fleet to set up';
-  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
+  if (isTrueNas(mainRoleCode)) return 'Fleet sets up a TrueNAS system only with a temporary key, on its tab TrueNAS';
   return null;
 }
 

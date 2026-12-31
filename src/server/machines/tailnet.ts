@@ -99,6 +99,12 @@ interface TailnetName {
   addresses: string[];
 }
 
+/** The part after the name of a machine, or null. The full name of the central machine ends with it. */
+export function readTailnetSuffix(database: Reader): string | null {
+  const central = database.select().from(machine).where(eq(machine.isCentral, true)).get();
+  return central?.tailnetName?.split('.').slice(1).join('.') || null;
+}
+
 /** Every name that the machine can have on the tailnet, with its addresses there. */
 async function lookUpNames(
   database: Reader,
@@ -106,16 +112,14 @@ async function lookUpNames(
 ): Promise<ChangeResult<{ names: TailnetName[] }>> {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target?.name || target.isCentral) return { ok: false, problem: 'This machine has no name, or no longer exists' };
-  const central = database.select().from(machine).where(eq(machine.isCentral, true)).get();
-  // The full name of the central machine ends with the name of the tailnet.
-  const [, ...tailnet] = central?.tailnetName?.split('.') ?? [];
-  if (tailnet.length === 0) {
+  const suffix = readTailnetSuffix(database);
+  if (!suffix) {
     return { ok: false, problem: 'Fleet does not know the name of your tailnet yet. Enter the Tailscale address' };
   }
   try {
     const names = await Promise.all(
       nameEndings.map(async (ending) => {
-        const tailnetName = [`${target.name}${ending}`, ...tailnet].join('.');
+        const tailnetName = `${target.name}${ending}.${suffix}`;
         const answer = (await lookUp(tailnetName)).map(describeAddress);
         return {
           tailnetName,
