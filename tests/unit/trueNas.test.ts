@@ -46,7 +46,7 @@ import { saveAutomaticUpdates } from '../../src/server/updatesOfMachines/automat
 import { assignMachine } from '../../src/server/machines/changeMachine';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { readMachineUpdates } from '../../src/server/updatesOfMachines/readMachineUpdates';
-import { jobTypes, type TrueNasAccessInput } from '../../src/shared';
+import { jobTypes, trueNasSetupJob, type TrueNasAccessInput } from '../../src/shared';
 import { readTrueNas } from '../../src/worker/trueNas/readTrueNas';
 import {
   degradedAlert,
@@ -596,7 +596,7 @@ exec ${process.execPath} -e 'const s=require("net").connect(${trueNas.port},"127
 
 describe('jobs', () => {
   const adminLogin = { host: '100.64.0.9', port: 5822, username: 'alex' };
-  const refusal = { ok: false, problem: expect.stringContaining('only watches a TrueNAS system') };
+  const refusal = { ok: false, problem: expect.stringContaining('only with a temporary key') };
 
   /** As if Fleet had set it up before it became a TrueNAS system, so that nothing but the role can be the reason. */
   const prepare = () => {
@@ -610,7 +610,10 @@ describe('jobs', () => {
     return { addressId, accessId };
   };
 
-  it('that change a machine are all refused', () => {
+  /** These touch only DNS, and not the machine. */
+  const withoutMachine = ['update_names', 'read_domains', 'check_service', 'change_records', 'point_name'];
+
+  it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
     const options = { actor, settings };
     const connection = { addressId, port: adminLogin.port, username: adminLogin.username };
@@ -636,6 +639,15 @@ describe('jobs', () => {
       change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
+    // `startSetup` queues the setup of a Proxmox node too, nothing starts `update_machines`, and the look changes nothing.
+    const known = [
+      ...Object.keys(starts),
+      ...withoutMachine,
+      'set_up_proxmox_node',
+      'update_machines',
+      'look_at_truenas',
+    ];
+    expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(
       saveAutomaticUpdates(
         database,
@@ -672,8 +684,6 @@ describe('jobs', () => {
 
   it('from before it became a TrueNAS system cannot run again', () => {
     const { accessId } = prepare();
-    /** These touch only DNS, and not the machine. */
-    const withoutMachine = ['update_names', 'read_domains', 'check_service', 'change_records', 'point_name'];
     for (const type of jobTypes.filter((one) => !withoutMachine.includes(one))) {
       const { id: jobId } = database
         .insert(job)

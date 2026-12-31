@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:04 CST |
+| Last modified | 2026-12-31 12:36 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -232,3 +232,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
+| 302 | When the worker is killed in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look | Set up again, which replaces it, or delete it |
+| 303 | TrueNAS keeps the Tailscale key of the app readable in its settings | None: it works once and for 15 minutes | None needed |
+| 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |

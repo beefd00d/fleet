@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.82.0 |
+| Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:47 CST |
+| Last modified | 2026-12-31 12:36 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -528,6 +528,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `fix_check`, `change_firewall` | The same name | `applyChange` in `src/worker/fixes/applyChange.ts` |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
+| `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
+| `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
 | `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
@@ -1171,7 +1173,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 
 ## TrueNAS
 
-A machine whose main role is TrueNAS is only watched. `findSetupExclusion` refuses every job for it, and a test tries all of them. A machine cannot get this role while a job for it waits or runs. **`web` never asks TrueNAS or Pulse.**
+A machine whose main role is TrueNAS is only watched, with one exception: the setup with a temporary key. `findSetupExclusion` refuses every other job for it, and a test tries all of them. A machine cannot get this role while a job for it waits or runs. **`web` never asks TrueNAS or Pulse.**
 
 There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two sources:
 
@@ -1199,7 +1201,20 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **A part that fails loses only itself** and is named in `notRead`, in both sources.
 - When the main role changes, the next poll deletes the key, the snapshot, the apps and the checks.
 
-**To be without the direct reader**, delete `src/worker/trueNas/`, `src/server/trueNas/trueNasAccess.ts`, `src/functions/trueNas.ts` except the query of the tab, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts` with `tests/fakeTrueNas.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
+#### The setup of a TrueNAS system
+
+`trueNasSetupJob` in `src/shared/jobs.ts` names the only job that changes a TrueNAS system. It is not in `changesOfJobs`, because that list is about machines that Fleet manages. The server functions are in `src/server/trueNas/trueNasSetup.ts`, the page is `TrueNasSetup.tsx`.
+
+1. `startCertificateReading` queues `look_at_truenas` without a user or key. It saves only the fingerprint.
+2. `startSetupPreview` queues the same type with the key. It makes the plan (`planSetup.ts`) and saves it in `job.parameters` as `trueNas.plan`.
+3. `startTrueNasSetup` gets the ID of that look and the key again, and takes the address, user, fingerprint and plan from the look, never from the page.
+
+- **`listTrueNasChanges` makes the text of each change, and that text is what the owner approves.** Each step makes its part of the plan again and compares the texts (`requireApproval`). So a new kind of change needs its text there, or no step can make it.
+- **Every step logs in by itself** (`withTemporaryKey`), so a key that was revoked in between is noticed. It saves what the login says about the key in `trueNas.temporaryKey`: `exists`, `refused`, `deleting`, `deleted` or `dead`. `describeTemporaryKey` turns that into the sentence on the page of the job, also for a job that was cut off.
+- **No job of these can run again.** The key is gone, and a new list has to be approved. The page links to the tab.
+- With nothing left to change, a setup still deletes the temporary key.
+
+**To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
 
 ### The pages of schedules
 
