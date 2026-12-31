@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:18 CST |
+| Last modified | 2026-12-31 02:31 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -159,3 +159,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 179 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
 | 180 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
 | 181 | The warning that SSH is open stays on the dashboard while no closing of public SSH can get to its end, also when SSH is closed meanwhile, such as on a machine whose login over the tailnet is lost. The daily look does not take it away, because silence from outside can have other reasons | Make the login over the tailnet work, then close public SSH from the page |
+| 182 | The warning that SSH is open again can be lost in two cases: a setup is run again on a machine that was never closed to the end and then fails, or the lockdown mark is set by hand on the machine | Look at the page of the machine and close public SSH again |
+| 183 | The headline of the SSH state names ports also when they come from an earlier look; the sentence below it says so. And a step's log stores a flood of empty lines without counting them towards its limit of 1 MB | |
+| 184 | Browser tests: a test that restarts Fleet on its port (`update.spec.ts`) can fail with `EADDRINUSE` when another browser test run is going on the same computer | Run that test alone |
