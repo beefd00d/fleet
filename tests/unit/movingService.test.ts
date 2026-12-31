@@ -4,7 +4,7 @@ import type { Database } from '../../src/server/database/connection';
 import { dnsRecord, domain, job } from '../../src/server/database/schema';
 import { setDomainManaged } from '../../src/server/dns/changeDomains';
 import { pointName, saveOtherRecord, undoSave } from '../../src/server/dns/changeNames';
-import { readDomainPage } from '../../src/server/dns/domainPages';
+import { readDomainList } from '../../src/server/dns/domainPages';
 import { readDomains } from '../../src/server/dns/readDomains';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
@@ -95,7 +95,10 @@ beforeEach(async () => {
   await work();
 });
 
-const photos = () => readDomainPage(database, settings, 'example.com')?.names.find(({ name }) => /photos/.test(name));
+const photos = () =>
+  readDomainList(database, settings)
+    .domains.flatMap(({ names }) => names)
+    .find(({ name }) => /photos/.test(name));
 function point(values: Partial<Pointing> = {}) {
   const seen = (photos()?.records ?? []).map(({ id, type, name, content, prio, ttl }) => ({
     recordId: id,

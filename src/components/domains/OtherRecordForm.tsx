@@ -11,14 +11,17 @@ import {
   otherRecordTypes,
   shortestTtlSeconds,
   typesWithPriority,
+  type DomainRow,
   type OtherRecord,
   type OtherRecordType,
 } from '../../shared';
 import { useChange } from '../common/useChange';
+import { DomainField } from './DomainField';
 import { seenRecordOf, withoutDomain } from './recordText';
 import { useConfirmEmail } from './useConfirmEmail';
 
 interface Values {
+  domainId?: string;
   type: OtherRecordType;
   name?: string;
   content: string;
@@ -27,7 +30,8 @@ interface Values {
 }
 
 interface OtherRecordFormProps {
-  domain: { id: string; name: string };
+  /** Those that the record can be made in. For a present record its own one. */
+  domains: readonly Pick<DomainRow, 'id' | 'name'>[];
   /** Null for a new record. */
   record: OtherRecord | null;
 }
@@ -36,25 +40,29 @@ const defaultPriority = 10;
 const longestTtlSeconds = 86_400;
 const highestPriority = 65_535;
 
-export function OtherRecordForm({ domain, record }: OtherRecordFormProps) {
+export function OtherRecordForm({ domains, record }: OtherRecordFormProps) {
   const [form] = Form.useForm<Values>();
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const navigate = useNavigate();
   const confirmEmail = useConfirmEmail();
+  const onlyDomain = domains.length === 1 ? domains[0] : undefined;
+  const domainId = Form.useWatch<string | undefined>('domainId', form) ?? onlyDomain?.id;
+  const domainName = domains.find(({ id }) => id === domainId)?.name;
   const presentType = record && isOtherRecordType(record.type) ? record.type : 'CNAME';
   const type = Form.useWatch<Values['type'] | undefined>('type', form) ?? presentType;
   const { purpose, example } = otherRecordHints[type];
 
   const save = async ({ name: text, content: typed, prio, ttl }: Values) => {
-    const name = withoutDomain(text ?? '', domain.name);
+    if (!domainId) return;
+    const name = withoutDomain(text ?? '', domainName);
     const content = typed.trim();
     const isForEmail = isUsedForEmail({ type, name, content }) || (record?.isForEmail ?? false);
     if (isForEmail && !(await confirmEmail())) return;
     setIsSaving(true);
     const data = {
-      domainId: domain.id,
+      domainId,
       seen: record && seenRecordOf(record),
       type,
       name,
@@ -88,14 +96,16 @@ export function OtherRecordForm({ domain, record }: OtherRecordFormProps) {
           layout="vertical"
           preserve={false}
           initialValues={{
+            domainId: onlyDomain?.id,
             type: presentType,
-            name: record ? withoutDomain(record.name, domain.name) : undefined,
+            name: record ? withoutDomain(record.name, domainName) : undefined,
             content: record?.content,
             prio: record?.prio ?? defaultPriority,
             ttl: record?.ttl ?? shortestTtlSeconds,
           }}
           onFinish={(values) => void save(values)}
         >
+          {!record && <DomainField domains={domains} />}
           <Form.Item name="type" label="Type" hidden={record !== null}>
             <Select options={otherRecordTypes.map((value) => ({ value, label: value }))} />
           </Form.Item>
@@ -103,17 +113,17 @@ export function OtherRecordForm({ domain, record }: OtherRecordFormProps) {
           <Form.Item
             name="name"
             label="Name"
-            extra={`Leave it empty for ${domain.name} itself`}
+            extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
             rules={[
               {
                 validator: (_, text: string | undefined) =>
-                  isUsableRecordName(withoutDomain(text ?? '', domain.name))
+                  isUsableRecordName(withoutDomain(text ?? '', domainName))
                     ? Promise.resolve()
                     : Promise.reject(new Error('Use letters, digits, hyphens, underscores and dots')),
               },
             ]}
           >
-            <Input suffix={`.${domain.name}`} autoComplete="off" autoCapitalize="none" />
+            <Input suffix={domainName && `.${domainName}`} autoComplete="off" autoCapitalize="none" />
           </Form.Item>
           <Form.Item
             name="content"

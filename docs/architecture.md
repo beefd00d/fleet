@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:56 CST |
+| Last modified | 2026-12-30 23:14 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -182,9 +182,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
-| `/domains` | `domains/index.tsx` | `domains/DomainListPage`: the domains that the key of Porkbun sees, and **Managed** | `domains.ts` |
-| `/domains/<domain>` | `domains/$name.tsx` | `domains/DomainPage`: names with their A and AAAA records (`NameItem`), and the other records (`OtherRecordItem`). See "Domains and their records" | `domains.ts` |
-| `/domains/<domain>/point` | `domains/$name_.point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
+| `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and DNS records" | `domains.ts` |
+| `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
@@ -221,7 +220,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 ## Names of machines in DNS
 
 `publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
-names under `FLEET_BASE_DOMAIN`. **Fleet makes and follows these names only there.** What the owner does with a record on the Domains page is under
+names under `FLEET_BASE_DOMAIN`. **Fleet makes and follows these names only there.** What the owner does with a record on the page Domains is under
 "Domains and their records". The step `dns` calls it: in the jobs that set up
 a machine, and in `update_names`.
 
@@ -286,12 +285,20 @@ owner decided, and queues a job.
 |---|---|
 | **Managed**, the one place that says which domains Fleet may change | `domain.managed`, set by `setDomainManaged` in `src/server/dns/changeDomains.ts`. The domain of the machines is managed from its first use, because the installer asked for it. The access of the key at Porkbun is the outer limit |
 | Reading: every 15 minutes (`domains_read`), and the job `read_domains` after **Read now** and after Managed was turned on | `readDomains` in `readDomains.ts` |
-| What a page shows | `domainPages.ts`. It finds the machine of an address when the page is opened, so a machine that is added later is there at once |
+| What the page shows | `domainPages.ts`. It finds the machine of an address when the page is opened, so a machine that is added later is there at once |
 | Changing records | The jobs `change_records` and `point_name`. Their first step calls `applyChanges` in `applyChanges.ts` |
 | Whether a record can be beside the others | `findConflict.ts` |
 
 **Findings.** `ShownRecord.finding` and `PointedName.findings` are codes, and `src/components/domains/findings.ts` has their words. Each record or name has a short text beside it. What that means is said once
 for the page, above the names, with how many there are. So a new finding gets both texts, and never an alert for each record. A change outside Fleet is the exception, because the owner chooses for each one.
+
+**One page.** `readDomainList` gives all domains with their records and the history in one answer, and the browser limits it. `?domains=` holds the chosen domains with commas between them, and without it all are shown.
+`?tab=` is the open tab. Everything on the page follows the choice, also the findings and the outdated addresses. A save that changed several domains is in the history once. The history has the newest
+60 changes of each domain, and whether each can be undone is looked up every time, which takes most of the time of this answer.
+
+**The tabs.** A name is one row: its addresses with their machines, and the rest about an address in a tooltip (`TimedValue`). The other records are a table on a computer and a list on a phone, and the stylesheet
+shows one of the two. NS and SOA are filtered out at first, and a line above says how many records are not shown. The filter keeps the types that are hidden, so a type that is new is shown. Each list has a search
+(`searchRecords.ts`), which finds rows with all of its words, and pages of 50 (`usePages`). Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
 forgotten, and those of Fleet stay in the database for later.
@@ -373,7 +380,7 @@ Both read what is saved now (`readPointedSave`), and are skipped when the name w
 **A move** is a save after which a record follows another machine (`readMove` in `history.ts`). `MovingNote` says before and after it that it moves visitors, not data. **Point back** is the undo of that save. It is
 on the page of the job and, while it is possible, at the name (`PointedName.lastMove`). It works as soon as the records are changed, also while the job still waits. Pointing back is not offered as a move itself.
 
-**A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the Domains pages show the list with one button for all.
+**A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the page Domains show the list with one button for all that are shown.
 
 ## Jobs
 

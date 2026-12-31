@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:28 CST |
+| Last modified | 2026-12-30 23:14 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -130,7 +130,7 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 
 ## Who can change DNS
 
-- **Only `worker` changes or reads records for the Domains pages.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
+- **Only `worker` changes or reads records for the page Domains.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
 - **A domain that is not managed is never touched.** `applyChanges` looks at `domain.managed` at the start and again before each change, so a job in the queue stops too when Managed is turned off.
 - **A record that Fleet did not make is never changed** before the owner chose **Manage in Fleet**. NS and SOA records can never be taken over.
 - **Nothing is overwritten that the owner has not seen.** Right before each change the record is compared with what the page showed.

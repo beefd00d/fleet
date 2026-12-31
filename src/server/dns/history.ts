@@ -12,7 +12,7 @@ import { findOwners, readAddresses } from './recordAddresses';
 import { listSiblings } from './siblings';
 import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
-/** The page shows the newest changes. Older ones stay in the database. */
+/** For each domain, so that a busy one does not hide another. Older changes stay in the database. */
 const shownChanges = 60;
 /** How the reason of an undo begins. */
 export const undoPrefix = 'Undo: ';
@@ -102,17 +102,17 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {
-    const others = before ? listOthers(database, domainId, ownIds) : [];
+    const findOthers = () => listOthers(database, domainId, ownIds);
     // A record that comes back, or gets its earlier name back, can find something else there.
     if (before && isAddressType(before.type) && before.name !== after?.name) {
-      const isTaken = others.some(
+      const isTaken = findOthers().some(
         ({ type, name, groupId }) =>
           isAddressType(type) && name === before.name && (groupId === null || groupId !== before.link?.groupId),
       );
       if (isTaken) return 'The name has another entry by now';
     }
     if (after === null) {
-      const conflict = before && findConflict(domainName, before, others);
+      const conflict = before && findConflict(domainName, before, findOthers());
       if (conflict) return conflict;
       continue;
     }
@@ -158,14 +158,18 @@ export function findLastMove(database: Reader, recordIds: string[]): Move | null
   return move?.problem === null ? move : null;
 }
 
-/** What was changed in a domain. A save is shown whole, also when it changed other domains. */
-export function readHistory(database: Reader, domainId: string): DnsSave[] {
-  const recent = selectChanges(database)
-    .where(eq(dnsChange.domainId, domainId))
-    .orderBy(desc(dnsChange.changedAt))
-    .limit(shownChanges)
-    .all()
-    .map(parseChange);
+/** What was changed in these domains, newest first. A save is there once and whole, also when it changed several. */
+export function readHistory(database: Reader, domainIds: readonly string[]): DnsSave[] {
+  const recent = domainIds
+    .flatMap((domainId) =>
+      selectChanges(database)
+        .where(eq(dnsChange.domainId, domainId))
+        .orderBy(desc(dnsChange.changedAt))
+        .limit(shownChanges)
+        .all(),
+    )
+    .map(parseChange)
+    .toSorted((first, second) => second.changedAt.getTime() - first.changedAt.getTime());
   const saveIds = [...new Set(recent.flatMap(({ saveId }) => saveId ?? []))];
   const together = selectChanges(database)
     .where(and(isNotNull(dnsChange.saveId), inArray(dnsChange.saveId, saveIds)))
@@ -186,6 +190,7 @@ export function readHistory(database: Reader, domainId: string): DnsSave[] {
       {
         key,
         saveId: first.saveId,
+        domainNames: [...new Set(changes.map(({ domainName }) => domainName))],
         reason: first.reason ?? 'Changed',
         actor: first.actor,
         changedAt: formatMoment(first.changedAt),

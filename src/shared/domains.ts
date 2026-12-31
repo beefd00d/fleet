@@ -11,7 +11,7 @@ import {
   type ReachKind,
 } from './values';
 
-// The contract of the Domains pages. See "Domains and DNS records" in `docs/architecture.md`.
+// The contract of the page Domains. See "Domains and DNS records" in `docs/architecture.md`.
 
 export interface OutsideValues {
   type: string;
@@ -23,8 +23,6 @@ export interface OutsideValues {
 
 /** What is at the DNS provider, when somebody changed a record of Fleet there. */
 export type OutsideRecord = ({ state: 'changed' } & OutsideValues) | { state: 'deleted' };
-
-export const domainNameSchema = z.strictObject({ name: z.hostname().toLowerCase() });
 
 export const setManagedSchema = z.strictObject({ domainId: idSchema, managed: z.boolean() });
 export type ManagedChange = z.infer<typeof setManagedSchema>;
@@ -65,8 +63,11 @@ export interface DomainRow {
   problem: string | null;
   /** Null for a domain that is not managed. */
   recordCount: number | null;
-  /** How many things on its page need the owner. */
+  /** How many of its records and names need the owner. */
   findingCount: number;
+  /** Empty for a domain that is not managed, as is `others`. */
+  names: PointedName[];
+  others: OtherRecord[];
 }
 
 export interface DomainList {
@@ -76,6 +77,8 @@ export interface DomainList {
   /** Why the provider gave no list of domains the last time, or null. */
   problem: string | null;
   domains: DomainRow[];
+  /** The newest changes in the domains that are managed. */
+  history: DnsSave[];
 }
 
 /** A machine that has the address of a record. */
@@ -146,22 +149,20 @@ export interface OtherRecord extends ShownRecord {
   isReadOnly: boolean;
 }
 
-/** What the page of one domain shows. */
-export interface DomainPage extends DomainRow {
-  /** Whether the keys are there, without which nothing can be changed. */
-  hasKeys: boolean;
-  /** Why the last reading of all domains gave nothing, or null. */
-  readingProblem: string | null;
-  names: PointedName[];
-  others: OtherRecord[];
-  history: DnsSave[];
-}
+type LookedAt = Pick<ShownRecord, 'outside' | 'newAddress' | 'finding'>;
+/** Whether something about a record, or about a name and its records, needs the owner. */
+export const needsLook = (entry: LookedAt | Pick<PointedName, 'records' | 'findings'>): boolean =>
+  'records' in entry
+    ? entry.findings.length > 0 || entry.records.some(needsLook)
+    : Boolean(entry.outside ?? entry.newAddress ?? entry.finding);
 
 /** Everything that was changed at once, newest first in a list. */
 export interface DnsSave {
   key: string;
   /** Null for changes of Fleet 0.1. */
   saveId: string | null;
+  /** The domains that it changed. */
+  domainNames: string[];
   reason: string;
   actor: string;
   /** Ready to show. */

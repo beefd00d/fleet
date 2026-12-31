@@ -24,7 +24,7 @@ export const changeRecords: Step = async ({ database, settings, job, log, signal
     } catch (error) {
       if (error instanceof DnsProviderError) throw new StepFailure(error.message);
       if (!(error instanceof RecordsChanged)) throw error;
-      // So that the page of the domain shows at once what is there now.
+      // So that the page Domains shows at once what is there now.
       await readDomains(database, settings, signal);
       throw new StepFailure(error.message);
     }

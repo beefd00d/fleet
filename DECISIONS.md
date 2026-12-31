@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:56 CST |
+| Last modified | 2026-12-30 23:14 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -249,3 +249,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 237 | Fleet waits at most 20 minutes for public DNS and then tests the site anyway; that step ends as skipped, with what each server still gives | The guide promises 10 to 20 minutes, and "done" would claim that they agree |
 | 238 | A site that does not work after a move is asked again for 5 minutes, then the job fails with "the records are changed". An invalid certificate counts, except when the old machine had an invalid one too. HTTPS that is gone counts too. An address that gives the same error as the old machine says nothing by itself, but counts as broken when another address of the new machine works | Many machines get a certificate only after DNS points at them. The owner decides about Point back, Fleet never does it alone |
 | 239 | Point back works while Fleet still waits for public DNS; the earlier job then ends its steps as skipped | A broken site should not have to wait 20 minutes |
+| 240 | All domains are on one page, with a choice of domains above everything, instead of a page for each. NS and SOA records are filtered out at first, and the page says so | The owner asked for it. Most questions are about a name or an address, not about one domain |
+| 241 | "N to look at" opens the tab Names, or Other records when only those need the owner | On the tab Names there would be nothing to see for them |

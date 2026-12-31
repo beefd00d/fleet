@@ -6,13 +6,18 @@ import { useChange } from '../common/useChange';
 import { seenRecordOf } from './recordText';
 import { useConfirmEmail } from './useConfirmEmail';
 
+interface Entry {
+  name: string;
+  records: ShownRecord[];
+}
+
 /** Deletes the records of one entry. The history can bring them back. */
-export function DeleteButton({ name, records }: { name: string; records: ShownRecord[] }) {
+export function useDeleteRecords({ name, records }: Entry) {
   const { modal } = App.useApp();
   const change = useChange();
   const navigate = useNavigate();
   const confirmEmail = useConfirmEmail();
-  const remove = async () => {
+  return async () => {
     const types = records.map(({ type }) => type).join(' and ');
     const isConfirmed = await modal.confirm({
       title: `Delete ${types} of ${name}?`,
@@ -27,6 +32,10 @@ export function DeleteButton({ name, records }: { name: string; records: ShownRe
     const result = await change(() => deleteRecords({ data }), 'The job is in the queue');
     if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
   };
+}
+
+export function DeleteButton(entry: Entry) {
+  const remove = useDeleteRecords(entry);
   return (
     <Button size="small" onClick={() => void remove()}>
       Delete

@@ -34,7 +34,7 @@ import { findWantedAddress, readAddresses } from './recordAddresses';
 import { listSiblingsOf } from './siblings';
 import { noLink, savedRecordOf, type SavedRecord } from './savedRecord';
 
-// What the owner changes on the Domains pages. Each function checks it, and queues the job that does it.
+// What the owner changes on the page Domains. Each function checks it, and queues the job that does it.
 
 type JobQueued = ChangeResult<{ jobId: string }>;
 

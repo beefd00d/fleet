@@ -9,7 +9,6 @@ import {
   recordTypeOfFamily,
   type AddressFamily,
   type CheckState,
-  type DomainPage,
   type PointedName,
   type Pointing,
   type PointTarget,
@@ -19,6 +18,7 @@ import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { MovingNote } from './MovingNote';
 import { addressesOf } from './PointName';
+import { RecordType } from './RecordType';
 
 const familyChoices = {
   both: { label: 'IPv4 and IPv6', families: ['ipv4', 'ipv6'] },
@@ -41,7 +41,6 @@ const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
 interface PointReviewProps {
   pointing: Pointing;
   jobId: string;
-  domain: DomainPage;
   entry: PointedName | null;
   reached: PointTarget;
   runsOn: PointTarget;
@@ -179,7 +178,7 @@ export function PointReview(props: PointReviewProps) {
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {changes.map(({ type, before, after }) => (
             <li key={type} className="wrap-anywhere">
-              {type}: {before === undefined ? 'none' : <CopyableAddress address={before} />}
+              <RecordType type={type} /> {before === undefined ? 'none' : <CopyableAddress address={before} />}
               {before === after ? (
                 ' (stays)'
               ) : (

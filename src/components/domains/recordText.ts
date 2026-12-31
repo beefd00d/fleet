@@ -11,8 +11,9 @@ export const seenRecordOf = ({ id, type, name, content, prio, ttl }: ShownRecord
 });
 
 /** The part before the domain. The owner may type the whole name. Empty for the bare domain. */
-export function withoutDomain(text: string, domainName: string): string {
+export function withoutDomain(text: string, domainName: string | undefined): string {
   const name = text.trim().toLowerCase().replace(/\.$/, '');
+  if (domainName === undefined) return name;
   if (name === domainName) return '';
   return name.endsWith(`.${domainName}`) ? name.slice(0, -domainName.length - 1) : name;
 }

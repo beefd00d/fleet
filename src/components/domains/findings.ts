@@ -1,4 +1,4 @@
-import type { DomainPage, NameFinding, RecordFinding } from '../../shared';
+import type { DomainRow, NameFinding, RecordFinding } from '../../shared';
 
 type Finding = NameFinding | RecordFinding;
 
@@ -34,7 +34,7 @@ const explanations: Readonly<Partial<Record<Finding, (count: number) => string>>
 };
 
 /** One sentence for each kind of finding on the page. */
-export function explainFindings({ names, others }: Pick<DomainPage, 'names' | 'others'>): string[] {
+export function explainFindings({ names, others }: Pick<DomainRow, 'names' | 'others'>): string[] {
   const found = new Map<Finding, Set<string>>();
   const add = (finding: Finding, subject: string) => found.set(finding, (found.get(finding) ?? new Set()).add(subject));
   // Two entries can have the same name.

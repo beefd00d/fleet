@@ -440,7 +440,7 @@ function runDomainJobAgain(
     return { ok: false, problem: 'This job is waiting or running' };
   }
   if (parameters.save && isSaveUndone(transaction, parameters.save.saveId)) {
-    return { ok: false, problem: 'You undid these changes. Make them again on the page of the domain' };
+    return { ok: false, problem: 'You undid these changes. Make them again on the page Domains' };
   }
   const type = target.type as JobType;
   const { notBefore: _, ...kept } = parameters;

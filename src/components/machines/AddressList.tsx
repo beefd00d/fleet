@@ -17,7 +17,7 @@ export function AddressList({ machine }: { machine: MachinePage }) {
   return (
     <>
       <div className="mb-4 empty:hidden">
-        <OutdatedRecords machineId={machine.id} />
+        <OutdatedRecords isShown={(record) => record.machineId === machine.id} />
       </div>
       {machine.addresses.length === 0 ? (
         <Empty description="No addresses yet" />

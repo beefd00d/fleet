@@ -40,7 +40,7 @@ export function JobPage({ jobId }: { jobId: string }) {
             </Link>
           )}
           {job.domainNames.map((name) => (
-            <Link key={name} to="/domains/$name" params={{ name }}>
+            <Link key={name} to="/domains" search={{ domains: name }}>
               {name}
             </Link>
           ))}

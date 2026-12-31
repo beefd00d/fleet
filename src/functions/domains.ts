@@ -17,13 +17,12 @@ import {
   undoSave as undo,
   updateAddresses as followAddresses,
 } from '../server/dns/changeNames';
-import { readDomainList, readDomainPage } from '../server/dns/domainPages';
+import { readDomainList } from '../server/dns/domainPages';
 import { readServiceCheck } from '../server/jobs/readJobs';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import {
   deleteRecordsSchema,
-  domainNameSchema,
   jobIdSchema,
   noInputSchema,
   pointNameSchema,
@@ -41,14 +40,7 @@ export const fetchDomains = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => readDomainList(getDatabase(), getWebSettings()));
 
-export const fetchDomain = createServerFn({ method: 'GET' })
-  .validator(domainNameSchema)
-  .handler(({ data }) => readDomainPage(getDatabase(), getWebSettings(), data.name));
-
 export const domainsQuery = () => queryOptions({ queryKey: [...domainsKey, 'list'], queryFn: () => fetchDomains() });
-
-export const domainQuery = (name: string) =>
-  queryOptions({ queryKey: [...domainsKey, name], queryFn: () => fetchDomain({ data: { name } }) });
 
 /** Asks the provider for the domains and their records, as the schedule does every 15 minutes. */
 export const readDomainsNow = createServerFn({ method: 'POST' })

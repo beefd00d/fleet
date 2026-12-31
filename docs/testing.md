@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:55 CST |
+| Last modified | 2026-12-30 23:14 CST |
 
 ## The web app
 
@@ -117,12 +117,13 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
 | `tests/unit/domains.test.ts` | Reading the domains, **Managed**, taking over records, and records that were changed outside, against the fake Porkbun |
-| `tests/unit/findings.test.ts` | What the page of a domain says once about all records with the same finding |
+| `tests/unit/searchRecords.test.ts` | The search in the tabs of the page Domains, and the domains in its address |
+| `tests/unit/findings.test.ts` | What the page Domains says once about all records with the same finding |
 | `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, and new addresses, against the fake Porkbun |
 | `tests/unit/checkService.test.ts` | The check before a name points at a machine. `askSite` asks a server of the test, and the rest plays its answers |
 | `tests/unit/movingService.test.ts` | Moving a name with the real job and the fake Porkbun: waiting for public DNS, testing the site, **Point back**. The DNS servers and the sites are played, and the clock is moved by hand |
 | `tests/unit/askPublicDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |
-| `tests/end-to-end/domains.spec.ts` | The Domains pages. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays |
+| `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
 | `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |

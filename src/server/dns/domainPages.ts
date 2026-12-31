@@ -1,9 +1,9 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 import {
   isUsedForEmail,
+  needsLook,
   type AddressOwner,
   type DomainList,
-  type DomainPage,
   type DomainRow,
   type NameFinding,
   type OtherRecord,
@@ -28,10 +28,11 @@ type Domain = typeof domain.$inferSelect;
 /** The nameservers and the record about the domain itself. Changing them can take the whole domain offline. */
 export const readOnlyTypes: readonly string[] = ['NS', 'SOA'];
 
-/** Who can have the address of a record. */
+/** The machines, and who can have the address of a record. */
 interface Known {
   addresses: KnownAddress[];
   guests: { name: string; addresses: string[] }[];
+  machineNames: ReadonlyMap<string, string>;
 }
 
 const readKnown = (database: Reader): Known => ({
@@ -46,31 +47,37 @@ const readKnown = (database: Reader): Known => ({
       name: `${name ?? `Guest ${number}`} on ${nodeName ?? 'a Proxmox node'}`,
       addresses: addresses.map(({ address }) => normalizeAddress(address)),
     })),
+  machineNames: new Map(
+    database
+      .select({ id: machine.id, name: machine.name })
+      .from(machine)
+      .all()
+      .map(({ id, name }) => [id, name ?? 'a machine without a name']),
+  ),
 });
 
 /** Guests are no machines, but their addresses are not somebody else's. */
 const findGuest = ({ guests }: Known, content: string) =>
   guests.find(({ addresses }) => addresses.includes(normalizeAddress(content)))?.name ?? null;
 
-const readReading = (database: Reader) => readSavedSetting(database, readingKey, readingSchema);
-
+/** All domains with their records, in one answer for the whole page. */
 export function readDomainList(database: Reader, settings: PorkbunSettings): DomainList {
-  const reading = readReading(database);
+  const reading = readSavedSetting(database, readingKey, readingSchema);
   const known = readKnown(database);
+  const rows = database.select().from(domain).orderBy(asc(domain.name)).all();
   return {
     keys: readPorkbunKeys(settings).state,
     askedAt: reading && formatMoment(new Date(reading.askedAt)),
     problem: reading?.problem ?? null,
-    domains: database
-      .select()
-      .from(domain)
-      .orderBy(asc(domain.name))
-      .all()
-      .map((row) => describeDomain(database, row, known)),
+    domains: rows.map((row) => describeDomain(database, row, known, reading?.problems[row.name] ?? null)),
+    history: readHistory(
+      database,
+      rows.filter(({ managed }) => managed).map(({ id }) => id),
+    ),
   };
 }
 
-function describeDomain(database: Reader, row: Domain, known: Known): DomainRow {
+function describeDomain(database: Reader, row: Domain, known: Known, problem: string | null): DomainRow {
   const { names, others } = row.managed ? readRecords(database, row, known) : { names: [], others: [] };
   const records = [...names.flatMap((entry) => entry.records), ...others];
   return {
@@ -80,24 +87,11 @@ function describeDomain(database: Reader, row: Domain, known: Known): DomainRow 
     managed: row.managed,
     areNameserversOk: row.managed ? row.nameserversOk : null,
     readAt: row.lastSyncedAt && formatMoment(row.lastSyncedAt),
-    problem: readReading(database)?.problems[row.name] ?? null,
+    problem,
     recordCount: row.managed ? records.length : null,
-    findingCount:
-      records.filter(({ outside, newAddress, finding }) => outside || newAddress || finding).length +
-      names.filter(({ findings }) => findings.length > 0).length,
-  };
-}
-
-export function readDomainPage(database: Reader, settings: PorkbunSettings, name: string): DomainPage | null {
-  const row = database.select().from(domain).where(eq(domain.name, name)).get();
-  if (!row) return null;
-  const known = readKnown(database);
-  return {
-    ...describeDomain(database, row, known),
-    hasKeys: readPorkbunKeys(settings).state === 'set',
-    readingProblem: readReading(database)?.problem ?? null,
-    ...(row.managed ? readRecords(database, row, known) : { names: [], others: [] }),
-    history: row.managed ? readHistory(database, row.id) : [],
+    findingCount: records.filter(needsLook).length + names.filter(({ findings }) => findings.length > 0).length,
+    names,
+    others,
   };
 }
 
@@ -113,13 +107,6 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
     const key = `${row.name} ${row.owner === 'fleet' ? (row.groupId ?? row.id) : 'external'}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
-  const machineNames = new Map(
-    database
-      .select({ id: machine.id, name: machine.name })
-      .from(machine)
-      .all()
-      .map((row) => [row.id, row.name ?? 'a machine without a name']),
-  );
   const names = [...groups].flatMap(([key, group]): PointedName[] => {
     const [first] = group;
     if (!first) return [];
@@ -138,7 +125,7 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
         runsOn:
           runsOnMachineId === null
             ? null
-            : { machineId: runsOnMachineId, machineName: machineNames.get(runsOnMachineId) ?? '' },
+            : { machineId: runsOnMachineId, machineName: known.machineNames.get(runsOnMachineId) ?? '' },
         records,
         findings: [
           ...(['internet', 'tailnet'].every((wanted) => group.some(({ reach }) => reach === wanted))
