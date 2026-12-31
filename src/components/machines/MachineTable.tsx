@@ -8,6 +8,7 @@ import { MachineFilters } from './MachineFilters';
 import { filterMachines, machineFilters, type MachineSearch } from './machineFilters';
 import {
   diskText,
+  firewallText,
   lastSeenText,
   machineTitle,
   memoryText,
@@ -133,6 +134,13 @@ const columns: MachineColumn[] = [
     width: 110,
     sorter: byNumber(({ updatesWaiting }) => updatesWaiting?.security ?? null),
     render: (_, machine) => updatesText(machine),
+  },
+  {
+    title: 'Firewall',
+    key: 'firewall',
+    width: 120,
+    sorter: byText(firewallText),
+    render: (_, machine) => firewallText(machine),
   },
   {
     title: 'Last seen',

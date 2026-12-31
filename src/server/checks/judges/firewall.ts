@@ -137,6 +137,12 @@ const idOfRule = ({ to_port: port, protocol, direction }: UfwRule, text: string)
     ? portId(protocol === 'udp' ? 'udp' : 'tcp', port, 'rule', text)
     : makeId('rule', text);
 
+/** How the check of the rules calls a rule of UFW. */
+export function itemOfRule(rule: UfwRule): { id: string; value: string } {
+  const value = describeRule(rule);
+  return { id: idOfRule(rule, value), value };
+}
+
 /** The loaded rules and their order follow the files, so after a job of Fleet they differ whenever a rule does. */
 export const isDerivedFromRules = ({ id, value }: { id: string; value: string }) =>
   id === 'order' || value.startsWith(loadedMark);
@@ -173,8 +179,8 @@ export const judgeFirewallRules: Judge = (subject) => {
     items.push({ id, value, expected: null, severity: critical, meaning, ...(origin && { origin }) });
   if (answer && answer !== 'missing') {
     for (const rule of answer.rules) {
-      const text = describeRule(rule);
-      add(idOfRule(rule, text), text, ruleMeaning, originOfComment(rule.comment));
+      const { id, value } = itemOfRule(rule);
+      add(id, value, ruleMeaning, originOfComment(rule.comment));
     }
     // The order decides only when some rule refuses.
     if (answer.rules.some(({ action }) => action !== 'allow')) {

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Tag } from 'antd';
 import type { ShownCheck, ShownDifference } from '../../shared';
+import { FixButton } from '../fixes/FixButton';
 import { AcceptButton } from './AcceptButton';
 import { severityColors, severityLabels, stateLabels } from './checkText';
 
@@ -36,6 +37,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
               <div className="text-text-secondary">{difference.meaning}</div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-text-secondary">First seen {difference.firstSeenAt}</span>
+                <FixButton check={check} mark={difference.mark} />
                 <AcceptButton check={check} lines={[describeAccepted(difference)]} marks={[difference.mark]} />
               </div>
             </li>

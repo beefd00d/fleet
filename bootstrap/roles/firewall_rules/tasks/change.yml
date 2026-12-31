@@ -1,0 +1,41 @@
+---
+- name: Install the current undo tool
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: undo-tool
+  vars:
+    fleet_firewall_keeps_undo_ports: true # noqa: var-naming[no-role-prefix]
+
+# Under a name of its own, so that no run of another role confirms a change of this one that was cut off.
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall_rules
+  changed_when: true
+
+- name: Remove and add the rules
+  ansible.builtin.script:
+    cmd: "fleet-firewall-rules apply {{ firewall_rules_request | to_json | b64encode }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_rules_applied
+  changed_when: true
+
+- name: Stop when that failed, and leave the undo armed
+  ansible.builtin.fail:
+    msg: "{{ firewall_rules_done.refusal }}. The machine undoes the change by itself"
+  when: firewall_rules_done.refusal is not none
+  vars:
+    firewall_rules_done: "{{ firewall_rules_applied.stdout_lines | select('match', '^{') | first | from_json }}"
+
+- name: Prove that a new connection works, then keep the changes
+  when: not firewall_rules_leave_undo_armed | bool
+  block:
+    - name: Close the current connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Open a new connection through the firewall
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        timeout: 60
+
+    - name: Keep the changes
+      ansible.builtin.command: fleet-rollback confirm firewall_rules
+      changed_when: true

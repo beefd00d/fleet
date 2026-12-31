@@ -22,8 +22,11 @@ export function LocationSelect({ id, value, onChange }: LocationSelectProps) {
     placeholderData: keepPreviousData,
   });
 
-  const listed = searchText.trim() === '' ? shortList : (found ?? []);
-  const places = value && !listed.some((place) => place.id === value.id) ? [value, ...listed] : listed;
+  const isSearching = searchText.trim() !== '';
+  const listed = isSearching ? (found ?? []) : shortList;
+  const isValueListed = !value || listed.some((place) => place.id === value.id);
+  // While searching, what was found comes first, and not the place that was chosen or detected before.
+  const places = isValueListed ? listed : isSearching ? [...listed, value] : [value, ...listed];
   const otherUser =
     value &&
     !value.inUse &&

@@ -4,6 +4,7 @@ import {
   isCheckKey,
   longestUnknownMilliseconds,
   shownCheckStates,
+  taskDefinitions,
   type ChangeResult,
   type CheckHistoryEntry,
   type ChecksPage,
@@ -16,6 +17,7 @@ import type { Database, Reader } from '../database/connection';
 import { checkResult, event, expectedState, machine, scheduleRun, taskRequest } from '../database/schema';
 import type { EventType } from '../events/events';
 import { formatMoment } from '../formatMoment';
+import { readHomePorts } from '../home/homeSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
 import { isReadingTrueNas } from '../trueNas/describeTrueNas';
@@ -136,6 +138,17 @@ const isChecking = (database: Reader, machineId: string | null) =>
       .get(),
   );
 
+/** For a gateway, but not soon after another look: an internet provider can take that for an attack. One look asks every home. */
+function isHomeLookWanted(database: Reader, targets: { id: string }[]): boolean {
+  const gateways = database.select({ id: machine.id }).from(machine).where(eq(machine.isHomeGateway, true)).all();
+  const earliest = Date.now() - taskDefinitions.home_ports_check.minimumSeconds * 1000;
+  const wasLookedAt = ({ id }: { id: string }) => {
+    const checkedAt = readHomePorts(database, id)?.data.checkedAt;
+    return Boolean(checkedAt) && new Date(checkedAt ?? 0).getTime() > earliest;
+  };
+  return gateways.some(({ id }) => targets.some((target) => target.id === id)) && !gateways.some(wasLookedAt);
+}
+
 /** Asks for a full check of one machine, or of all. A TrueNAS system is asked over its API, and no login is made there. The worker does it within seconds, or when a job on the machine has ended. */
 export function checkNow(database: Database, machineId: string | null, actor: string): ChangeResult {
   return database.transaction((transaction): ChangeResult => {
@@ -149,6 +162,9 @@ export function checkNow(database: Database, machineId: string | null, actor: st
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
     if (trueNas.length > 0) requestTask(transaction, { taskKey: 'truenas_read', machineId: null, actor });
+    if (isHomeLookWanted(transaction, targets)) {
+      requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
+    }
     return { ok: true };
   });
 }

@@ -108,18 +108,21 @@ case "$command" in
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
   *'fleet-rollback status'*) echo "{\\"armed\\":$(if [ -e "$here/armed" ]; then echo true; else echo false; fi),\\"seconds_left\\":null,\\"last_run\\":null}"
     if [ -e "$here/mark" ]; then cat "$here/mark"; fi ;;
+  *'fleet-remove-access status'*) echo "{\\"armed\\":$(if [ -e "$here/key-armed" ]; then echo true; else echo false; fi),\\"seconds_left\\":200,\\"last_undone\\":null}" ;;
+  *'fleet-remove-access confirm') rm "$here/key-armed"; echo '{"confirmed":true,"notes":[]}' ;;
   *'fleet-rollback confirm lockdown') rm "$here/armed"
     echo '{"locked_down":true,"confirmed_at":"2026-12-30T08:10:00Z"}' > "$here/mark" ;;
   'tailscale status'*) if [ -e "$here/joined" ]; then
     echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; echo "$5" >> "$here/playbooks"; cat "$2" > "$here/inventory-$4"
-if [ -e "$here/closed-root" ] && grep -qF '"ansible_user": !unsafe "root"' "$2"; then
+if [ -e "$here/closed-root" ] && grep -qF '"ansible_user": "root"' "$2"; then
   echo '{"_event":"v2_runner_on_unreachable","task":{"name":"Gathering Facts"},"hosts":{"atlas":{"msg":"Permission denied (publickey)."}}}'; exit 4
 fi
 if [ -e "$here/cut-off-$4" ]; then rm "$here/cut-off-$4"; touch "$here/closed-root"; sleep 30; fi
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
 if [ "$4" = lockdown ]; then touch "$here/armed"; fi
+if [ "$4" = remove_access ] && [ ! -e "$here/fail-$4" ]; then touch "$here/key-armed"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
 if [ -e "$here/lost-$4" ]; then
   echo '{"_event":"v2_runner_on_unreachable","task":{"name":"Turn the firewall on"},"hosts":{"atlas":{"msg":"gone"}}}'; exit 4
@@ -270,8 +273,8 @@ describe('setting up a machine', () => {
     expect(readFileSync(join(fakes, 'inventory-lockdown'), 'utf8')).toContain('"fleet_lockdown_reboot": true');
     expect(readFileSync(join(fakes, 'added-key'), 'utf8')).toMatch(/^ssh-ed25519 /);
     // The best way in changes as the setup goes on.
-    expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
-    expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_host": !unsafe "100.64.0.9"');
+    expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": "root"');
+    expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_host": "100.64.0.9"');
     expect(readFileSync(join(fakes, 'inventory-tailscale'), 'utf8')).toContain(authKey);
 
     const stored = JSON.stringify([
@@ -296,7 +299,7 @@ describe('setting up a machine', () => {
     it('uses the password of the login when no other was entered, and erases it at the end', async () => {
       const id = await setUp(passwordLogin);
       expect(read(id)?.state).toBe('succeeded');
-      expect(inventoryOf('base')).toContain(`"ansible_become_password": !unsafe "${password}"`);
+      expect(inventoryOf('base')).toContain(`"ansible_become_password": "${password}"`);
       expect(inventoryOf('docker')).not.toContain('ansible_become_password');
       const log = JSON.stringify(readJobLog(database, id, null));
       expect(log).toContain('The password for sudo is kept until this job ends');
@@ -496,7 +499,7 @@ describe('setting up a machine', () => {
       return () => writeFileSync(program, original);
     }
     const userOf = (tag: string) =>
-      /"ansible_user": !unsafe "([^"]+)"/.exec(readFileSync(join(fakes, `inventory-${tag}`), 'utf8'))?.[1];
+      /"ansible_user": "([^"]+)"/.exec(readFileSync(join(fakes, `inventory-${tag}`), 'utf8'))?.[1];
 
     it('goes on as root when root was not closed yet', async () => {
       writeFileSync(join(fakes, 'fail-sshd'), '');
@@ -980,6 +983,40 @@ describe('setting up a machine', () => {
     expect(database.select().from(fleetKey).all()).toHaveLength(3);
   });
 
+  it.each([false, true])(
+    'takes its key away from root at the end, and a failure (%s) does not cost the setup',
+    async (fails) => {
+      const [own] = database.select().from(fleetKey).all();
+      const keyOf = (fingerprint: string) => ({ type: 'ssh-ed25519', fingerprint, comment: '', options: [] });
+      const fileOf = (user: string, path: string) => ({
+        user,
+        path,
+        keys: [keyOf(own?.fingerprint ?? ''), keyOf('SHA256:of-the-owner')],
+        invalid_lines: [],
+      });
+      const files = [
+        fileOf('root', '/root/.ssh/authorized_keys'),
+        fileOf(adminUser, '/home/alex/.ssh/authorized_keys'),
+      ];
+      for (const name of ['audit-before.json', 'audit-joined.json']) {
+        const audit = JSON.parse(readFileSync(join(fakes, name), 'utf8')) as { sections: { ssh: object } };
+        Object.assign(audit.sections.ssh, { authorized_keys: { status: 'known', value: files } });
+        writeFileSync(join(fakes, name), JSON.stringify(audit));
+      }
+      if (fails) writeFileSync(join(fakes, 'fail-remove_access'), '');
+      ports.probe.mockImplementation((host: string) => Promise.resolve(host === '100.64.0.9' ? 'open' : 'silent'));
+      const id = await setUp(passwordLogin);
+      expect(read(id)?.state).toBe('succeeded');
+      const inventory = readFileSync(join(fakes, 'inventory-remove_access'), 'utf8');
+      expect(inventory).toContain(`"fingerprints": ["${own?.fingerprint}"]`);
+      expect(inventory).toContain('"path": "/root/.ssh/authorized_keys"');
+      expect(inventory).toContain('"ansible_user": "alex"');
+      expect(existsSync(join(fakes, 'key-armed'))).toBe(false);
+      const output = database.select().from(jobStep).where(eq(jobStep.key, 'finalize')).get()?.output;
+      expect(output?.includes("Fleet's key for the setup may still be there")).toBe(fails);
+    },
+  );
+
   it('fills in specs, addresses, the tailnet name and the names in DNS with nothing typed', async () => {
     const porkbun = await startFakePorkbun();
     onTestFinished(() => porkbun.stop());
@@ -1089,7 +1126,7 @@ describe('setting up a machine', () => {
       writeAudit(['192.168.1.77']);
       expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
       for (const tag of ['base', 'firewall', 'docker']) {
-        expect(inventoryOf(tag)).toMatch(/"fleet_home_network": (!unsafe )?"192\.168\.1\.0\/24"/);
+        expect(inventoryOf(tag)).toMatch(/"fleet_home_network": "192\.168\.1\.0\/24"/);
       }
     });
 
@@ -1106,7 +1143,7 @@ describe('setting up a machine', () => {
     it('sets up a new one whose network it cannot tell, because SSH stays open there', async () => {
       writeAudit([]);
       expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
-      expect(inventoryOf('firewall')).toMatch(/"fleet_home_network": (!unsafe )?""/);
+      expect(inventoryOf('firewall')).toMatch(/"fleet_home_network": ""/);
     });
   });
 
@@ -1281,8 +1318,8 @@ describe('setting up a machine', () => {
       expect(first).toContain('PreferredAuthentications=none');
       expect(first).toContain('StrictHostKeyChecking=yes');
       expect(ways()).toEqual({ 'root:22': 'untested', 'alex:5822': 'working' });
-      expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
-      expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_user": !unsafe "alex"');
+      expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": "root"');
+      expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_user": "alex"');
       expect(
         readMachineAccess(database, machineId, settings)
           ?.ways.map(({ method }) => method)
@@ -1312,7 +1349,7 @@ describe('setting up a machine', () => {
       });
       await runNext();
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
-      expect(readFileSync(join(fakes, 'inventory-sshd'), 'utf8')).toContain('"ansible_user": !unsafe "alex"');
+      expect(readFileSync(join(fakes, 'inventory-sshd'), 'utf8')).toContain('"ansible_user": "alex"');
       expect(statusOfRoot()).toBe('untested');
     });
 
@@ -1486,7 +1523,7 @@ describe('setting up a Proxmox node', () => {
     );
     for (const tag of ['proxmox_ssh', 'proxmox_ssh,proxmox_firewall']) {
       const inventory = readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
-      expect(inventory).toContain('"ansible_host": !unsafe "100.64.0.9"');
+      expect(inventory).toContain('"ansible_host": "100.64.0.9"');
       expect(inventory).toContain('"ansible_port": 5822');
     }
     expect(readProxmoxToken(settings, machineId)).toEqual({ tokenId: 'fleet@pve!fleet', secret });
@@ -1557,7 +1594,7 @@ describe('setting up a Proxmox node', () => {
     const id = await setUp(passwordLogin);
     expect(read(id)?.state).toBe('succeeded');
     const inventory = readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8');
-    expect(inventory).toContain('"fleet_hosting": !unsafe "home"');
+    expect(inventory).toContain('"fleet_hosting": "home"');
     expect(inventory).toContain('"fleet_home_network": ""');
   });
 
@@ -1580,7 +1617,7 @@ describe('setting up a Proxmox node', () => {
     // With the SSH role, because passwords may have been turned on again in the meantime.
     expect(tagsRun().slice(-2)).toEqual(['proxmox_ssh,proxmox_firewall', 'audit']);
     expect(readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8')).toContain(
-      '"ansible_host": !unsafe "100.64.0.9"',
+      '"ansible_host": "100.64.0.9"',
     );
   });
 

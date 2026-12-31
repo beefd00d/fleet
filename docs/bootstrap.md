@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -32,7 +32,7 @@ The role sections below are in the order in which the roles run.
 | 3 | `sshd` | Yes | Yes | Before `firewall`, which allows only 22 and `fleet_ssh_port`. A machine that starts with SSH on another port must listen on those first |
 | 4 | `tailscale` | Yes | Yes | Before `firewall`, whose check on a locked machine needs a connected Tailscale |
 | 5 | `firewall` | Yes | Yes | Before anything that starts Docker, so that no container port is public even for a moment |
-| 5b | `firewall_rules`, `remove_access` | Only by name | Only by name | One change that Fleet asks for in a single run. Both are empty |
+| 5b | `firewall_rules`, `remove_access` | Only by name | Only by name | One change that Fleet asks for in a single run: rules of the owner, and one user, key, container or SSH server to take away |
 | 6 | `docker` | Yes | Yes | |
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
@@ -438,6 +438,7 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - Time sync is set up only if the system has none, so an image with chrony keeps it.
+- The tags `hostname` and `time_sync` run only those tasks, for **Fix it**. The whole role upgrades all packages and may restart the machine. A new task that one of them needs gets the tag too.
 
 ## Role: automatic_updates
 
@@ -534,7 +535,8 @@ in its defaults.
   `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15). It waits in one
   command that prints nothing, so that the link stays at the end of the output. **Do not use `async` with `poll` there:** Ansible then
   prints `ASYNC POLL` every few seconds. The keepalive in `ansible.cfg` holds the silent connection when a workstation runs the playbook.
-- **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **Already joined means no change,** except that Tailscale SSH is turned on when it is off. A different hostname or tag on a joined machine is left as it is.
+  `tailscale set --ssh` needs `--accept-risk=lose-ssh`: without it, it refuses while somebody is logged in over the tailnet. It takes over port 22 of the tailnet address, never the port of Fleet.
 - **A machine where Tailscale's install script ran:** its `tailscale.list` is removed first, because apt stops when two files
   name different keys for one repository.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
@@ -586,8 +588,10 @@ fail, although it is safe. Use `ufw deny` instead.
 Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
 that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
 
-- **The name of the bridge is in two places:** `firewall_worker_bridge` in `roles/firewall/vars/main.yml` and
-  `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
+- **The name of the bridge is in more places:** `FLEET_BRIDGE` in `fleet-audit`, `dockerInterface` in
+  `src/server/systemDetails/describeSections.ts`, `firewall_worker_bridge` in `roles/firewall/vars/main.yml`,
+  `tailnet_services_worker_bridge` in `roles/tailnet_services/vars/main.yml` and `roles/fleet_app/files/compose.yaml`. A test of
+  `fleet_app` compares the one of `firewall` with that file, and one of `audit` compares the one of `fleet-audit`.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
   `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
 - **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
@@ -862,11 +866,31 @@ Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads
 
 ## Roles: firewall_rules, remove_access
 
-Empty so far. Each has one setting in `group_vars/all.yml` (`fleet_firewall_owner_rules`, `fleet_access_to_remove`) and stops with an error when it is
-filled, so that nobody believes that it was done. Both have the tag `never`, because Fleet asks for them one at a time.
+One change that Fleet asks for in a single run. Both have the tag `never`, stop on the machine that Ansible runs on, and send a Python program that first makes a plan. In a preview (`--check`) they say the plan and end. A second run finds nothing to do.
 
-- **Rules that the owner makes in Fleet get the comment `fleet owner`.** The role `firewall` removes only rules whose comment is exactly `fleet`, so those stay. Tried on Ubuntu 24.04.
-- **Do not name a variable of the new role `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
+**`firewall_rules`** adds `fleet_firewall_owner_rules` with the comment `fleet owner`, and removes `fleet_firewall_rules_to_remove`, which are given as `fleet-audit` writes them. The role `firewall` removes only rules whose comment is exactly `fleet`, so a new setup leaves the owner's.
+
+- It refuses to remove a rule of Fleet or the one that lets the tailnet in, to add a refusal that covers a tailnet address, and to open an SSH port to the internet on a machine whose public SSH is closed. A range and a rule without a port count too.
+- With `fleet_hosting: home` it also refuses to keep the home network from SSH. One address in it can be refused.
+- All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
+- A rule that refuses is put in front, because the first one that fits decides.
+- `fleet-rollback` is armed under the name `firewall_rules` and confirmed only after a new connection.
+- **Do not name a variable of it `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
+
+**`remove_access`** takes away what `fleet_access_to_remove` names, and deletes nothing:
+
+| Kind | What happens | Refused |
+|---|---|---|
+| `user` | Locked, expired, shell `nologin`, out of all other groups. After the confirmation its programs end. A service that runs as this user is only named | `root`, the admin user, a user from a directory |
+| `key` | The lines with this key leave the file | A key with which Fleet or the owner log in as the admin user, and there the one with the comment `dokploy` |
+| `container` | Stopped, and its restart policy is `no` | Swarm services, what Dokploy manages, one started with `--rm` |
+| `ssh_server` | An SSH server other than the machine's own is stopped and disabled. One that a user or a schedule started ends, and its port has to be closed then | The port of Fleet, the units of the machine's own server and `tailscaled`, a server in a container, and every program that only leads to an SSH server, such as `docker-proxy` or nginx |
+
+- **`fleet-rollback` knows nothing of users and keys, so `/usr/local/sbin/fleet-remove-access` has an undo of its own.** `apply` saves what was there and starts a timer before it changes anything, `confirm` moves that file to `/var/lib/fleet/removed-access`, and without it the timer puts everything back.
+  The timer is enabled, so it goes on after a restart, and asks every 15 seconds, because a reload of systemd starts the time of a timer again. The earlier of two clocks counts.
+- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For the keys of the admin user it never gives up.
+- The file of keys belongs to a user who can put a link in its place, so it is opened without following links and replaced below a folder that is held open.
+- By hand: `fleet-remove-access status`, and `fleet-remove-access undo --now` while it is armed. After the confirmation the folder above has what it was before, readable by root only. For a user that includes the shell and the groups, not the password: `sudo usermod --unlock --expiredate '' --shell /bin/bash --groups sudo <user>`.
 
 ## Role: docker
 
@@ -1332,6 +1356,8 @@ Part of the answer of a machine that is locked down, with example values:
 - **It reads every table, not only `filter`.** A redirect in `nat` can open a closed SSH port under another number.
   Rules that Docker and Tailscale write into the built-in chains are recognized by their whole text. A new Docker or
   Tailscale version may write new ones, which then show up as `other_firewalls.rules`. Check that when raising a version.
+- **A bridge of Docker with a chosen name** is known because `fleet-audit` asks Docker for its networks. While Docker does not run, only
+  `br-fleet-worker` is known, and the address of another one is listed as private until the next look. A bridge that Docker shares with a network card, such as `vmbr0`, stays one of the machine.
 - **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
 - **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
   They are listed separately.

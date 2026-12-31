@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { Alert } from 'antd';
 import type { MachinePage } from '../../server/machines/readMachine';
 import { httpsPort } from '../../shared';
@@ -33,7 +34,7 @@ export function NetworkCheck({ machine: { networkCheck } }: { machine: MachinePa
 }
 
 /** Which ports of the home the internet reaches. Never its address, which nobody needs to see here. */
-export function HomePorts({ machine: { homePorts } }: { machine: MachinePage }) {
+export function HomePorts({ machine: { id: machineId, homePorts } }: { machine: MachinePage }) {
   if (!homePorts) return null;
   const { openPorts, askedPorts, checkedAt, problem } = homePorts;
   return (
@@ -58,6 +59,13 @@ export function HomePorts({ machine: { homePorts } }: { machine: MachinePage }) 
           <p className="mb-1">
             If you did not open them, look for forwarded ports and UPnP in the settings of your router. When your
             internet provider shares one address among its customers, they can belong to somebody else.
+          </p>
+          <p className="mb-1">
+            Those that you did not accept yet are findings under{' '}
+            <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'checks' }}>
+              Checks
+            </Link>
+            . Accept there what you opened on purpose.
           </p>
         </>
       )}

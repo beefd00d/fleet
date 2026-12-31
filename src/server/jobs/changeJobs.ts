@@ -22,6 +22,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { findChangeProblem } from '../fixes/findChangeProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
@@ -58,7 +59,7 @@ import {
 import { findRestartProblem, findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
-import { isSaveUndone } from './runningJobs';
+import { hasJobAhead, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
@@ -81,15 +82,6 @@ function queueJob(
     .run();
   return id;
 }
-
-const isWaitingOrRunning = (database: Reader, machineId: string) =>
-  Boolean(
-    database
-      .select({ id: job.id })
-      .from(job)
-      .where(and(eq(job.machineId, machineId), inArray(job.status, ['queued', 'running'])))
-      .get(),
-  ) || hasRunningStep(database, eq(job.machineId, machineId));
 
 const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
   Boolean(
@@ -126,7 +118,7 @@ export function startHostKeyReading(
     (transaction) => {
       const problem =
         findSetupProblem(transaction, machineId, settings) ??
-        (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+        (hasJobAhead(transaction, machineId) ? busyProblem : null);
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
@@ -182,7 +174,7 @@ function startWithLogin(
   return withLogin(database, settings, login, (transaction) => {
     const problem =
       findSetupProblem(transaction, machineId, settings) ??
-      (isWaitingOrRunning(transaction, machineId) ? busyProblem : null) ??
+      (hasJobAhead(transaction, machineId) ? busyProblem : null) ??
       findRefusalProblem(transaction, machineId, tryAnyway);
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
@@ -252,7 +244,7 @@ export function startPulseInstallation(
   });
 }
 
-interface JobOptions {
+export interface JobOptions {
   actor: string;
   settings: AccessSettings;
 }
@@ -288,15 +280,53 @@ const findUpdatesJobProblem = (database: Reader, type: UpdatesJobType, machineId
   findUpdatesProblem(database, machineId, settings) ??
   (type === 'restart_machine' ? findRestartProblem(database, machineId) : null);
 
+const machineChangeTypes = ['preview_change', 'fix_check', 'change_firewall'] as const satisfies JobType[];
+type MachineChangeType = (typeof machineChangeTypes)[number];
+const isMachineChange = (type: JobType) => (machineChangeTypes as readonly string[]).includes(type);
+
+/** Looks at a change of the firewall or of who gets in, or makes it. Always over the tailnet, which is the way in that has to stay. */
+export const startMachineChange = (
+  database: Database,
+  type: MachineChangeType,
+  {
+    machineId,
+    options: { actor, settings },
+    parameters,
+  }: { machineId: string; options: JobOptions; parameters: Pick<JobParameters, 'change' | 'preview' | 'finding'> },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor,
+    parameters,
+    findProblem: (transaction) => findChangeProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+
+/** After the owner saw what is wrong with the names of a machine. */
+export function startNamesUpdate(
+  database: Database,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: PorkbunSettings },
+): JobStarted {
+  return database.transaction(
+    (transaction) => {
+      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const jobId = queueNamesUpdate(transaction, machineId, { actor, settings });
+      return jobId ? { ok: true, jobId } : { ok: false, problem: 'Fleet has made no names in DNS for this machine' };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
 /** After the identifier of a machine was changed. Waits for a job that runs on the machine, and does nothing without names. */
 export function queueNamesUpdate(
   transaction: Transaction,
   machineId: string,
   { actor, settings }: { actor: string; settings: PorkbunSettings },
-) {
-  if (!keepsNames(transaction, settings, machineId)) return;
+): string | null {
+  if (!keepsNames(transaction, settings, machineId)) return null;
   recordJobEvent(transaction, 'update_names', { machineId, actor });
-  queueJob(transaction, 'update_names', machineId, {});
+  return queueJob(transaction, 'update_names', machineId, {});
 }
 
 /** Changes records in DNS. What they were and will be is in `save`, so the job can tell when somebody else changed one. */
@@ -336,11 +366,12 @@ function startWithFleetKey(
 ): JobStarted {
   return database.transaction(
     (transaction) => {
-      const problem = findProblem(transaction) ?? (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+      const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
       if (problem) return { ok: false, problem };
       const access = findLogin(transaction);
       if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
-      recordJobEvent(transaction, type, { machineId, actor });
+      // It changes nothing, and the change itself is an event.
+      if (type !== 'preview_change') recordJobEvent(transaction, type, { machineId, actor });
       const fingerprint = fingerprintOf(access.hostKey);
       return {
         ok: true,
@@ -440,7 +471,7 @@ export function runJobAgain(
     }
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
-    if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
+    if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
       return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };
@@ -534,6 +565,7 @@ function findRepetitionProblem(
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
   if (isUpdatesJob(type)) return findUpdatesJobProblem(database, type, machineId, settings);
+  if (isMachineChange(type)) return findChangeProblem(database, machineId, settings);
   const systemProblem = findSystemProblemOf(database, machineId);
   if (systemProblem) return systemProblem;
   return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))

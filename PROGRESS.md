@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:55 CST |
+| Last modified | 2026-12-31 11:06 CST |
 
 ## Standing rules for everyone working on this
 
@@ -105,8 +105,8 @@ Open points:
 | Package I: Tailscale, matching, Discovered, health status, dashboard | Merged. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
 | Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
 | Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
-| Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and lists the open ports of a home. The limits are in `KNOWN_ISSUES.md` 225 to 227 |
-| Fix it and the page Firewall | Being built |
+| Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
+| Fix it and the page Firewall | Built, waiting for its merge and for the test by another agent. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Being built |
 | TrueNAS | Built on the branch `p3-truenas`: tab, checks, updates and guide. Shown on virtual machines with 25.10.10 and 27.0.1: a disk of a mirror offline, a wrong and a revoked key, and one behind a home gateway |
 | Updates on several machines, the acceptance test of the phase | Not begun. They come after the ones above, in this order |
@@ -114,8 +114,10 @@ Open points:
 ## Next
 
 1. The rest of Phase 3, Monitoring, in the order of the table above. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
-2. Look at the published 0.2.0 from the internet: a fresh installation, and the update from 0.1.4. Before the tag, the update passed on
-   virtual machines, with the button and with `install.sh`, and so did going back.
+
+The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
+with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts
+the machine, and the limits of 7 and 14 days.
 
 Phase 2 and 2b are closed with these parts not tested: two managed domains with real data, a real provider's console, a real home router, and
 the Tailscale login of another person. They are in `KNOWN_ISSUES.md`.

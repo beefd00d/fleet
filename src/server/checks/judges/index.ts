@@ -3,6 +3,7 @@ import type { Judge } from '../observation';
 import { judgeLogins, judgeSudo } from './accounts';
 import { judgeContainers, judgeFromOutside, judgePrograms } from './exposure';
 import { judgeDockerRules, judgeFirewallDefaults, judgeFirewallOn, judgeFirewallRules } from './firewall';
+import { judgeHomePorts } from './home';
 import { judgeNames } from './names';
 import {
   judgeClock,
@@ -40,6 +41,7 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   exposure_from_outside: judgeFromOutside,
   exposure_programs: judgePrograms,
   exposure_containers: judgeContainers,
+  exposure_home_ports: judgeHomePorts,
   accounts_logins: judgeLogins,
   accounts_sudo: judgeSudo,
   tailscale_connected: judgeTailscaleConnection,

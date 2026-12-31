@@ -22,6 +22,8 @@ export * from './storage';
 export * from './connection';
 export * from './audit';
 export * from './checks';
+export * from './fixes';
+export * from './firewall';
 export * from './monitoring';
 export * from './home';
 export * from './trueNas';

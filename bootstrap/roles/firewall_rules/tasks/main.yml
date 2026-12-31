@@ -1,7 +1,45 @@
 ---
-# Never without a word, so that nobody believes that it was done.
-- name: Stop when rules of the owner are asked for
+- name: Check the ports
+  ansible.builtin.import_role:
+    name: base
+    tasks_from: check-ports
+
+# The check of the connection below needs another machine. On the central machine the owner uses ufw itself.
+- name: Stop on the machine that Ansible runs on
   ansible.builtin.assert:
-    that: fleet_firewall_owner_rules | length == 0
-    fail_msg: "This version of the setup cannot do this yet. Leave fleet_firewall_owner_rules empty"
+    that: ansible_connection | default('ssh') != 'local'
+    fail_msg: "This role changes other machines only. Here, use ufw itself, with the comment 'fleet owner' for a new rule"
     quiet: true
+
+- name: Look for UFW and the undo tool
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/usr/sbin/ufw, /etc/ufw/user.rules, /usr/local/sbin/fleet-rollback]
+  register: firewall_rules_programs
+
+- name: Stop without them
+  ansible.builtin.assert:
+    that: firewall_rules_programs.results | map(attribute='stat.exists') is all
+    fail_msg: "The firewall of this machine is not set up. Run the role firewall first"
+    quiet: true
+
+- name: Compare the rules with what is wanted
+  ansible.builtin.script:
+    cmd: "fleet-firewall-rules plan {{ firewall_rules_request | to_json | b64encode }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_rules_answer
+  changed_when: false
+  check_mode: false
+
+- name: Stop when the change is refused
+  ansible.builtin.fail:
+    msg: "{{ firewall_rules_plan.refusal }}. Nothing was changed"
+  when: firewall_rules_plan.refusal is not none
+
+- name: Say what changes
+  ansible.builtin.debug:
+    msg: "{{ {'changes': firewall_rules_plan.changes, 'notes': firewall_rules_plan.notes} }}"
+
+- name: Change the rules
+  ansible.builtin.include_tasks: change.yml
+  when: firewall_rules_plan.changes | length > 0 and not ansible_check_mode

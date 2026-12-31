@@ -1,10 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  changePreviewSchema,
   checkRequestSchema,
   failureReasonSchema,
   fingerprintSchema,
+  fixedFindingSchema,
   idSchema,
+  machineChangeSchema,
   serviceCheckSchema,
   updateScopeSchema,
 } from '../../shared';
@@ -30,6 +33,12 @@ export const jobParametersSchema = z.object({
   firstLogin: z.string().optional(),
   /** Which updates to install. */
   updateScope: updateScopeSchema.optional(),
+  /** What to change on the machine, or only to look at. */
+  change: machineChangeSchema.optional(),
+  /** What the owner has seen of it. The job stops when it would do something else. */
+  preview: changePreviewSchema.optional(),
+  /** The finding of a check that the change puts right. */
+  finding: fixedFindingSchema.optional(),
   /** The records in DNS to change. */
   save: recordsSaveSchema.optional(),
   /** The service to look for before its name points at a machine, and what was found. */

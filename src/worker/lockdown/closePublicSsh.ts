@@ -191,7 +191,7 @@ async function closePublicSsh(
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
-async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<UndoState> {
+export async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<UndoState> {
   const { log } = context;
   const state = await readUndoState(context, wayIn);
   if (!state.isArmed) return state;
@@ -199,7 +199,7 @@ async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<Un
     'An earlier change of the firewall or SSH on this machine was never confirmed, such as a lockdown that was cut off. ' +
       `The machine undoes it ${describeWait(state)}. Fleet waits for that and then starts again`,
   );
-  const settled = await waitUntilSettled(context, wayIn);
+  const settled = await waitUntilSettled(context, wayIn, readUndoState);
   if (!settled || settled.isArmed) {
     throw new StepFailure(
       'An earlier change of the firewall or SSH is still waiting for its undo. "sudo fleet-rollback status" on the machine shows why',
@@ -210,11 +210,15 @@ async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<Un
 }
 
 /** Waits for the longest time that an undo can take. Gives the last answer, or null when no login worked. */
-async function waitUntilSettled(context: JobContext, wayIn: WayIn): Promise<UndoState | null> {
+export async function waitUntilSettled<State extends { isArmed: boolean }>(
+  context: JobContext,
+  wayIn: WayIn,
+  read: (context: JobContext, wayIn: WayIn) => Promise<State>,
+): Promise<State | null> {
   const until = Date.now() + watchMilliseconds;
-  let state: UndoState | null = null;
+  let state: State | null = null;
   for (;;) {
-    state = (await askFromAnywhere(context, wayIn, readUndoState)) ?? state;
+    state = (await askFromAnywhere(context, wayIn, read)) ?? state;
     if ((state && !state.isArmed) || Date.now() + lookAgainMilliseconds > until) return state;
     await wait(lookAgainMilliseconds, undefined, { signal: context.signal });
   }
@@ -267,7 +271,7 @@ async function followUndo(
     log(
       `The machine does not answer. Its undo runs by itself, at the latest ${longestUndoMinutes} minutes after its last change or restart`,
     );
-  const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
+  const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn, readUndoState);
   if (!state || state.isArmed) {
     // Whatever answers on a port of SSH can be seen without a login.
     const reachable = (await askPorts(context, listPublicPorts(context))).filter(({ answer }) => answer === 'open');
@@ -534,9 +538,9 @@ function saveClosed(context: JobContext, lockdown: LockdownMark & Found & Silenc
   });
 }
 
-const endSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+export const endSentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
-function describeWait({ secondsLeft }: UndoState): string {
+export function describeWait({ secondsLeft }: Pick<UndoState, 'secondsLeft'>): string {
   if (secondsLeft === null) return 'soon';
   const seconds = Math.max(0, Math.round(secondsLeft));
   const at = new Date(Date.now() + seconds * 1000).toISOString().replace(/\.\d+Z$/, 'Z');

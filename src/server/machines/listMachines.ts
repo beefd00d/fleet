@@ -1,6 +1,8 @@
 import { asc, eq, sql } from 'drizzle-orm';
+import { findSetupExclusion, isServer, type MachineFirewall } from '../../shared';
 import type { Database } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
+import { readMachineFirewalls } from '../firewall/machineFirewalls';
 import { readMonitoring } from './monitoring';
 
 /** The machines as the dashboard shows them. Reads only Fleet's own database, never an integration. */
@@ -15,6 +17,7 @@ export function listMachines(database: Database) {
       hosting: machine.hosting,
       isCentral: machine.isCentral,
       purpose: machine.purpose,
+      roleCode: role.code,
       roleName: role.name,
       roleColor: role.color,
       providerName: provider.name,
@@ -55,10 +58,18 @@ export function listMachines(database: Database) {
     database.select({ machineId: machineAddress.machineId, value: machineAddress.address }).from(machineAddress).all(),
   );
   const monitoring = readMonitoring(database);
+  const firewalls = readMachineFirewalls(database);
+  const firewallOf = ({
+    id,
+    kind,
+    roleCode,
+  }: Pick<(typeof machines)[number], 'id' | 'kind' | 'roleCode'>): MachineFirewall =>
+    isServer(kind) && !findSetupExclusion(kind, roleCode) ? (firewalls.get(id) ?? null) : 'not_applicable';
 
-  return machines.map(({ notes, providerLabel, roleName, roleColor, priceCents, termMonths, ...rest }) => ({
+  return machines.map(({ notes, providerLabel, roleCode, roleName, roleColor, priceCents, termMonths, ...rest }) => ({
     ...rest,
     ...describeMonitoring(monitoring.get(rest.id)),
+    firewall: firewallOf({ ...rest, roleCode }),
     roles: [
       ...(roleName && roleColor ? [{ name: roleName, color: roleColor }] : []),
       ...(additionalRoles.get(rest.id) ?? []),

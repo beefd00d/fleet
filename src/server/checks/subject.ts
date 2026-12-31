@@ -12,7 +12,7 @@ import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { readAutomaticSince } from '../updatesOfMachines/automaticUpdates';
-import type { OutsideLook, Subject } from './observation';
+import type { HomeLook, OutsideLook, Subject } from './observation';
 
 export type CheckSettings = Pick<
   WorkerSettings,
@@ -40,6 +40,7 @@ export function readSubject(
     machine: typeof machine.$inferSelect;
     audit: Audit | { problem: string };
     outside: OutsideLook;
+    homeLook?: HomeLook;
     trueNas?: TrueNasSnapshot;
     now: Date;
   },
@@ -56,6 +57,7 @@ export function readSubject(
       .map(({ key }) => key),
   );
   return {
+    homeLook: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,

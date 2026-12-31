@@ -10,6 +10,7 @@ import {
   processorText,
   trafficText,
   unknownText,
+  firewallText,
   updatesText,
 } from './machineText';
 import { StatusText } from './StatusText';
@@ -54,6 +55,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
                 { key: 'disk', label: 'Disk', children: <UsageText machine={machine} write={diskText} /> },
                 { key: 'traffic', label: 'Traffic', children: trafficText(machine) },
                 { key: 'updates', label: 'Updates', children: updatesText(machine) },
+                { key: 'firewall', label: 'Firewall', children: firewallText(machine) },
                 { key: 'lastSeen', label: 'Last seen', children: lastSeenText(machine) },
               ]}
             />

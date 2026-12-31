@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:55 CST |
+| Last modified | 2026-12-31 11:06 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -215,7 +215,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 203 | `preflight.sh` reads SSH's ports with `sshd -G` | `sshd -T` fails without `/run/sshd`, so the check ended without a word on a stopped server |
 | 204 | The automatic undo keeps its deadline on disk on two clocks (the machine's time and the time since its start) and a timer looks every 15 seconds; the earlier reading counts. Tries repeat after 15 to 300 seconds until complete | `OnActiveSec` started again with every reload of systemd; early is safe, late is not |
 | 205 | Everything the undo needs is made and checked when arming, and arming refuses without room. With a damaged copy the tool only opens SSH and deletes nothing | A full disk or a damaged copy left a machine with no way in |
-| 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "closed, not seen from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
+| 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "The machine has closed SSH, but Fleet has not seen all of that from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
 | 207 | No IPv6 route for the worker | It needs IPv6 and address translation in Docker, the worker's exception in the firewall is IPv4 only on purpose, and a central machine may have no IPv6 |
 | 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
 | 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | Replaced by 262, so the full check corrects it too. Was: no schedule logs in to other servers |
@@ -227,7 +227,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 215 | Release 0.1.4 waits for the fixes of the stuck run and of the saved state without its list | Machines locked down by 0.1.3 carry exactly such a state |
 | 216 | An undo that an older tool armed is left to run; no role takes it over | It then comes early, never late |
 | 217 | Silence from outside proves closed only at an address where ports 22 and 5822 have each answered Fleet before; ports count one by one | A provider that drops outgoing port 22 would otherwise look like a closed machine |
-| 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "closed, not seen from outside" for good | The page says only what a check established |
+| 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "The machine has closed SSH, but Fleet has not seen all of that from outside" for good | The page says only what a check established |
 | 219 | A stuck holder of the undo's lock is ended by the undo, after SSH was opened without the lock | Waiting for it would leave the machine closed |
 | 220 | Replaced by 262. Was: no scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
 | 221 | Root switching off the undo's timer is not defended against | Root can defeat anything that runs as root |
@@ -343,6 +343,16 @@ Choices made where the spec left room, with the reason. Newest last.
 | 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
 | 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
 | 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |
+| 334 | The setup itself takes Fleet's key away from the user of the first login, as its last work, after two new logins as the admin user, and with the undo. A failure is only logged | The way in is proven at that moment. Leaving it to **Fix it** would start each machine with a critical finding, and failing the setup would call a working machine broken |
+| 335 | `remove_access` has an undo of its own, `fleet-remove-access`, and `fleet-rollback` stays as it is | That one is the way back into every machine. Users and keys in it would be more that can go wrong there |
+| 336 | A fix is made only when the machine gives the same answer again as in the preview, compared by a hash of all of it | Between the look and the press somebody can change the machine, and the owner agreed to something else |
+| 337 | A machine that is reached only through the home gateway gets no fix and no change of its firewall. One at home with its own Tailscale login does | The proof has to come over the way in that must stay |
+| 338 | A rule that refuses goes in front of all others. One that covers any address of the tailnet is refused, not only one for port 5822 | The first rule that fits decides, so a later one would do nothing. The tailnet is the only way in |
+| 339 | Editing a rule removes the old one and adds the new one in one change with one undo | UFW cannot edit, and two jobs would leave a machine without the rule in between |
+| 340 | In the inventory a text is marked as unsafe only when it has a `{` | Ansible reads a marked `"8443"` as a number and `"0123"` as another one, also in a sudo password of digits. Without a brace there is nothing for a template |
+| 341 | The role `tailscale` turns Tailscale SSH on for a machine that had joined with it off | The check expects it, and the fix has to be the step of the setup |
+| 342 | Fix it stops a program for an SSH finding only when that program is an SSH server. Behind `docker-proxy` it stops the container, and for any other proxy the owner gets a text | The audit also reports ports that only lead to one. Stopping Docker or nginx would take everything else down, and no undo would notice |
+| 343 | The role `firewall` names in a preview which of its rules come and go. It is the only change of that role | UFW's own module names none, so the owner would agree without seeing it |
 | 344 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
 | 345 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
 | 346 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |
@@ -351,6 +361,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 349 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported. After a failed role both stay | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
 | 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
 | 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
+| 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
+| 355 | What was found and accepted at a home belongs to its location. The next gateway there gets it, also when it is another machine. It is forgotten when the location has had no gateway for more than 24 hours, and a gateway that moves to another location starts anew there. While the central machine is the gateway the 24 hours run on, because it cannot look at its own home | Switching the gateway off and on, or replacing it, must not turn a critical port into one of a first look. The same port at another home is another device behind another router |
 | 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |
 | 374 | Fleet makes no user or key in TrueNAS. The owner makes both | The spec allows a temporary admin key for this, and manual steps with the same result. The guide has those, so no key that can change TrueNAS ever reaches Fleet |
 | 375 | The certificate of TrueNAS is trusted by its fingerprint only, also when an authority signed it, and the key is sent only after that | TrueNAS makes its own certificate, so there is nothing else to check against. Two ways would be easier to get wrong. The price is a new comparison after each renewal |

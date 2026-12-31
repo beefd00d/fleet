@@ -22,6 +22,7 @@ import {
   startHostKeyReading,
   startLockdown,
   startLoginTest,
+  startMachineChange,
   startPulseInstallation,
   startRestart,
   startSetup,
@@ -627,6 +628,9 @@ describe('jobs', () => {
       install_updates: () => startUpdates(database, { machineId, scope: 'all' }, options),
       apply_update_schedule: () => startUpdateSchedule(database, machineId, options),
       restart_machine: () => startRestart(database, machineId, options),
+      preview_change: () => startMachineChange(database, 'preview_change', { machineId, options, parameters: {} }),
+      fix_check: () => startMachineChange(database, 'fix_check', { machineId, options, parameters: {} }),
+      change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
     expect(

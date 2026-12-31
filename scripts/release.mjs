@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { unwrapNotes } from './unwrapNotes.mjs';
 
 // Used by .github/workflows/release.yml. Plain Node without packages, because it runs next to the right to sign.
 //   node scripts/release.mjs check <tag>
 //   node scripts/release.mjs describe <version> <image name> <digest of web> <digest of worker>
+//   node scripts/release.mjs notes <version> <file to write>
 
 const composeFile = 'bootstrap/roles/fleet_app/files/compose.yaml';
 const releaseFile = 'fleet-release.json';
@@ -69,6 +71,12 @@ if (command === 'check') {
   check(values[0]);
 } else if (command === 'describe' && values.length === 4) {
   describe(...values);
+} else if (command === 'notes' && values.length === 2) {
+  const [version, file] = values;
+  readNotes(version);
+  writeFileSync(file, unwrapNotes(readFileSync(`releases/${version}.md`, 'utf8')));
 } else {
-  throw new Error('Use "check <tag>" or "describe <version> <image name> <digest of web> <digest of worker>"');
+  throw new Error(
+    'Use "check <tag>", "describe <version> <image name> <digest of web> <digest of worker>" or "notes <version> <file>"',
+  );
 }

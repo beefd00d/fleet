@@ -56,6 +56,17 @@ describe('describeStorage', () => {
     expect(filesystems).toEqual([]);
   });
 
+  it('keeps the arrays, pools and volume groups in one order, whatever the order in the section', () => {
+    const { diskSection, ...rest } = read('disks-zfs-mirror');
+    const [pool, volumeGroup] = diskSection?.groups ?? [];
+    if (!diskSection || !pool || !volumeGroup) throw new Error('The pool and the volume group are missing');
+    const array = (name: string): DiskGroup => ({ ...pool, id: `raid:${name}`, kind: 'raid', name });
+    const groups = [volumeGroup, array('md10'), pool, array('md2')];
+    expect(
+      describeStorage({ ...rest, diskSection: { ...diskSection, groups } }).groups.map(({ title }) => title),
+    ).toEqual(['RAID array md2', 'RAID array md10', 'ZFS pool rpool', 'LVM volume group backup']);
+  });
+
   it('says which part of an array is missing', () => {
     const { disks, groups } = describeRecorded('disks-raid1-missing-disk');
     expect(disks).toMatchObject([{ device: 'sda', kind: 'SATA hard disk', membership: null, isSystemDisk: true }]);

@@ -66,7 +66,9 @@ fleet_automatic_updates_time: ""
 
 # Firewall rules that the owner made in Fleet.
 fleet_firewall_owner_rules: []
-# One user, key or container port to lock, take out or stop.
+# Firewall rules that the owner took away in Fleet.
+fleet_firewall_rules_to_remove: []
+# One user, key, container or SSH server to lock, take out or stop.
 fleet_access_to_remove: {}
 
 # --- Services that may not exist yet. Empty skips the step with a note

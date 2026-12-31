@@ -17,6 +17,7 @@ import {
   expectReadableText,
   expectNoSidewaysScrolling,
   openPage,
+  openTab,
   takeScreenshot,
   test,
 } from './helpers';
@@ -38,7 +39,6 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 /** A table on a computer and a list on a phone. */
 const others = (page: Page) =>
   page.locator('tr[data-row-key], ul[aria-label="Other records"] > li').locator('visible=true');
-const openTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const entry = (page: Page, text: string) =>
   page.getByRole('list', { name: 'Names' }).locator('> li').filter({ hasText: text });
 
@@ -623,6 +623,8 @@ test('deletes an extra address of a name, which can move again then', async ({ p
   const dialog = page.getByRole('dialog', { name: 'Delete A of photos.example.com?' });
   await expect(dialog).toContainText('Its value is 203.0.113.9');
   await expect(dialog).toContainText('can put it back only when the name has no other address');
+  // The browser takes what it read in the last second for new. The page must ask again also when the job ends that fast.
+  await page.clock.setFixedTime(new Date());
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);

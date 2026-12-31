@@ -84,7 +84,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   // Nothing on it can be started.
   await expect(button(page, 'Set up')).toHaveCount(0);
   await expect(page.getByText('Fleet only watches a TrueNAS system, and never sets it up.')).toBeVisible();
-  for (const hidden of ['System', 'Disks', 'Schedules']) {
+  for (const hidden of ['System', 'Disks', 'Schedules', 'Firewall']) {
     await expect(page.getByRole('tab', { name: hidden, exact: true })).toHaveCount(0);
   }
   const machinePage = page.url().split('?')[0] ?? '';

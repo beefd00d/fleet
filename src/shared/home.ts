@@ -25,7 +25,14 @@ export type NetworkSnapshot = z.infer<typeof networkSnapshotSchema>;
 
 /** Which ports answer at the public address of a home. The address itself is saved nowhere. */
 export const homePortsSnapshotSchema = z.object({
-  openPorts: z.array(z.object({ port: z.number().int(), firstSeenAt: z.iso.datetime() })),
+  openPorts: z.array(
+    z.object({
+      port: z.number().int(),
+      firstSeenAt: z.iso.datetime(),
+      /** The owner had said nothing about this home yet, and can have opened it on purpose. */
+      isFromFirstLook: z.boolean(),
+    }),
+  ),
   /** How many were asked. */
   askedPorts: z.number().int(),
   /** Of the last look that got to its end. */

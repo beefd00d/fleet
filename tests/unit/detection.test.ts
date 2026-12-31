@@ -365,6 +365,31 @@ describe('applyDetection', () => {
     expect(primaries()).toEqual(['192.0.2.11']);
   });
 
+  it.each([
+    ['this fleet-audit, which leaves it out', []],
+    ['an older one, which still reports it', [found('172.20.0.1', 'private', 'br-fleet-worker')]],
+  ])('takes away the saved address of the bridge of Fleet itself with %s', (_, reportedBridge) => {
+    apply(auditWithAddresses(found('192.0.2.10'), found('172.20.0.1', 'private', 'br-saved')));
+    database
+      .update(machineAddress)
+      .set({ interface: 'br-fleet-worker' })
+      .where(eq(machineAddress.address, '172.20.0.1'))
+      .run();
+    expect(addressOf('172.20.0.1').isPrimary).toBe(true);
+    const own = [found('192.0.2.10'), found('10.0.0.5', 'private', 'vmbr0')];
+    apply(auditWithAddresses(...own, ...reportedBridge), daysLater(1));
+    expect(addresses().map(({ address }) => address)).toEqual(['10.0.0.5', '192.0.2.10']);
+    expect(addresses().every(({ isPrimary }) => isPrimary)).toBe(true);
+  });
+
+  it('keeps a public address on a bridge of Docker, because the internet reaches it', () => {
+    const audit = auditWithAddresses(found('192.0.2.10'), found('198.51.100.9', 'public', 'docker0'));
+    apply(audit);
+    labelAddress(database, addressOf('198.51.100.9').id, 'Shop', actor);
+    apply(audit, daysLater(1));
+    expect(addressOf('198.51.100.9')).toMatchObject({ status: 'active', label: 'Shop' });
+  });
+
   it('keeps the mark of the only address, and marks nothing as missing after half an answer', () => {
     apply(auditWithAddresses(found('192.0.2.10')));
     apply(auditWithAddresses(), daysLater(1));

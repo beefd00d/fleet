@@ -1315,7 +1315,7 @@ describe('closing public SSH', () => {
       const { state, output } = await closeAtHome();
       expect(state).toBe('succeeded');
       expect(output).toContain(`SSH stays open from the home network ${homeNetwork}, on port 5822`);
-      expect(read('inventory')).toMatch(new RegExp(`"fleet_home_network": (!unsafe )?"${homeNetwork}"`));
+      expect(read('inventory')).toMatch(new RegExp(`"fleet_home_network": "${homeNetwork}"`));
     });
 
     it('refuses while the network is not known', () => {
@@ -1441,7 +1441,7 @@ describe('closing public SSH', () => {
       problem: expect.stringContaining('unknown now') as string,
     });
     await lockDown();
-    expect(read('inventory')).toMatch(/"fleet_home_network": (!unsafe )?""/);
+    expect(read('inventory')).toMatch(/"fleet_home_network": ""/);
   });
 
   it('shows the command for the machine that Fleet runs on', () => {

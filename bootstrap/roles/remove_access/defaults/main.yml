@@ -1,0 +1,3 @@
+---
+# Set to true by a caller that proves access itself and then runs "fleet-remove-access confirm", such as Fleet.
+remove_access_leave_undo_armed: false

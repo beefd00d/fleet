@@ -82,6 +82,16 @@
          | reject('match', "^ufw (deny|reject|limit) .* comment 'fleet'$")
          | map('regex_replace', "^ufw (allow|deny|reject|limit) (.*?)( comment '.*')?$", '\2') | list }}
 
+# The tasks that change them name no rule in a preview.
+- name: Say which rules change
+  ansible.builtin.debug:
+    msg:
+      changes: >-
+        {{ (firewall_missing | map(attribute='shown') | map('regex_replace', '^', 'Adds the rule: allow ') | list)
+           + (firewall_stale | map('regex_replace', '^', 'Removes the rule: ') | list) }}
+      notes: []
+  when: ansible_check_mode and firewall_missing | length + firewall_stale | length > 0
+
 - name: Decide whether anything must change
   ansible.builtin.set_fact:
     firewall_needs_change: >-
