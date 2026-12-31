@@ -1,14 +1,20 @@
 import { readPointedSave } from '../../server/dns/pointedName';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
-import { compareSite, isAskable, isLoginAnswer, isReachable, isWildcard, sameAnswerNote } from './lookAtSite';
+import {
+  compareSite,
+  firstErrorStatus,
+  isAskable,
+  isLoginAnswer,
+  isReachable,
+  isWildcard,
+  sameAnswerNote,
+} from './lookAtSite';
 import { outdatedNote } from './waitForDns';
 
 const pauseMilliseconds = 30_000;
 /** A machine often gets the certificate for a name only after DNS points at it. */
 const longestWaitMinutes = 5;
-
-const firstErrorStatus = 400;
 
 /** `same` is an error that the earlier address gives too. */
 type Finding = { state: 'fine' | 'broken' | 'same' | 'unchecked'; text: string };

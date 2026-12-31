@@ -4,7 +4,7 @@ import { askSite, type SiteAnswer } from './askSite';
 
 export const webPorts = [80, 443] as const;
 const firstRedirectStatus = 300;
-const firstErrorStatus = 400;
+export const firstErrorStatus = 400;
 /** The site is there, and asks who you are. */
 const loginStatuses: readonly number[] = [401, 403];
 

@@ -169,7 +169,7 @@ function DomainProblems({ domains }: { domains: readonly DomainRow[] }) {
             showIcon
             title={`${listNames(affected)}: ${problem}`}
             description={
-              affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Fleet has never read the records.'
+              affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Fleet has not read the records yet.'
             }
           />
         );
