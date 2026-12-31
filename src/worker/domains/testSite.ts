@@ -1,12 +1,15 @@
+import type { Database } from '../../server/database/connection';
 import { readPointedSave } from '../../server/dns/pointedName';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
 import {
+  askWebPorts,
   compareSite,
+  describeOwnAddress,
   firstErrorStatus,
   isAskable,
   isLoginAnswer,
-  isReachable,
+  isOwnAddress,
   isWildcard,
   sameAnswerNote,
 } from './lookAtSite';
@@ -27,12 +30,15 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt }) 
   const { name, records, isOutdated } = pointed;
   if (isOutdated) return skipped(outdatedNote);
   if (isWildcard(name)) return skipped(`${name} stands for many names, so there is no site to test`);
-  const findings: Finding[] = [];
+  let findings: Finding[];
   try {
-    for (const { address, before } of records) {
-      if (address !== null)
-        findings.push(await testAddress(name, { address, before, isUndo: save.undoes !== undefined }, signal));
-    }
+    findings = await Promise.all(
+      records.flatMap(({ address, before }) =>
+        address === null
+          ? []
+          : testAddress(database, name, { address, before, isUndo: save.undoes !== undefined }, signal),
+      ),
+    );
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
     if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
@@ -51,15 +57,22 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt }) 
 };
 
 async function testAddress(
+  database: Database,
   name: string,
   { address, before, isUndo }: { address: string; before: string | null; isUndo: boolean },
   signal: AbortSignal,
 ): Promise<Finding> {
+  if (isOwnAddress(database, address)) return { state: 'unchecked', text: describeOwnAddress(address) };
   if (!isAskable(address)) {
     return { state: 'unchecked', text: `${address}: not checked, because it is neither public nor on the tailnet` };
   }
-  if (!(await isReachable(address, signal))) {
+  const ports = await askWebPorts(address, signal);
+  if (ports.every((answer) => answer === 'no_route')) {
     return { state: 'unchecked', text: `${address}: not checked, because Fleet has no way to it from its own machine` };
+  }
+  // Asking for the site as well would only take the same time again, and other jobs wait for this one.
+  if (!ports.includes('open')) {
+    return { state: 'broken', text: `${address} gives no answer when it is asked for ${name}` };
   }
   const { answer, earlier, isFine, isSame, isOther, description } = await compareSite(
     name,

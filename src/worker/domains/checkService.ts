@@ -5,7 +5,15 @@ import { machine } from '../../server/database/schema';
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { hasAnswered } from '../ssh';
-import { askWebPorts, compareSite, isWildcard, sameAnswerNote, webPorts } from './lookAtSite';
+import {
+  askWebPorts,
+  compareSite,
+  describeOwnAddress,
+  isOwnAddress,
+  isWildcard,
+  sameAnswerNote,
+  webPorts,
+} from './lookAtSite';
 
 /** Looks at the machine and asks it for the service. Changes nothing. The page shows the result before the owner saves. */
 export const checkService: Step = async ({ database, job, log, signal }) => {
@@ -33,6 +41,10 @@ async function lookAtService(database: Database, check: CheckRequest, signal: Ab
     add('warning', `${machineName} is not set up yet`);
   }
   for (const { family, address } of targets) {
+    if (isOwnAddress(database, address)) {
+      add('unchecked', describeOwnAddress(address));
+      continue;
+    }
     if (!(await lookAtPorts(address, { add, signal }))) continue;
     const present = current.find((other) => other.family === family) ?? current[0];
     answers[family] = await lookAtSite({ name, address, present: present?.address ?? null }, { add, signal });

@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { isUpdateRunning } from '../updates/updates';
+import { jobParametersSchema } from './jobParameters';
 import { isHeldByWorker } from './runningJobs';
 
 export type Job = typeof job.$inferSelect;
@@ -12,8 +13,9 @@ export const interruptedNote = "Fleet's worker stopped before this step had fini
 export const cancelledNote = 'Cancelled while this step was running';
 
 /**
- * Takes the oldest queued job of a type the worker knows, except one that looks again later, or returns undefined. Never two jobs on one machine at once,
- * and none while Fleet is being updated.
+ * Takes the queued job of a type the worker knows that is ready the longest, or returns undefined. Never two jobs on one
+ * machine at once, and none while Fleet is being updated. Of the jobs that look again and again only one runs at a time, so
+ * that any number of them leaves room for others.
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
 export function claimJob(database: Database, knownTypes: readonly string[]): Job | undefined {
@@ -22,6 +24,13 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
     .select({ machineId: job.machineId })
     .from(job)
     .where(and(isHeldByWorker(database), isNotNull(job.machineId)));
+  const notBefore = sql`json_extract(${job.parameters}, '$.notBefore')`;
+  const isOneLooking = exists(
+    database
+      .select({ id: job.id })
+      .from(job)
+      .where(and(isHeldByWorker(database), isNotNull(notBefore))),
+  );
   const next = database
     .select({ id: job.id })
     .from(job)
@@ -30,18 +39,18 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
         eq(job.status, 'queued'),
         inArray(job.type, [...knownTypes]),
         not(isUpdateRunning),
-        sql`coalesce(json_extract(${job.parameters}, '$.notBefore'), 0) <= ${now.getTime()}`,
+        or(isNull(notBefore), and(sql`${notBefore} <= ${now.getTime()}`, not(isOneLooking))),
         or(isNull(job.machineId), notInArray(job.machineId, busyMachines)),
       ),
     )
-    .orderBy(asc(job.createdAt), asc(job.id))
+    .orderBy(asc(sql`coalesce(${notBefore}, ${job.createdAt})`), asc(job.createdAt), asc(job.id))
     .limit(1);
   return database
     .update(job)
     .set({
       status: 'running',
       // One that looks again has been under way since its first time.
-      startedAt: sql`iif(json_extract(${job.parameters}, '$.notBefore') is null, ${sql.param(now, job.startedAt)}, ${job.startedAt})`,
+      startedAt: sql`iif(${notBefore} is null, ${sql.param(now, job.startedAt)}, ${job.startedAt})`,
       finishedAt: null,
     })
     .where(eq(job.id, sql`(${next})`))
@@ -50,8 +59,8 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
 }
 
 /**
- * Ends what was running when the last worker stopped, and calls `onEnd` for each job. Only for the start of the
- * worker: there is one worker, so nothing can be running yet. Without this, such a job would block its machine for ever.
+ * Ends what was running when the last worker stopped, or puts it back in the queue, and calls `onEnd` for each job. Only for
+ * the start of the worker: there is one worker, so nothing can be running yet. Without this, such a job would block its machine for ever.
  */
 export function endInterruptedJobs(database: Database, onEnd: (transaction: Transaction, ended: Job) => void): number {
   return database.transaction(
@@ -64,7 +73,7 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
         .run();
       for (const row of interrupted) {
         // A job that was cancelled stays cancelled.
-        onEnd(transaction, row.status === 'running' ? endInterruptedJob(transaction, row.id) : row);
+        onEnd(transaction, row.status === 'running' ? settleInterruptedJob(transaction, row) : row);
       }
       return interrupted.length;
     },
@@ -72,8 +81,55 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
   );
 }
 
+/**
+ * Jobs that go on by themselves when the worker starts. One of them can stop between two records of a name, which then sends
+ * some visitors to one machine and some to another. Going on is safe: each record is compared with what is in DNS first.
+ */
+const continuedTypes: readonly string[] = ['change_records', 'point_name'];
+/** A job that itself ends the worker must not do so for ever. */
+const mostContinuations = 3;
+/** After that the owner decides. The database can also be a backup from before the change was finished. */
+const longestInterruptionMilliseconds = 60 * 60 * 1000;
+
+/** False when the owner has to decide. */
+function continueJob(transaction: Transaction, { id, type, startedAt, parameters: saved }: Job): boolean {
+  const isRecent = Date.now() - (startedAt?.getTime() ?? 0) < longestInterruptionMilliseconds;
+  const parsed = jobParametersSchema.safeParse(saved);
+  if (!continuedTypes.includes(type) || !isRecent || !parsed.success) return false;
+  const { timesContinued = 0, notBefore: _, ...parameters } = parsed.data;
+  if (timesContinued >= mostContinuations) return false;
+  transaction
+    .update(jobStep)
+    .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
+    .where(and(eq(jobStep.jobId, id), eq(jobStep.error, interruptedNote)))
+    .run();
+  transaction
+    .update(job)
+    .set({ status: 'queued', parameters: { ...parameters, timesContinued: timesContinued + 1 } })
+    .where(eq(job.id, id))
+    .run();
+  return true;
+}
+
+/** Puts a job that must not stay half done back in the queue, and ends any other one. */
+export function settleInterruptedJob(database: Transaction, row: Job): Job {
+  const hasFailed = database
+    .select({ error: jobStep.error })
+    .from(jobStep)
+    .where(and(eq(jobStep.jobId, row.id), eq(jobStep.status, 'failed')))
+    .all()
+    .some(({ error }) => error !== interruptedNote);
+  const isLeft = database
+    .select({ id: jobStep.id })
+    .from(jobStep)
+    .where(and(eq(jobStep.jobId, row.id), notInArray(jobStep.status, ['succeeded', 'skipped'])))
+    .get();
+  if (!hasFailed && isLeft && continueJob(database, row)) return { ...row, status: 'queued' };
+  return endInterruptedJob(database, row.id);
+}
+
 /** Also marks the next step when the worker stopped between two steps, so that the page can say why the job ended. */
-export function endInterruptedJob(database: Transaction, jobId: string): Job {
+function endInterruptedJob(database: Transaction, jobId: string): Job {
   const steps = database.select().from(jobStep).where(eq(jobStep.jobId, jobId)).orderBy(asc(jobStep.order)).all();
   const next = steps.find(({ status }) => status === 'pending');
   if (next && !steps.some(({ status }) => status === 'failed')) {
