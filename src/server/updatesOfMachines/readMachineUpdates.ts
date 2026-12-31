@@ -6,7 +6,7 @@ import { readSavedAudit } from '../detection/savedAudit';
 import { formatMoment } from '../formatMoment';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { AccessSettings } from '../ssh/access';
-import { findUnappliedReason, readWantedUpdates } from './automaticUpdates';
+import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { findSystem, isListOutdated, judgeSupport, supportList } from './systemSupport';
 
@@ -74,10 +74,13 @@ export function readMachineUpdates(
   const target = database.select({ isCentral: machine.isCentral }).from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return null;
   const state = database.select().from(updateState).where(eq(updateState.machineId, machineId)).get();
-  const audit = readSavedAudit(database, machineId)?.audit;
+  const { audit, seenAt } = readSavedAudit(database, machineId) ?? {};
   const isNode = isProxmoxNode(readMainRoleCode(database, machineId));
   const problem = findUpdatesProblem(database, machineId, settings);
-  const turnedOn = audit && readAuditCheck(audit, 'services.automatic_updates');
+  const appliedAt = readAppliedAt(database, machineId);
+  // An audit from before the last change says nothing about it.
+  const isAuditNewer = seenAt && (!appliedAt || seenAt > appliedAt);
+  const turnedOn = audit && isAuditNewer && readAuditCheck(audit, 'services.automatic_updates');
   const { isOn, time } = readWantedUpdates(database, machineId);
   return {
     found: state ? describeFound(state, now) : null,
@@ -88,7 +91,7 @@ export function readMachineUpdates(
           wanted: { isOn, time },
           timezone: settings.FLEET_TIMEZONE,
           notApplied: findUnappliedReason(database, machineId, settings.FLEET_TIMEZONE),
-          isOnThere: turnedOn?.status === 'known' ? turnedOn.value.turned_on : null,
+          isOnThere: turnedOn && turnedOn.status === 'known' ? turnedOn.value.turned_on : null,
         },
     problem,
     commands: target.isCentral ? centralCommands : isNode ? proxmoxCommands : [],

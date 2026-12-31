@@ -7,6 +7,7 @@ import { StepFailure, succeededWith, type JobContext, type Step } from '../jobCo
 import { saveFinding } from '../saveFinding';
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
 import { askMachine } from './askMachine';
+import { listNames } from './listNames';
 import { listRunning, proveServicesRun } from './runningServices';
 
 const lookMilliseconds = 3000;
@@ -16,8 +17,7 @@ const lockSeconds = 600;
 const neededMegabytes = 500;
 const neededBootMegabytes = 150;
 const linesAtOnce = 500;
-/** dpkg writes one for each 5 percent. */
-const progressLine = /^\(Reading database \.\.\. (\d+%)?$/;
+const mostNamesInOutput = 1000;
 
 const unit = 'fleet-updates';
 /** In memory, so that a full disk stops neither the output nor the result. */
@@ -43,6 +43,8 @@ apt-get --yes --with-new-pkgs $options upgrade || code=$?`,
 
 /** Runs on the machine by itself, because a connection that breaks must not stop dpkg in the middle. */
 const describeInstall = (scope: UpdateScope) => `
+# A shutdown waits for this script, and a program that it runs is finished first.
+trap : TERM
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 folder=${folder}
 options='-o DPkg::Lock::Timeout=${lockSeconds} -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold'
@@ -82,7 +84,7 @@ list_packages > "$folder/before"
 ${installCommands[scope]}
 list_packages > "$folder/after"
 comm -13 "$folder/before" "$folder/after" | sed 's/^/changed /' >> "$folder/facts"
-apt-get --simulate --with-new-pkgs upgrade | sed -nE 's/^Inst ([^ ]+) \\[.*/waiting \\1/p' >> "$folder/facts"
+apt-get --simulate --with-new-pkgs upgrade | sed -nE 's/^Inst ([^ ]+) \\[.*(-security|Debian-Security).*/security \\1/p; s/^Inst ([^ ]+) \\[.*/waiting \\1/p' >> "$folder/facts"
 apt-mark showhold | sed 's/^/held /' >> "$folder/facts"
 if [ -e /run/reboot-required ]; then echo restart >> "$folder/facts"; fi
 finish "ended $code"
@@ -91,7 +93,7 @@ finish "ended $code"
 const startScript = (scope: UpdateScope) => `
 set -eu
 case "$(systemctl show --property ActiveState --value ${unit}.service)" in inactive | failed) ;; *) echo state=busy; exit 0 ;; esac
-rm -rf ${folder}
+if [ -e ${folder} ]; then echo state=unread; exit 0; fi
 mkdir -m 700 ${folder}
 cat > ${folder}/install.sh << 'END_OF_INSTALL'
 ${describeInstall(scope)}
@@ -108,9 +110,13 @@ const lookScript = (linesRead: number) => `
 echo "state=$(systemctl show --property ActiveState --value ${unit}.service)"
 echo "result=$(cat ${folder}/result 2> /dev/null)"
 if [ -e ${folder}/result ]; then sed 's/^/fact=/' ${folder}/facts 2> /dev/null; fi
+complete=$(cat ${folder}/log 2> /dev/null | wc -l)
+count=$((complete - ${linesRead}))
+if [ "$count" -gt ${linesAtOnce} ]; then count=${linesAtOnce}; fi
+echo "count=$count"
 echo output=
-complete=$(wc -l < ${folder}/log 2> /dev/null || echo 0)
-head -n "$complete" ${folder}/log 2> /dev/null | tail -n +${linesRead + 1} | head -n ${linesAtOnce}
+# Of a line that was written over, such as for the progress of dpkg, only the last state.
+tail -n +${linesRead + 1} ${folder}/log 2> /dev/null | head -n "$count" | sed 's/\\r*$//; s/.*\\r//'
 exit 0
 `;
 
@@ -118,6 +124,8 @@ interface Look {
   isRunning: boolean;
   result: string;
   facts: string[];
+  /** How many lines of the log these are. The machine counts, because what divides lines here can be a part of one there. */
+  count: number;
   lines: string[];
 }
 
@@ -133,6 +141,7 @@ function readLook(output: string): Look | null {
     isRunning: !['inactive', 'failed'].includes(valuesOf('state')[0] ?? ''),
     result: valuesOf('result')[0] ?? '',
     facts: valuesOf('fact'),
+    count: Number(valuesOf('count')[0]) || 0,
     // An empty output has one empty line.
     lines: lines.length === 1 && lines[0] === '' ? [] : lines,
   };
@@ -149,10 +158,10 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<Look> {
     const look = output === null ? null : readLook(output);
     if (look) {
       lastAnswer = Date.now();
-      look.lines.filter((line) => !progressLine.test(line)).forEach(log);
-      linesRead += look.lines.length;
+      look.lines.forEach(log);
+      linesRead += look.count;
       // All of the output first.
-      if (look.lines.length === linesAtOnce) continue;
+      if (look.count === linesAtOnce) continue;
       if (!look.isRunning) return look;
     } else if (Date.now() - lastAnswer > longestSilenceMilliseconds) {
       throw new StepFailure(
@@ -169,14 +178,43 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<Look> {
   }
 }
 
+/** Reads what an earlier job left there first, such as one that lost the connection. */
 async function start(context: JobContext, wayIn: WayIn, scope: UpdateScope) {
   for (;;) {
     const { output, problems } = await runAsRoot(context, wayIn, { script: startScript(scope) });
     if (output.includes('state=started')) return;
-    if (!output.includes('state=busy')) throw new StepFailure(`The installation could not be started. ${problems}`);
-    context.log('An installation that Fleet started before still runs. Waiting for its end');
-    await follow(context, wayIn);
+    const isBusy = output.includes('state=busy');
+    if (!isBusy && !output.includes('state=unread')) {
+      throw new StepFailure(`The installation could not be started. ${problems}`);
+    }
+    context.log(
+      isBusy
+        ? 'An installation that Fleet started before still runs. Waiting for its end'
+        : 'This is how the last installation ended, which nobody has read yet',
+    );
+    const look = await follow(context, wayIn);
+    await saveInstalled(context, wayIn, look);
+    context.log(`${explainResult(look) ?? 'It ended without a problem'}. Starting a new one`);
   }
+}
+
+/** The folder goes last, so that a result is never lost. */
+async function saveInstalled(context: JobContext, wayIn: WayIn, { facts }: Look): Promise<number> {
+  const changed = factsOf(facts, 'changed');
+  if (changed.length > 0) {
+    context.log('Installed:');
+    changed.slice(0, mostNamesInOutput).forEach((name) => context.log(name));
+    await saveFinding(context, (transaction) =>
+      recordEvent(transaction, {
+        machineId: context.job.machineId,
+        type: 'updates_installed',
+        message: `${countPackages(changed.length)} updated`,
+        actor: 'fleet',
+      }),
+    );
+  }
+  await runAsRoot(context, wayIn, { script: `rm -rf ${folder}\n` });
+  return changed.length;
 }
 
 const factsOf = (facts: string[], key: string) =>
@@ -205,22 +243,13 @@ const install: Step = async (context) => {
   const wayIn = openWayIn(context);
   const before = await listRunning(context, wayIn);
   const look = await startAndFollow();
-  const changed = factsOf(look.facts, 'changed');
-  if (changed.length > 0) {
-    log(`Installed: ${changed.join(', ')}`);
-    await saveFinding(context, (transaction) =>
-      recordEvent(transaction, {
-        machineId,
-        type: 'updates_installed',
-        message: `${countPackages(changed.length)} updated`,
-        actor: 'fleet',
-      }),
-    );
-  }
+  const changedCount = await saveInstalled(context, wayIn, look);
   const failure = explainResult(look);
-  if (failure) throw new StepFailure(failure);
-  const note = describeEnd(look, changed.length, scope);
+  if (failure && changedCount === 0) throw new StepFailure(failure);
+  const note = failure ?? describeEnd(look, changedCount, scope);
+  // Half an update breaks a service more easily than a whole one.
   await proveServicesRun(context, wayIn, before, note);
+  if (failure) throw new StepFailure(failure);
   return succeededWith(note);
 
   async function startAndFollow() {
@@ -237,17 +266,19 @@ const install: Step = async (context) => {
 const countPackages = (count: number) => (count === 1 ? '1 package' : `${count} packages`);
 
 function describeEnd({ facts }: Look, changedCount: number, scope: UpdateScope): string {
-  // The page says which of the others are for security: apt names only the source of the newest version.
-  const waiting = factsOf(facts, 'waiting').filter((name) => scope === 'all' || isLeftOut(name));
+  const security = factsOf(facts, 'security');
+  const waiting = [...security, ...factsOf(facts, 'waiting')];
+  const leftOut = scope === 'security' ? waiting.filter(isLeftOut) : [];
+  // apt names only the source of the newest version, so the page can know of more that are for security.
+  const missed = (scope === 'all' ? waiting : security).filter((name) => !leftOut.includes(name));
   const held = factsOf(facts, 'held');
   return [
     changedCount === 0 ? 'There was nothing to install' : `${countPackages(changedCount)} updated`,
     facts.includes('lists') && 'Not all package lists could be refreshed, so more updates can be waiting',
-    waiting.length > 0 &&
-      (scope === 'all'
-        ? `Still waiting: ${waiting.join(', ')}`
-        : `Left out, because they interrupt more: ${waiting.join(', ')}. "Install all updates" takes them in`),
-    held.length > 0 && `Held back on the machine: ${held.join(', ')}`,
+    missed.length > 0 && `Still waiting, for a reason that the output can have: ${listNames(missed)}`,
+    leftOut.length > 0 &&
+      `Left out, because they interrupt more: ${listNames(leftOut)}. "Install all updates" takes them in`,
+    held.length > 0 && `Held back on the machine: ${listNames(held)}`,
     facts.includes('restart') && 'The machine needs a restart, and Fleet has not restarted it',
   ]
     .filter(Boolean)

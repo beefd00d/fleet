@@ -114,14 +114,22 @@ export function saveApplyProblem(transaction: Transaction, machineId: string, pr
   setOwnRow(transaction, machineId, { applyProblem: problem });
 }
 
+/** When the role wrote on the machine last, or failed to. */
+export const readAppliedAt = (database: Reader, machineId: string): Date | null =>
+  database
+    .select({ savedAt: snapshot.fetchedAt })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, appliedIntegration)))
+    .get()?.savedAt ?? null;
+
 /** Why the machine does not follow its schedule yet, or null when it does. */
 export function findUnappliedReason(database: Reader, machineId: string, timezone: string): string | null {
   const wanted = readWantedUpdates(database, machineId);
   if (wanted.problem) return wanted.problem;
   const { settings, problem } = readApplied(database, machineId);
-  // A setup by an older version of Fleet wrote the defaults of the role.
-  const isApplied = isSame(wanted, timezone, settings ?? { isOn: true, time: null, timezone });
-  return isApplied ? null : (problem ?? 'Fleet has not changed it on the machine yet');
+  // Its rules can be older too, such as which packages are left out.
+  if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
+  return isSame(wanted, timezone, settings) ? null : (problem ?? 'Fleet has not changed it on the machine yet');
 }
 
 /**

@@ -1,6 +1,7 @@
 import { StepFailure, type JobContext } from '../jobContext';
 import type { WayIn } from '../setUpMachine/login';
 import { askMachine, askUntil } from './askMachine';
+import { listNames } from './listNames';
 
 const pauseMilliseconds = 5000;
 /** The services of Swarm need some time after a start of Docker. */
@@ -69,9 +70,9 @@ export async function findStopped(context: JobContext, wayIn: WayIn, before: Set
 export async function proveServicesRun(context: JobContext, wayIn: WayIn, before: Set<string>, done: string) {
   context.log('Comparing the services and containers that run with those before');
   const stopped = await findStopped(context, wayIn, before);
-  if (!stopped) throw new StepFailure(`${done}, but the machine does not say what runs now. Look at it`);
+  if (!stopped) throw new StepFailure(`${done}. The machine does not say what runs now. Look at it`);
   if (stopped.length > 0) {
-    throw new StepFailure(`${done}, but these ran before and do not run now: ${stopped.join(', ')}`);
+    throw new StepFailure(`${done}. These ran before and do not run now: ${listNames(stopped)}`);
   }
   context.log('Everything that ran before runs again');
 }

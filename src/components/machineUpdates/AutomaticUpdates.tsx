@@ -37,7 +37,7 @@ export function AutomaticUpdates({ machineId, automatic }: { machineId: string; 
               loading={isStarting}
               onClick={() => void start(() => applyAutomaticUpdates({ data: { machineId } }))}
             >
-              Try again
+              Bring it to the machine
             </Button>
           }
         />

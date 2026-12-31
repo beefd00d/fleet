@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:17 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -180,3 +180,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 200 | After an update of `docker.io` of Ubuntu the old daemon runs until the machine or Docker restarts, and `docker` on the command line refuses to talk to it: "client version is too new". Seen on Ubuntu 24.04 | Containers run on. The machine says that it needs a restart | Restart the machine |
 | 201 | A container without a restart policy does not come back after a restart, and one that ends by itself during an installation counts too. The job then fails although the machine is fine | The job names the containers | Start them, or give them a restart policy |
 | 202 | The role clears the distribution's list of sources, so with Ubuntu Pro its extra updates (ESM) are not installed automatically | They are counted on the page as updates of a paid plan | Install them on the machine |
+| 203 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time, and another machine with the same main role can be restarted while the first is still away | Two restarts, or two machines away at once | Wait until the machine answers before you run the job again |
+| 204 | When an installation outlives its job, the next job compares the services with those that ran at its own start, not at the start of the first one. A service that the first one stopped is then not named | The output of the first one is shown | Look at the services after a job that was cut off |

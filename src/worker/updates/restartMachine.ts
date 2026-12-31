@@ -10,13 +10,16 @@ const longestRestartMilliseconds = 15 * 60_000;
 /** Asked with a short wait, so that the answer gets here before the connection ends. */
 const restartScript = `
 set -eu
+for unit in fleet-updates apt-daily apt-daily-upgrade; do
+  case "$(systemctl show --property ActiveState --value $unit.service)" in inactive | failed) ;; *) echo state=busy; exit 0 ;; esac
+done
 python3 - << 'END' || { echo state=busy; exit 0; }
 import fcntl
 with open("/var/lib/dpkg/lock-frontend", "a") as lock:
     fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 END
 echo "boot=$(cat /proc/sys/kernel/random/boot_id)"
-systemd-run --quiet --on-active=2 systemctl reboot
+systemd-run --quiet --on-active=2 --timer-property=AccuracySec=100ms systemctl reboot
 echo state=restarting
 `;
 const bootScript = 'echo "boot=$(cat /proc/sys/kernel/random/boot_id)"\n';

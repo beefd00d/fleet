@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:17 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -445,7 +445,7 @@ Security updates every day with `unattended-upgrades`, only from the security so
 - `fleet_automatic_updates: false` writes "off" and leaves both timers of apt running: `apt-daily.timer` refreshes the lists, without which nobody can count what waits.
 - `fleet_automatic_updates_time`, such as `"03:40"`, is in `fleet_timezone`, so it follows summer time although the clock of the machine is UTC. The role stops when the machine does not know that timezone. It replaces the time of `apt-daily-upgrade.timer` with a file in
   its `.d` folder. Empty takes that file away, and the system's own time with its random delay counts again.
-- **A new time never starts the updates at once.** The timers are `Persistent`, so systemd would catch up a time that has passed since the last run. The handler first sets the stamp of the timer to now.
+- **A new time never starts the updates at once.** The timers are `Persistent`, so systemd would catch up a time that has passed since the last run. The role first sets the stamp of the timer to now. Whether the timer needs its new time is asked of systemd (`NeedDaemonReload`), so a run that was cut off after it wrote the file is repaired by the next one.
 - Left out are all packages whose name starts with `docker`, `containerd`, `runc` or `tailscale`. Those of the distribution count too, and Ubuntu and Debian do have them in their security sources. `leftOutPackages` in
   `src/shared/machineUpdates.ts` has the same list for the page, and a test compares them.
 - `Automatic-Reboot` is `false`, also when a file of the image says otherwise. `/run/reboot-required` is only reported.

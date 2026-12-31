@@ -84,7 +84,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function addManaged(name: string, host = '100.64.0.9') {
@@ -291,7 +291,7 @@ describe('the schedule of the automatic updates', () => {
   });
 
   it('is saved, and shown as not on the machine until the role has written it', () => {
-    expect(findUnappliedReason(database, machineId, timezone)).toBeNull();
+    expect(findUnappliedReason(database, machineId, timezone)).toContain('older version');
     const saved = saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:40' }, options());
     expect(saved).toMatchObject({ ok: true, jobId: expect.any(String) as string });
     expect(database.select().from(job).get()).toMatchObject({ type: 'apply_update_schedule', status: 'queued' });
@@ -392,21 +392,19 @@ case "$input" in
   *'systemctl list-units'*) n=$(cat "$here/lists" 2> /dev/null || echo 0); echo $((n + 1)) > "$here/lists"
     if [ "$n" -gt 0 ] && [ -e "$here/running-after" ]; then cat "$here/running-after"; else cat "$here/running"; fi; echo done ;;
   *'cat > /run/fleet-updates/install.sh'*) printf '%s' "$input" > "$here/started"
-    if [ -e "$here/busy" ]; then rm "$here/busy"; echo state=busy; else echo state=started; fi ;;
-  *'output='*) if [ -e "$here/away" ]; then rm "$here/away"; exit 255; fi; cat "$here/look" ;;
+    if [ -e "$here/busy" ]; then rm "$here/busy"; echo state=busy; elif [ -e "$here/unread" ]; then rm "$here/unread"; echo state=unread; else echo state=started; fi ;;
+  *'output='*) if [ -e "$here/away" ]; then rm "$here/away"; exit 255; fi; from=$(printf '%s' "$input" | sed -nE 's/^tail -n \\+([0-9]+) .*/\\1/p')
+    cat "$here/look"; tail -n "+$from" "$here/log" | head -n 500 > "$here/part"; echo "count=$(wc -l < "$here/part")"; echo output=; cat "$here/part" ;;
   *'systemctl reboot'*) if [ -e "$here/packages-busy" ]; then echo state=busy; else echo boot=aaaa-1; echo state=restarting; touch "$here/restarted"; fi ;;
   *boot_id*) if [ -e "$here/away" ]; then rm "$here/away"; exit 255; fi; echo boot=bbbb-2 ;;
 esac`;
 
 describe('the jobs', () => {
   const write = (name: string, text: string) => writeFileSync(join(fakes, name), text);
-  const look = (result: string, facts: string[] = [], lines: string[] = ['Reading package lists...']) =>
-    write(
-      'look',
-      ['state=inactive', `result=${result}`, ...facts.map((fact) => `fact=${fact}`), 'output=', ...lines, ''].join(
-        '\n',
-      ),
-    );
+  const look = (result: string, facts: string[] = [], lines: string[] = ['Reading package lists...']) => {
+    write('look', ['state=inactive', `result=${result}`, ...facts.map((fact) => `fact=${fact}`), ''].join('\n'));
+    write('log', `${lines.join('\n')}\n`);
+  };
   beforeEach(() => {
     write('ssh', `#!/bin/sh\nhere='${fakes}'\n${fakeSsh}\n`);
     chmodSync(join(fakes, 'ssh'), 0o755);
@@ -427,13 +425,23 @@ describe('the jobs', () => {
   };
 
   it('installs, says what still waits, and only reports a needed restart', async () => {
-    look('ended 0', ['changed rsync:amd64 3.2.8', 'waiting docker.io', 'waiting tzdata', 'held curl', 'restart']);
+    look('ended 0', [
+      'changed rsync:amd64 3.2.8',
+      'waiting containerd',
+      'waiting openssl',
+      'security openssl',
+      'security docker.io',
+      'waiting tzdata',
+      'held curl',
+      'restart',
+    ]);
     write('away', '');
     const step = await install();
     expect(step).toMatchObject({ status: 'succeeded' });
     const text = `${step?.output} ${step?.error}`;
-    expect(text).toContain('Installed: rsync:amd64 3.2.8');
-    expect(text).toContain('Left out, because they interrupt more: docker.io.');
+    expect(text).toContain('Installed:\nrsync:amd64 3.2.8');
+    expect(text).toContain('for a reason that the output can have: openssl.');
+    expect(text).toContain('Left out, because they interrupt more: docker.io, containerd.');
     expect(text).toContain('Held back on the machine: curl');
     expect(text).toContain('Fleet has not restarted it');
     expect(readFileSync(join(fakes, 'started'), 'utf8')).not.toMatch(
@@ -453,6 +461,40 @@ describe('the jobs', () => {
     look(result);
     const step = await install('all');
     expect(step).toMatchObject({ status: 'failed', error: expect.stringContaining(reason) as string });
+  });
+
+  it('shows every line of a long output', async () => {
+    const lines = Array.from({ length: 1200 }, (_, index) => `line ${index}.`);
+    look('ended 100', [], lines);
+    const step = await install('all');
+    expect(lines.filter((line) => !step?.output.includes(line))).toEqual([]);
+  });
+
+  it('names what does not run any more, also when only a part was installed, and saves what was', async () => {
+    // The clock jumps each time that somebody looks at it, instead of 3 minutes of waiting.
+    let clock = Date.now();
+    look('ended 100', ['changed rsync:amd64 3.2.8']);
+    write('running-after', 'service nginx.service\n');
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 4 * 60_000));
+    const step = await install('all');
+    expect(step).toMatchObject({ status: 'failed', error: expect.stringContaining('container shop') as string });
+    expect(step?.error).toContain('Not all updates');
+    expect(
+      database
+        .select()
+        .from(event)
+        .all()
+        .map(({ type }) => type),
+    ).toContain('updates_installed');
+  });
+
+  it('reads how an installation ended that no job has read, before it starts another one', async () => {
+    look('ended 0', ['changed curl:amd64 8.5.1']);
+    write('unread', '');
+    const step = await install();
+    expect(step).toMatchObject({ status: 'succeeded' });
+    expect(step?.output).toContain('nobody has read yet');
+    expect(step?.output.match(/curl:amd64 8\.5\.1/g)).toHaveLength(2);
   });
 
   it('waits for an installation that runs already', async () => {

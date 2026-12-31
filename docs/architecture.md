@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:17 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1006,10 +1006,10 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
   For Debian the end is that of LTS, whose updates come from the same source.
 - **The schedule** `automatic_updates` is kept by the machine. `readWantedUpdates` turns the row into what the role gets: an interval means the time of the system, `M H * * *` that time, and a window or a time of the
   default row is spread over the machines. Any other expression, such as weekly, is refused with a reason on the page. `readVariables` passes it, so a repeated setup changes nothing.
-  `runRoles` saves what was written, and the page compares that with what is wanted.
+  `runRoles` saves what was written, and the page compares that with what is wanted. A machine without such a note was set up by an older version, whose role left out other packages, so the page offers to bring the schedule to it.
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
-  same packages as the timer. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
+  same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
 - **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, and while another machine with the same main role restarts. It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
