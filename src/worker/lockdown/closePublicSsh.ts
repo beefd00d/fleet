@@ -18,6 +18,7 @@ import {
   listPublicAddresses,
   publicSshClosed,
   readLastAnswers,
+  readLockdownState,
   saveAnswers,
   saveLockdownState,
   saveUnfinishedCheck,
@@ -86,11 +87,12 @@ export const lockDownMachine: Step = async (context) => {
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
   saveUnfinishedCheck(database, machineId, stoppedCheck);
+  const openPorts = readLockdownState(database, machineId)?.openPorts;
   context.log('Looking at the machine for its addresses, because they can have changed since the last time');
   const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
   const { areAddressesRead } = await detectMachine(context, wayIn);
-  // The machine has just said that it is locked down, and the check has not begun yet.
-  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  // What the machine has just said about its lockdown replaced the row, and the check has not begun yet.
+  saveUnfinishedCheck(database, machineId, stoppedCheck, openPorts);
   if (!areAddressesRead && readTarget(context).hosting === 'home') {
     throw new StepFailure(
       'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
@@ -209,11 +211,12 @@ async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<Un
   return settled;
 }
 
-/** Waits for the longest time that an undo can take. Gives the last answer, or null when no login works. */
+/** Waits for the longest time that an undo can take. Gives the last answer, or null when no login worked. */
 async function waitUntilSettled(context: JobContext, wayIn: WayIn): Promise<UndoState | null> {
   const until = Date.now() + watchMilliseconds;
+  let state: UndoState | null = null;
   for (;;) {
-    const state = await askFromAnywhere(context, wayIn, readUndoState);
+    state = (await askFromAnywhere(context, wayIn, readUndoState)) ?? state;
     if ((state && !state.isArmed) || Date.now() + lookAgainMilliseconds > until) return state;
     await wait(lookAgainMilliseconds, undefined, { signal: context.signal });
   }
@@ -281,8 +284,8 @@ async function followUndo(
           `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
         : state
-          ? `Fleet can log in, but the machine has not undone the change yet: its undo is still armed and runs ${describeWait(state)}. ` +
-            `${reach && 'From outside, '}${reach}To open SSH now, run on the machine: sudo fleet-restore-ssh`
+          ? 'When Fleet last logged in, the undo on the machine was still armed, so the change was not undone yet. ' +
+            `${reach && 'From outside, '}${reach}To open SSH now, run on the machine or at the console of the provider: sudo fleet-restore-ssh`
           : `Fleet could not see whether the machine has undone the change. ${reach && 'It could not log in, but '}${reach}` +
             'If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh',
     };

@@ -832,7 +832,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 `unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
 
 - **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
-  A new check does not take the warning away before it has looked. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
+  A new check takes the warning away only when it gets to its end. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
   a machine that has gone back has none, because the router can still keep the internet away. The central machine never has one, because Fleet cannot look at it from outside.
 - **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
   Proxmox node every 5 minutes does not save that, so there only a job finds it.

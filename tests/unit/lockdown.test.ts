@@ -25,6 +25,7 @@ import {
   forgetLockdownState,
   readLockdownState,
   saveDetectedLockdown,
+  saveUnfinishedCheck,
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
@@ -834,18 +835,34 @@ describe('closing public SSH', () => {
     });
   });
 
-  it('says that the undo is still armed when it can log in and ask', async () => {
-    let time = Date.now();
-    vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
-    onTestFinished(() => void vi.restoreAllMocks());
-    set('undo-after', '999');
-    answers.probe = () => 'open';
-    const { state, note } = stepOf(await lockDown());
-    expect(state).toBe('failed');
-    expect(note).toContain('Fleet can log in, but the machine has not undone the change yet: its undo is still armed');
-    expect(note).toContain(`From outside, the internet reaches port 22 of ${publicAddress}`);
-    expect(note).not.toContain('could not see');
-    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+  it.each([false, true])(
+    'says that the undo is still armed, also when the last login fails: %s',
+    async (failsAtLast) => {
+      const start = Date.now();
+      let time = start;
+      vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
+      onTestFinished(() => void vi.restoreAllMocks());
+      set('undo-after', '999');
+      // Fleet watches for 20 minutes.
+      let looks = 0;
+      answers.probe = (host) => {
+        if (has('armed') && host === tailnetAddress) looks += 1;
+        return failsAtLast && looks > 3 ? 'silent' : 'open';
+      };
+      const { state, note } = stepOf(await lockDown());
+      expect(state).toBe('failed');
+      expect(note).toContain('When Fleet last logged in, the undo on the machine was still armed');
+      if (!failsAtLast) expect(note).toContain(`From outside, the internet reaches port 22 of ${publicAddress}`);
+      expect(note).not.toContain('could not see');
+    },
+  );
+
+  it('keeps the ports that were open when a new job reads the machine and then fails', async () => {
+    saveUnfinishedCheck(database, machineId, 'It failed.', [22]);
+    // The first look at the machine works, and then no login does.
+    set('no-sudo');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22] });
   });
 
   it('says that the undo opened SSH because its copy was damaged', async () => {

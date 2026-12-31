@@ -60,7 +60,9 @@ function readCityDatabase<Answer>(databaseFile: string, work: (reader: Reader<Lo
   return withFileBuffer(databaseFile, (content) => {
     // `mmdb-lib` would search the whole file for it, byte by byte.
     const end = content.subarray(Math.max(0, content.length - largestMetadataBytes), content.length);
-    if (!end.includes(metadataMarker)) throw new Error('The location database is damaged');
+    const metadataStart = end.lastIndexOf(metadataMarker) + metadataMarker.length;
+    if (metadataStart < metadataMarker.length || metadataStart === end.length)
+      throw new Error('The location database is damaged');
     const reader = new Reader<LookupRecord>(content);
     if (!reader.metadata.databaseType.startsWith(databaseTypeStart)) {
       throw new Error(`This is a database of the type ${reader.metadata.databaseType}, not of cities`);

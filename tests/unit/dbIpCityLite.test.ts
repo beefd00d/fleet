@@ -48,6 +48,8 @@ describe('the lookup of an address', () => {
   it('fails for an answer in another form, a damaged file, another database and a missing file', async () => {
     writeFileSync(databaseFile, content);
     expect(() => lookUpAddress(databaseFile, '192.0.2.14')).toThrow(/iso_code/);
+    writeFileSync(databaseFile, content.subarray(0, content.lastIndexOf('MaxMind.com') + 'MaxMind.com'.length));
+    expect(() => lookUpAddress(databaseFile, address)).toThrow('is damaged');
     writeFileSync(databaseFile, 'not a database');
     expect(() => lookUpAddress(databaseFile, address)).toThrow();
     writeFileSync(databaseFile, buildLocationDatabase([], 'DBIP-ASN-Lite'));

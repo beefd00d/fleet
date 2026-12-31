@@ -70,12 +70,11 @@ describe('the warning that SSH is open to the internet', () => {
     saveLockdownState(database, machineId, { ...closed, openPorts: [22] });
     saveUnfinishedCheck(database, machineId, 'It has not ended.');
     expect(shown()).toEqual(isOpen);
-    saveUnfinishedCheck(database, machineId, 'It failed.', []);
-    expect(shown()).toEqual(isUnknown);
-    // Such a job asks 22 and 5822 only.
-    saveLockdownState(database, machineId, { ...closed, openPorts: [22, 2322] });
+    // Silence at the end of a failed job proves nothing.
     saveUnfinishedCheck(database, machineId, 'It failed.', []);
     expect(shown()).toEqual(isOpen);
+    saveLockdownState(database, machineId, closed);
+    expect(shown()).toEqual(isUnknown);
   });
 
   it.each<[string, NewLockdownState]>([
