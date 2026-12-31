@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { machine } from '../../src/server/database/schema';
+import { homePortsKey, networkKey, saveHomeSnapshot } from '../../src/server/home/homeSnapshots';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -28,6 +29,44 @@ async function edit(page: Page, label: string) {
   await pencil(page, label).click();
   return editorOf(page, label);
 }
+
+test('shows what a device answers, and the open ports of a home without its address', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    installer: true,
+    prepare: (database) => {
+      addManyMachines(database);
+      const now = new Date();
+      const idOf = (name: string) => database.select().from(machine).where(eq(machine.name, name)).get()?.id ?? '';
+      const [gatewayId, deviceId] = [idOf('machine-01'), idOf('machine-02')];
+      const home = { kind: 'dedicated', hosting: 'home' } as const;
+      database
+        .update(machine)
+        .set({ ...home, isHomeGateway: true })
+        .where(eq(machine.id, gatewayId))
+        .run();
+      database.update(machine).set({ hosting: 'home', kind: 'network_device' }).where(eq(machine.id, deviceId)).run();
+      const openPorts = [{ port: 8080, firstSeenAt: now.toISOString() }];
+      const ports = { openPorts, askedPorts: 118, checkedAt: now.toISOString(), problem: null };
+      saveHomeSnapshot(database, gatewayId, { integration: homePortsKey, payload: ports }, now);
+      const answer = { address: '192.168.1.1', isUp: true, responseMs: 3.4, pagePort: 443, problem: null } as const;
+      const seen = { ...answer, lastUpAt: now.toISOString() };
+      saveHomeSnapshot(database, deviceId, { integration: networkKey, payload: seen }, now);
+    },
+  });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  await expect(page.getByRole('region', { name: 'Open ports at home' })).toContainText('Port 8080, first seen');
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'home-ports');
+  await openPage(page, address);
+  await openMachine(page, 'machine-02');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It answers in 3 ms');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page answers');
+  await takeScreenshot(page, 'network-check');
+});
 
 test('edits a text where it is shown', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addManyMachines });
