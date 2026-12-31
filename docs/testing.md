@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 01:37 CST |
+| Last modified | 2026-12-31 02:15 CST |
 
 ## The web app
 
@@ -89,13 +89,14 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The other two jobs, `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
+| `tests/unit/warnings.test.ts` | Which machines have a warning on the dashboard, and which must not |
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
-| `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
+| `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel, a log that comes in parts. The test plays the worker |
 | `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
 | `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
 | `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |

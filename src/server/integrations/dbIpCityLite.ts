@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs';
-import { readFile, rename, rm } from 'node:fs/promises';
+import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -7,11 +7,15 @@ import { createGunzip } from 'node:zlib';
 import { Reader, type Response as LookupRecord } from 'mmdb-lib';
 import { z } from 'zod';
 import { countryCodeSchema } from '../../shared';
+import { withFileBuffer } from './fileBuffer';
 
 const databaseTypeStart = 'DBIP-City';
 const monthPlaceholder = '{month}';
 /** The code for an address that is not in any country. */
 const noCountry = 'ZZ';
+/** It comes before the metadata, which the format allows only in this many bytes at the end. */
+const metadataMarker = Buffer.from('\xab\xcd\xefMaxMind.com', 'latin1');
+const largestMetadataBytes = 128 * 1024;
 const notFound = 404;
 const downloadLimitMilliseconds = 10 * 60_000;
 const largestDatabaseBytes = 1_000_000_000;
@@ -36,10 +40,10 @@ export const locationDatabaseFileIn = (dataDirectory: string) => join(dataDirect
 
 /**
  * Where the database says that an address is, or null when it does not know. Nothing leaves the machine. Throws when
- * the file is missing or damaged. The file is not kept in memory, because it is over 100 MB and seldom needed.
+ * the file is missing or damaged.
  */
-export async function lookUpAddress(databaseFile: string, address: string): Promise<DetectedPlace | null> {
-  const record = (await readCityDatabase(databaseFile)).get(address);
+export function lookUpAddress(databaseFile: string, address: string): DetectedPlace | null {
+  const record = readCityDatabase(databaseFile, (reader) => reader.get(address));
   if (record === null) return null;
   const { country, subdivisions, city } = addressRecordSchema.parse(record);
   if (!country || country.iso_code === noCountry) return null;
@@ -51,32 +55,29 @@ export async function lookUpAddress(databaseFile: string, address: string): Prom
   };
 }
 
-const readsInProgress = new Map<string, Promise<Reader<LookupRecord>>>();
-
-/** Lookups at the same moment share one copy in memory. */
-function readCityDatabase(databaseFile: string): Promise<Reader<LookupRecord>> {
-  const inProgress = readsInProgress.get(databaseFile);
-  if (inProgress) return inProgress;
-  const reading = readFile(databaseFile)
-    .then(openCityDatabase)
-    .finally(() => readsInProgress.delete(databaseFile));
-  readsInProgress.set(databaseFile, reading);
-  return reading;
+/** Reads only the parts that it needs, because the file is over 100 MB and `web` has little memory. */
+function readCityDatabase<Answer>(databaseFile: string, work: (reader: Reader<LookupRecord>) => Answer): Answer {
+  return withFileBuffer(databaseFile, (content) => {
+    // `mmdb-lib` would search the whole file for it, byte by byte.
+    const end = content.subarray(Math.max(0, content.length - largestMetadataBytes), content.length);
+    const metadataStart = end.lastIndexOf(metadataMarker) + metadataMarker.length;
+    if (metadataStart < metadataMarker.length || metadataStart === end.length)
+      throw new Error('The location database is damaged');
+    const reader = new Reader<LookupRecord>(content);
+    if (!reader.metadata.databaseType.startsWith(databaseTypeStart)) {
+      throw new Error(`This is a database of the type ${reader.metadata.databaseType}, not of cities`);
+    }
+    return work(reader);
+  });
 }
 
 /** False when the file is missing or damaged, for example by a power cut. */
-export const isLocationDatabaseUsable = (databaseFile: string): Promise<boolean> =>
-  readCityDatabase(databaseFile).then(
-    () => true,
-    () => false,
-  );
-
-function openCityDatabase(content: Buffer): Reader<LookupRecord> {
-  const reader = new Reader<LookupRecord>(content);
-  if (!reader.metadata.databaseType.startsWith(databaseTypeStart)) {
-    throw new Error(`This is a database of the type ${reader.metadata.databaseType}, not of cities`);
+export function isLocationDatabaseUsable(databaseFile: string): boolean {
+  try {
+    return readCityDatabase(databaseFile, () => true);
+  } catch {
+    return false;
   }
-  return reader;
 }
 
 interface Download {
@@ -103,7 +104,7 @@ export async function downloadLocationDatabase(download: Download): Promise<void
       createWriteStream(temporaryFile, { mode: privateFileMode }),
       { signal },
     );
-    openCityDatabase(await readFile(temporaryFile));
+    readCityDatabase(temporaryFile, () => undefined);
     await rename(temporaryFile, databaseFile);
   } catch (error) {
     throw timeout.aborted ? new Error('The download of the location database took too long', { cause: error }) : error;

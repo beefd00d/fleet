@@ -33,6 +33,8 @@ import { machinesKey } from './machines';
 
 /** The pages follow a job while it waits or runs. */
 const pollMilliseconds = 1000;
+/** At once, but not without a pause in which the page can be used. */
+const nextPartMilliseconds = 50;
 
 export const isUnfinished = ({ state }: JobSummary) => state === 'queued' || state === 'running';
 
@@ -73,15 +75,19 @@ export const jobQuery = (jobId: string) =>
     refetchInterval: ({ state }) => (state.data === undefined || state.data?.isActive ? pollMilliseconds : false),
   });
 
-/** Everything read so far. Asking again gets only what is new and adds it. */
-export const jobLogQuery = (jobId: string, queryClient: QueryClient) => {
+/** Everything read so far. Asking again gets only what is new and adds it. A long log comes in parts. */
+export const jobLogQuery = (jobId: string, queryClient: QueryClient, isActive = false) => {
   const queryKey = ['jobs', jobId, 'log'];
   return queryOptions({
     queryKey,
     queryFn: async (): Promise<JobLog> => {
       const before = queryClient.getQueryData<JobLog>(queryKey);
-      const { lines, cursor } = await fetchJobLog({ data: { jobId, after: before?.cursor ?? null } });
-      return { lines: [...(before?.lines ?? []), ...lines], cursor };
+      const { lines, ...rest } = await fetchJobLog({ data: { jobId, after: before?.cursor ?? null } });
+      return { lines: [...(before?.lines ?? []), ...lines], ...rest };
+    },
+    refetchInterval: ({ state }) => {
+      if (state.data?.hasMore) return nextPartMilliseconds;
+      return isActive ? pollMilliseconds : false;
     },
   });
 };

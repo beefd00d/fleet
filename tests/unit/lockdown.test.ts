@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
+import { recordEvent } from '../../src/server/events/events';
 import {
   event,
   job,
@@ -25,6 +26,7 @@ import {
   forgetLockdownState,
   readLockdownState,
   saveDetectedLockdown,
+  saveUnfinishedCheck,
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
@@ -318,6 +320,109 @@ describe('closing public SSH', () => {
     expect(publicSsh()).toMatchObject({ state: 'open' });
   });
 
+  describe('on a machine that joined the tailnet with a command, so that Fleet has no login for its public addresses', () => {
+    const publicIpv6 = '2001:db8::10';
+    const publicWays = () =>
+      database
+        .select()
+        .from(sshAccess)
+        .where(eq(sshAccess.machineId, machineId))
+        .all()
+        .filter(({ host }) => host !== tailnetAddress);
+    const passTime = () => {
+      let time = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => (time += 5000));
+      onTestFinished(() => void vi.restoreAllMocks());
+    };
+
+    beforeEach(() => {
+      database.delete(sshAccess).where(eq(sshAccess.host, publicAddress)).run();
+      addPublicAddress(publicIpv6, 'ipv6');
+      set('cut-tailnet');
+      set('undo-after', '0');
+      answers.probe = (host) => (host === tailnetAddress || has('armed') ? 'silent' : 'open');
+      // Nothing can ask the machine while it is closed, and its undo runs by itself.
+      const probe = answers.probe;
+      let probes = 0;
+      answers.probe = (host, port) => {
+        if (has('changed') && has('armed') && ++probes > 6) {
+          rmSync(join(fakes, 'armed'));
+          set('last-run', '{"finished_at":"2026-12-30T08:15:00Z","result":"restored"}');
+        }
+        return probe(host, port);
+      };
+    });
+
+    it('sees the undo there, on each address and both ports', async () => {
+      const { state, note, output } = stepOf(await lockDown());
+      expect(state).toBe('failed');
+      expect(note).toContain('put its firewall and SSH settings back at 2026-12-30T08:15:00Z, so you can log in');
+      for (const host of [publicAddress, publicIpv6]) {
+        for (const port of [22, 5822]) expect(output).toContain(`port ${port} of ${host}`);
+      }
+      expect(output.split('Answers again: ')[1]?.split('\n')[0]?.split(', ')).toHaveLength(4);
+      expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+    });
+
+    const answerPublicLogins = (answer: string, port = '') =>
+      set(
+        'ssh',
+        read('ssh').replace(
+          '\nif [ -e "$here/slow" ]',
+          `\nif [ $way = public ] && case "$*" in *"${port}"*) true;; *) false;; esac; then echo '${answer}' >&2; exit 255; fi$&`,
+        ),
+      );
+
+    it('tries port 22 also when the setup has logged in there as the admin user', async () => {
+      const saved = database.select().from(sshAccess).where(eq(sshAccess.port, 5822)).get();
+      if (!saved) throw new Error('There is no login over the tailnet');
+      database
+        .insert(sshAccess)
+        .values({ ...saved, id: 'first-login', host: publicAddress, port: 22 })
+        .run();
+      passTime();
+      const probe = answers.probe;
+      answers.probe = (host, port) => {
+        const answer = probe(host, port);
+        return host === publicAddress && port === 22 ? answer : 'silent';
+      };
+      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+    });
+
+    it('still tries port 5822 when another SSH server answers on port 22', async () => {
+      passTime();
+      answerPublicLogins('Host key verification failed.', '-p 22 ');
+      database.delete(machineAddress).where(eq(machineAddress.address, publicIpv6)).run();
+      const probe = answers.probe;
+      // While the machine is closed, only the other server answers.
+      answers.probe = (host, port) => {
+        const answer = probe(host, port);
+        return host === publicAddress && port === 22 ? 'open' : answer;
+      };
+      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+    });
+
+    it.each([
+      // Each port can belong to another server, but a refusal comes from the machine itself.
+      ['Host key verification failed.', 4],
+      ['Permission denied (publickey).', 1],
+    ])('trusts no answer without its login, and does not repeat it: %s', async (answer, count) => {
+      passTime();
+      answerPublicLogins(answer);
+      const { state, note } = stepOf(await lockDown());
+      expect(state).toBe('failed');
+      expect(note).toContain('could not see whether the machine has undone the change');
+      expect(note).toContain(`the internet reaches port 22 of ${publicAddress}`);
+      // A row would be a warning about the fingerprint that nothing takes away again.
+      expect(publicWays()).toEqual([]);
+      const logins = read('ssh.log')
+        .split('\n')
+        .filter((line) => line.startsWith('public'));
+      expect(logins).toHaveLength(count);
+      expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+    });
+  });
+
   it.each([
     ['open', `The internet still reaches port 22 of ${publicAddress}`],
     [
@@ -363,8 +468,8 @@ describe('closing public SSH', () => {
         rmSync(join(fakes, 'armed'));
         set('mark', '{"locked_down": true, "confirmed_at": "2026-12-30T08:09:00Z"}\n');
       }
-      // Two answers let Fleet read what the machine says. The ones after it are the look from outside.
-      return host === publicAddress && has('mark') && publicProbesAfterwards++ < 2 ? 'open' : 'silent';
+      // Fleet reads twice what the machine says, and asks both ports each time. What follows is the look from outside.
+      return host === publicAddress && has('mark') && publicProbesAfterwards++ < 4 ? 'open' : 'silent';
     };
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
@@ -731,6 +836,45 @@ describe('closing public SSH', () => {
     });
   });
 
+  it.each([false, true])(
+    'says that the undo is still armed, also when the last login fails: %s',
+    async (failsAtLast) => {
+      let time = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
+      onTestFinished(() => void vi.restoreAllMocks());
+      set('undo-after', '999');
+      // Fleet watches for 20 minutes.
+      let looks = 0;
+      answers.probe = (host) => {
+        if (has('armed') && host === tailnetAddress) looks += 1;
+        return failsAtLast && looks > 3 ? 'silent' : 'open';
+      };
+      const { state, note } = stepOf(await lockDown());
+      expect(state).toBe('failed');
+      expect(note).toMatch(/When Fleet last logged in, at \S+Z, the undo on the machine was still armed/);
+      if (!failsAtLast) expect(note).toContain(`From outside, the internet reaches port 22 of ${publicAddress}`);
+      expect(note).not.toContain('could not see');
+    },
+  );
+
+  it.each([
+    ['before', 'no-sudo'],
+    ['after', 'break-sudo-with-the-role'],
+  ])('keeps the ports that were open when a new job reads the machine and fails %s the change', async (_, fault) => {
+    saveUnfinishedCheck(database, machineId, 'It failed.', { openPorts: [22], hasLoggedIn: false });
+    // The machine says that it is open, and then no login works. Nothing answers from outside any more.
+    answers.probe = (host) => (host === tailnetAddress || !has('changed') ? 'open' : 'silent');
+    let time = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (time += 5000));
+    onTestFinished(() => void vi.restoreAllMocks());
+    const lockdown = known({ locked_down: false, confirmed_at: null });
+    set('audit.json', JSON.stringify(auditOf({ ...sshSections(), recovery: { lockdown } })));
+    set(fault);
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    const finding = expect.stringContaining('SSH was open at the last look that got an answer') as string;
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22], finding });
+  });
+
   it('says that the undo opened SSH because its copy was damaged', async () => {
     set('undo-after', '9');
     answers.probe = (host) => {
@@ -1014,6 +1158,20 @@ describe('closing public SSH', () => {
     expect(note).toContain('what was changed stays');
     expect(publicSsh()?.state).toBe('unknown');
   });
+
+  it.each([false, true])(
+    'says which port is still open after an undo that was cancelled by hand, closed before: %s',
+    async (wasClosed) => {
+      if (wasClosed) {
+        recordEvent(database, { machineId, type: 'public_ssh_closed', message: 'SSH is closed', actor: 'fleet' });
+        saveLockdownState(database, machineId, { isLockedDown: false, since: null });
+      }
+      set('cancel-undo');
+      answers.probe = (host, port) => (host === tailnetAddress || !has('changed') || port === 5822 ? 'open' : 'silent');
+      expect(stepOf(await lockDown()).state).toBe('failed');
+      expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [5822] });
+    },
+  );
 
   it('fails when the machine had undone the change before the confirmation', async () => {
     set('undo-after', '0');

@@ -35,8 +35,8 @@ const addLocation = (values: Partial<typeof location.$inferInsert>) =>
 // As the browser gets them.
 const saveLocation = (target: Database, input: LocationInput) =>
   savedLocationSchema.parse(storeLocation(target, input));
-const suggestLocation = async (...parameters: Parameters<typeof findSuggestion>) =>
-  locationSuggestionSchema.parse(await findSuggestion(...parameters));
+const suggestLocation = (...parameters: Parameters<typeof findSuggestion>) =>
+  locationSuggestionSchema.parse(findSuggestion(...parameters));
 
 const newPlace = { country: 'US', code: 'exa', city: 'Exampleville', region: null };
 
@@ -175,9 +175,9 @@ describe('the suggested location', () => {
     return suggestLocation(database, databaseFile, { address });
   };
 
-  it('is the place in Fleet with the same country, region and city', async () => {
+  it('is the place in Fleet with the same country, region and city', () => {
     addLocation({ code: 'nyx', city: 'New York', region: 'TX' });
-    expect(await suggest('newYork')).toEqual({
+    expect(suggest('newYork')).toEqual({
       detected: 'New York, New York, US',
       location: expect.objectContaining({ id: prepared.newYork.id }),
       note: null,
@@ -185,12 +185,12 @@ describe('the suggested location', () => {
     });
   });
 
-  it('ignores the district that the lookup adds', async () => {
+  it('ignores the district that the lookup adds', () => {
     const toronto = addLocation({ country: 'CA', code: 'tor', city: 'Toronto', region: 'ON' });
-    expect(await suggest('toronto')).toMatchObject({ detected: 'Toronto, Ontario, CA', location: { id: toronto.id } });
+    expect(suggest('toronto')).toMatchObject({ detected: 'Toronto, Ontario, CA', location: { id: toronto.id } });
   });
 
-  it('knows the cities that Fleet lists under another name than the lookup', async () => {
+  it('knows the cities that Fleet lists under another name than the lookup', () => {
     const frankfurt = addLocation({
       unlocode: 'DE FRA',
       country: 'DE',
@@ -199,38 +199,38 @@ describe('the suggested location', () => {
       region: 'HE',
     });
     const washington = addLocation({ unlocode: 'US WAS', code: 'was', city: 'Washington', region: 'DC' });
-    expect((await suggest('frankfurt')).location?.id).toBe(frankfurt.id);
-    expect((await suggest('washington')).location?.id).toBe(washington.id);
+    expect(suggest('frankfurt').location?.id).toBe(frankfurt.id);
+    expect(suggest('washington').location?.id).toBe(washington.id);
     // Another city with nearly the same name.
-    expect((await madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)')).location).toBeNull();
+    expect(madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)').location).toBeNull();
     const other = addLocation({ unlocode: 'DE FFO', country: 'DE', code: 'ffo', city: 'Frankfurt/Oder', region: 'BB' });
-    expect((await madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)')).location?.id).toBe(other.id);
-    expect((await madeUp('192.0.2.9', 'DE', 'Hesse', 'Frankfurt am Main')).location?.id).toBe(frankfurt.id);
+    expect(madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)').location?.id).toBe(other.id);
+    expect(madeUp('192.0.2.9', 'DE', 'Hesse', 'Frankfurt am Main').location?.id).toBe(frankfurt.id);
   });
 
   it.each([
     ['St. Louis', 'Saint Louis', 'US', 'Missouri', 'MO'],
     ['Köln', 'Koln', 'DE', 'North Rhine-Westphalia', 'NW'],
     ['Łódź', 'Lodz', 'PL', 'Łódź Voivodeship', '10'],
-  ])('finds %s as %s', async (detected, city, country, region, regionCode) => {
+  ])('finds %s as %s', (detected, city, country, region, regionCode) => {
     const place = addLocation({ country, code: 'xyz', city, region: regionCode });
-    expect((await madeUp('192.0.2.9', country, region, detected)).location?.id).toBe(place.id);
+    expect(madeUp('192.0.2.9', country, region, detected).location?.id).toBe(place.id);
   });
 
-  it('takes no place in another region or country', async () => {
+  it('takes no place in another region or country', () => {
     addLocation({ code: 'spr', city: 'Springfield', region: 'IL' });
     addLocation({ country: 'CA', code: 'spx', city: 'Springfield' });
-    const { location: match } = await madeUp('192.0.2.9', 'US', 'Missouri', 'Springfield');
+    const { location: match } = madeUp('192.0.2.9', 'US', 'Missouri', 'Springfield');
     expect(match).toBeNull();
   });
 
-  it('prefers the place in use when several have the same name, and else asks the owner', async () => {
+  it('prefers the place in use when several have the same name, and else asks the owner', () => {
     const places = ['xaa', 'xab'].map((code) =>
       addLocation({ country: 'FR', code, city: 'Exampleville', inUse: code === 'xab' }),
     );
-    expect((await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).location?.id).toBe(places[1]?.id);
+    expect(madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville').location?.id).toBe(places[1]?.id);
     addLocation({ country: 'FR', code: 'xac', city: 'Exampleville', inUse: true });
-    expect(await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).toEqual({
+    expect(madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).toEqual({
       detected: 'Exampleville, Brittany, FR',
       location: null,
       note: expect.stringMatching(/Several places/),
@@ -238,14 +238,14 @@ describe('the suggested location', () => {
     });
   });
 
-  it('prefers a common place when none of several is in use', async () => {
+  it('prefers a common place when none of several is in use', () => {
     addLocation({ country: 'FR', code: 'xaa', city: 'Exampleville' });
     const common = addLocation({ country: 'FR', code: 'xab', city: 'Exampleville', common: true });
-    expect((await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).location?.id).toBe(common.id);
+    expect(madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville').location?.id).toBe(common.id);
   });
 
-  it('says so when Fleet has no place that fits', async () => {
-    expect(await suggest('mountainView')).toEqual({
+  it('says so when Fleet has no place that fits', () => {
+    expect(suggest('mountainView')).toEqual({
       detected: 'Mountain View, California, US',
       location: null,
       note: expect.stringMatching(/not on the list/),
@@ -253,8 +253,8 @@ describe('the suggested location', () => {
     });
   });
 
-  it('says so when only the country is known', async () => {
-    expect(await suggest('withoutCity')).toEqual({
+  it('says so when only the country is known', () => {
+    expect(suggest('withoutCity')).toEqual({
       detected: 'HM',
       location: null,
       note: expect.stringMatching(/only knows the country/),
@@ -262,57 +262,55 @@ describe('the suggested location', () => {
     });
   });
 
-  it('leaves the choice to the owner for an unknown address and without a database', async () => {
+  it('leaves the choice to the owner for an unknown address and without a database', () => {
     const nothing = { detected: null, location: null, disagreement: null };
-    const unknown = await suggestLocation(database, databaseFile, { address: '198.51.100.1' });
+    const unknown = suggestLocation(database, databaseFile, { address: '198.51.100.1' });
     expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not know/) });
-    const missing = await suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
+    const missing = suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
     expect(missing).toEqual({ ...nothing, note: expect.stringMatching(/does not work/) });
   });
 
   describe('when it disagrees', () => {
     it('with the place that the owner chose, says so and keeps the choice', async () => {
       const dallas = addLocation({ region: 'TX' });
-      expect(await suggest('newYork', { chosenLocationId: dallas.id })).toMatchObject({
+      expect(suggest('newYork', { chosenLocationId: dallas.id })).toMatchObject({
         location: { id: prepared.newYork.id },
         note: null,
         disagreement: 'The lookup says New York, New York, US, and you chose Dallas (US)',
       });
-      expect((await suggest('newYork', { chosenLocationId: prepared.newYork.id })).disagreement).toBeNull();
+      expect(suggest('newYork', { chosenLocationId: prepared.newYork.id }).disagreement).toBeNull();
     });
 
     it('with the city in the product name, says so', async () => {
       addLocation({ region: 'TX', common: true });
-      expect((await suggest('newYork', { productName: 'KVM Dallas-2 4 GB' })).disagreement).toBe(
+      expect(suggest('newYork', { productName: 'KVM Dallas-2 4 GB' }).disagreement).toBe(
         'The lookup says New York, New York, US, and the product name says Dallas. Check it with the provider',
       );
-      expect((await suggest('newYork', { productName: 'KVM new york 4 GB' })).disagreement).toBeNull();
-      expect((await suggest('newYork', { productName: 'KVM 4 GB' })).disagreement).toBeNull();
-      expect((await suggest('newYork', { productName: 'Dallas or New York' })).disagreement).toBeNull();
+      expect(suggest('newYork', { productName: 'KVM new york 4 GB' }).disagreement).toBeNull();
+      expect(suggest('newYork', { productName: 'KVM 4 GB' }).disagreement).toBeNull();
+      expect(suggest('newYork', { productName: 'Dallas or New York' }).disagreement).toBeNull();
     });
 
     it('ignores a place whose name has no Latin letters', async () => {
       addLocation({ country: 'JP', code: 'tyo', city: '東京', common: true });
-      expect((await suggest('newYork')).disagreement).toBeNull();
+      expect(suggest('newYork').disagreement).toBeNull();
     });
 
     it('takes a region in small letters as the same', async () => {
       const place = addLocation({ code: 'nyx', city: 'New York', region: 'ny' });
-      expect((await suggest('newYork', { chosenLocationId: place.id })).disagreement).toBeNull();
+      expect(suggest('newYork', { chosenLocationId: place.id }).disagreement).toBeNull();
     });
 
     it('with both, trusts the owner over the product name', async () => {
       addLocation({ region: 'TX', common: true });
       const question = { chosenLocationId: prepared.newYork.id, productName: 'KVM Dallas' };
-      expect((await suggest('newYork', question)).disagreement).toBeNull();
+      expect(suggest('newYork', question).disagreement).toBeNull();
     });
 
     it('compares only the country when it knows no more', async () => {
       const place = addLocation({ country: 'HM', code: 'xyz', city: 'Exampleville' });
-      expect((await suggest('withoutCity', { chosenLocationId: place.id })).disagreement).toBeNull();
-      expect((await suggest('withoutCity', { chosenLocationId: prepared.newYork.id })).disagreement).toMatch(
-        /you chose/,
-      );
+      expect(suggest('withoutCity', { chosenLocationId: place.id }).disagreement).toBeNull();
+      expect(suggest('withoutCity', { chosenLocationId: prepared.newYork.id }).disagreement).toMatch(/you chose/);
     });
   });
 });

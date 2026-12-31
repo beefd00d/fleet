@@ -14,7 +14,11 @@ export function SummaryStrip({ machines }: { machines: MachineSummary[] }) {
   const withoutPrice = inUse.filter((machine) => machine.monthlyCents === null && isRented(machine)).length;
   const numbers = [
     { title: 'Machines', value: inUse.length },
-    ...statusesShown.map((status) => ({ title: healthStatusLabels[status], value: count(status) })),
+    ...statusesShown.map((status) => ({
+      title: healthStatusLabels[status],
+      value: count(status),
+      note: status === 'unknown' && count(status) > 0 ? 'Not monitored yet' : undefined,
+    })),
     { title: 'Waiting for IP', value: count('awaiting_ip') },
     {
       title: 'Per month',

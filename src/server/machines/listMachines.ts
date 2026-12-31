@@ -2,6 +2,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { describeStatus } from './health';
+import { listWarnings } from './warnings';
 
 /** The machines as the dashboard shows them. Reads only Fleet's own database, never an integration. */
 export function listMachines(database: Database) {
@@ -53,10 +54,11 @@ export function listMachines(database: Database) {
   const addresses = groupByMachine(
     database.select({ machineId: machineAddress.machineId, value: machineAddress.address }).from(machineAddress).all(),
   );
+  const warnings = listWarnings(database);
 
   return machines.map(({ notes, providerLabel, roleName, roleColor, priceCents, termMonths, ...rest }) => ({
     ...rest,
-    ...describeStatus(rest.lifecycle),
+    ...describeStatus(rest.lifecycle, warnings.get(rest.id)),
     roles: [
       ...(roleName && roleColor ? [{ name: roleName, color: roleColor }] : []),
       ...(additionalRoles.get(rest.id) ?? []),

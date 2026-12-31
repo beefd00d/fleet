@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 01:09 CST |
+| Last modified | 2026-12-31 02:18 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -407,7 +407,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
 | `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
 | `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
-| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor |
+| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor, at most `mostLogCharacters` and `mostLogLines` in one answer. `hasMore` says that the page has to ask again at once |
 | `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
 | `fetchPublicSsh`, in `publicSsh.ts` | GET | `machineIdSchema` | `PublicSsh`, or null for a machine that is not set up |
 | `startLockdown`, in `publicSsh.ts` | POST | `startLockdownSchema` | `JobStarted` |
@@ -467,6 +467,10 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   what was sent, skips what is done and stops at anything the owner did not see. After 3 times (`timesContinued`), or more than an hour after it began, the job stays interrupted, in case it is what ends the worker, or the database is an old backup. A cancelled job stays cancelled.
 - **Output** passes `hideSecrets` line by line before it is saved: values that the step gave to `protectSecret`, and
   anything that looks like a secret. The page asks for new output with a cursor.
+- **Never give a whole log in one answer.** One step keeps up to 1 MB, and a page that the server renders holds its log
+  several times over in memory. With 5 MB of output, 8 such pages at the same moment took `web` over its 512 MB, and the kernel ended it. Now
+  the same 8 pages with a lookup of a location stay near 210 MB. `web` does not give memory back quickly, so 180 to 260 MB
+  after a busy hour is normal. It has to stay there: 60,000 requests of pages that follow a job added nothing.
 - **With a full disk** the end of a job is saved again and again until it works (`saveUntilItWorks`), because a job that
   stays `running` would block its machine and every update. The log says so once. When the worker stops before that, its
   next start marks the job as interrupted, and the output that waited is lost.
@@ -607,6 +611,10 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   output what the machine will do.
 - **An IPv6 address that the central machine has no route to** is not asked from outside. The lockdown can still be confirmed, because the rules on the machine let nothing in, but the
   page does not say "closed": see below.
+- **After a failure the job looks for the machine everywhere** (`askFromAnywhere` in `undoState.ts`): its saved logins, then ports 5822 and 22 of each public address, as the
+  admin user and with the host key of the job. A machine that joined the tailnet with a command has no saved login for a public address, and the job once searched 7 minutes for one whose
+  SSH was open again. Nothing about these tries is saved as a login. After one refusal the job tries none of these addresses again, because all lead to the same SSH server. Another host
+  key rules out only that port, because port 22 can belong to something else.
 - **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
   job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
 - **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
@@ -633,7 +641,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection` and the daily look from outside. The central machine has none, because its page reads `latest.json` |
   | **The page state** | `open`, `closed`, `closed_unseen` or `unknown`, made from the saved row at each request and never stored | `describeState` |
 
-  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. When the machine has answered that it went back or is as before, the row says false. So it never means "closed" by itself. No row means that Fleet does not know.
+  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. `openPorts` has the ports that answered from outside, meanwhile or at the last look before, and the page then says `open`. Silence takes them away only when Fleet could log in at the same time, because otherwise it can come from the network of Fleet. When the machine has answered that it went back or is as before, the row says false. So it never means "closed" by itself. No row means that Fleet does not know.
   A Proxmox node never has the mark and never has a page state: `readPublicSsh` answers null. Its saved row says only `isLockedDown: false`, from the full audit in its setup, and nothing uses it.
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. Silence counts only at an address where each of the ports 22 and 5822 has answered Fleet before, also with a refusal, at the latest in the look right before the change. Otherwise the reason can be the network of the worker (a route that leads nowhere, a provider that drops port 22), and the address goes to `unprovenAddresses`. When a port last answered is in `snapshot` too, as `public_ssh_answers`, and outlives the state. A port that is silent before a lockdown, on a machine that is not locked down, loses its answer. A machine that was closed before Fleet first looked, or by an older version, stays `closed_unseen`, also after **Check it now**, until SSH was open once and is closed again. A port is asked up to three times before that counts, and the job reads the addresses of the machine first. `closed_unseen` is also the best state of the
@@ -820,9 +828,17 @@ purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.t
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
-**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. It depends only on the lifecycle: a machine that is not `active` shows that, and an active one is always
-`unknown`, with "No monitoring is connected yet". `at_risk`, `down`, `warning` and `healthy` exist in the type, but nothing gives them. So the dashboard shows no warning about a machine today, also not when SSH is open again.
-What the app can show now is in other places:
+**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
+`unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
+
+- **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
+  A new check takes the warning away when it gets to its end, or when it fails but could log in and then saw silence. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
+  a machine that has gone back has none, because the router can still keep the internet away. The central machine never has one, because Fleet cannot look at it from outside.
+- **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
+  Proxmox node every 5 minutes does not save that, so there only a job finds it.
+
+Both come from the database and are as old as the last job or daily look. The page of the machine has the details. `at_risk`, `down` and `healthy` exist in the type, but nothing gives them before the monitoring of Phase 3.
+What else the app can show now is in other places:
 
 | About | Where |
 |---|---|
@@ -830,7 +846,7 @@ What the app can show now is in other places:
 | Fleet itself, on every page | A notice in `src/routes/__root.tsx`: `ConnectionNotice` and `DiskNotice` |
 | Fleet itself, only on the dashboard | `UpdateNotice`, and the alert for an unfinished setup in `src/routes/index.tsx` |
 
-No notice is about a machine. A warning for the dashboard belongs in the reasons of `describeStatus`, which then needs more than the lifecycle. The spec puts the health status in Phase 3.
+No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
 
 ### A page that is open while Fleet restarts or is updated
 

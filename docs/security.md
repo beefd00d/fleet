@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:14 CST |
+| Last modified | 2026-12-31 01:27 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -339,6 +339,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
     as soon as the owner sends a login.
 - **The confirmed fingerprint belongs to the job.** The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
+  So Fleet may try its login at a public address where it never logged in, such as to see whether a machine has undone a lockdown (`askFromAnywhere`). A port that only
+  answers proves nothing but that: Fleet then calls SSH open, and never says that the machine went back. After one refusal it tries no such address again, and a port with another key only once.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
   A sudo password stays until the job ends. When none was entered for a user other than root, the password of the login

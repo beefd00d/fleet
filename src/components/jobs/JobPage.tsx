@@ -19,7 +19,6 @@ import { failedJobLinks } from '../guides/guideLinks';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
 import { JobStateText } from './jobText';
 
-const pollMilliseconds = 1000;
 const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
 
 /** One job: its steps, and what they print while they run. */
@@ -74,8 +73,7 @@ export function JobPage({ jobId }: { jobId: string }) {
 /** Asks for the new lines every second while the job runs, and once more when it has ended. */
 function useJobLog(jobId: string, isActive: boolean): JobLogLine[] {
   const queryClient = useQueryClient();
-  const query = jobLogQuery(jobId, queryClient);
-  const { data } = useSuspenseQuery({ ...query, refetchInterval: isActive ? pollMilliseconds : false });
+  const { data } = useSuspenseQuery(jobLogQuery(jobId, queryClient, isActive));
   const wasActive = useRef(isActive);
   useEffect(() => {
     if (wasActive.current && !isActive) void queryClient.invalidateQueries({ queryKey: ['jobs', jobId, 'log'] });

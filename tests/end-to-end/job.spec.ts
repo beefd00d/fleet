@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { job, jobStep, location, machine, machineAddress, role } from '../../src/server/database/schema';
 import { jobStepKeys } from '../../src/shared';
 import { skipped, StepFailure } from '../../src/worker/jobContext';
 import {
@@ -96,6 +96,34 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   const jobsTab = page.getByRole('tab', { name: 'Jobs' });
   await (hasTouch ? jobsTab.tap() : jobsTab.click());
   await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(3);
+});
+
+test('shows all of a log that comes in parts', async ({ page, startOwnFleet }) => {
+  let jobId = '';
+  const { address } = await startOwnFleet({
+    installer: true,
+    prepare: (database) => {
+      jobId = database
+        .insert(job)
+        .values({ type: 'lock_down_machine', status: 'failed', finishedAt: new Date() })
+        .returning()
+        .get().id;
+      const output = Array.from({ length: 8000 }, (_, index) => `Line ${index} ${'x'.repeat(100)}\n`).join('');
+      database
+        .insert(jobStep)
+        .values({ jobId, order: 0, key: 'lockdown', status: 'failed', error: 'It broke', output })
+        .run();
+    },
+  });
+  // Not from the browser, which does not keep the text of a large page for long.
+  const sent = await (await page.request.get(`${address}/jobs/${jobId}`)).text();
+  expect(sent).toContain('Line 0 ');
+  expect(sent).not.toContain('Line 7999 ');
+  await openPage(page, `${address}/jobs/${jobId}`);
+  const log = page.locator('pre');
+  await expect(log).toContainText('Line 0 ');
+  await expect(log).toContainText('Line 7999 ');
+  expect((await log.textContent())?.match(/Line \d+ /g)).toHaveLength(8000);
 });
 
 test('answers for a job that does not exist', async ({ page, startOwnFleet }) => {

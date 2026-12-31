@@ -328,6 +328,8 @@ export interface JobLog {
   lines: JobLogLine[];
   /** Send it back to get only what is new. Do not read anything from it. */
   cursor: string;
+  /** There is more already. One answer holds only a part of a long log. */
+  hasMore: boolean;
 }
 
 export interface PreviousFingerprint {

@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { machine } from '../../server/database/schema';
 import { listAccess, type Access } from '../../server/ssh/access';
-import type { LockdownState, SshEvidence } from '../../server/ssh/lockdownState';
+import { listPublicAddresses, type LockdownState, type SshEvidence } from '../../server/ssh/lockdownState';
 import { describeAudit } from '../../server/detection/describeAudit';
 import { describeAddress } from '../../server/machines/addressScope';
+import { defaultSshPort, fleetSshPort } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
@@ -29,6 +33,7 @@ const markSchema = z.object({ locked_down: z.boolean(), confirmed_at: z.iso.date
 export type LockdownMark = Pick<LockdownState, 'isLockedDown' | 'since'>;
 
 export interface UndoState {
+  readAt: string;
   isArmed: boolean;
   secondsLeft: number | null;
   lastUndoAt: string | null;
@@ -56,6 +61,7 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
   const mark = answers.map((answer) => markSchema.safeParse(answer).data).find(Boolean);
   if (!undo) throw new StepFailure(`The machine does not say whether an undo is armed. ${problems}`);
   return {
+    readAt: new Date().toISOString(),
     isArmed: undo.armed,
     secondsLeft: undo.seconds_left,
     lastUndoAt: undo.last_run?.finished_at ?? null,
@@ -69,33 +75,77 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
 
 const isOnTailnet = ({ host }: Access) => describeAddress(host).scope === 'tailnet';
 
+/** What a job has learned at addresses where Fleet has no saved login. Such an address gets no row of its own for it. */
+interface Tries {
+  /** All addresses lead to one SSH server, and servers ban an address after a few refusals. */
+  isRefused: boolean;
+  /** Ports where something else answers, such as another SSH server on port 22. That says nothing about the other port. */
+  otherServers: Set<string>;
+}
+const triesOfJobs = new WeakMap<JobContext, Tries>();
+
+function readTries(context: JobContext): Tries {
+  const tries = triesOfJobs.get(context) ?? { isRefused: false, otherServers: new Set() };
+  triesOfJobs.set(context, tries);
+  return tries;
+}
+
+const nameOf = ({ host, port }: Pick<Access, 'host' | 'port'>) => `${host} ${port}`;
+
+/** The saved logins, the tailnet first. */
+const listSavedWays = ({ database }: JobContext, { machineId, username, port }: Access): Access[] =>
+  listAccess(database, machineId)
+    .filter(
+      (access) =>
+        access.username === username && access.port === port && access.method === 'fleet_key' && !hasFailed(access),
+    )
+    .sort((first, second) => Number(isOnTailnet(second)) - Number(isOnTailnet(first)));
+
+/** Not tried again, because servers ban an address after a few refusals. */
+const hasFailed = ({ status }: Access) => status === 'refused' || status === 'host_key_changed';
+
 /**
- * Asks the machine over whichever way answers, the tailnet first. After an undo that can be the public address only. Null
- * when none does. A login that was refused once is not tried again, because servers ban an address after a few.
+ * Both ports of every public address, without the saved logins. A machine that joined the tailnet with a command has none
+ * for any of them. They get the host key that the owner confirmed for this job.
+ */
+function listOtherWays({ database }: JobContext, access: Access, saved: Access[]): Access[] {
+  const { machineId, username } = access;
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return [];
+  const failed = listAccess(database, machineId).filter((way) => way.username === username && hasFailed(way));
+  const leftOut = new Set([...saved, ...failed].map(nameOf));
+  return listPublicAddresses(database, target)
+    .flatMap(({ address: host }) => [fleetSshPort, defaultSshPort].map((port) => ({ host, port })))
+    .filter((way) => !leftOut.has(nameOf(way)))
+    .map((way): Access => ({ ...access, ...way, id: randomUUID(), method: 'fleet_key', status: 'untested' }));
+}
+
+/**
+ * Asks the machine over whichever way answers. After an undo that can be a public address only. Null when none does. Every
+ * login accepts only the host key that the owner confirmed for this job, also at an address where Fleet has never logged in.
  */
 export async function askFromAnywhere<Answer>(
   context: JobContext,
   wayIn: WayIn,
   ask: (context: JobContext, wayIn: WayIn) => Promise<Answer>,
 ): Promise<Answer | null> {
-  const { database, signal } = context;
-  const { machineId, username, port } = wayIn.access;
-  const ways = listAccess(database, machineId)
-    .filter(
-      (access) =>
-        access.username === username &&
-        access.port === port &&
-        access.method === 'fleet_key' &&
-        access.status !== 'refused' &&
-        access.status !== 'host_key_changed',
-    )
-    .sort((first, second) => Number(isOnTailnet(second)) - Number(isOnTailnet(first)));
-  for (const access of ways) {
-    if ((await probePort(access.host, access.port, signal)) !== 'open') continue;
+  const tries = readTries(context);
+  const saved = listSavedWays(context, wayIn.access);
+  const others = listOtherWays(context, wayIn.access, saved);
+  const probed = await Promise.all(
+    [...saved, ...others].map(async (access) => ({
+      access,
+      isOpen: (await probePort(access.host, access.port, context.signal)) === 'open',
+    })),
+  );
+  for (const { access } of probed.filter(({ isOpen }) => isOpen)) {
+    if (others.includes(access) && (tries.isRefused || tries.otherServers.has(nameOf(access)))) continue;
     try {
       return await ask(context, { ...wayIn, access });
     } catch (error) {
       if (!(error instanceof StepFailure)) throw error;
+      if (error.reason === 'key_refused') tries.isRefused = true;
+      if (error.reason === 'host_key_changed') tries.otherServers.add(nameOf(access));
     }
   }
   return null;

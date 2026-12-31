@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:48 CST |
+| Last modified | 2026-12-31 02:15 CST |
 
 | Service | Client |
 |---|---|
@@ -43,8 +43,9 @@ the worker image sets, so tests and `pnpm dev` never download. **The monthly ref
 - **Fleet does not record which month is installed.** The date of the file on the machine
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
-- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
-  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
+- `web` and the worker read only the few hundred places of the file that an answer needs, about 1 millisecond for each
+  lookup, and keep nothing. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
+  library calls. Compare that when its version changes. For 20,000 random addresses the answers were those of the whole file in memory.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
 Surprises in the data:

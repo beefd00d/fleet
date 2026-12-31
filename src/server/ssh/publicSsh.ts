@@ -195,7 +195,7 @@ function describeState(
       // After a check that did not end, Fleet knows whether the machine was ever locked down only when the machine has said so.
       finding:
         failure && !lockdown.since
-          ? `SSH answers from outside. ${problem ?? `The last check did not get to its end. ${failure}`}`
+          ? `SSH was open at the last look that got an answer. ${problem ?? `The last check did not get to its end. ${failure}`}`
           : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgain}`,
     };
   }

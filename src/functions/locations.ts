@@ -22,7 +22,7 @@ export const suggestLocationForAddress = createServerFn({ method: 'GET' })
   .validator(suggestLocationSchema)
   .handler(async ({ data }) => {
     const databaseFile = locationDatabaseFileIn(getWebSettings().FLEET_DATA_DIRECTORY);
-    return locationSuggestionSchema.parse(await suggestLocation(getDatabase(), databaseFile, data));
+    return locationSuggestionSchema.parse(suggestLocation(getDatabase(), databaseFile, data));
   });
 
 /** The places that are common or in use. */
