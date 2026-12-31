@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   findSetupExclusion,
   firewallTypes,
@@ -91,9 +92,12 @@ export function readFirewallPage(database: Reader, machineId: string, settings: 
   };
 }
 
+/** One rule of Proxmox, as `firewall_state.rules` holds it. */
+const nodeRuleSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).catch({});
+
 function showNodeRule(rule: unknown, index: number): ShownRule {
-  const fields = typeof rule === 'object' && rule !== null ? (rule as Record<string, unknown>) : {};
-  const text = (name: string) => (fields[name] === null || fields[name] === undefined ? '' : String(fields[name]));
+  const fields = nodeRuleSchema.parse(rule);
+  const text = (name: string) => String(fields[name] ?? '');
   const comment = text('comment');
   const isOn = fields.enabled !== false;
   const words = Object.entries(fields)

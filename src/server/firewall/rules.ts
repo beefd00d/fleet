@@ -11,13 +11,18 @@ export const isEverywhere = (address: string) => everywhere.includes(address);
 export const isLettingIn = ({ action }: Pick<UfwRule, 'action'>) => letsIn.includes(action);
 
 /** UFW has one rule for each address family, which are one rule for the owner. */
-const withoutFamily = ({ family: _, ...rule }: UfwRule) => ({
+const withoutFamily = (rule: UfwRule) => ({
   ...rule,
+  family: null,
   to_address: isEverywhere(rule.to_address) ? 'any' : rule.to_address,
   from_address: isEverywhere(rule.from_address) ? 'any' : rule.from_address,
 });
 
-export const markOfRule = (rule: UfwRule) => markOf('ufw rule', JSON.stringify(Object.entries(withoutFamily(rule)).sort()));
+export const markOfRule = (rule: UfwRule) =>
+  markOf(
+    'ufw rule',
+    JSON.stringify(Object.entries(withoutFamily(rule)).sort(([first], [second]) => first.localeCompare(second))),
+  );
 
 /** What `firewall_state.rules` holds for UFW. */
 export const readUfwRules = (rules: readonly JsonValue[]): UfwRule[] =>

@@ -10,6 +10,7 @@ import type { JobStepKey, SetupJobType } from '../../shared';
 import { readNewMachine } from '../checks/readNewMachine';
 import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
+import { removeSetupKey } from '../fixes/removeSetupKey';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
 import { isNotBuilt } from '../notBuilt';
 import { checkMachine } from './checkMachine';
@@ -39,6 +40,7 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
 
 export const finishSetup: Step = async (context) => {
   const { database, settings, job, log } = context;
+  await removeSetupKey(context);
   const target = database
     .select()
     .from(machine)

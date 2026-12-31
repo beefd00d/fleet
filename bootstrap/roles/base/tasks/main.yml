@@ -1,4 +1,5 @@
 ---
+# The tags hostname and time_sync run only those tasks. The whole role upgrades all packages and may restart the machine.
 - name: Check the ports
   ansible.builtin.import_tasks: check-ports.yml
 
@@ -7,6 +8,7 @@
     that: fleet_name is match('^[a-z][a-z0-9-]{1,62}$')
     fail_msg: "fleet_name is required, such as atlas"
     quiet: true
+  tags: [hostname]
 
 - name: Look for the timezone that Fleet shows times in
   ansible.builtin.stat:
@@ -26,12 +28,14 @@
   ansible.builtin.stat:
     path: /etc/cloud/cloud.cfg
   register: base_cloud_init
+  tags: [hostname]
 
 - name: Read what cloud-init runs at each start
   ansible.builtin.slurp:
     path: /etc/cloud/cloud.cfg
   register: base_cloud_init_settings
   when: base_cloud_init.stat.exists
+  tags: [hostname]
 
 - name: Stop cloud-init from resetting the hostname and /etc/hosts at restart
   ansible.builtin.template:
@@ -43,10 +47,12 @@
   vars:
     base_cloud_init_modules: "{{ (base_cloud_init_settings.content | b64decode | from_yaml).cloud_init_modules | default([], true) }}"
   when: base_cloud_init.stat.exists
+  tags: [hostname]
 
 - name: Set the hostname
   ansible.builtin.hostname:
     name: "{{ fleet_name }}"
+  tags: [hostname]
 
 - name: Name the machine in /etc/hosts
   ansible.builtin.lineinfile:
@@ -54,6 +60,7 @@
     regexp: '^127\.0\.1\.1\s'
     line: "127.0.1.1 {{ (fleet_base_domain | length > 0) | ternary(fleet_name ~ '.' ~ fleet_base_domain ~ ' ', '') }}{{ fleet_name }}"
     insertbefore: BOF
+  tags: [hostname]
 
 # The clock of every machine is in UTC, so that logs of different machines line up. fleet_timezone is only how Fleet
 # shows times and when its schedules run.
@@ -100,9 +107,11 @@
   register: base_time_sync
   changed_when: false
   check_mode: false
+  tags: [time_sync]
 
 - name: Set up time sync where the image has none
   when: base_time_sync.stdout != 'yes'
+  tags: [time_sync]
   block:
     - name: Install systemd-timesyncd
       ansible.builtin.apt:

@@ -12,6 +12,10 @@ import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
 /** How a role begins the line that says why it does nothing. */
 const skipMark = 'Skipped: ';
+/** How Ansible begins the message of a command that a preview leaves out. */
+const notRunMark = 'Command would have run';
+/** How a role says that it cannot show the rest. */
+const noPreviewMark = 'No preview: ';
 const closeMilliseconds = 2000;
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
@@ -30,8 +34,12 @@ const taskResultSchema = z.looseObject({
   stderr: z.unknown().optional(),
   results: z.array(z.unknown()).optional(),
   action: z.string().optional(),
+  diff: z.unknown().optional(),
 });
 type TaskResult = z.infer<typeof taskResultSchema>;
+const diffSchema = z.object({ before: z.unknown().optional(), after: z.unknown().optional() });
+/** What a role says about its own changes, when it knows them better than Ansible does. */
+const saidSchema = z.object({ changes: z.array(z.string()), notes: z.array(z.string()) });
 
 const eventSchema = z.looseObject({
   _event: z.string(),
@@ -48,15 +56,20 @@ export interface PlaybookRun {
   variables: Variables;
   sudoPassword: string | null;
   playbook?: 'machine.yml' | 'proxmox.yml';
+  /** Changes nothing, and gives what the roles would change. */
+  isPreview?: boolean;
   /** Set when an undo waits on the machine: the next login saves that it works, and to wait for space here takes its time. */
   isLoginProvenNext?: boolean;
 }
 
 /**
  * Runs the roles with these tags on the machine, with the same playbook that works without Fleet. `skipNote` says why the
- * last role that left its work out did so.
+ * last role that left its work out did so. The changes and notes are of a preview only.
  */
-export async function runPlaybook(context: JobContext, run: PlaybookRun): Promise<{ skipNote: string | null }> {
+export async function runPlaybook(
+  context: JobContext,
+  run: PlaybookRun,
+): Promise<{ skipNote: string | null; changes: string[]; notes: string[] }> {
   const { settings, directory, signal, log } = context;
   const { route } = run.access;
   if (route.kind === 'blocked') throw new StepFailure(route.problem, 'gateway_unavailable');
@@ -66,11 +79,18 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
   const inventoryFile = join(directory, 'inventory.yml');
   writeFileSync(inventoryFile, describeInventory(run), { mode: privateFileMode });
 
-  const report = new PlaybookReport(log);
+  const report = new PlaybookReport(log, run.isPreview);
   const collections = process.env[collectionsVariable];
   const running = runCommand(
     'ansible-playbook',
-    ['--inventory', inventoryFile, '--tags', run.tags.join(','), run.playbook ?? 'machine.yml'],
+    [
+      '--inventory',
+      inventoryFile,
+      '--tags',
+      run.tags.join(','),
+      ...(run.isPreview ? ['--check', '--diff'] : []),
+      run.playbook ?? 'machine.yml',
+    ],
     {
       directory: bootstrapDirectory,
       environment: {
@@ -97,7 +117,7 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
     if (!run.isLoginProvenNext) {
       await saveFinding(context, (transaction) => setAccessStatus(transaction, run.access.id, 'working'));
     }
-    return { skipNote: report.skipNote };
+    return report;
   }
   if (report.isUnreachable) {
     const gatewayProblem =
@@ -116,6 +136,14 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
       } else markUnreachable(transaction, run.access.id);
     });
     throw new StepFailure(`Ansible lost the connection to ${run.access.host}: ${report.failure ?? ''}`);
+  }
+  if (run.isPreview && report.reason) {
+    if (report.isRefused) throw new StepFailure(report.reason);
+    // A step can need what an earlier one would have made.
+    report.notes.push(
+      `The preview ended at "${report.failedTask}": ${report.reason}. What comes after it is not shown`,
+    );
+    return report;
   }
   throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output has the reason`);
 }
@@ -169,8 +197,18 @@ export class PlaybookReport {
   failure: string | null = null;
   skipNote: string | null = null;
   isUnreachable = false;
+  /** Of the last failure, without the task. */
+  reason: string | null = null;
+  failedTask: string | null = null;
+  /** The role itself said no. */
+  isRefused = false;
+  readonly changes: string[] = [];
+  readonly notes: string[] = [];
 
-  constructor(private readonly log: (text: string) => void) {}
+  constructor(
+    private readonly log: (text: string) => void,
+    private readonly isPreview = false,
+  ) {}
 
   readonly read = (line: string) => {
     const event = parseEvent(line);
@@ -181,6 +219,7 @@ export class PlaybookReport {
     const { _event: name, task, hosts, stats } = event;
     if (stats) this.summarize(Object.values(stats)[0]);
     const result = Object.values(hosts ?? {})[0];
+    if (this.isPreview && task && result) this.preview(task.name, result);
     if (!task || !result || result.skipped) return;
     if (name === 'v2_runner_on_unreachable') this.isUnreachable = true;
     if (name !== 'v2_runner_on_failed' && name !== 'v2_runner_on_unreachable') {
@@ -195,12 +234,55 @@ export class PlaybookReport {
     this.log(`failed   ${task.name}: ${reason}`);
     // The last one, because an earlier one was ignored or rescued by the role.
     this.failure = `${task.name}: ${reason}`;
+    this.reason = reason;
+    this.failedTask = task.name;
+    this.isRefused = /(^|\.)(fail|assert)$/.test(result.action ?? '');
   };
+
+  private preview(name: string, result: TaskResult) {
+    const { skipped, changed, action, msg } = result;
+    const items = (result.results ?? []).map((item) => taskResultSchema.safeParse(item).data);
+    const parts = [result, ...items.filter((item) => item !== undefined)];
+    if (parts.some((part) => typeof part.msg === 'string' && part.msg.startsWith(notRunMark))) {
+      this.notes.push(`Cannot be shown before it runs: ${name}`);
+    }
+    if (skipped) return;
+    if (action?.endsWith('debug')) {
+      const said = saidSchema.safeParse(msg).data;
+      this.changes.push(...(said?.changes ?? []));
+      this.notes.push(...(said?.notes ?? []));
+      if (typeof msg === 'string' && msg.startsWith(noPreviewMark)) this.notes.push(msg);
+    } else if (changed) {
+      this.changes.push([name, ...parts.flatMap(({ diff }) => [diff].flat().flatMap(listDiff))].join('\n'));
+    }
+  }
 
   private summarize(stats: { ok: number; changed: number } | undefined) {
     if (!stats) return;
     this.summary = `${stats.ok} tasks, ${stats.changed === 0 ? 'nothing changed' : `${stats.changed} changed something`}`;
   }
+}
+
+const mostDiffLines = 40;
+const longestDiffLine = 300;
+
+/** The lines that go and those that come, without the names of files, which can be temporary ones. */
+function listDiff(diff: unknown): string[] {
+  const parsed = diffSchema.safeParse(diff).data;
+  if (!parsed) return [];
+  const linesOf = (value: unknown) =>
+    (typeof value === 'string' ? value : value ? JSON.stringify(value, null, 1) : '')
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .filter(Boolean);
+  const before = linesOf(parsed.before);
+  const after = linesOf(parsed.after);
+  const lines = [
+    ...before.filter((line) => !after.includes(line)).map((line) => `- ${line}`),
+    ...after.filter((line) => !before.includes(line)).map((line) => `+ ${line}`),
+  ].map((line) => line.slice(0, longestDiffLine));
+  const more = lines.length - mostDiffLines;
+  return more > 0 ? [...lines.slice(0, mostDiffLines), `and ${more} more lines`] : lines;
 }
 
 const startWithCapital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

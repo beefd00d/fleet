@@ -59,7 +59,11 @@ export function listMachines(database: Database) {
   );
   const monitoring = readMonitoring(database);
   const firewalls = readMachineFirewalls(database);
-  const firewallOf = ({ id, kind, roleCode }: Pick<(typeof machines)[number], 'id' | 'kind' | 'roleCode'>): MachineFirewall =>
+  const firewallOf = ({
+    id,
+    kind,
+    roleCode,
+  }: Pick<(typeof machines)[number], 'id' | 'kind' | 'roleCode'>): MachineFirewall =>
     isServer(kind) && !findSetupExclusion(kind, roleCode) ? (firewalls.get(id) ?? null) : 'not_applicable';
 
   return machines.map(({ notes, providerLabel, roleCode, roleName, roleColor, priceCents, termMonths, ...rest }) => ({

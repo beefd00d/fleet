@@ -23,10 +23,7 @@ import { resolveFinding, type Resolution } from './resolveFinding';
 const incomplete = 'This preview is not complete. Start again';
 const findingGone = 'This finding is not open any more. Look at what is there now';
 
-function findOpenDifference(
-  database: Reader,
-  { machineId, checkKey, mark }: FixFinding,
-): CheckDifference | undefined {
+function findOpenDifference(database: Reader, { machineId, checkKey, mark }: FixFinding): CheckDifference | undefined {
   const row = database
     .select({ differences: checkResult.differences })
     .from(checkResult)
@@ -98,10 +95,17 @@ export function startFirewallChange(
 }
 
 const readPreviewJob = (database: Reader, jobId: string) => {
-  const row = database.select().from(job).where(and(eq(job.id, jobId), eq(job.type, 'preview_change'))).get();
+  const row = database
+    .select()
+    .from(job)
+    .where(and(eq(job.id, jobId), eq(job.type, 'preview_change')))
+    .get();
   const parameters = row && jobParametersSchema.safeParse(row.parameters).data;
   return row && parameters ? { row, parameters } : null;
 };
+
+/** The lines of a change stay apart. Everything else that could mislead is replaced. */
+const showLines = (text: string) => text.split('\n').map(showText).join('\n');
 
 export function readPreview(database: Reader, jobId: string): ShownPreview {
   const found = readPreviewJob(database, jobId);
@@ -110,7 +114,7 @@ export function readPreview(database: Reader, jobId: string): ShownPreview {
   if (row.status === 'queued' || row.status === 'running') return { state: 'looking' };
   if (row.status === 'succeeded' && parameters.preview) {
     const { changes, notes } = parameters.preview;
-    return { state: 'ready', changes: changes.map(showText), notes: notes.map(showText) };
+    return { state: 'ready', changes: changes.map(showLines), notes: notes.map(showLines) };
   }
   const step = database.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, jobId)).get();
   return { state: 'failed', problem: showText(step?.error ?? 'Fleet could not look at the machine') };

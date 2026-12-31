@@ -31,7 +31,10 @@ interface Finding {
 
 const changedMeanwhile =
   'What Fleet read last on the machine does not have this any more. Press "Check now" and look at the result';
-const byHand = (reason: string, ...commands: string[]): Resolution => ({ reason, ...(commands.length && { commands }) });
+const byHand = (reason: string, ...commands: string[]): Resolution => ({
+  reason,
+  ...(commands.length && { commands }),
+});
 const runRole = (tag: FixTag): Resolution => ({ change: { type: 'role', tag } });
 
 function valueOf<Name extends AuditCheckName>(audit: Audit, name: Name): AuditValue<Name> | null {
@@ -156,7 +159,9 @@ const lockUser = (name: string, adminUser: string | undefined): Resolution =>
     : { change: { type: 'remove_access', access: { kind: 'user', name } } };
 
 function resolveLogin({ audit, difference, adminUser }: Finding): Resolution {
-  const user = (valueOf(audit, 'accounts.login_users') ?? []).find(({ name }) => makeId('user', name) === difference.id);
+  const user = (valueOf(audit, 'accounts.login_users') ?? []).find(
+    ({ name }) => makeId('user', name) === difference.id,
+  );
   return user ? lockUser(user.name, adminUser) : byHand(changedMeanwhile);
 }
 
@@ -210,7 +215,9 @@ function resolveRule({ audit, difference }: Finding): Resolution {
     if (expected.endsWith(`(${fleetComment})`)) return runRole('firewall');
     const missing = expected.endsWith(`(${ownerComment})`) ? parseOwnerRule(expected) : null;
     if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };
-    return byHand('Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it');
+    return byHand(
+      'Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it',
+    );
   }
   return byHand(
     'This is not a rule that "ufw" shows. Look at where it comes from. If only the loaded rules differ from the files of UFW, load the files again',

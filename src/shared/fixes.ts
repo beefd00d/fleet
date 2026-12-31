@@ -139,6 +139,4 @@ export type FixStart =
   | { kind: 'by_hand'; reason: string; commands: string[] };
 
 export type ShownPreview =
-  | { state: 'looking' }
-  | { state: 'failed'; problem: string }
-  | { state: 'ready'; changes: string[]; notes: string[] };
+  { state: 'looking' } | { state: 'failed'; problem: string } | { state: 'ready'; changes: string[]; notes: string[] };

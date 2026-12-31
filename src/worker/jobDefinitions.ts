@@ -9,6 +9,7 @@ import { waitForDns } from './domains/waitForDns';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
 import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { fixCheck } from './fixes/fixCheck';
+import { previewChange } from './fixes/previewChange';
 import { changeFirewall } from './fixes/changeFirewall';
 import { installUpdates } from './updates/installUpdates';
 import { applyUpdateSchedule } from './updates/applyUpdateSchedule';
@@ -49,6 +50,7 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   check_service: { steps: { check_service: checkService } },
   change_records: { steps: { change_records: changeRecords } },
   point_name: { steps: { change_records: changeRecords, wait_for_dns: waitForDns, test_site: testSite } },
+  preview_change: previewChange,
   fix_check: fixCheck,
   change_firewall: changeFirewall,
   install_updates: installUpdates,

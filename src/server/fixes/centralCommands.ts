@@ -30,19 +30,14 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
   }
   const { access } = change;
   const fill = (text: string, place: string) => (isPlainText(text) ? text : place);
-  switch (access.kind) {
-    case 'user':
-      return onMachine(turnOffCommand(fill(access.name, '<user>')));
-    case 'key':
-      return onMachine(`sudo nano ${fill(access.path, '<file>')}`);
-    case 'container': {
-      const name = fill(access.name, '<container>');
-      return onMachine(`sudo docker update --restart=no ${name}`, `sudo docker stop ${name}`);
-    }
-    case 'ssh_server':
-      return onMachine(
-        `sudo ss -Hltnp 'sport = :${access.port}'`,
-        ...access.units.filter(isPlainText).map((unit) => `sudo systemctl disable --now ${unit}`),
-      );
+  if (access.kind === 'user') return onMachine(turnOffCommand(fill(access.name, '<user>')));
+  if (access.kind === 'key') return onMachine(`sudo nano ${fill(access.path, '<file>')}`);
+  if (access.kind === 'container') {
+    const name = fill(access.name, '<container>');
+    return onMachine(`sudo docker update --restart=no ${name}`, `sudo docker stop ${name}`);
   }
+  return onMachine(
+    `sudo ss -Hltnp 'sport = :${access.port}'`,
+    ...access.units.filter(isPlainText).map((unit) => `sudo systemctl disable --now ${unit}`),
+  );
 }

@@ -4,8 +4,12 @@ import type { Reader } from '../database/connection';
 import { machine } from '../database/schema';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
-import type { AccessSettings } from '../ssh/access';
+import { listAccess, type AccessSettings } from '../ssh/access';
 import { findTailnetAccess } from '../ssh/publicSsh';
+
+const behindGatewayProblem =
+  'Fleet reaches this machine only through the home gateway. It changes a firewall, users and keys only when it can prove a new login over ' +
+  'Tailscale, so join the machine to your tailnet with its setup first, or change it on the machine yourself';
 
 /** Why Fleet changes neither the firewall nor who gets in on a machine, or null. Asked again when the job starts. */
 export function findChangeProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
@@ -13,7 +17,8 @@ export function findChangeProblem(database: Reader, machineId: string, settings:
   if (!target) return 'This machine no longer exists';
   if (target.isCentral) return 'Fleet runs on this machine and never changes it. Run the commands on it yourself';
   const mainRoleCode = readMainRoleCode(database, machineId);
-  if (isProxmoxNode(mainRoleCode)) return 'Fleet changes nothing on a Proxmox node after its setup. Do it on the node yourself';
+  if (isProxmoxNode(mainRoleCode))
+    return 'Fleet changes nothing on a Proxmox node after its setup. Do it on the node yourself';
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
   if (exclusion) return exclusion;
   if (!isServer(target.kind)) return 'Fleet changes nothing on this kind of machine';
@@ -21,6 +26,7 @@ export function findChangeProblem(database: Reader, machineId: string, settings:
   if (target.manageLevel !== 'manage') return 'Fleet only watches this machine, and changes nothing on it';
   // Each change has to prove a new login over the tailnet, because that is the way in that must stay.
   if (!findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER)) {
+    if (listAccess(database, machineId).some(({ route }) => route.kind !== 'direct')) return behindGatewayProblem;
     return 'Fleet has never logged in to this machine over Tailscale. Run its setup again from Jobs';
   }
   return target.hosting === 'home' ? findNetworkForRoles(database, machineId).problem : null;
