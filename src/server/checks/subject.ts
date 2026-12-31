@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Audit } from '../../shared';
+import type { Audit, TrueNasSnapshot } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
@@ -36,7 +36,13 @@ function hashRestoreProgram({ FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSetti
 export function readSubject(
   database: Reader,
   settings: CheckSettings,
-  found: { machine: typeof machine.$inferSelect; audit: Audit | { problem: string }; outside: OutsideLook; now: Date },
+  found: {
+    machine: typeof machine.$inferSelect;
+    audit: Audit | { problem: string };
+    outside: OutsideLook;
+    trueNas?: TrueNasSnapshot;
+    now: Date;
+  },
 ): Subject {
   const { id } = found.machine;
   const roleCode = readMainRoleCode(database, id);

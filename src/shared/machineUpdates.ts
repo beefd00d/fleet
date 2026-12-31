@@ -57,6 +57,17 @@ export interface SystemSupport {
   endsOn: string | null;
 }
 
+/** The updates of a TrueNAS system come as a whole, and only TrueNAS itself installs them. */
+export interface TrueNasUpdates {
+  version: string;
+  /** Null when it has the newest one, or when `problem` says why nobody knows. */
+  newVersion: string | null;
+  problem: string | null;
+  readAt: string;
+  /** False when Fleet has not read it for longer than its schedule explains. */
+  isCurrent: boolean;
+}
+
 /** The updates of one machine, for its page. Moments are ready to show. */
 export interface MachineUpdates {
   /** Null when no audit has looked for updates yet. */
@@ -94,6 +105,8 @@ export interface MachineUpdates {
     /** What the machine itself says. Null when it did not say. */
     isOnThere: boolean | null;
   } | null;
+  /** Null for a machine that is no TrueNAS system, or whose API Fleet has not read. */
+  trueNas: TrueNasUpdates | null;
   /** Why Fleet installs and restarts nothing there, or null. */
   problem: string | null;
   /** What the owner runs on a machine that Fleet only shows. */
@@ -131,6 +144,8 @@ export interface MachineUpdatesRow {
   urgency: UpdateUrgency;
   /** Only what the spec warns about, the worst first. */
   reasons: string[];
+  /** As in `MachineUpdates`. What comes after it says nothing then. */
+  trueNas: TrueNasUpdates | null;
   /** Null when no audit has looked for updates yet. */
   waiting: WaitingUpdates | null;
   /** Security updates that wait for a paid plan, and are not in the counts. */

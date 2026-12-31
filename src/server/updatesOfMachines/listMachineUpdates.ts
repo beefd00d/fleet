@@ -10,6 +10,7 @@ import { findUnappliedReason, readAutomaticSince, readWantedUpdates } from './au
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { formatDay } from './formatDay';
 import { isListOutdated, judgeSupport, supportList } from './systemSupport';
+import { judgeTrueNasUpdates, readTrueNasUpdates } from './trueNasUpdates';
 import { areListsOld, judgeUrgency } from './updateUrgency';
 
 const toMoment = (moment: Date | null | undefined) =>
@@ -39,6 +40,7 @@ export function listMachineUpdates(
         const isNode = isProxmoxNode(roleCode);
         const automaticSince = readAutomaticSince(database, { id, isCentral, manageLevel, createdAt }, roleCode);
         // It is no fault that a machine is switched off, and nobody can update it then.
+        const trueNas = readTrueNasUpdates(database, id, now);
         const isOff = monitoring.get(id)?.status === 'offline';
         return {
           id,
@@ -47,14 +49,19 @@ export function listMachineUpdates(
           isCentral,
           ...(isOff
             ? { urgency: 'offline', reasons: [] }
-            : state
-              ? judgeUrgency(state, { automaticSince, canLackSupportEnd: isNode, now })
-              : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
-          waiting: state && {
-            security: state.securityCount,
-            other: state.otherCount,
-            areListsOld: areListsOld(state, now),
-          },
+            : trueNas
+              ? { urgency: judgeTrueNasUpdates(trueNas), reasons: [] }
+              : state
+                ? judgeUrgency(state, { automaticSince, canLackSupportEnd: isNode, now })
+                : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
+          trueNas,
+          waiting: trueNas
+            ? (monitoring.get(id)?.updatesWaiting ?? null)
+            : state && {
+                security: state.securityCount,
+                other: state.otherCount,
+                areListsOld: areListsOld(state, now),
+              },
           paidPlanCount: state?.paidPlanCount ?? null,
           listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
           restartNeeded: state?.restartNeeded ?? null,

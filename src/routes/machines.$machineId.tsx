@@ -13,6 +13,7 @@ import { pulseUsageQuery } from '../functions/pulse';
 import { publicSshQuery } from '../functions/publicSsh';
 import { systemChangesQuery, systemOverviewQuery } from '../functions/system';
 import { machineSchedulesQuery } from '../functions/schedules';
+import { trueNasQuery } from '../functions/trueNas';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...machineUpdatesQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...pulseUsageQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...trueNasQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),

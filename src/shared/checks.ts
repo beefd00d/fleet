@@ -15,6 +15,8 @@ export const checkAreas = {
   hostname: 'Hostname',
   dns: 'DNS',
   recovery: 'Recovery',
+  storage: 'Storage',
+  truenas: 'TrueNAS',
 } as const;
 export type CheckArea = keyof typeof checkAreas;
 
@@ -280,11 +282,54 @@ export const checkDefinitions = {
     fix: 'run_firewall_role',
     appliesFrom: 'always',
   },
+  // Only for a TrueNAS system, and the only checks that it has. Its own API answers them.
+  truenas_pools: {
+    area: 'storage',
+    title: 'The pools are healthy',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  truenas_disks: {
+    area: 'storage',
+    title: 'The disks of the pools are healthy',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  truenas_replication: {
+    area: 'storage',
+    title: 'The replications work',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  truenas_alerts: {
+    area: 'truenas',
+    title: 'TrueNAS has no critical alert',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  truenas_access: {
+    area: 'truenas',
+    title: 'Fleet can read TrueNAS, and only read',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
 } as const satisfies Record<string, CheckDefinition>;
 
 export type CheckKey = keyof typeof checkDefinitions;
 export const checkKeys = Object.keys(checkDefinitions) as [CheckKey, ...CheckKey[]];
 export const checkKeySchema = z.enum(checkKeys);
+export const trueNasCheckKeys = [
+  'truenas_pools',
+  'truenas_disks',
+  'truenas_replication',
+  'truenas_alerts',
+  'truenas_access',
+] as const satisfies CheckKey[];
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;
 
 /** One thing that is not as expected. A check can find several, such as two new users. */

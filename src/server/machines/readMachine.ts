@@ -6,6 +6,7 @@ import {
   findSetupExclusion,
   isProxmoxNode,
   isServer,
+  isTrueNas,
   type MachineDetails,
 } from '../../shared';
 import { readKernel } from '../detection/readKernel';
@@ -197,6 +198,7 @@ export function readMachine(database: Database, machineId: string) {
     possibleKinds: listPossibleKinds(database, target),
     /** Why "Is it rented or at home?" cannot be corrected, or null. */
     hostingProblem: findHostingChangeProblem(database, target),
+    isTrueNas: isTrueNas(mainRoleCode),
     setupExclusion: findSetupExclusion(details.kind, mainRoleCode),
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),

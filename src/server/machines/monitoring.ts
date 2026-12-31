@@ -9,8 +9,10 @@ import {
   networkSnapshotSchema,
   oldestAcceptable,
   taskDefinitions,
+  trueNasSnapshotSchema,
   type HealthLimits,
   type MonitoringService,
+  type TrueNasData,
 } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
@@ -46,6 +48,29 @@ const usageSchema = z.object({
 /** Rounded down, so that nothing says 85% before it is. */
 const percentOf = (used: number | null, total: number | null) =>
   used === null || !total ? null : Math.floor((used * hundredPercent) / total);
+
+const sumOf = (amounts: (number | null)[]) =>
+  amounts.length === 0 || amounts.includes(null) ? null : amounts.reduce<number>((sum, one) => sum + (one ?? 0), 0);
+
+/** The disk is that of the pools, because the small one that TrueNAS itself is on says nothing about the data. */
+function describeTrueNasUsage({ pools, ...data }: TrueNasData): z.infer<typeof usageSchema> {
+  const dataPools = (pools ?? []).filter(({ isBoot }) => !isBoot);
+  return {
+    isUp: true,
+    cpuPercent: data.cpuPercent,
+    memoryUsedBytes: data.memoryUsedBytes,
+    memoryTotalBytes: data.memoryTotalBytes,
+    diskUsedBytes: sumOf(dataPools.map(({ usedBytes }) => usedBytes)),
+    diskTotalBytes: sumOf(dataPools.map(({ sizeBytes }) => sizeBytes)),
+  };
+}
+
+/** Each by itself, because one full pool stops what is on it, whatever room the others have. */
+const describeFullPools = ({ pools }: TrueNasData, { diskPercent }: HealthLimits): string[] =>
+  (pools ?? []).flatMap(({ name, usedBytes, sizeBytes }) => {
+    const percent = percentOf(usedBytes, sizeBytes);
+    return percent !== null && percent >= diskPercent ? [`Pool ${name} ${percent}% full`] : [];
+  });
 
 function describeKeyExpiry(keyExpiresAt: string | null, { keyExpiryDays }: HealthLimits, now: Date): string | null {
   if (keyExpiresAt === null) return null;
@@ -158,16 +183,26 @@ export function readMonitoring(
     const tailscaleRow = rowOf('tailscale');
     const networkRow = rowOf('network');
     const network = networkSnapshotSchema.safeParse(networkRow?.payload).data ?? null;
-    const usage = usageSchema.safeParse(pulseRow?.payload).data ?? null;
+    const trueNasRow = rowOf('truenas');
+    const trueNas = trueNasSnapshotSchema.safeParse(trueNasRow?.payload).data?.data ?? null;
+    const pulseUsage = usageSchema.safeParse(pulseRow?.payload).data ?? null;
     const device = tailscaleSnapshotSchema.safeParse(tailscaleRow?.payload).data ?? null;
     const sources: SourceState[] = [];
     const add = (service: MonitoringService, isUp: boolean | null, readAt: Date) =>
       sources.push({ label: monitoringServices[service], isUp, readAt, age: ageOf(service, readAt) });
-    if (pulseRow && usage) add('pulse', usage.isUp, pulseRow.fetchedAt);
+    if (pulseRow && pulseUsage) add('pulse', pulseUsage.isUp, pulseRow.fetchedAt);
     if (tailscaleRow && device) add('tailscale', device.isOnline, tailscaleRow.fetchedAt);
     if (networkRow && network) add('network', network.isUp, networkRow.fetchedAt);
+    // It answered then. When it stops, the reading gets old, because the API can fail while the system works.
+    if (trueNasRow && trueNas) add('truenas', true, trueNasRow.fetchedAt);
     const isReadNow = (service: MonitoringService) =>
       sources.some(({ label, age }) => label === monitoringServices[service] && age === 'current');
+
+    // TrueNAS itself knows more than Pulse does, unless only Pulse still has an answer.
+    const isFromTrueNas = trueNas !== null && (isReadNow('truenas') || !isReadNow('pulse'));
+    const usage = isFromTrueNas ? describeTrueNasUsage(trueNas) : pulseUsage;
+    const usageRow = isFromTrueNas ? trueNasRow : pulseRow;
+    const isUsageCurrent = isReadNow(isFromTrueNas ? 'truenas' : 'pulse');
 
     // A key that is no longer looked at can have been renewed.
     const watchedDevice = tailscaleRow && ageOf('tailscale', tailscaleRow.fetchedAt) !== 'off' ? device : null;
@@ -182,10 +217,11 @@ export function readMonitoring(
       ...(ownWarnings.get(id) ?? []),
       ...found.warnings,
       // How full something was hours ago says nothing about now.
-      ...(isReadNow('pulse') && diskPercent !== null && diskPercent >= limits.diskPercent
+      ...(isFromTrueNas && isUsageCurrent ? describeFullPools(trueNas, limits) : []),
+      ...(!isFromTrueNas && isUsageCurrent && diskPercent !== null && diskPercent >= limits.diskPercent
         ? [`Disk ${diskPercent}% full`]
         : []),
-      ...(isReadNow('pulse') && memoryPercent !== null && memoryPercent >= limits.memoryPercent
+      ...(isUsageCurrent && memoryPercent !== null && memoryPercent >= limits.memoryPercent
         ? [`RAM ${memoryPercent}% used`]
         : []),
       ...(trafficPercent !== null && trafficPercent >= limits.trafficPercent
@@ -196,7 +232,8 @@ export function readMonitoring(
     ].filter((text) => text !== null);
 
     const seenAt = [
-      ...(pulseRow && usage?.isUp ? [pulseRow.fetchedAt.getTime()] : []),
+      ...(pulseRow && pulseUsage?.isUp ? [pulseRow.fetchedAt.getTime()] : []),
+      ...(trueNasRow && trueNas ? [trueNasRow.fetchedAt.getTime()] : []),
       ...(tailscaleRow && device?.isOnline ? [tailscaleRow.fetchedAt.getTime()] : []),
       ...(device?.lastSeenAt ? [new Date(device.lastSeenAt).getTime()] : []),
       ...(network?.lastUpAt ? [new Date(network.lastUpAt).getTime()] : []),
@@ -214,18 +251,25 @@ export function readMonitoring(
       }),
       sources: sources.map(({ readAt, ...source }) => ({ ...source, readAt: formatMoment(readAt) })),
       usage: usage &&
-        pulseRow && {
+        usageRow && {
           cpuPercent: usage.cpuPercent,
           memoryUsedBytes: usage.memoryUsedBytes,
           diskUsedBytes: usage.diskUsedBytes,
-          readAt: formatMoment(pulseRow.fetchedAt),
-          isCurrent: isReadNow('pulse'),
+          readAt: formatMoment(usageRow.fetchedAt),
+          isCurrent: isUsageCurrent,
         },
       /** In the billing period that runs now. Null while nothing counts it. */
       trafficTb,
-      updatesWaiting: waiting
-        ? { security: waiting.securityCount, other: waiting.otherCount, areListsOld: areListsOld(waiting, now) }
-        : null,
+      updatesWaiting: trueNas?.update
+        ? {
+            // It says nothing about which of its versions close a hole.
+            security: trueNas.update.problem ? null : 0,
+            other: trueNas.update.problem ? null : Number(trueNas.update.newVersion !== null),
+            areListsOld: !isReadNow('truenas'),
+          }
+        : waiting
+          ? { security: waiting.securityCount, other: waiting.otherCount, areListsOld: areListsOld(waiting, now) }
+          : null,
       lastSeen: lastSeen === null ? null : { at: formatMoment(new Date(lastSeen)), sortKey: lastSeen },
     };
   };

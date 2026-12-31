@@ -18,6 +18,13 @@ import {
   judgeTailscaleTag,
 } from './services';
 import { judgePublicSsh, judgeSetupKey, judgeSshKeys, judgeSshListening, judgeSshLogins } from './ssh';
+import {
+  judgeTrueNasAccess,
+  judgeTrueNasAlerts,
+  judgeTrueNasDisks,
+  judgeTrueNasPools,
+  judgeTrueNasReplication,
+} from './trueNas';
 import { judgeAutomaticUpdates, judgeRestart, judgeSecurityUpdates, judgeSupport } from './updates';
 
 export const judges: Readonly<Record<CheckKey, Judge>> = {
@@ -51,4 +58,9 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   hostname: judgeHostname,
   dns_names: judgeNames,
   recovery_restore_ssh: judgeRestoreProgram,
+  truenas_pools: judgeTrueNasPools,
+  truenas_disks: judgeTrueNasDisks,
+  truenas_replication: judgeTrueNasReplication,
+  truenas_alerts: judgeTrueNasAlerts,
+  truenas_access: judgeTrueNasAccess,
 };

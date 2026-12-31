@@ -56,8 +56,13 @@ export interface IntegrationHealth {
   isOutdated: boolean;
 }
 
-/** What says how machines are, by its key in the database. The last one is Fleet itself, which asks machines over the network. */
-export const monitoringServices = { pulse: 'Pulse', tailscale: 'Tailscale', network: 'Network check' } as const;
+/** What says how machines are, by its key in the database. `network` is Fleet itself, which asks machines over the network. */
+export const monitoringServices = {
+  pulse: 'Pulse',
+  tailscale: 'Tailscale',
+  network: 'Network check',
+  truenas: 'TrueNAS',
+} as const;
 export type MonitoringService = keyof typeof monitoringServices;
 
 const wholeNumber = z.number('Enter a whole number').int('Enter a whole number').min(1, 'Enter 1 or more');

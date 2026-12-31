@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { Duplex } from 'node:stream';
 import { shellQuote } from '../shellQuote';
 import type { Gateway } from '../../server/home/homeGateway';
 import { runCommand, type CommandResult } from '../runCommand';
@@ -112,6 +114,65 @@ export interface GatewayProbe {
   problem: string | null;
 }
 
+/** What the gateway said about a connection that it could not pass on. Null when it said nothing about one. */
+function readRefusal({ name }: Gateway, problems: string): GatewayProbe | null {
+  const refusal = /open failed: (.*)/.exec(problems)?.[1];
+  if (refusal?.startsWith('administratively prohibited')) {
+    const problem = `The home gateway ${name} does not pass connections on. Its SSH server needs "AllowTcpForwarding yes"`;
+    return { answer: 'no_route', problem };
+  }
+  return refusal ? { answer: /refused/i.test(refusal) ? 'refused' : 'silent', problem: null } : null;
+}
+
+/** A connection to a port behind the gateway, for a program that speaks something other than SSH. */
+export interface GatewayStream {
+  stream: Duplex;
+  /** After the stream has failed: what is wrong with the gateway, or null when it did its part. */
+  findFault: () => Promise<string | null>;
+  close: () => void;
+}
+
+const longestProblems = 10_000;
+
+export function openThroughGateway(
+  gateway: Gateway,
+  target: Target,
+  files: SshFiles,
+  { environment, signal }: Running,
+): GatewayStream {
+  const child = spawn('ssh', gatewayLogin(gateway, files, forwardTo(target)), {
+    env: environment,
+    signal,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let problems = '';
+  child.stderr.on('data', (part: Buffer) => {
+    if (problems.length < longestProblems) problems += part.toString();
+  });
+  const ended = new Promise<number | null>((resolve) => {
+    child.once('close', resolve);
+    child.on('error', () => resolve(sshFailed));
+  });
+  const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
+  // Whoever uses the stream hears of the end of it. Without this, an error after that would stop the worker.
+  stream.on('error', () => undefined);
+  return {
+    stream,
+    findFault: async () => {
+      // Still running: the gateway has passed the connection on, or is the one that says nothing.
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      const code = await ended;
+      const refusal = readRefusal(gateway, problems);
+      if (refusal) return refusal.problem;
+      return code === sshFailed ? describeFailure(gateway, problems) : null;
+    },
+    close: () => {
+      stream.destroy();
+      child.kill();
+    },
+  };
+}
+
 /** Asks a port of an SSH server behind the gateway, without a login there. */
 export async function probeThroughGateway(
   gateway: Gateway,
@@ -126,12 +187,8 @@ export async function probeThroughGateway(
   );
   // An SSH server speaks first, and the connection can stay open after that.
   if (code === 0 || output) return { answer: 'open', problem: null };
-  const refusal = /open failed: (.*)/.exec(problems)?.[1];
-  if (refusal?.startsWith('administratively prohibited')) {
-    const problem = `The home gateway ${gateway.name} does not pass connections on. Its SSH server needs "AllowTcpForwarding yes"`;
-    return { answer: 'no_route', problem };
-  }
-  if (refusal) return { answer: /refused/i.test(refusal) ? 'refused' : 'silent', problem: null };
+  const refusal = readRefusal(gateway, problems);
+  if (refusal) return refusal;
   if (hasTimedOut) {
     // Either of the two can be the one that says nothing.
     const login = { command: 'true', timeoutMilliseconds: probeMilliseconds };

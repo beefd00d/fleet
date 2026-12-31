@@ -16,7 +16,7 @@ export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false
 export const centralRoleCode = 'mgt';
 
 const proxmoxRoleCode = 'pve';
-const trueNasRoleCode = 'nas';
+export const trueNasRoleCode = 'nas';
 
 /**
  * Kind is hardware, role is software: the main role alone says that a machine is a Proxmox node or a TrueNAS system. Ask

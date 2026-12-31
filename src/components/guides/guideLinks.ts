@@ -18,6 +18,8 @@ export const guideLinks = {
   withoutSsh: { guide: 'machine-without-ssh', heading: 'steps' },
   behindGateway: { guide: 'machines-at-home', heading: 'the-others' },
   openHomePorts: { guide: 'network-devices', heading: 'open-ports-at-home' },
+  trueNasKey: { guide: 'truenas', heading: 'make-a-key' },
+  trueNasCertificate: { guide: 'truenas', heading: 'compare-the-certificate' },
   closeSsh: { guide: 'closing-public-ssh', heading: 'a-machine-that-fleet-set-up' },
   closeCentralSsh: { guide: 'closing-public-ssh', heading: 'the-central-machine' },
   closeSshProblems: { guide: 'closing-public-ssh', heading: 'if-it-fails' },

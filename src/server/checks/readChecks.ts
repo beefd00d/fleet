@@ -18,6 +18,8 @@ import type { EventType } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
+import { isReadingTrueNas } from '../trueNas/describeTrueNas';
+import { listWatchedTrueNas } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual, type Actual } from './compare';
 import { readOutsideMachineId } from './outsideMachine';
@@ -41,7 +43,7 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
 
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing. */
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
-  const checked = listCheckedMachines(database).map(({ id }) => id);
+  const checked = [...listCheckedMachines(database), ...listWatchedTrueNas(database)].map(({ id }) => id);
   const machineIds = machineId === null ? checked : checked.filter((id) => id === machineId);
   const accepted = new Map(
     database
@@ -134,17 +136,19 @@ const isChecking = (database: Reader, machineId: string | null) =>
       .get(),
   );
 
-/** Asks for a full check of one machine, or of all. The worker does it within seconds, or when a job on the machine has ended. */
+/** Asks for a full check of one machine, or of all. A TrueNAS system is asked over its API, and no login is made there. The worker does it within seconds, or when a job on the machine has ended. */
 export function checkNow(database: Database, machineId: string | null, actor: string): ChangeResult {
   return database.transaction((transaction): ChangeResult => {
     const targets = listCheckedMachines(transaction).filter(({ id }) => machineId === null || id === machineId);
-    if (targets.length === 0) {
+    const trueNas = listWatchedTrueNas(transaction).filter(({ id }) => machineId === null || id === machineId);
+    if (targets.length + trueNas.length === 0) {
       return {
         ok: false,
         problem: machineId === null ? 'There is no machine that Fleet checks yet' : 'Fleet does not check this machine',
       };
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
+    if (trueNas.length > 0) requestTask(transaction, { taskKey: 'truenas_read', machineId: null, actor });
     return { ok: true };
   });
 }
@@ -160,7 +164,7 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
     waiting: listCheckedMachines(database)
       .filter(({ id }) => !known.has(id))
       .map(({ id, name }) => ({ id, name: nameOf(name, null) })),
-    isChecking: isChecking(database, null),
+    isChecking: isChecking(database, null) || isReadingTrueNas(database),
     hasOutsideMachine: readOutsideMachineId(database) !== null,
   };
 }
@@ -168,12 +172,13 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
 export function readMachineChecks(database: Reader, machineId: string, now = new Date()): MachineChecks {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const isChecked = listCheckedMachines(database).some(({ id }) => id === machineId);
+  const isTrueNas = listWatchedTrueNas(database).some(({ id }) => id === machineId);
   const expectations = database.select().from(expectedState).where(eq(expectedState.machineId, machineId)).all();
   return {
-    isChecked,
+    isChecked: isChecked || isTrueNas,
     checks: listChecks(database, machineId, now),
     isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
-    isChecking: isChecking(database, machineId),
+    isChecking: isTrueNas ? isReadingTrueNas(database) : isChecking(database, machineId),
   };
 }
 

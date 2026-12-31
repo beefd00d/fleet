@@ -8,6 +8,7 @@ import {
   type AuditValue,
   type CheckKey,
   type CheckSeverity,
+  type TrueNasSnapshot,
 } from '../../shared';
 import type { dnsRecord, machine, updateState } from '../database/schema';
 
@@ -78,6 +79,8 @@ export interface Subject {
   /** Those that Fleet made for this machine. */
   records: { record: typeof dnsRecord.$inferSelect; name: string; address: string | null }[];
   publicAddresses: { address: string; family: AddressFamily }[];
+  /** Only for a TrueNAS system: the last look at its API. */
+  trueNas?: TrueNasSnapshot;
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;

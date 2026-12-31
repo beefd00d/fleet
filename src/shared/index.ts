@@ -24,6 +24,7 @@ export * from './audit';
 export * from './checks';
 export * from './monitoring';
 export * from './home';
+export * from './trueNas';
 export * from './notifications';
 export * from './schedules';
 export * from './supportEnd';

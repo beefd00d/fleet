@@ -35,6 +35,7 @@ import { refreshLocationDatabase } from './tasks/refreshLocationDatabase';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
 import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
+import { readTrueNas } from './trueNas/readTrueNas';
 import { noteWait, startLook, takeWaits } from './waits';
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
@@ -75,6 +76,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   tailscale_read: readTailscale,
   network_read: readNetwork,
   home_ports_check: checkHomePorts,
+  truenas_read: readTrueNas,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {
