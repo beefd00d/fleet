@@ -227,11 +227,11 @@ take_replace_lock() {
 finish() {
   take_replace_lock
   require_lock
+  # An undo that is about to end this run must not make it fail from here on.
+  trap '' TERM
   chmod "$MODE_FINISHED" /proc/self/fd/9 2>/dev/null
   # Again, because an undo does not wait for that lock without end.
   require_lock
-  # An undo that is about to end this run must not make it fail now.
-  trap '' TERM
   exec 8<&-
 }
 
@@ -608,17 +608,19 @@ write_deadline() {
     [ "$(sed 's/ *$//' "$DEADLINE")" = "$text" ]
 }
 
-has_deadline() { grep -qsE '^[0-9]+ [^ ]+ [0-9]+ [0-9]+ *$' "$DEADLINE"; }
-
 # An undo that an older version has armed keeps its own timer until systemd loads the new units.
-describe_wait() { if has_deadline; then echo "in $(seconds_left) seconds"; else echo "by itself, within minutes"; fi; }
+describe_wait() {
+  local left
+  left=$(seconds_left)
+  if [ -n "$left" ]; then echo "in $left seconds"; else echo "by itself, within minutes"; fi
+}
 
 # The clock of the machine can be set forward or back, and the other one begins again with every start. The earlier of both
-# readings counts, so the undo can come early but never late. Without a deadline that can be read, it is due.
+# readings counts, so the undo can come early but never late. Without a deadline that can be read, this prints nothing, and the undo is due.
 seconds_left() {
   local wall boot running seconds left other
-  has_deadline || { echo 0; return; }
-  read -r wall boot running seconds < "$DEADLINE"
+  read -r wall boot running seconds 2>/dev/null < "$DEADLINE" || return 0
+  [[ $wall =~ ^[0-9]+$ && $running =~ ^[0-9]+$ && $seconds =~ ^[0-9]+$ ]] || return 0
   left=$((wall - $(wall_seconds)))
   if [ "$boot" = "$(boot_id)" ]; then
     other=$((running - $(running_seconds)))
@@ -631,12 +633,14 @@ seconds_left() {
 }
 
 is_undo_due() {
-  local next
+  local next left
   if [ -L "$BEGUN" ]; then
     # A restart of the machine removes the file, and then the next try is now.
     ! read -r _ next 2>/dev/null < "$TRIES" || [ "$(running_seconds)" -ge "$next" ]
   else
-    is_armed && [ "$(seconds_left)" -le "$EARLY_SECONDS" ]
+    is_armed || return 1
+    left=$(seconds_left)
+    [ "${left:-0}" -le "$EARLY_SECONDS" ]
   fi
 }
 
@@ -698,7 +702,7 @@ arm() {
   is_role_name "$role" || { usage >&2; exit 2; }
   if [ -L "$BEGUN" ]; then
     turn_on_timer
-    fail "an undo has begun and is not finished. It goes on by itself. Is the disk full? Nothing was changed"
+    fail "an undo has begun and is not finished. It goes on by itself, and fleet-rollback status shows how far it is. Nothing was changed"
   fi
   # Otherwise the confirmation of one role would keep what another one has left half done.
   if is_armed && [ -n "$role" ] && [ "$role" != "$(owner)" ]; then
@@ -808,7 +812,9 @@ is_ssh_let_in() {
     for table in mangle filter; do
       rules=$("$program" -t "$table" -S) || return 1
       for port in $ports; do
-        in_the_way=$(printf '%s\n' "$rules" | judge_input "$port" "$program" with-opening) && [ -z "$in_the_way" ] || return 1
+        in_the_way=$(printf '%s\n' "$rules" | judge_input "$port" "$program" with-opening) && [ -z "$in_the_way" ] && continue
+        in_the_way=${in_the_way:+$program -t $table $in_the_way}
+        return 1
       done
     done
   done
@@ -1617,7 +1623,7 @@ status() {
     [ -z "$(owner)" ] || armed_by="\"$(owner)\""
     [ ! -L "$BEGUN" ] || from=$(readlink "$BEGUN")
     saved_at="\"$(time_of "$from")\""
-    ! has_deadline || left=$(seconds_left)
+    left=$(seconds_left)
   fi
   ! grep -qsE '^\{.*\} *$' "$LAST_RUN" || last_run=$(sed 's/ *$//' "$LAST_RUN")
   if [ -s "$BLOCKED" ]; then
@@ -1627,7 +1633,7 @@ status() {
     blocked_by="\"$(describe_holder)\""
   fi
   printf '{"armed":%s,"armed_by":%s,"saved_at":%s,"seconds_left":%s,"last_run":%s,"blocked_by":%s}\n' \
-    "$armed" "$armed_by" "$saved_at" "$left" "$last_run" "$blocked_by"
+    "$armed" "$armed_by" "$saved_at" "${left:-null}" "$last_run" "$blocked_by"
 }
 
 [ "$(id -u)" -eq 0 ] || fail "must run as root"

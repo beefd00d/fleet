@@ -12,7 +12,7 @@ FUNCTION = SCRIPT[SCRIPT.index("say_whether_ssh_is_closed() {"):SCRIPT.index("sa
 
 
 class Closed(unittest.TestCase):
-    def say(self, answer):
+    def say(self, answer, greeting=":"):
         with tempfile.TemporaryDirectory() as folder:
             audit = pathlib.Path(folder) / "fleet-audit"
             audit.write_text(f"#!/bin/sh\ncat <<'X'\n{answer}\nX\n", encoding="utf-8")
@@ -20,7 +20,7 @@ class Closed(unittest.TestCase):
             script = f"""set -euo pipefail
                 PATH={folder}:$PATH name=app01.nyc connection_arguments=
                 say() {{ printf '%s\\n' "$*"; }}
-                remote_root() {{ bash -c "$1"; }}
+                remote_root() {{ {greeting}; bash -c "$1"; }}
                 {FUNCTION}
                 say_whether_ssh_is_closed"""
             return subprocess.run(["bash", "-c", script, "install.sh"], capture_output=True, text=True, check=True).stdout
@@ -29,10 +29,14 @@ class Closed(unittest.TestCase):
         return json.dumps({"sections": {"firewall": {"ssh_openings": {"status": status, "value": list(openings)}}}})
 
     def test_names_the_rules_that_let_ssh_in(self):
-        output = self.say(self.answer({"family": "ipv4", "rule": "-A INPUT -p tcp -m comment --comment \"left over\" -j ACCEPT", "source": None, "ports": [5822]}))
-        self.assertIn("marked as closed, but the firewall lets it in", output)
-        self.assertIn('  ipv4: -A INPUT -p tcp -m comment --comment "left over" -j ACCEPT', output)
-        self.assertIn("install.sh --lockdown app01.nyc", output)
+        opening = {"family": "ipv4", "rule": "-A INPUT -p tcp -m comment --comment \"left over\" -j ACCEPT", "source": None, "ports": [5822]}
+        for greeting in (":", "echo Welcome"):
+            with self.subTest(greeting=greeting):
+                output = self.say(self.answer(opening), greeting)
+                self.assertIn("marked as closed, but the firewall lets it in", output)
+                self.assertIn('  ipv4: -A INPUT -p tcp -m comment --comment "left over" -j ACCEPT', output)
+                self.assertIn("install.sh --lockdown app01.nyc", output)
+                self.assertNotIn("Welcome", output)
 
     def test_says_what_it_did_not_check(self):
         home = {"family": "ipv4", "rule": "-A ufw-user-input -s 192.168.1.0/24 -j ACCEPT", "source": "192.168.1.0/24", "ports": [22]}
