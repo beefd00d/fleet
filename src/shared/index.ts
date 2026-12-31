@@ -24,3 +24,4 @@ export * from './audit';
 export * from './checks';
 export * from './monitoring';
 export * from './schedules';
+export * from './diagnostics';

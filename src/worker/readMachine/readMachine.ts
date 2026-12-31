@@ -52,6 +52,7 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   const audit = 'audit' in answer ? parseAudit(answer.audit) : null;
   const detection = audit && describeAudit(audit);
 
+  const savingFrom = performance.now();
   const problem = 'problem' in answer ? answer.problem : unknownForm;
   const outcome = database.transaction(
     (transaction): TaskOutcome => {
@@ -77,6 +78,8 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
     },
     { behavior: 'immediate' },
   );
+  const read = reading.reads?.at(-1);
+  if (read && !outcome && detection) read.save = Math.round(performance.now() - savingFrom);
   if (!outcome && !detection) throw new Error(`${target.name}: ${problem}`);
   return outcome;
 }

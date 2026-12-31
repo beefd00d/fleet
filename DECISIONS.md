@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:43 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -286,3 +286,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 274 | Full checks of a machine run on a fixed grid that is moved by its ID, not a time after the last run | Machines then never drift together, and a check that somebody asked for moves nothing |
 | 275 | A missed run of a task with a window waits for the next window. A run that was asked for starts at once | A window says when a machine may be disturbed. Who presses the button is there |
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
+| 277 | How many machines tasks work on at once is a setting from 1 to 10, at first 4, and how many jobs run at once from 2 to 4, at first 3. Replaces the fixed numbers of 122 and of the foundation | The owner asked for it. `worker` has 1 GB: about 200 MB for itself, 150 MB for each job and an estimated 10 MB for each login, so 4 jobs and 10 logins fit. The logins of `proxmox_refresh` come on top. With one job at a time a long setup would hold up all others |
+| 278 | For each run of a task Fleet saves why it waited and the parts of each login, for a job when it was queued again. Nothing for polls, and no wait between the steps of a job | The times of runs, jobs and steps were there already. Polls have no rows (271), and steps follow each other at once. Asked for by the owner, not in the spec |
