@@ -23,6 +23,7 @@
   changed_when: false
   failed_when: firewall_enabled.rc not in [0, 1]
 
+# Whoever has armed it. Arming then stops at the undo of somebody else, which would take the firewall back after this run.
 - name: Read the state of the undo tool
   ansible.builtin.command: fleet-rollback status
   register: firewall_undo
