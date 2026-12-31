@@ -115,10 +115,11 @@ test('shows all of a log that comes in parts', async ({ page, startOwnFleet }) =
         .run();
     },
   });
-  const response = await openPage(page, `${address}/jobs/${jobId}`);
-  const sent = await response?.text();
+  // Not from the browser, which does not keep the text of a large page for long.
+  const sent = await (await page.request.get(`${address}/jobs/${jobId}`)).text();
   expect(sent).toContain('Line 0 ');
   expect(sent).not.toContain('Line 7999 ');
+  await openPage(page, `${address}/jobs/${jobId}`);
   const log = page.locator('pre');
   await expect(log).toContainText('Line 0 ');
   await expect(log).toContainText('Line 7999 ');
