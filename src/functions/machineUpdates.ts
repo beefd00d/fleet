@@ -1,13 +1,21 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
-import { startRestart, startUpdates, startUpdateSchedule } from '../server/jobs/changeJobs';
+import { startRestart, startUpdateRun, startUpdates, startUpdateSchedule } from '../server/jobs/changeJobs';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { saveAutomaticUpdates as save } from '../server/updatesOfMachines/automaticUpdates';
 import { listMachineUpdates } from '../server/updatesOfMachines/listMachineUpdates';
 import { readMachineUpdates } from '../server/updatesOfMachines/readMachineUpdates';
-import { installUpdatesSchema, machineIdSchema, noInputSchema, saveAutomaticUpdatesSchema } from '../shared';
+import { describePreview, planRun } from '../server/updatesOfMachines/updateRun';
+import {
+  installUpdatesSchema,
+  machineIdSchema,
+  noInputSchema,
+  saveAutomaticUpdatesSchema,
+  updateRunSchema,
+  type UpdateRunStart,
+} from '../shared';
 import { machinesKey } from './machines';
 import { refreshMilliseconds } from './monitoring';
 
@@ -36,6 +44,36 @@ export const installMachineUpdates = createServerFn({ method: 'POST' })
   .validator(installUpdatesSchema)
   .handler(({ data, context }) =>
     startUpdates(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+const listInOrder = () => listMachineUpdates(getDatabase(), getWebSettings()).machines.map(({ id }) => id);
+
+/** What would be installed on the chosen machines, for the question before it starts. */
+export const fetchUpdateRunPreview = createServerFn({ method: 'GET' })
+  .validator(updateRunSchema)
+  .handler(({ data, context }) =>
+    describePreview(
+      getDatabase(),
+      planRun(getDatabase(), data, { order: listInOrder(), actor: actorOf(context) }),
+      getWebSettings(),
+    ),
+  );
+
+export const updateRunPreviewQuery = (start: UpdateRunStart) =>
+  queryOptions({
+    queryKey: [...machinesKey, 'updates', 'preview', start],
+    queryFn: () => fetchUpdateRunPreview({ data: start }),
+    staleTime: 0,
+  });
+
+export const installUpdatesOnMachines = createServerFn({ method: 'POST' })
+  .validator(updateRunSchema)
+  .handler(({ data, context }) =>
+    startUpdateRun(getDatabase(), data, {
+      actor: actorOf(context),
+      settings: getWebSettings(),
+      order: listInOrder(),
+    }),
   );
 
 export const restartMachine = createServerFn({ method: 'POST' })

@@ -96,6 +96,18 @@ export function findDueRun(timing: Timing, after: Date, now: Date, spread: numbe
   return window && dueAt <= now && now < window.end ? dueAt : null;
 }
 
+/** When the window that is open now ends, or null when none is. Only one of the right day counts, also when it goes over midnight. */
+export function findOpenWindowEnd(timing: Timing, now: Date): Date | null {
+  let opened = now;
+  if (timing.cronExpression) {
+    const [last] = new Cron(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
+    if (!last) return null;
+    opened = placeInWindow(timing, last, 0);
+  }
+  const window = findWindow(timing, opened);
+  return window && window.start <= now && opened <= now && now < window.end ? window.end : null;
+}
+
 /** The longest time between two runs in seconds, or null when it never runs again. */
 export function findLongestPause(timing: Timing, now: Date): number | null {
   const { cronExpression, intervalSeconds, windowStart } = timing;

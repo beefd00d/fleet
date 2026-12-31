@@ -14,13 +14,23 @@ export const isHeldByWorker = (database: Reader) =>
     ),
   );
 
+/** A restart in the window of a machine that has not begun. It can wait for hours, and asks everything again after any other job. */
+const isWaitingForWindow = sql`(${job.type} = 'restart_machine' and ${job.status} = 'queued'
+  and json_extract(${job.parameters}, '$.restartUntil') is not null and json_extract(${job.parameters}, '$.restart') is null)`;
+
 /** Whether a job of this machine waits or runs. */
 export const hasJobAhead = (database: Reader, machineId: string) =>
   Boolean(
     database
       .select({ id: job.id })
       .from(job)
-      .where(and(eq(job.machineId, machineId), or(eq(job.status, 'queued'), isHeldByWorker(database))))
+      .where(
+        and(
+          eq(job.machineId, machineId),
+          or(eq(job.status, 'queued'), isHeldByWorker(database)),
+          sql`not ${isWaitingForWindow}`,
+        ),
+      )
       .limit(1)
       .get(),
   );

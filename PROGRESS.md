@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:28 CST |
+| Last modified | 2026-12-31 13:43 CST |
 
 ## Standing rules for everyone working on this
 
@@ -109,7 +109,8 @@ Open points:
 | Fix it and the page Firewall | Built, waiting for its merge and for the test by another agent. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Being built |
 | TrueNAS | Built on the branch `p3-truenas`: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet. A key in Fleet is an extra that waits for the owner's answer. The setup with a temporary admin key (section 8 of the spec) is on the branch `p3-truenas-setup`. Its log servers come in phase 4 |
-| Updates on several machines, the acceptance test of the phase | Not begun. They come after the ones above, in this order |
+| Updates on several machines, the restart window | Built on the branch `p3-updates-many`: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
+| The acceptance test of the phase | Not begun. It comes after the ones above |
 
 ## Next
 

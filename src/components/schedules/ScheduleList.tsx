@@ -26,7 +26,7 @@ export function ScheduleList({ schedules }: { schedules: ShownSchedule[] }) {
 
 function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChange: () => void }) {
   const { taskKey, machineId, title, enabled, description, usual, lastRun, nextRuns, isWaiting } = schedule;
-  const { isKeptByMachine, applyProblem, ownMachines, isForAll } = schedule;
+  const { isKeptByMachine, needsWindow, applyProblem, ownMachines, isForAll } = schedule;
   const change = useChange();
   const data = { taskKey, machineId };
   return (
@@ -79,7 +79,7 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
         <Button size="small" onClick={onChange}>
           Change
         </Button>
-        {!isKeptByMachine && (
+        {!isKeptByMachine && !needsWindow && (
           <Button
             size="small"
             disabled={isWaiting}

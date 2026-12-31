@@ -1,8 +1,9 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { findSetupExclusion, isProxmoxNode, isServer } from '../../shared';
 import type { Reader } from '../database/connection';
-import { job, machine, role, updateState } from '../database/schema';
+import { job, machine, role } from '../database/schema';
 import { canLogInAlone, listMachinesWithLogin, type AccessSettings } from '../ssh/access';
+import { findSiblingAway, findSiblings, hasRestarted, nameOf } from './siblings';
 
 /** Why Fleet changes nothing about the updates of a machine, or null. Asked again when the job starts. */
 export function findUpdatesProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
@@ -46,16 +47,10 @@ export function readUpdatesProblems(
   return (judged) => judgeUpdatesProblem(judged, () => withLogin.has(judged.target.id));
 }
 
-/** After this, a machine that never came back no longer keeps the others from a restart. */
-const longestAwayMilliseconds = 86_400_000;
-
 /** Two machines that can stand in for each other must not be away at the same time. */
 export function findRestartProblem(database: Reader, machineId: string, now = new Date()): string | null {
-  const roleOf = (id: string) =>
-    database.select({ roleId: machine.primaryRoleId }).from(machine).where(eq(machine.id, id)).get()?.roleId ?? null;
-  const roleId = roleOf(machineId);
-  if (roleId === null) return null;
-  const isSibling = and(eq(machine.primaryRoleId, roleId), ne(machine.id, machineId));
+  const isSibling = findSiblings(database, machineId);
+  if (!isSibling) return null;
   const restarting = database
     .select({ name: machine.name })
     .from(job)
@@ -63,34 +58,18 @@ export function findRestartProblem(database: Reader, machineId: string, now = ne
     // Closing public SSH can restart the machine too.
     .where(
       and(
-        inArray(job.type, ['restart_machine', 'lock_down_machine']),
+        or(and(eq(job.type, 'restart_machine'), hasRestarted), eq(job.type, 'lock_down_machine')),
         inArray(job.status, ['queued', 'running']),
         isSibling,
       ),
     )
     .get();
   if (restarting) {
-    return `${restarting.name ?? 'Another machine'} has the same main role and is restarting, or can restart. Wait until its job has ended`;
+    return `${nameOf(restarting.name)} has the same main role and is restarting, or can restart. Wait until its job has ended`;
   }
-  // Whatever the job ended with, the restart can have been sent. A look at the machine after it proves that it is back.
-  const away = database
-    .select({ name: machine.name })
-    .from(job)
-    .innerJoin(machine, eq(job.machineId, machine.id))
-    .leftJoin(updateState, eq(updateState.machineId, machine.id))
-    .where(
-      and(
-        eq(job.type, 'restart_machine'),
-        inArray(job.status, ['failed', 'cancelled']),
-        isNotNull(job.startedAt),
-        gt(job.finishedAt, new Date(now.getTime() - longestAwayMilliseconds)),
-        or(isNull(updateState.checkedAt), lt(updateState.checkedAt, job.finishedAt)),
-        isSibling,
-      ),
-    )
-    .orderBy(desc(job.finishedAt))
-    .get();
+  // A look at the machine after it proves that it is back.
+  const away = findSiblingAway(database, machineId, now, ['failed', 'cancelled']);
   return away
-    ? `${away.name ?? 'Another machine'} has the same main role, and its last restart did not end well. Run "Full setup check" on its tab Schedules first, which shows that it is back`
+    ? `${nameOf(away.name)} has the same main role, and its last restart did not end well. Run "Full setup check" on its tab Schedules first, which shows that it is back`
     : null;
 }

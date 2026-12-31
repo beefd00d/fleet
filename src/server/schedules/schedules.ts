@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import {
   fleetTaskKeys,
@@ -10,7 +10,7 @@ import {
   type TaskKey,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { integrationState, schedule, scheduleRun, taskRequest } from '../database/schema';
+import { integrationState, machine, schedule, scheduleRun, taskRequest } from '../database/schema';
 import { describeError, writeLog } from '../log';
 import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
 import { listCheckedMachines } from '../machines/checkedMachines';
@@ -22,13 +22,10 @@ const runRetentionMilliseconds = 90 * 86_400_000;
 
 export type Schedule = typeof schedule.$inferSelect;
 
-export const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
-const builtTaskKeys = [...fleetTaskKeys, ...machineTaskKeys].filter(isBuilt);
-
 /** The default rows. A row that exists stays, because the owner can have changed it. */
 export function addMissingSchedules(database: Database) {
   const existing = new Set(listDefaults(database).map(({ taskKey }) => taskKey));
-  for (const taskKey of builtTaskKeys.filter((key) => !existing.has(key))) {
+  for (const taskKey of [...fleetTaskKeys, ...machineTaskKeys].filter((key) => !existing.has(key))) {
     database
       .insert(schedule)
       .values({ taskKey, ...taskDefinitions[taskKey].first })
@@ -67,9 +64,9 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
   const rows = database.select().from(schedule).all();
   const requests = database.select().from(taskRequest).all();
   const machineIds = listCheckedMachines(database).map(({ id }) => id);
-  const fleetTargets = fleetTaskKeys.filter(isBuilt).map((taskKey) => ({ taskKey, machineId: null }));
+  const fleetTargets = fleetTaskKeys.map((taskKey) => ({ taskKey, machineId: null }));
   const machineTargets = machineTaskKeys
-    .filter((key) => isBuilt(key) && !taskDefinitions[key].isKeptByMachine)
+    .filter((key) => !taskDefinitions[key].isKeptByMachine)
     .flatMap((taskKey) => machineIds.map((machineId) => ({ taskKey, machineId })));
   const outsideTargets = listTrueNasSeenFromOutside(database).map(({ id }) => ({
     taskKey: 'full_check' as const,
@@ -292,6 +289,31 @@ export function removeOldRuns(database: Database, now = Date.now()) {
     .delete(scheduleRun)
     .where(and(lt(scheduleRun.startedAt, new Date(now - runRetentionMilliseconds)), exists(newerRuns)))
     .run();
+}
+
+type LastRun = NonNullable<ReturnType<typeof findLastRun>>;
+
+/** `findLastRun` for many machines, with one query for all of them. */
+export function readLastRuns(database: Reader, taskKey: TaskKey, machineIds: string[]): Map<string, LastRun> {
+  const run = alias(scheduleRun, 'run');
+  const lastId = database
+    .select({ id: run.id })
+    .from(run)
+    .where(and(eq(run.taskKey, taskKey), eq(run.machineId, machine.id)))
+    .orderBy(desc(run.dueAt))
+    .limit(1);
+  const rows = database
+    .select({
+      machineId: machine.id,
+      startedAt: scheduleRun.startedAt,
+      result: scheduleRun.result,
+      skipReason: scheduleRun.skipReason,
+    })
+    .from(machine)
+    .innerJoin(scheduleRun, eq(scheduleRun.id, sql`(${lastId})`))
+    .where(inArray(machine.id, machineIds))
+    .all();
+  return new Map(rows.map(({ machineId, ...last }) => [machineId, last]));
 }
 
 /** Sorted by when it was due, as in the index. Every run is due after the one before it has started. */

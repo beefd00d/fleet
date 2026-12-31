@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.102.1 |
+| Version | 0.103.1 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-31 14:37 CST |
 
@@ -235,7 +235,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
 | 306 | TrueNAS that loses power right after it deleted the temporary key can have the key again after its start. Seen once, before the login that proves the deletion | Fleet says that it could not prove it. When the power goes only after the proof, Fleet calls the key gone | Look under "My API Keys" after a loss of power during a setup |
-| 312 | The page of all schedules asks the database about 7 times per machine: 769 queries with 100 machines. Nothing measures how long that page takes | It answers later with many machines. Read the runs of all machines at once, as `readSchedules` does for the schedules |
+| 322 | While Fleet updates several machines, alerts about uptime are not paused, because Fleet has no uptime monitors yet. For the health of a machine it uses Tailscale, Pulse and the full check. A machine that neither of the two knows is judged by the full check alone | A machine whose services run and whose site is broken counts as good, and the next one is updated | Pause and ask the monitors in `advanceRun.ts` when they are built |
+| 323 | A job without a machine that asks through one, such as the look for a service before a name is pointed, and a scheduled check that runs already, do not count for the rule about home gateways | A gateway can restart while Fleet asks a machine behind it. The look fails and changes nothing. When it was the check after an update, the run over several machines stops there | Ask again, or press "Go on with the rest" |
+| 324 | A restart that the owner asks for is not refused while updates are installed on another machine with the same main role, and updates of one machine not while another restarts | Both machines can be away for a moment, when the updates restart their services | Wait until the job of the other has ended |
+| 325 | "Go on with the rest" is refused when one of the remaining machines cannot be updated any more, such as after it was set to be only watched | The rest cannot go on from there | Choose the others again on the page Updates |
 | 332 | On a Proxmox node a rule of the firewall with the comment `fleet` that somebody adds while the setup of the node runs is taken for the work of the setup. On other machines rules are compared with the list of the role | Fleet has no list of the rules of a node | Look at the tab Firewall after the setup |
 | 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
 | 334 | An undo of UFW or SSH that runs puts the whole settings back, so what somebody changed by hand in these minutes is lost | The preview says it | Change nothing on the machine by hand while a job runs |

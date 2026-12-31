@@ -18,7 +18,7 @@ interface ScheduleFormProps {
 
 /** Changes one schedule. It shows the next runs, or why the schedule cannot be, before anything is saved. */
 export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
-  const { taskKey, machineId, title, offWarning, limits, isKeptByMachine } = schedule;
+  const { taskKey, machineId, title, offWarning, limits, isKeptByMachine, needsWindow } = schedule;
   const [draft, setDraft] = useState(() => readDraft(schedule));
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
@@ -90,6 +90,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
               <TimeFields
                 draft={draft}
                 hasWindow={schedule.isForAll || machineId !== null}
+                mustHaveWindow={needsWindow}
                 withoutWindow={
                   isKeptByMachine && schedule.isForAll
                     ? 'each starts within an hour after it'
@@ -125,12 +126,13 @@ interface TimeFieldsProps {
   draft: ScheduleDraft;
   /** Only a task of several machines has a reason to be spread over a time. */
   hasWindow: boolean;
+  mustHaveWindow: boolean;
   /** What the machines do without a window. */
   withoutWindow: string;
   set: (values: Partial<ScheduleDraft>) => void;
 }
 
-function TimeFields({ draft, hasWindow, withoutWindow, set }: TimeFieldsProps) {
+function TimeFields({ draft, hasWindow, mustHaveWindow, withoutWindow, set }: TimeFieldsProps) {
   return (
     <div className="flex flex-wrap gap-x-4">
       <Form.Item label={hasWindow ? 'From' : 'At'} htmlFor="schedule-from">
@@ -143,9 +145,13 @@ function TimeFields({ draft, hasWindow, withoutWindow, set }: TimeFieldsProps) {
       </Form.Item>
       {hasWindow && (
         <Form.Item
-          label="Until (optional)"
+          label={mustHaveWindow ? 'Until' : 'Until (optional)'}
           htmlFor="schedule-until"
-          extra={`Spreads the machines over this time. Without it ${withoutWindow}.`}
+          extra={
+            mustHaveWindow
+              ? 'A restart only begins in this time, when an update needs one and nothing is in its way.'
+              : `Spreads the machines over this time. Without it ${withoutWindow}.`
+          }
         >
           <Input
             id="schedule-until"

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:27 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -167,6 +167,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 ## Schedules and notifications
 
 - **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
+- **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Given up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.

@@ -19,6 +19,7 @@ import { domain, job, jobStep, machine } from '../database/schema';
 import { readMove } from '../dns/history';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
+import { describeRun } from '../updatesOfMachines/updateRun';
 import { needsLogin } from './changeJobs';
 import { interruptedNote, stoppedNote, type Job } from './claimJob';
 import { isLoginLeft } from '../secrets/queuedLogins';
@@ -156,7 +157,9 @@ export function readJob(database: Database, jobId: string, settings: ReaderSetti
       domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
-      canRunAgain: !isActive && !isTrueNasJob(row.job.type),
+      canRunAgain:
+        !isActive && !isTrueNasJob(row.job.type) && !(row.job.type === 'update_machines' && status === 'succeeded'),
+      updateRun: describeRun(transaction, row.job),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, settings.FLEET_ADMIN_USER),

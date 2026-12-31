@@ -1,10 +1,25 @@
+import { eq } from 'drizzle-orm';
+import type { Database, Reader, Transaction } from '../../server/database/connection';
+import { jobStep, machine, updateState } from '../../server/database/schema';
+import { recordEvent } from '../../server/events/events';
+import type { Job } from '../../server/jobs/claimJob';
+import { jobParametersSchema, saveJobParameters, type RestartMark } from '../../server/jobs/jobParameters';
+import { notify } from '../../server/notifications/notify';
+import { showText } from '../../server/checks/observation';
+import { findRestartRefusal, findRestartWait, isCheckAhead } from '../../server/updatesOfMachines/automaticRestart';
 import { findRestartProblem, findUpdatesProblem } from '../../server/updatesOfMachines/findUpdatesProblem';
-import { StepFailure, succeeded, type Step } from '../jobContext';
-import { openWayIn, runAsRoot } from '../setUpMachine/login';
+import { readSchedule } from '../../server/schedules/schedules';
+import { findOpenWindowEnd } from '../../server/schedules/timing';
+import { notSeenBack } from '../../server/jobs/changeJobs';
+import type { StepResult } from '../../shared';
+import { lookAgainIn, skipped, StepFailure, succeeded, succeededWith, type JobContext, type Step } from '../jobContext';
+import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
 import { askMachine, askUntil } from './askMachine';
 import { listRunning, proveServicesRun } from './runningServices';
 
 const pauseMilliseconds = 5000;
+/** While something is in the way of a restart in its window. */
+const windowPauseMilliseconds = 30_000;
 const longestRestartMilliseconds = 15 * 60_000;
 
 /** Asked with a short wait, so that the answer gets here before the connection ends. */
@@ -25,9 +40,11 @@ echo state=restarting
 const bootScript = 'echo "boot=$(cat /proc/sys/kernel/random/boot_id)"\n';
 const readBoot = (output: string | null) => /^boot=([0-9a-f-]+)$/m.exec(output ?? '')?.[1] ?? null;
 
-/** Only for a restart that the owner asked for. */
-const restart: Step = async (context) => {
-  const { database, job, log, settings } = context;
+const neverBack = 'The machine has not come back after 15 minutes. Look at it in the console of its provider';
+
+/** For a restart that the owner asked for. */
+async function restartNow(context: JobContext): Promise<StepResult> {
+  const { database, job, settings } = context;
   const machineId = job.machineId ?? '';
   const problem = findUpdatesProblem(database, machineId, settings) ?? findRestartProblem(database, machineId);
   if (problem) throw new StepFailure(problem);
@@ -41,24 +58,155 @@ const restart: Step = async (context) => {
   if (!output.includes('state=restarting') || !oldBoot) {
     throw new StepFailure(`The machine could not be restarted. ${problems}`);
   }
-  log('The machine restarts. Waiting until it answers again');
+  await waitForReturn(context, wayIn, { oldBoot, until: Date.now() + longestRestartMilliseconds });
+  await proveServicesRun(context, wayIn, before, 'The machine has restarted');
+  return succeeded;
+}
+
+async function waitForReturn(
+  context: JobContext,
+  wayIn: WayIn,
+  { oldBoot, until }: { oldBoot: string; until: number },
+) {
+  context.log('The machine restarts. Waiting until it answers again');
+  let lastBoot = null as string | null;
   const newBoot = await askUntil(
     context,
     async () => {
-      const boot = readBoot(await askMachine(context, wayIn, bootScript));
-      return boot === oldBoot ? null : boot;
+      lastBoot = readBoot(await askMachine(context, wayIn, bootScript));
+      return lastBoot === oldBoot ? null : lastBoot;
     },
-    { pauseMilliseconds, until: Date.now() + longestRestartMilliseconds },
+    { pauseMilliseconds, until },
   );
   if (!newBoot) {
-    throw new StepFailure(
-      'The machine has not come back after 15 minutes. Look at it in the console of its provider',
-      'no_answer',
+    throw lastBoot
+      ? new StepFailure('The machine answers, but it did not restart within 15 minutes. Look at it')
+      : new StepFailure(neverBack, 'no_answer');
+  }
+  context.log('The machine has restarted and answers');
+}
+
+/**
+ * For a restart in the window of the machine. While something is in its way it looks again and again until the window ends, without a place
+ * in the meantime. What it knows of the machine is saved before the restart, so a worker that starts again only waits for the return.
+ */
+async function restartInWindow(context: JobContext, until: number): Promise<StepResult> {
+  const { database, job, log, settings } = context;
+  const machineId = job.machineId ?? '';
+  let mark = jobParametersSchema.parse(job.parameters).restart;
+  const wayIn = openWayIn(context);
+  if (!mark) {
+    const obstacle = findObstacle(database);
+    if (obstacle) return obstacle;
+    const before = await listRunning(context, wayIn);
+    const facts = await askMachine(context, wayIn, `${bootScript}echo "uptime=$(cut -d . -f 1 /proc/uptime)"\n`);
+    const boot = readBoot(facts);
+    const uptime = /^uptime=(\d+)$/m.exec(facts ?? '')?.[1];
+    if (!boot || !uptime) throw new StepFailure('The machine did not answer, so Fleet did not restart it');
+    const bootedAt = Date.now() - Number(uptime) * 1000;
+    const found: RestartMark = { sentAt: Date.now(), boot, running: [...before], isBack: false };
+    // Asked again in the change that tells the others, so that no two with the same main role go away together.
+    const lateObstacle = database.transaction(
+      (transaction) => {
+        const late = hasBootedSinceCheck(transaction, machineId, bootedAt)
+          ? skipped('Not restarted. It has restarted since the last full check')
+          : findObstacle(transaction);
+        if (!late) saveJobParameters(transaction, job.id, { restart: found });
+        return late;
+      },
+      { behavior: 'immediate' },
+    );
+    if (lateObstacle) return lateObstacle;
+    if (await isTooBusyToRestart()) {
+      saveMark(database, job.id, undefined);
+      return lookAgainIn(windowPauseMilliseconds, 'Waiting until the machine has installed its packages');
+    }
+    mark = found;
+  }
+  if (!mark.isBack) {
+    await waitForReturn(context, wayIn, { oldBoot: mark.boot, until: mark.sentAt + longestRestartMilliseconds });
+    database.transaction(
+      (transaction) => {
+        saveJobParameters(transaction, job.id, { restart: { ...mark, isBack: true } });
+        recordRestart(transaction, machineId, 'Restarted in its window, because its updates needed it');
+      },
+      { behavior: 'immediate' },
     );
   }
-  log('The machine has restarted and answers');
-  await proveServicesRun(context, wayIn, before, 'The machine has restarted');
-  return succeeded;
+  await proveServicesRun(context, wayIn, new Set(mark.running), 'The machine has restarted');
+  return succeededWith('Restarted in its window');
+
+  /** A connection that ends here can have ended because of the restart, so only the next answer of the machine tells. */
+  async function isTooBusyToRestart(): Promise<boolean> {
+    try {
+      const { output, problems } = await runAsRoot(context, wayIn, { script: restartScript });
+      if (problems) log(problems);
+      return output.includes('state=busy');
+    } catch (error) {
+      if (context.signal.aborted || !(error instanceof StepFailure)) throw error;
+      log(error.message);
+      return false;
+    }
+  }
+
+  function findObstacle(reader: Reader): StepResult | null {
+    if (Date.now() >= until) return skipped('Not restarted, because the window has closed');
+    // A check that is about to look can still change what else is asked here.
+    const refusal = isCheckAhead(reader, machineId) ? null : findRestartRefusal(reader, machineId, settings);
+    if (refusal) return skipped(`Not restarted. ${refusal}`);
+    // The owner can have moved the window since the job was queued.
+    if (!findOpenWindowEnd(readSchedule(reader, 'restart_window', machineId), new Date())) {
+      return skipped('Not restarted, because the window was changed and is closed now');
+    }
+    const obstacle = findRestartWait(reader, machineId, new Date());
+    return obstacle === null ? null : lookAgainIn(windowPauseMilliseconds, obstacle);
+  }
+}
+
+const saveMark = (database: Database, jobId: string, mark: RestartMark | undefined) =>
+  database.transaction((transaction) => saveJobParameters(transaction, jobId, { restart: mark }), {
+    behavior: 'immediate',
+  });
+
+/** Then the check does not say whether it still needs one. */
+function hasBootedSinceCheck(database: Reader, machineId: string, bootedAt: number): boolean {
+  const state = database
+    .select({ checkedAt: updateState.checkedAt })
+    .from(updateState)
+    .where(eq(updateState.machineId, machineId))
+    .get();
+  return !state?.checkedAt || bootedAt > state.checkedAt.getTime();
+}
+
+const recordRestart = (transaction: Transaction, machineId: string | null, message: string) =>
+  recordEvent(transaction, { machineId, type: 'machine_restarted', message, actor: 'fleet' });
+
+/** Nobody asked for this restart, so nobody would look whether it went well. */
+function tellAboutRestart(transaction: Transaction, { id, machineId, status, parameters }: Job) {
+  const { restart: mark, restartUntil, failureReason } = jobParametersSchema.safeParse(parameters).data ?? {};
+  if (!mark || !restartUntil || (status !== 'failed' && status !== 'cancelled')) return;
+  if (!mark.isBack) {
+    recordRestart(transaction, machineId, notSeenBack);
+  }
+  if (status === 'cancelled') return;
+  const target = machineId
+    ? transaction.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()
+    : undefined;
+  const step = transaction.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, id)).get();
+  const notBack = failureReason === 'no_answer' ? 'not back after its restart' : 'did not restart in its window';
+  notify(transaction, {
+    dedupeKey: `restart:${id}`,
+    kind: 'finding',
+    severity: 'critical',
+    machineId,
+    title: `${showText(target?.name ?? 'A machine')}: ${mark.isBack ? 'not everything runs after its restart' : notBack}`,
+    body: `Fleet told it to restart in its window. ${showText(step?.error ?? 'The job has the reason')}`,
+  });
+}
+
+const restart: Step = (context) => {
+  const { restartUntil } = jobParametersSchema.parse(context.job.parameters);
+  return restartUntil === undefined ? restartNow(context) : restartInWindow(context, restartUntil);
 };
 
-export const restartMachine = { steps: { restart_machine: restart } };
+export const restartMachine = { steps: { restart_machine: restart }, end: tellAboutRestart };

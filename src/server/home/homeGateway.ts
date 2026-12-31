@@ -41,6 +41,12 @@ export function findOtherGateway(database: Reader, { id, locationId }: Home & { 
 
 const nameOf = ({ name }: { name: string | null }) => name ?? 'a machine without a name';
 
+/** Whether Fleet reaches the second machine through the first. */
+export function isHomeGatewayOf(database: Reader, gatewayId: string, machineId: string): boolean {
+  const found = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  return found?.hosting === 'home' && findOtherGateway(database, found)?.id === gatewayId;
+}
+
 /** How Fleet gets into a home: through its gateway, or directly when Fleet itself runs there. */
 export function findRouteIntoHome(database: Reader, home: Home): Route {
   const gateway = findGatewayMachine(database, home);

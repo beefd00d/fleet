@@ -18,12 +18,14 @@ import {
   type Login,
   type SetupJobType,
   type SetupStart,
+  type UpdateRunStart,
   type TemporaryKey,
   type UpdatesInstall,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { requestTask } from '../schedules/schedules';
 import { findChangeProblem } from '../fixes/findChangeProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
@@ -60,7 +62,15 @@ import {
   findTailnetAccess,
 } from '../ssh/publicSsh';
 import { findRestartProblem, findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
-import { jobParametersSchema, type JobParameters } from './jobParameters';
+import {
+  findActiveRun,
+  findRunProblem,
+  planRun,
+  readUpdateRun,
+  runIsGoing,
+  startOver,
+} from '../updatesOfMachines/updateRun';
+import { jobParametersSchema, saveJobParameters, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
 import { hasJobAhead, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
@@ -102,6 +112,7 @@ const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
 export const busyProblem = 'Another job for this machine is waiting or running';
+const noLoginProblem = 'Fleet has no login that works on this machine';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
   const refused = countRefusedLogins(database, machineId);
@@ -259,6 +270,66 @@ export const startUpdates = (database: Database, { machineId, scope }: UpdatesIn
 export const startUpdateSchedule = (database: Database, machineId: string, options: JobOptions) =>
   startUpdatesJob(database, 'apply_update_schedule', { machineId, options });
 
+/** For the updates of several machines, in the step that saves which one is next. */
+export const queueUpdates = (transaction: Transaction, { machineId, scope }: UpdatesInstall, options: JobOptions) =>
+  queueWithFleetKey(
+    transaction,
+    'install_updates',
+    describeUpdatesJob('install_updates', { machineId, options, parameters: { updateScope: scope } }),
+  );
+
+/**
+ * For a restart that nobody asked for. It may wait beside other jobs of the machine until the window ends, and nothing is an event before
+ * the machine really restarts.
+ */
+export function queueWindowRestart(
+  transaction: Transaction,
+  { machineId, until }: { machineId: string; until: Date },
+  settings: AccessSettings,
+): JobStarted {
+  const access = findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER);
+  if (!access?.hostKey) return { ok: false, problem: noLoginProblem };
+  const parameters = {
+    restartUntil: until.getTime(),
+    accessId: access.id,
+    fingerprint: fingerprintOf(access.hostKey),
+  };
+  return { ok: true, jobId: queueJob(transaction, 'restart_machine', machineId, parameters) };
+}
+
+/** Updates the chosen machines one after the other, in the order of the page Updates. */
+export function startUpdateRun(
+  database: Database,
+  start: UpdateRunStart,
+  { actor, settings, order }: JobOptions & { order: readonly string[] },
+): JobStarted {
+  return database.transaction(
+    (transaction) => {
+      const updateRun = planRun(transaction, start, { order, actor });
+      const problem =
+        (findActiveRun(transaction) ? runIsGoing : null) ?? findRunProblem(transaction, updateRun.machines, settings);
+      if (problem) return { ok: false, problem };
+      recordJobEvent(transaction, 'update_machines', { machineId: null, actor });
+      return { ok: true, jobId: queueJob(transaction, 'update_machines', null, { updateRun }) };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+/** Goes on with the machines that are not done. */
+function continueUpdateRun(transaction: Transaction, target: Job, { actor, settings }: JobOptions): JobStarted {
+  const before = readUpdateRun(target);
+  if (!before || target.status === 'succeeded') return { ok: false, problem: 'This job cannot be run again' };
+  if (findActiveRun(transaction)) return { ok: false, problem: runIsGoing };
+  const updateRun = { ...startOver(before), actor };
+  const waiting = updateRun.machines.filter(({ state }) => state !== 'done');
+  const problem = findRunProblem(transaction, waiting, settings);
+  if (problem) return { ok: false, problem };
+  recordJobEvent(transaction, 'update_machines', { machineId: null, actor });
+  startAgain(transaction, target, { parameters: { updateRun }, isFirstLogin: false });
+  return { ok: true, jobId: target.id };
+}
+
 export const startRestart = (database: Database, machineId: string, options: JobOptions) =>
   startUpdatesJob(database, 'restart_machine', { machineId, options });
 
@@ -266,14 +337,18 @@ const startUpdatesJob = (
   database: Database,
   type: UpdatesJobType,
   { machineId, options, parameters = {} }: { machineId: string; options: JobOptions; parameters?: JobParameters },
-): JobStarted =>
-  startWithFleetKey(database, type, {
-    machineId,
-    actor: options.actor,
-    parameters,
-    findProblem: (transaction) => findUpdatesJobProblem(transaction, type, machineId, options.settings),
-    findAccess: (transaction) => findWayIn(transaction, machineId, options.settings.FLEET_ADMIN_USER),
-  });
+): JobStarted => startWithFleetKey(database, type, describeUpdatesJob(type, { machineId, options, parameters }));
+
+const describeUpdatesJob = (
+  type: UpdatesJobType,
+  { machineId, options, parameters }: { machineId: string; options: JobOptions; parameters: JobParameters },
+): FleetKeyJob => ({
+  machineId,
+  actor: options.actor,
+  parameters,
+  findProblem: (transaction) => findUpdatesJobProblem(transaction, type, machineId, options.settings),
+  findAccess: (transaction) => findWayIn(transaction, machineId, options.settings.FLEET_ADMIN_USER),
+});
 
 const updatesJobTypes = ['install_updates', 'apply_update_schedule', 'restart_machine'] as const satisfies JobType[];
 type UpdatesJobType = (typeof updatesJobTypes)[number];
@@ -362,27 +437,25 @@ interface FleetKeyJob {
 }
 
 /** Queues a job for a machine that Fleet can log in to by itself, with the host key that the owner confirmed for it. */
-function startWithFleetKey(
-  database: Database,
+const startWithFleetKey = (database: Database, type: JobType, wanted: FleetKeyJob): JobStarted =>
+  database.transaction((transaction) => queueWithFleetKey(transaction, type, wanted), { behavior: 'immediate' });
+
+function queueWithFleetKey(
+  transaction: Transaction,
   type: JobType,
   { machineId, actor, parameters, findProblem, findAccess: findLogin }: FleetKeyJob,
 ): JobStarted {
-  return database.transaction(
-    (transaction) => {
-      const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
-      if (problem) return { ok: false, problem };
-      const access = findLogin(transaction);
-      if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
-      // It changes nothing, and the change itself is an event.
-      if (type !== 'preview_change') recordJobEvent(transaction, type, { machineId, actor });
-      const fingerprint = fingerprintOf(access.hostKey);
-      return {
-        ok: true,
-        jobId: queueJob(transaction, type, machineId, { ...parameters, accessId: access.id, fingerprint }),
-      };
-    },
-    { behavior: 'immediate' },
-  );
+  const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
+  if (problem) return { ok: false, problem };
+  const access = findLogin(transaction);
+  if (!access?.hostKey) return { ok: false, problem: noLoginProblem };
+  // It changes nothing, and the change itself is an event.
+  if (type !== 'preview_change') recordJobEvent(transaction, type, { machineId, actor });
+  const fingerprint = fingerprintOf(access.hostKey);
+  return {
+    ok: true,
+    jobId: queueJob(transaction, type, machineId, { ...parameters, accessId: access.id, fingerprint }),
+  };
 }
 
 /** Saves the login or the temporary key for the job that `change` queues, before the worker can see that job. */
@@ -438,6 +511,8 @@ export function cancelJob(
         .set({ status: 'failed', error: cancelledNote, finishedAt: new Date() })
         .where(and(eq(jobStep.jobId, jobId), eq(jobStep.status, 'pending'), isNotNull(jobStep.startedAt)))
         .run();
+      cancelWaitingUpdates(transaction, target);
+      if (!hasRunningStep(transaction, eq(job.id, jobId))) noteCutOffRestart(transaction, target);
       const message = `Cancelled: ${titleOf(target)}`;
       recordEvent(transaction, { machineId: target.machineId, type: 'job_cancelled', message, actor });
       return { ok: true };
@@ -451,6 +526,30 @@ export function cancelJob(
     writeLog('error', 'The login of a job could not be erased', { jobId, error: describeError(error) });
   }
   return result;
+}
+
+/** With a run over several machines, the installation that it has queued and that has not begun. */
+export function cancelWaitingUpdates(transaction: Transaction, run: Job) {
+  const updateRun = readUpdateRun(run);
+  const waiting = updateRun?.machines.find(({ state }) => state === 'installing')?.jobId;
+  if (!updateRun || !waiting) return;
+  const { changes } = transaction
+    .update(job)
+    .set({ status: 'cancelled', finishedAt: new Date() })
+    .where(and(eq(job.id, waiting), eq(job.status, 'queued')))
+    .run();
+  if (changes > 0) saveJobParameters(transaction, run.id, { updateRun: startOver(updateRun) });
+}
+
+export const notSeenBack =
+  'Told to restart in its window, because its updates needed it. Fleet has not seen that it came back';
+
+/** A restart that was sent, and whose job was cancelled while no worker had it, such as after a stop of the worker. */
+function noteCutOffRestart(transaction: Transaction, { machineId, parameters }: Job) {
+  const mark = jobParametersSchema.safeParse(parameters).data?.restart;
+  if (!mark || mark.isBack || !machineId) return;
+  recordEvent(transaction, { machineId, type: 'machine_restarted', message: notSeenBack, actor: 'fleet' });
+  requestTask(transaction, { taskKey: 'full_check', machineId, actor: 'fleet' });
 }
 
 /** Whether running a job again has to send a login, because no way in works without one. */
@@ -483,8 +582,17 @@ export function runJobAgain(
     if (target && parameters.success && isDomainJob(target.type)) {
       return runDomainJobAgain(transaction, target, { actor, parameters: parameters.data });
     }
+    if (target?.type === 'update_machines') return continueUpdateRun(transaction, target, { actor, settings });
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
+    // What the owner asks for does not wait for a window.
+    const {
+      restartUntil: _until,
+      restart: _restart,
+      notBefore: _notBefore,
+      timesContinued: _times,
+      ...repeated
+    } = parameters.data;
     if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
@@ -501,11 +609,11 @@ export function runJobAgain(
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
       // The new job has not logged in yet.
-      const { hasLoggedIn: _, ...settingsOfJob } = parameters.data;
+      const { hasLoggedIn: _, ...settingsOfJob } = repeated;
       return { ok: true, jobId: queueJob(transaction, type, machineId, settingsOfJob) };
     }
     const isFirstLogin = Boolean(login) || startsWithLogin(transaction, target, adminUser);
-    startAgain(transaction, target, { parameters: parameters.data, isFirstLogin });
+    startAgain(transaction, target, { parameters: repeated, isFirstLogin });
     return { ok: true, jobId };
   });
 }

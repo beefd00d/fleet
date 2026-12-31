@@ -4,7 +4,7 @@ import { installMachineUpdates } from '../../functions/machineUpdates';
 import { isLeftOut, listInterruptions, type MachineUpdates, type UpdateScope } from '../../shared';
 import { useStartJob } from './useStartJob';
 
-const titles: Record<UpdateScope, string> = {
+export const installTitles: Record<UpdateScope, string> = {
   security: 'Install security updates',
   all: 'Install all updates',
 };
@@ -25,10 +25,10 @@ export function InstallUpdates({ machineId, scope, packages }: Properties) {
   const interruptions = listInterruptions(names);
   return (
     <>
-      <Button onClick={() => setIsOpen(true)}>{titles[scope]}</Button>
+      <Button onClick={() => setIsOpen(true)}>{installTitles[scope]}</Button>
       <Modal
         open={isOpen}
-        title={`${titles[scope]}?`}
+        title={`${installTitles[scope]}?`}
         okText="Install"
         confirmLoading={isStarting}
         onOk={() => void start(() => installMachineUpdates({ data: { machineId, scope } }))}
@@ -43,7 +43,8 @@ export function InstallUpdates({ machineId, scope, packages }: Properties) {
         )}
         {leftOut.length > 0 && (
           <p className="break-words">
-            Left out, because they interrupt more: {leftOut.map(({ name }) => name).join(', ')}. &quot;{titles.all}
+            Left out, because they interrupt more: {leftOut.map(({ name }) => name).join(', ')}. &quot;
+            {installTitles.all}
             &quot; takes them in.
           </p>
         )}

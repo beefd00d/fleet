@@ -34,7 +34,7 @@ import { readTailscale } from './tasks/readTailscale';
 import { refreshLocationDatabase } from './tasks/refreshLocationDatabase';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
-import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
+import { keptByMachine, type FleetTask, type MachineTask } from './tasks/task';
 import { readTrueNas } from './trueNas/readTrueNas';
 import { noteWait, startLook, takeWaits } from './waits';
 
@@ -82,8 +82,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
 const machineTasks: Record<MachineTaskKey, MachineTask> = {
   full_check: readMachine,
   quick_check: quickCheck,
-  // The machine keeps this time itself.
-  automatic_updates: notBuiltTask,
+  automatic_updates: keptByMachine,
   restart_window: restartInWindow,
 };
 
