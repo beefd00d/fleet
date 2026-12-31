@@ -72,7 +72,7 @@ const programs = {
 if [ "$given" != "${password}" ]; then echo "Permission denied, please try again." >&2; exit 5; fi
 shift 2; exec "$@"`,
   ssh: `for command; do :; done
-echo "$*" >> "$here/ssh.log"
+printf '%s\\n' "$*" >> "$here/ssh.log"
 if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 asks_for_sudo=no
