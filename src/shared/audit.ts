@@ -355,9 +355,10 @@ const laterChecks = {
   'updates.lists': z.object({ refreshed_at: moment.nullable() }),
   'updates.held': z.array(text),
   'updates.paid_plan': z.object({ security_count: count }),
-  'updates.restart': z.object({ needed: z.boolean(), reasons: z.array(text) }),
+  'updates.restart': z.object({ needed: z.boolean(), reasons: z.array(text), since: moment.nullable() }),
   'updates.automatic_run': z.object({
     last_run_at: moment.nullable(),
+    last_success_at: moment.nullable(),
     result: z.enum(['succeeded', 'failed']).nullable(),
     problem: maybeText,
   }),

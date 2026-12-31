@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:17 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -69,7 +69,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's id in another system. Nothing uses it yet | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -78,7 +78,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere | `machine` |
+| `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere. See "Checks and notifications" | `machine` |
 | `system_details` | Versions of each section of what a machine reports. Only `system`, `hardware`, `disks` and `filesystems` are filled | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
@@ -102,7 +102,10 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
-| `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself. The schema also means it as the default for all machines, which no code uses yet |
+| `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself, and in `schedule` also for the default of all machines |
+| `task_request` | A task that must run soon, whatever its schedule says. At most one for each task and machine, and gone when the run starts | `machine`, or null |
+| `integration_state` | How the last poll of an outside service went, one row for each. Overwritten each time | |
+| `notification` | The outbox: what waits to be sent to the owner, and what was sent. Nothing sends yet | `machine`, null once deleted |
 
 ## Rules the database enforces across rows
 
@@ -138,14 +141,17 @@ run `pnpm db:generate`.
 | `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
 | `certificate`, `certificate_target` | `status`; `method` |
 | `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
+| `notification` | `kind`, `severity` |
 
 These have no list in the database, so a new value needs no migration:
 
 - `job.type` and `job_step.key`. The code has them in `src/shared/jobs.ts`.
 - `snapshot.integration`, `integration_link.integration`, `discovered_item.integration`
 - `event.type`, `event.actor`, `setting.key`
-- `schedule.task_key`, `schedule_run.task_key`
-- `expected_state.check_key`, `check_result.check_key`
+- `schedule.task_key`, `schedule_run.task_key`, `task_request.task_key`. The code has them in `src/shared/schedules.ts`
+- `integration_state.integration`
+- `expected_state.check_key`, `check_result.check_key`. The code has them in `src/shared/checks.ts`
+- `check_result.last_known_status`, `last_known_severity`. TypeScript has the lists, but the database does not check them: see "Migrations"
 - `guest.state`, `dns_record.type`, `dns_record.purpose`, `domain.provider`
 - `machine_address.evidence`. TypeScript has a list (`addressEvidences`), but the database does not check it.
 
@@ -487,21 +493,39 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh` or `domains_read`. Plain text without a list in the database. The worker ignores a name that it does not know |
-| `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read` and, for each machine, `full_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
-| `window_start`, `window_end` | Not read by any code yet |
+| `window_start`, `window_end` | Minutes after midnight between which the task may start. The end can be before the start, for a window over midnight |
+| `applied_at`, `apply_problem` | Only for a schedule that the machine keeps itself (`automatic_updates`): when it was last saved there, and why that failed. No code fills them yet |
 
 At its start the worker adds a row that is missing, switched on. An existing row is never changed, so the row counts and not
 the code.
 
 | Column of `schedule_run` | Means |
 |---|---|
-| `task_key` | The task. There is no link to the row in `schedule` |
+| `task_key`, `machine_id` | The task and its machine. There is no link to the row in `schedule`. Polls have no rows here: see `integration_state` |
 | `due_at`, `started_at`, `finished_at` | When it should have started, when it did, and when it ended. The next time is counted from `started_at` |
-| `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` is allowed, but nothing writes it |
-| `skip_reason` | Not used yet. The reason of a failure is only in the log of `worker` |
+| `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` when it could not do its work and that is no failure, such as a job that worked on the machine |
+| `skip_reason` | Why it was skipped, for the owner. The reason of a failure is only in the log of `worker` |
+
+## Checks and notifications
+
+The tables are there and nothing fills them yet. What the columns are for:
+
+| Column | Means |
+|---|---|
+| `check_result.differences` | A list of `CheckDifference`: each thing that is not as expected, with an ID that stays the same, so that a second new user is a new finding |
+| `check_result.unknown_since` | Since when the check cannot run. Null while it can. After 24 hours it is a finding of its own |
+| `check_result.last_known_status`, `last_known_severity` | What it was before that, so that a machine that does not answer hides no open finding |
+| `firewall_state.ipv6` | Whether the firewall covers IPv6 too |
+| `update_state.held_packages`, `paid_plan_count` | Names of packages that are held back, and how many security updates need a paid plan |
+| `update_state.restart_needed_since`, `last_auto_success_at` | For the warnings about a restart that waits for long and updates that fail for days. `packages` has `firstSeenAt` for each package |
+| `notification.severity` | How loud it is. Null when it is about no finding |
+| `notification.dedupe_key` | Unique. The same finding is put there once |
+| `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the sender: when to try, how often it failed and why, and when it was sent |
+| `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 
 ## Migrations
 

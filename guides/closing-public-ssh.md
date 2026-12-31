@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.7.0
+version: 1.8.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 00:57 CST
+modified: 2026-12-31 07:06 CST
 tested:
 tested_versions:
 ---
@@ -73,7 +73,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
 
 ## What "closed" means
 
-The page says when Fleet last checked the machine. Somebody with root on it can open SSH again afterwards. Once a day Fleet asks the public IPv4 address without logging in, and the page then says that SSH is open. It cannot ask over IPv6. After a change to the firewall or to SSH on the machine, press **Check it now**.
+The page says when Fleet last checked the machine. Somebody with root on it can open SSH again afterwards. Once a day Fleet asks the public IPv4 address without logging in, and the page then says that SSH is open. It cannot ask over IPv6. Every 6 hours it also logs in and reads the settings again, which finds an opening over IPv6 too. After a change to the firewall or to SSH on the machine, press **Check it now**.
 
 ## Turn off the first login
 

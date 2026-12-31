@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:17 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 ## What Fleet is
 
@@ -24,10 +24,12 @@ to build. This file and `docs/` describe only what exists now.
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
-- Five scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Six scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH.
+- Monitoring is being built (Phase 3). Only its foundation exists: schedules for each machine, the saved audit, types, tables and stand-ins. Nothing judges, shows or sends yet.
+  "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup
@@ -76,7 +78,7 @@ to build. This file and `docs/` describe only what exists now.
 
 ## Index of docs/
 
-- `docs/architecture.md`: processes, data flow, screens, the database command, how versions fit together, how to add things
+- `docs/architecture.md`: processes, data flow, screens, the foundation of monitoring, the database command, how versions fit together, how to add things
 - `docs/data-model.md`: tables, relations, migrations, rules the schema does not show
 - `docs/bootstrap.md`: order of the roles, shared settings, SSH ports, installer, each Ansible role, how lockdown undoes itself
 - `docs/integrations.md`: per outside service: endpoints, permissions, version tested, surprises

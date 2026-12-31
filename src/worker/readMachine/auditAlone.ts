@@ -15,6 +15,10 @@ export interface MachineReading {
   machineId: string;
 }
 
+const mostProblemCharacters = 300;
+/** The machine decides what is in it, and it goes to the log and to a page. */
+const lastLine = (text: string) => text.trim().split('\n').at(-1)?.slice(0, mostProblemCharacters);
+
 /**
  * Logs in as a job does and runs fleet-audit, or one section of it. Without a job, a failure changes nothing that Fleet knows about the
  * login: a machine that restarts must not look like one that has to be set up again.
@@ -41,7 +45,7 @@ export async function auditAlone(
     });
     if (hasTimedOut) return { problem: 'no answer in time' };
     const audit = readAudit(output);
-    if (audit === undefined) return { problem: problems.trim().split('\n').at(-1) || output.trim() || 'no answer' };
+    if (audit === undefined) return { problem: lastLine(problems) || lastLine(output) || 'no answer' };
     return { audit };
   } finally {
     rmSync(directory, { recursive: true, force: true });

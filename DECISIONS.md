@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.67.0 |
+| Version | 0.68.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:26 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -218,7 +218,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "closed, not seen from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
 | 207 | No IPv6 route for the worker | It needs IPv6 and address translation in Docker, the worker's exception in the firewall is IPv4 only on purpose, and a central machine may have no IPv6 |
 | 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
-| 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | No schedule logs in to other servers |
+| 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | Replaced by 259, so the full check corrects it too. Was: no schedule logs in to other servers |
 | 210 | The lock of the undo tool is `/run/fleet-rollback.lock`, mode 600 | In `/run/lock` every user could hold it; `/run` is in memory, so a full disk does not matter |
 | 211 | cloud-init is kept away from `/etc/hosts` by giving it the machine's list of modules without that one, not by editing its template or turning cloud-init off | The provider's user data wins over a plain setting |
 | 212 | `fleet restore` checks in the `fleet` program that a file is a database of Fleet before Fleet stops | An older image would not know such a command |
@@ -229,7 +229,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 217 | Silence from outside proves closed only at an address where ports 22 and 5822 have each answered Fleet before; ports count one by one | A provider that drops outgoing port 22 would otherwise look like a closed machine |
 | 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "closed, not seen from outside" for good | The page says only what a check established |
 | 219 | A stuck holder of the undo's lock is ended by the undo, after SSH was opened without the lock | Waiting for it would leave the machine closed |
-| 220 | No scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
+| 220 | Replaced by 259. Was: no scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
 | 221 | Root switching off the undo's timer is not defended against | Root can defeat anything that runs as root |
 | 222 | A fingerprint is compared only with a key that a login to the machine has proven, or that the same address and port showed; nothing is copied to a new address | A mistyped address gave a false alarm at the corrected one |
 | 223 | The proof of a login is in the job (`hasLoggedIn`), so job history is security evidence: a cleanup of old jobs must keep those, and older ones whose first step succeeded | The row of the way in is overwritten later |
@@ -268,3 +268,18 @@ Choices made where the spec left room, with the reason. Newest last.
 | 256 | Of two saves of the same name or record the last one counts: the earlier one makes no more changes, and the later one begins with what it left | A move that was cut off ran over the one back that the owner chose after it |
 | 257 | Public DNS servers are asked only after two looks in a row in which each nameserver that is waited for gave the new addresses, the second at least 5 seconds after the first | A nameserver of Porkbun can give "no address" again for almost 3 seconds after its first right answer. A public server that asked it then kept that for 30 minutes, longer than Fleet waits |
 | 258 | An update of addresses writes only what is still the main address when its job runs. A name that was pointed gets the address that the owner confirmed, and so does an undo | The update has no other purpose than to follow the machine. A pointed name must not go to an address that the owner never saw, and the page offers the new one |
+| 259 | The worker logs in on a schedule to every managed machine and runs the read-only audit. Replaces 209 and 220 | The spec's "Scheduled checks" require it. The owner's rule is that whoever has the central machine has all servers anyway. The lead decided it; the owner is told |
+| 260 | The audit program is sent over SSH each time, and the installed copy is never used. The central machine keeps its timer and its file | Whoever has a machine can change the copy on it. Fleet does not log in to itself |
+| 261 | A first audit is never accepted silently. A new machine gets its expected state at the end of its setup. On the others, rules that hold everywhere (public SSH closed, UFW on) count at once, and lists of users, keys and ports are "not reviewed" until the owner looks | Otherwise an intruder who is there already would become the expected state |
+| 262 | After a job only the checks that the job changes are updated in the expected state | Accepting everything would hide what somebody else changed meanwhile |
+| 263 | Fix it deletes nothing for a user, a key or a container port: it locks and expires the user, takes out the one key and keeps a copy, stops the container. Refused for the admin user, Fleet's keys, Dokploy's key and services of Swarm | A finding can be wrong, and each of these can be taken back |
+| 264 | Rules of the firewall that the owner makes in Fleet have the comment `fleet owner` on the machine. The role removes only those whose comment is exactly `fleet`. The firewall of a Proxmox node is only shown | A setup that runs again must not take the owner's rules away |
+| 265 | Checks from outside over IPv6, and of the central machine, are made by one rented machine that the owner chooses in Settings, over the existing SSH. Without one the state is "not checked", never "closed". Ports: those that the audit says listen or are allowed, and 22, 5822, 80, 443, 3000 and 8006 | The worker has no IPv6, and nobody can look at himself from outside |
+| 266 | No tree of guests in the dashboard. They stay on the page of their node, as row 143 says. Replaces section 9.2 of the spec there | The owner decided it |
+| 267 | The history of software keeps the newest list whole and older ones as differences, for 1 year | A list is large and changes a little |
+| 268 | Polls every 30 seconds write only `integration_state`, never `schedule_run` | 2,880 rows a day for each of them would say nothing |
+| 269 | Pulse on the central machine is set up by running `install.sh` again, with the token typed at a prompt into a file that only root can read | The app never changes its own host |
+| 270 | The page Updates and installing on one machine belong to Phase 3. Several machines at once and the restart window come last | One machine has to work first |
+| 271 | Full checks of a machine run on a fixed grid that is moved by its ID, not a time after the last run | Machines then never drift together, and a check that somebody asked for moves nothing |
+| 272 | A missed run of a task with a window waits for the next window. A run that was asked for starts at once | A window says when a machine may be disturbed. Who presses the button is there |
+| 273 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |

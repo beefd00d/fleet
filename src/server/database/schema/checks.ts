@@ -169,5 +169,8 @@ export const updateState = sqliteTable('update_state', {
   heldPackages: json<string[]>(),
   /** Security updates that need a paid plan, such as Ubuntu Pro. */
   paidPlanCount: integer(),
+  restartNeededSince: timestamp(),
+  /** The last run of the automatic updates that worked. One that fails every day has a new `last_auto_run_at` each time. */
+  lastAutoSuccessAt: timestamp(),
   checkedAt: timestamp().notNull(),
 });

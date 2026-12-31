@@ -9,7 +9,10 @@ const minutesPerDay = 24 * minutesPerHour;
 const millisecondsPerDay = minutesPerDay * millisecondsPerMinute;
 /** The day on which the clocks go back has 25 hours. */
 const longestDayMilliseconds = 25 * minutesPerHour * millisecondsPerMinute;
-const runsCompared = 13;
+/** Long enough for a schedule that runs often on some days of the week and not at all on others. */
+const comparedMilliseconds = 8 * millisecondsPerDay;
+const fewestRunsCompared = 13;
+const mostRunsCompared = 2500;
 
 const add = (moment: Date, milliseconds: number) => new Date(moment.getTime() + milliseconds);
 
@@ -70,9 +73,26 @@ function placeInWindow(timing: Timing, moment: Date, spread: number): Date {
   return moment < end ? new Date(Math.max(moment.getTime(), start.getTime() + share)) : add(next, share);
 }
 
-/** Whether a run that is due may start now. One that was missed waits for the next window. */
+/** Whether the machine's own time in the window has come and the window is still open. */
 export const isInWindow = (timing: Timing, now: Date, spread: number | null): boolean =>
   placeInWindow(timing, now, spread ?? 0) <= now;
+
+/**
+ * When a run that should have started by now was due, or null. One that was missed waits for the next window, and for one of the right day:
+ * a restart that was planned for Sunday must not come on Monday because Fleet was off.
+ */
+export function findDueRun(timing: Timing, after: Date, now: Date, spread: number | null): Date | null {
+  if (!timing.cronExpression || timing.windowStart === null) {
+    const dueAt = findNextRun(timing, after, spread);
+    return dueAt && dueAt <= now && isInWindow(timing, now, spread) ? dueAt : null;
+  }
+  // The runs before the given moment, which must count itself.
+  const [last] = new Cron(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
+  if (!last || last <= after) return null;
+  const dueAt = placeInWindow(timing, last, spread ?? 0);
+  const window = findWindow(timing, dueAt);
+  return window && dueAt <= now && now < window.end ? dueAt : null;
+}
 
 /** The longest time between two runs in seconds, or null when it never runs again. */
 export function findLongestPause(timing: Timing, now: Date): number | null {
@@ -81,8 +101,15 @@ export function findLongestPause(timing: Timing, now: Date): number | null {
     // The window comes once a day, so a run can wait for the next one.
     return (intervalSeconds ?? 0) + (windowStart === null ? 0 : millisecondsPerDay / millisecondsPerSecond);
   }
-  const runs = new Cron(cronExpression).nextRuns(runsCompared, now);
-  if (runs.length < 2) return null;
-  const pauses = runs.slice(1).map((run, index) => run.getTime() - (runs[index]?.getTime() ?? 0));
-  return Math.max(...pauses) / millisecondsPerSecond;
+  const cron = new Cron(cronExpression);
+  const end = add(now, comparedMilliseconds);
+  let longest = 0;
+  let previous = cron.previousRuns(1, now)[0] ?? now;
+  for (let count = 0; count < mostRunsCompared && (count < fewestRunsCompared || previous < end); count += 1) {
+    const next = cron.nextRun(previous);
+    if (!next) return count === 0 ? null : longest / millisecondsPerSecond;
+    longest = Math.max(longest, next.getTime() - previous.getTime());
+    previous = next;
+  }
+  return longest / millisecondsPerSecond;
 }

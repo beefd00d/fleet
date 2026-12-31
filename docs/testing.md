@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:23 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 ## The web app
 
@@ -106,6 +106,10 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
+| `tests/unit/timing.test.ts` | When a schedule is next due: both changes of the clocks, windows, the spread over machines, what counts as old |
+| `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once, a busy machine, polls, the outbox |
+| `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
+| `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on the recorded and the made-up sample |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
@@ -234,6 +238,9 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 `tests/recorded/fleetAudit/` has the sections `system`, `hardware` and `network` of the whole output, recorded on DigitalOcean on
 2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
 read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
+
+`machine-after-setup.json` is the whole answer of 1.6.0 on a virtual machine with Ubuntu 24.04 after all roles, recorded on 2026-12-31 with addresses, names and hardware replaced. `later-checks.json` is
+written by hand: it has the checks that `fleet-audit` does not have yet, in the form that `src/shared/audit.ts` expects.
 
 **No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of
 each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
@@ -462,6 +469,15 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
   local sockets.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
+
+### The audit on a schedule
+
+Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker. Repeat it after a change to `readMachine` or `auditAlone`:
+
+1. Put the machine in a new database with a working row in `ssh_access`, start the worker, and give the machine its own row in `schedule` with 60 seconds.
+2. A run succeeds, and `snapshot` has a row `fleet_audit`.
+3. Stop the SSH server of the machine. The next run is `failed`, and `ssh_access`, `snapshot`, `system_details` and `machine` are as before.
+4. Start it again. The next run succeeds without any help.
 
 ### A Proxmox node
 

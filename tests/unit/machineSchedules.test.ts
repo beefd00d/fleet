@@ -122,12 +122,13 @@ describe('a task that runs for each machine', () => {
 
   it('waits for the window, also when it was missed', () => {
     const id = addManaged('atlas');
-    const now = new Date();
+    const now = new Date(Math.floor(Date.now() / 60_000) * 60_000);
     const minuteNow = now.getHours() * 60 + now.getMinutes();
     saveRun(id, hoursAgo(400));
     changeDefault({ windowStart: (minuteNow + 120) % 1440, windowEnd: (minuteNow + 180) % 1440 });
     expect(dueMachines(now)).toEqual([]);
-    expect(dueMachines(inHours(3 - 1 / 30))).toEqual([id]);
+    expect(dueMachines(new Date(now.getTime() + 3 * hour - 1))).toEqual([id]);
+    expect(dueMachines(new Date(now.getTime() + 3 * hour))).toEqual([]);
   });
 
   it('is not stopped by a schedule of another task that nobody can read', () => {
@@ -241,6 +242,16 @@ describe('runDueTasks', () => {
       { result: 'skipped', skipReason: 'A job worked on the machine' },
     ]);
   });
+});
+
+it('asks again for a check that Fleet was stopped in, but not after one that failed', async () => {
+  const machineId = addManaged('atlas');
+  const due = { taskKey: 'full_check' as const, machineId, dueAt: new Date() };
+  const fail = () => Promise.reject(new Error('stopped'));
+  await expect(runScheduledTask(database, due, fail, signal)).rejects.toThrow('stopped');
+  expect(database.select().from(taskRequest).all()).toEqual([]);
+  await expect(runScheduledTask(database, due, fail, AbortSignal.abort())).rejects.toThrow('stopped');
+  expect(database.select().from(taskRequest).all()).toMatchObject([{ machineId }]);
 });
 
 describe('a poll', () => {

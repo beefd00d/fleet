@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-30 21:40 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -27,4 +27,5 @@ Work continues with the stated choice until the owner says otherwise.
 |---|---|---|---|
 
 None open.
-- Decide: should Fleet log in to every locked machine once a day to read its firewall files and SSH servers? It would find a rule that only a restart loads, and IPv6 openings, within a day. It means a scheduled sudo login on every machine, which decision 209 ruled out.
+
+- To know, nothing to do: Fleet now logs in to every managed machine every 6 hours and runs a check there with sudo that only reads. The lead decided it because the spec requires it (`DECISIONS.md` 259). It finds a rule that only a restart loads, and IPv6 openings. To stop it, tell the lead.

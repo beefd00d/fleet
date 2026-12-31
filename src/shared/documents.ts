@@ -128,6 +128,8 @@ export const waitingPackageSchema = z.object({
   installed: z.string().nullable(),
   available: z.string(),
   isSecurity: z.boolean(),
+  /** When Fleet saw it waiting for the first time. A newer version of the same package keeps it. */
+  firstSeenAt: z.iso.datetime(),
 });
 export type WaitingPackage = z.infer<typeof waitingPackageSchema>;
 

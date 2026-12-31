@@ -11,6 +11,8 @@ export interface UsageSnapshot {
   memoryTotalBytes: number | null;
   diskUsedBytes: number | null;
   diskTotalBytes: number | null;
+  /** For the traffic: counted since the machine started, so a smaller value than before means a restart. */
+  networks: { name: string; addresses: string[]; receivedBytes: number; sentBytes: number }[];
   /** When the machine started, as an ISO date. */
   startedAt: string | null;
   /** What the service itself warns about. */

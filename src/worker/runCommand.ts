@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { Writable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 
 /** Less than the 10 seconds after which Docker kills the worker. Ansible needs some of it to end its own processes. */
 const killAfterMilliseconds = 7000;
 const closeAfterMilliseconds = 1000;
 const mostLines = 10_000;
+/** A machine that sends a line without an end would otherwise fill the memory of the worker. */
+const mostAnswerBytes = 16 * 1024 * 1024;
 const secretDescriptor = 3;
 
 export interface CommandOptions {
@@ -70,6 +72,20 @@ export function runCommand(command: string, parameters: string[], options: Comma
     createInterface({ input: child.stderr }).on('line', (line) => {
       if (problems.length < mostLines) problems.push(line);
     });
+    let isTooLong = false;
+    const stopAtLimit = (stream: Readable) => {
+      let bytes = 0;
+      stream.on('data', (part: Buffer) => {
+        bytes += part.length;
+        if (bytes <= mostAnswerBytes || stream.destroyed) return;
+        isTooLong = true;
+        stream.destroy();
+        stop();
+      });
+    };
+    // With `onLine` nothing is collected, and the output of a long setup may be longer.
+    if (!onLine) stopAtLimit(child.stdout);
+    stopAtLimit(child.stderr);
     // What it started can live on and hold these open.
     child.once('exit', () => {
       closeTimer = setTimeout(
@@ -84,6 +100,8 @@ export function runCommand(command: string, parameters: string[], options: Comma
     child.once('close', (code) => {
       if (signal.aborted || hasTimedOut) killGroup(child.pid, 'SIGKILL');
       finish();
+      // After what the program itself said, because the last line is the reason that the owner reads.
+      if (isTooLong) problems.push('The answer is too long');
       if (signal.aborted) reject(signal.reason as Error);
       else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut });
     });

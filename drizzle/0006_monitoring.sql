@@ -16,6 +16,7 @@ CREATE TABLE `notification` (
 	`updated_at` integer NOT NULL,
 	`dedupe_key` text NOT NULL,
 	`kind` text NOT NULL,
+	`severity` text,
 	`machine_id` text,
 	`title` text NOT NULL,
 	`body` text NOT NULL,
@@ -24,7 +25,8 @@ CREATE TABLE `notification` (
 	`attempts` integer DEFAULT 0 NOT NULL,
 	`last_error` text,
 	FOREIGN KEY (`machine_id`) REFERENCES `machine`(`id`) ON UPDATE no action ON DELETE set null,
-	CONSTRAINT "notification_kind_allowed" CHECK("notification"."kind" in ('finding', 'recovery', 'daily_summary', 'test'))
+	CONSTRAINT "notification_kind_allowed" CHECK("notification"."kind" in ('finding', 'recovery', 'daily_summary', 'test')),
+	CONSTRAINT "notification_severity_allowed" CHECK("notification"."severity" in ('critical', 'warning', 'notice'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `notification_dedupeKey_unique` ON `notification` (`dedupe_key`);--> statement-breakpoint
@@ -50,5 +52,7 @@ ALTER TABLE `check_result` ADD `last_known_severity` text;--> statement-breakpoi
 ALTER TABLE `firewall_state` ADD `ipv6` integer;--> statement-breakpoint
 ALTER TABLE `update_state` ADD `held_packages` text;--> statement-breakpoint
 ALTER TABLE `update_state` ADD `paid_plan_count` integer;--> statement-breakpoint
+ALTER TABLE `update_state` ADD `restart_needed_since` integer;--> statement-breakpoint
+ALTER TABLE `update_state` ADD `last_auto_success_at` integer;--> statement-breakpoint
 ALTER TABLE `schedule` ADD `applied_at` integer;--> statement-breakpoint
 ALTER TABLE `schedule` ADD `apply_problem` text;

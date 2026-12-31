@@ -13,7 +13,7 @@ import { integrationState, schedule, scheduleRun, taskRequest } from '../databas
 import { describeError, writeLog } from '../log';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
-import { findLongestPause, findNextRun, isInWindow, spreadOf } from './timing';
+import { findDueRun, findLongestPause, spreadOf } from './timing';
 
 const runRetentionMilliseconds = 90 * 86_400_000;
 
@@ -66,6 +66,8 @@ export function findDueTasks(database: Database, now = new Date()): DueTask[] {
   const findDue = (target: Target): DueTask[] => {
     const matches = (row: { taskKey: string; machineId: string | null }) =>
       row.taskKey === target.taskKey && row.machineId === target.machineId;
+    const lastPoll = findLastPoll(database, target.taskKey);
+    if (lastPoll === 'off') return [];
     const request = requests.find(matches);
     if (request) return [{ ...target, dueAt: request.requestedAt }];
     const row =
@@ -73,10 +75,13 @@ export function findDueTasks(database: Database, now = new Date()): DueTask[] {
     if (!row?.enabled) return [];
     const spread = target.machineId === null ? null : spreadOf(target.taskKey, target.machineId);
     try {
-      const lastStart = findLastStart(database, target);
-      if (lastStart === 'off') return [];
-      const dueAt = findNextRun(row, lastStart ?? row.createdAt, spread);
-      return dueAt && dueAt <= now && isInWindow(row, now, spread) ? [{ ...target, dueAt }] : [];
+      const lastStart = taskDefinitions[target.taskKey].integration
+        ? lastPoll
+        : findLastRun(database, target.taskKey, target.machineId)?.startedAt;
+      // The clock was set back. A poll must not wait until it is that late again.
+      if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
+      const dueAt = findDueRun(row, countFrom(row, lastStart ?? row.createdAt), now, spread);
+      return dueAt ? [{ ...target, dueAt }] : [];
     } catch (error) {
       reportBrokenSchedule(row, error);
       return [];
@@ -98,16 +103,21 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
   writeLog('error', 'A schedule cannot be used', { task: taskKey, error: describeError(error) });
 }
 
-function findLastStart(database: Reader, target: Target): Date | 'off' | null {
-  const { integration } = taskDefinitions[target.taskKey];
-  if (!integration) return findLastRun(database, target.taskKey, target.machineId)?.startedAt ?? null;
+/** A window on certain days counts from the last change, so that switching it on during the week catches nothing up. */
+const countFrom = ({ cronExpression, windowStart, updatedAt }: Schedule, lastStart: Date) =>
+  cronExpression && windowStart !== null && updatedAt > lastStart ? updatedAt : lastStart;
+
+/** Null for a task that is no poll, and for a service that was never asked. */
+function findLastPoll(database: Reader, taskKey: TaskKey): Date | 'off' | null {
+  const { integration } = taskDefinitions[taskKey];
+  if (!integration) return null;
   const state = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
   return state?.enabled === false ? 'off' : (state?.lastAttemptAt ?? null);
 }
 
 /**
  * Asks for a run as soon as possible, whatever the schedule says: for **Run now** and **Check now**, after a job, and when a machine
- * is back. Asking twice before it starts gives one run.
+ * is back. Asking twice before it starts gives one run. A service that is switched off in `integration_state` is still not asked.
  */
 export function requestTask(
   database: Pick<Transaction, 'insert'>,
@@ -126,6 +136,9 @@ export interface TaskSkip {
 }
 /** Nothing when the task did its work. */
 export type TaskOutcome = TaskSkip | void;
+
+/** A task that changes something on the machine is never repeated by itself. */
+const onlyLooks = (taskKey: TaskKey) => taskKey === 'full_check' || taskKey === 'quick_check';
 
 /** Runs a task and saves how it went. A failure is not repeated before the next time that the task is due. */
 export async function runScheduledTask(
@@ -194,6 +207,10 @@ export async function runScheduledTask(
     outcome = await task();
   } catch (error) {
     await finish({ result: 'failed' });
+    // Fleet was stopped or updated in the middle, and somebody can be waiting for the result.
+    if (signal.aborted && machineId && onlyLooks(taskKey)) {
+      requestTask(database, { taskKey, machineId, actor: 'fleet' });
+    }
     throw error;
   }
   await finish(outcome ? { result: 'skipped', skipReason: outcome.skipped } : { result: 'succeeded' });

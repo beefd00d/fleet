@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:49 CST |
+| Last modified | 2026-12-31 07:06 CST |
 
 ## Standing rules for everyone working on this
 
@@ -93,6 +93,13 @@ Open points:
 | Domains and DNS (Phase 2b) | Merged: one Domains page for all domains with a choice of domains, names, other records, history and undo; pointing a name at a machine with a check before saving, a wait for the domain's nameservers and then public DNS, a test of the site and Point back. A different agent tested it against the real provider: no data loss and no wrong change; three rounds so far, the faults of each are fixed, and a short fourth round checks the last two fixes (public DNS asked only after two right looks; an address update that is out of date). Not tested with real data: two managed domains. CI runs on the trunk through a draft pull request and is green; `master` with 0.1.4 is merged into the trunk. A reader who had only `AGENTS.md` and `docs/` planned a change, and the eleven gaps that showed are closed |
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
+
+## Phase 3: Monitoring (begun on the branch `p3-foundation`, not merged)
+
+| Part | State |
+|---|---|
+| Foundation | Built by its author and reviewed by a second agent: schedules for each machine, the audit on a schedule, one migration, shared types, the outbox, stand-ins for the tasks, jobs, tabs and roles of the other packages. Shown on one Ubuntu 24.04 guest with the real worker |
+| Everything else | Not begun. "Monitoring: the foundation" in `docs/architecture.md` has the packages and where each adds its work |
 
 ## Next
 

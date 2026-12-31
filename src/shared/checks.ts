@@ -21,8 +21,10 @@ export type CheckArea = keyof typeof checkAreas;
 export const fixActions = [
   /** The job `lock_down_machine`. */
   'close_public_ssh',
+  /** Only the matching tasks of the role `base`: the whole role installs all updates and may restart the machine. */
+  'set_hostname',
+  'start_time_sync',
   /** These run the role with the same name again. */
-  'run_base_role',
   'run_sshd_role',
   'run_tailscale_role',
   'run_firewall_role',
@@ -34,6 +36,8 @@ export const fixActions = [
   'run_firewall_rules_role',
   /** Takes out the one key and keeps a copy. Never one of Fleet or of Dokploy. */
   'remove_key',
+  /** Takes out the key that Fleet's setup leaves only until its end. */
+  'remove_setup_key',
   /** Locks and expires the user, and deletes nothing. Never the admin user. */
   'lock_user',
   /** Never a service of Swarm. */
@@ -96,7 +100,7 @@ export const checkDefinitions = {
     area: 'ssh',
     title: "Fleet's key for the setup is gone",
     severity: 'critical',
-    fix: 'remove_key',
+    fix: 'remove_setup_key',
     appliesFrom: 'always',
   },
   firewall_on: {
@@ -251,14 +255,14 @@ export const checkDefinitions = {
     area: 'services',
     title: 'The clock is right',
     severity: 'warning',
-    fix: 'run_base_role',
+    fix: 'start_time_sync',
     appliesFrom: 'always',
   },
   hostname: {
     area: 'hostname',
     title: 'The hostname is the name in Fleet',
     severity: 'warning',
-    fix: 'run_base_role',
+    fix: 'set_hostname',
     appliesFrom: 'always',
   },
   dns_names: {

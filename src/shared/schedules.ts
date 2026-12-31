@@ -13,6 +13,7 @@ export const fleetTaskKeys = [
   'specs_refresh',
   'proxmox_refresh',
   'domains_read',
+  'location_database_refresh',
   'daily_summary',
   'notifications_send',
   'pulse_read',
@@ -97,7 +98,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     isBuilt: true,
   },
   specs_refresh: {
-    title: 'Refresh detected specs',
+    title: 'Read the central machine and look up the names of addresses',
     first: every(day),
     ...checkMinimum,
     isBuilt: true,
@@ -114,6 +115,12 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumSeconds: 5 * minute,
     minimumReason: 'Porkbun limits how often it answers',
     isBuilt: true,
+  },
+  location_database_refresh: {
+    title: 'Location database refresh',
+    first: at('0 4 2 * *'),
+    ...dailyMinimum,
+    isBuilt: false,
   },
   daily_summary: {
     title: 'Daily summary of findings',
@@ -171,7 +178,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
   },
 };
 
-/** The plain choices for a schedule. `day` and `weekday` stand for what the owner picks beside them. */
+/** The plain choices for a schedule without a time of day. */
 export const intervalChoices: readonly { label: string; seconds: number }[] = [
   { label: 'Every 30 seconds', seconds: 30 },
   { label: 'Every minute', seconds: minute },

@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
-import type { Transaction } from '../../server/database/connection';
+import type { Reader, Transaction } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
 import { saveDetection } from '../../server/detection/applyDetection';
 import { describeAudit } from '../../server/detection/describeAudit';
 import { hasJobWorkedSince, saveAudit } from '../../server/detection/savedAudit';
 import { describeError, writeLog } from '../../server/log';
 import { logProblems, readCentralAudit } from '../../server/setup/centralFacts';
-import type { TaskOutcome } from '../../server/schedules/schedules';
+import { listCheckedMachines } from '../../server/machines/checkedMachines';
+import { requestTask, type TaskOutcome } from '../../server/schedules/schedules';
 import { parseAudit } from '../../shared';
 import { auditAlone, type MachineReading } from './auditAlone';
 import type { AuditReader } from './auditReader';
@@ -26,6 +27,7 @@ const readers: Readonly<Record<string, AuditReader>> = {
 type Machine = typeof machine.$inferSelect;
 
 const unknownForm = 'The answer of fleet-audit has a form that this version of Fleet does not know';
+const notChecked = 'Fleet does not check this machine any more';
 const jobWorked = 'A job worked on the machine meanwhile. Fleet looks again when it has ended';
 
 /**
@@ -36,7 +38,7 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   const { database, machineId, signal } = reading;
   const startedAt = new Date();
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target) return { skipped: 'This machine no longer exists' };
+  if (!target || !isChecked(database, machineId)) return { skipped: notChecked };
   if (target.isCentral && !reading.settings.FLEET_AUDIT_DIRECTORY) {
     return { skipped: 'fleet-audit does not run beside this Fleet' };
   }
@@ -54,9 +56,13 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   const outcome = database.transaction(
     (transaction): TaskOutcome => {
       // Asked in the same step that saves, so that no job can start in between.
-      if (hasJobWorkedSince(transaction, machineId, startedAt)) return { skipped: jobWorked };
+      if (hasJobWorkedSince(transaction, machineId, startedAt)) {
+        // Not every job asks for a check when it ends, and this one can have been asked for.
+        requestTask(transaction, { taskKey: 'full_check', machineId, actor: 'fleet' });
+        return { skipped: jobWorked };
+      }
       const current = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
-      if (!current) return { skipped: 'This machine no longer exists' };
+      if (!current || !isChecked(transaction, machineId)) return { skipped: notChecked };
       if (!audit || !detection || !('seenAt' in answer)) {
         callReaders(transaction, (reader, inner) =>
           reader.fail?.(inner, { machine: current, problem, failedAt: new Date() }),
@@ -74,6 +80,9 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   if (!outcome && !detection) throw new Error(`${target.name}: ${problem}`);
   return outcome;
 }
+
+const isChecked = (database: Reader, machineId: string) =>
+  listCheckedMachines(database).some(({ id }) => id === machineId);
 
 async function askMachine(reading: MachineReading, { isCentral }: Machine) {
   const { FLEET_AUDIT_DIRECTORY: directory } = reading.settings;

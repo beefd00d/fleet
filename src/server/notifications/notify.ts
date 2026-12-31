@@ -1,7 +1,10 @@
 import type { Transaction } from '../database/connection';
 import { notification } from '../database/schema';
 
-type NewNotification = Pick<typeof notification.$inferInsert, 'dedupeKey' | 'kind' | 'machineId' | 'title' | 'body'>;
+type NewNotification = Pick<
+  typeof notification.$inferInsert,
+  'dedupeKey' | 'kind' | 'severity' | 'machineId' | 'title' | 'body'
+>;
 
 /**
  * Puts a message for the owner in the outbox, in the transaction that saves the finding, so that neither exists without the other. Never a

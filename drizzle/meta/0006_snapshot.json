@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f68ce50b-3a5b-4f87-97e5-c8d9955999fe",
+  "id": "574e2279-a7ea-4a24-beb0-71609f27a2cc",
   "prevId": "a61de9b7-8bfa-4104-b543-e606a31bcef5",
   "tables": {
     "fleet_key": {
@@ -1484,6 +1484,20 @@
         },
         "paid_plan_count": {
           "name": "paid_plan_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "restart_needed_since": {
+          "name": "restart_needed_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_auto_success_at": {
+          "name": "last_auto_success_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -5723,6 +5737,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "machine_id": {
           "name": "machine_id",
           "type": "text",
@@ -5819,6 +5840,10 @@
         "notification_kind_allowed": {
           "name": "notification_kind_allowed",
           "value": "\"notification\".\"kind\" in ('finding', 'recovery', 'daily_summary', 'test')"
+        },
+        "notification_severity_allowed": {
+          "name": "notification_severity_allowed",
+          "value": "\"notification\".\"severity\" in ('critical', 'warning', 'notice')"
         }
       }
     },

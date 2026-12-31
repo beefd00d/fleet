@@ -56,6 +56,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
     const result = await oneAtATime(() => readDomains(database, settings, signal));
     if (result.status === 'failed') throw new Error(result.problem);
   },
+  location_database_refresh: notBuiltTask,
   daily_summary: sendDailySummary,
   notifications_send: sendNotifications,
   pulse_read: readPulse,

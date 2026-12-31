@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:30 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -28,6 +28,7 @@ browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader
 worker  -> claims a queued job in SQLite -> runs its steps -> writes output and result back
 browser -> asks every second for new output while the job runs
 worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
+worker  -> full_check is due for a machine -> fleet-audit over SSH -> readers -> their tables, all in one transaction
 ```
 
 A page's loader puts its data into TanStack Query on the server. The browser receives finished HTML plus that data, and
@@ -517,6 +518,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `change_records` | `change_records` | `changeRecords` in the same file |
 | `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
 
+`fix_check`, `change_firewall`, `install_updates`, `apply_update_schedule`, `install_pulse_agent`, `restart_machine` and `update_machines` are stand-ins: their one step fails with "Fleet cannot do this step yet", and nothing starts them. See "Where each package plugs in".
+
 The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
 
 The database has no list of job types or steps, so a new one needs no migration. See "Allowed values" in `docs/data-model.md`.
@@ -551,7 +554,7 @@ The functions for a login are in `src/worker/ssh.ts` and `src/worker/setUpMachin
 | `runAsRoot(context, wayIn, { script, loginWith?, timeoutMilliseconds? })` | Runs a fixed shell script as root, also when sudo asks for the password of the first login. When the user cannot become root, nothing of the script runs, the exit code is 0 all the same, and the output is only `sudo=missing`, `sudo=password` or `sudo=refused`. So look at the output |
 | `proveAdminLogin(context, wayIn, { host, port })` | A new login as the admin user with sudo. Saves that way as `working` |
 | `runOnMachine(context, access, files, { command, input?, loginWith, timeoutMilliseconds? })` | What the three above use. `files` come from `writeSshFiles(context, access)`, which refuses a fingerprint that was not confirmed for this job |
-| `runSsh({ directory, signal }, access, files, { ... })` | The same command without a job, for a scheduled task. `files` come from `writeKnownSshFiles`. It never throws for a failed login and changes nothing about the saved one |
+| `runSsh({ directory, signal }, access, files, { ... })` | The same command without a job, for a scheduled task. `auditAlone` wraps it for `fleet-audit`. `files` come from `writeKnownSshFiles`. It never throws for a failed login and changes nothing about the saved one |
 
 - **Each call is a new connection,** and one attempt with one method.
 - **Values go in through `input`,** never into `command` or `script`. Those are fixed texts.
@@ -674,7 +677,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   changes nothing. A refusal comes from a machine that the firewall lets it reach or from a firewall, and Fleet cannot tell which, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
-  page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
+  page says "does not know" after a cut-off one. `full_check` logs in and reads it again every 6 hours, unless the owner changed that. The page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
@@ -766,7 +769,7 @@ For the central machine, `refreshCentralMachine` in `src/server/setup/centralFac
 (`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
 task fails. After a start the worker tries again every 5 minutes until there is an answer. The same task looks up the reverse DNS names of all machines.
 
-Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
+Another machine is read by `full_check`, and while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
 through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
 follow within seconds, from the loop of the worker.
 
@@ -776,21 +779,22 @@ follow within seconds, from the loop of the worker.
 |---|---|---|
 | `lock_down_machine`, which **Close public SSH** and **Check it now** start | At its start with `detectMachine`, and after the change with `expectNoOpening`. Both run the whole `fleet-audit` and call `applyDetection` | All under "What is detected" in `docs/data-model.md`, so also specs, disks, addresses and the name on the tailnet |
 | A setup that runs again | In `preflight` and `facts`, and in `lockdown` | The same |
+| `full_check` | Every 6 hours, and after each job that worked on the machine. Every machine of `listCheckedMachines` | The same. The whole answer is kept too: see "Monitoring: the foundation" |
 | `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
 | The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
 
-Nothing else does. No schedule logs in to another machine than a Proxmox node, and no button only reads the specs. `turn_off_first_login` and `update_names` do not read them.
+Nothing else does, and no button only reads the specs. `turn_off_first_login` does not read them itself, but `full_check` follows it. After `update_names` nothing is read.
 
 ### Reading Proxmox nodes
 
-The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes.ts`) every 5 minutes. The interval is `guestReadSeconds` in
-`schedules.ts`, and the row of `schedule` counts once it exists. It asks each machine with the main role `pve` that is `active`, all at the same time.
+The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes.ts`) every 5 minutes. The first interval is in
+`src/shared/schedules.ts`, and the row of `schedule` counts once it exists. It asks each machine with the main role `pve` that is `active`, all at the same time.
 
 - **It runs `fleet-audit --section proxmox` over SSH,** with the best login that Fleet has, as `detectMachine` does. The read-only token could give
   the same, but then two programs would have to understand the settings of a guest, and Fleet would have to know the certificate of the panel.
 - **A failure changes nothing about the login,** unlike in a job: `runSsh` and not `runOnMachine`. A node that restarts must not
   look like one that has to be set up again. The run becomes `failed`, and the log of `worker` names the node and the reason.
-- After 15 minutes without a list of guests (`oldestReadMilliseconds`) the tab Guests says since when.
+- After three intervals without a list of guests, so 15 minutes with the first schedule, the tab Guests says since when (`readOldestAcceptable`).
 
 ### The page of a machine
 
@@ -923,6 +927,79 @@ picture. This keeps both the same:
 - **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
   menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
+## Monitoring: the foundation
+
+Phase 3 is built in packages on top of this. What exists: the schedules of machines, the audit on a schedule, the types, the tables and an outbox. What
+does not: anything that judges, shows or sends. This section says how the parts work, and then where each package adds its own.
+
+### When a machine has its turn
+
+`findDueTasks` (`src/server/schedules/schedules.ts`) goes through every task and place each second and reads the tables again, so a change works at
+once. The arithmetic is in `timing.ts` beside it.
+
+- **Which row counts:** the machine's own, or else the default (`machine_id` null). An own row that is off wins too.
+- **Which machines:** `listCheckedMachines` in `src/server/machines/checkedMachines.ts`: active, not `record`, and not of a kind that Fleet never logs in to. The central machine always.
+- **Spread:** an interval of a machine runs on a fixed grid, moved by a share of the interval that comes from a hash of the task and the machine's ID
+  (`spreadOf`). So machines do not start together, also not after a restart, and an extra run in between moves nothing. With a window, the share is
+  that of the window.
+- **A `cron_expression` without a window is exact,** so all machines without a row of their own start then, 4 at once.
+- **A window** is from `window_start` to `window_end`, minutes after midnight in `TZ`, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
+  `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. Such a schedule counts from its last change, so switching it on in the middle of the week catches nothing up. When the clocks
+  change, the window has an hour less or more.
+- **Clocks:** a time that spring leaves out runs once, right after the gap. A time that autumn has twice runs once.
+- **`requestTask`** adds a row to `task_request`. That run ignores the schedule and the window, also when the schedule is off. Asking twice before it starts gives one run. Asking
+  during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
+- **After Fleet was off,** each machine is read at once and then at its own place on the grid, which can be soon after.
+- **`isBuilt: false`** in `taskDefinitions` keeps a task away from the table, the worker and the pages. **`isKeptByMachine`** is for a schedule that the machine follows by itself (`automatic_updates`): the worker never runs it.
+- **A task with `integration` is a poll.** Its runs are only in `integration_state`, never in `schedule_run`, which would grow by 2,880 rows a day. `enabled` there switches it off too, also for `requestTask`. When the clock was set back, it runs at once. The log has a failure only when its text changes.
+
+**Never write a limit for "old data" yourself.** `readOldestAcceptable(database, taskKey, machineId)` gives it from the schedule that counts, as three times the longest pause, and null when it is off.
+`oldestAcceptable(seconds)` in `src/shared/schedules.ts` is for what has no row in `schedule`.
+
+### The audit of a machine
+
+`full_check` runs `readMachine` (`src/worker/readMachine/readMachine.ts`):
+
+1. `runDueTasks` starts it only when no job works on the machine and fewer than 4 machines are being read. Otherwise it stays due.
+2. `auditAlone` sends the program over SSH and runs it as root. The copy in `/usr/local/sbin` is never used, because whoever has the machine can change it. The central machine is read from
+   `latest.json` of its own timer: Fleet does not log in to itself.
+3. In one transaction: when a job worked on the machine since the start, the answer is thrown away and the run is `skipped`, because it can show half a change. Otherwise
+   the whole answer goes to `snapshot` (`fleet_audit`), the specs and addresses to where `applyDetection` puts them, and each **reader** takes its part.
+4. An answer of more than 16 MB is cut off and counts as a failure (`runCommand`), because the machine decides what it sends. After a failure nothing of this changes, also not the saved login. Only `fail` of the readers is called, and the run is `failed`.
+
+**A reader** is an `AuditReader` (`auditReader.ts`): `read` gets the machine, the parsed audit and its time, `fail` the reason. Both are synchronous and in that transaction. One that
+throws loses only its own changes, and the log names it. The run still counts as `succeeded`.
+
+`readAuditCheck(audit, 'firewall.ufw_rules')` in `src/shared/audit.ts` is how to read the audit. It gives `known`, `partial`, `unknown` (the machine could not tell), `absent` (this machine has none) or `missing` (this
+`fleet-audit` is too old). Never take the last three for "nothing found". The checks that package A adds have their schema there already.
+
+A job that worked on a machine asks for `full_check` when it ends, also when it failed (`src/worker/checkAfterJob.ts`), except `read_host_key`, `test_login` and `update_names`.
+
+### Where each package plugs in
+
+A stand-in is there to be replaced: keep its file, its key and its signature. To switch on a task set `isBuilt: true`. To show a tab, give it `children` and take `isHidden` away in `MachinePage.tsx`.
+
+| Package | Add your work to | Keys and types |
+|---|---|---|
+| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is a made-up sample: replace it with a recorded one |
+| B, checks | `readMachine/readers/checks.ts` (`read`, and `fail` for `unknown` after 24 hours), `tasks/quickCheck.ts`, `src/server/checks/`, `src/worker/checks/`, `src/components/checks/`; the first expected state in `finishSetup` of the setup; the part of it that a job changes where that job ends | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
+| C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
+| D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
+| E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
+| G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
+| H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
+| I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; task `tailscale_read`; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
+| J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
+
+`readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
+
+- **`notify(transaction, …)`** (`src/server/notifications/notify.ts`) puts a message in the outbox. Call it in the transaction that saves the finding. The same `dedupeKey` is never put there twice, so a finding that may come back needs
+  something in the key that changes, such as the moment when it was first seen, and a daily repeat needs the day.
+- **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has all seven titles and steps. Split a step there when one is not enough.
+- **`location_database_refresh`** is a key without a package: the spec has it monthly.
+- **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
+- **Another column or table:** no package makes a migration. Ask the lead, who makes one more at the end.
+
 ## How to add
 
 **An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
@@ -1020,18 +1097,18 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
 `src/worker/jobDefinitions.ts`, and a function that queues it to `changeJobs.ts`. `pnpm typecheck` finds what is missing. A
 type that the worker does not know stays queued.
 
-**A scheduled task.** It belongs to Fleet itself, not to one machine.
+**A scheduled task.** It belongs to Fleet itself or runs once for each machine that Fleet checks. "Monitoring: the foundation" says how the parts work together.
 
-1. In `src/server/schedules/schedules.ts`, add its name to `TaskKey` and its first schedule to `firstSchedules`: either
-   `cronExpression` or `intervalSeconds`, never both. A new name needs no migration and no list in `src/shared/values.ts`.
-2. In `src/worker/scheduledTasks.ts`, add the task to `tasks`. It gets the database and the settings of the worker.
-   `pnpm typecheck` fails until both have the name. The worker adds the row to `schedule` at its next start.
-3. Throw an `Error` when it failed. It must be safe to run twice. When a setting that it needs is not set, as in `pnpm dev`,
-   return without an error, as `fleet_release_check` does.
+1. In `src/shared/schedules.ts`, add its key to `fleetTaskKeys` or `machineTaskKeys`, and its title, first schedule and shortest interval to
+   `taskDefinitions`. A new key needs no migration.
+2. Write the work in a file of its own below `src/worker/`, as a `FleetTask` or `MachineTask` (`src/worker/tasks/task.ts`), and add it to `fleetTasks` or
+   `machineTasks` in `src/worker/scheduledTasks.ts`. `pnpm typecheck` fails until both have the key. With `isBuilt: true` the worker adds the default row to `schedule` at its next start.
+3. Throw an `Error` when it failed. It must be safe to run twice. Return `{ skipped: 'why' }` when it could not do its work and that is no failure. A
+   task whose outside service is not set up returns without an error, as `fleet_release_check` does.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
    names that the test is about. Test the work itself next to its own code.
-5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
+5. Add it to `AGENTS.md`, to "Schedules" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
 | Task | First schedule | Runs |
 |---|---|---|
@@ -1040,12 +1117,13 @@ type that the worker does not know stays queued.
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
+| `full_check` | Every 21,600 seconds, for each machine | Beside the loop, at most 4 machines at once |
 
 So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
 
-**To run one now.** There is no button, command or function for that.
+**To run one now,** call `requestTask` (`src/server/schedules/schedules.ts`). No page has a button for it yet.
 
-- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)`, `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)` and `domains.test.ts` with `readDomains(database, settings, signal)`.
+- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)`, `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)`, `domains.test.ts` with `readDomains(database, settings, signal)` and `readMachine.test.ts` with `readMachine({ database, settings, signal, machineId })`.
 - In a database for development, `.data/fleet.sqlite`, make it due: `update schedule_run set started_at = 0 where task_key = 'specs_refresh'`. When it has never run: `update schedule set created_at = 0 where task_key = 'specs_refresh'`.
   The worker starts it within about a second.
 - `specs_refresh` looks up reverse names and asks the locked machines from outside only with `NODE_ENV=production` (`mayLookUpNames`), so never in `pnpm dev`.
@@ -1055,15 +1133,15 @@ How it runs:
 - **Time.** `cronExpression` has five fields: minute, hour, day of the month, month, day of the week. `30 2 * * *` is 02:30
   every night. It follows the timezone of the worker's process, `TZ`. On the machine `compose.yaml` sets that from
   `fleet_timezone`. In `pnpm dev` it is the timezone of your computer. `FLEET_TIMEZONE` alone changes only how `web` shows times.
-  An interval counts from the start of the last run.
+  An interval counts from the start of the last run. For a task of a machine see "When a machine has its turn".
 - **First run.** A new row counts from the moment it was added, so nothing runs at once.
-- **Missed runs.** A task that was missed, once or many times, runs once when the worker is back.
+- **Missed runs.** A task that was missed, once or many times, runs once when the worker is back. One with a window waits for the next window.
 - **Off.** `schedule.enabled` set to false switches it off. The worker reads the row again every second, so any change
-  works at once. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
-  on and with its first schedule. After the row exists, a change to `firstSchedules` does not reach it: that needs a migration.
+  works at once, without a restart. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
+  on and with its first schedule. After the row exists, a change to `first` in `taskDefinitions` does not reach it: that needs a migration.
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
   failed`. It is not tried again before its next time, and no event is written. `domains_read` also saves it in the setting `dns_reading`, and the page Domains shows it.
-- **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
+- **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page shows one, for `fleet_backup`. Other tasks show nowhere.
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
@@ -1071,17 +1149,16 @@ How it runs:
 a task runs in the loop, no job starts, no other task starts, and the result of an update is not noticed. An
 update cuts it off: see "Updating Fleet".
 
-**A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
-`proxmox_refresh` and `domains_read`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
+**All other tasks run beside the loop.** Only the three in `tasksInLoop` in `scheduledTasks.ts` hold it up. A task beside the loop never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
 everything that waits: the worker waits for the task when it stops.
 
-**Such a task can meet a machine on which a job runs.** Nothing keeps them apart: only two jobs exclude each other.
+**Such a task can meet a machine on which a job runs.** For a task of a machine the scheduler keeps them apart: see "Monitoring: the foundation". For a task of Fleet itself nothing does.
 Work on DNS is the exception: `domains_read` and the steps of jobs that read or change records go through `oneAtATime`.
 
 - One that only reads need not avoid it. `readProxmoxNodes` does not look for a job. It skips a node that is not `active`, so also one in its first setup, but it reads an active node whose setup runs again.
 - Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then leaves that row alone. It still saves when a port answered (`public_ssh_answers`).
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
-- A task has no `JobContext`. It makes its own temporary folder and uses `writeKnownSshFiles` and `runSsh`, as `readNode` in `src/worker/readProxmoxNodes.ts` does.
+- A task has no `JobContext`. For `fleet-audit` use `auditAlone` (`src/worker/readMachine/auditAlone.ts`). Another command needs a temporary folder, `writeKnownSshFiles` and `runSsh`, as in that file.
 
 **The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take

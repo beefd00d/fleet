@@ -214,13 +214,15 @@
         "status": "known",
         "value": {
           "needed": true,
-          "reasons": ["linux-image-6.8.0-164-generic"]
+          "reasons": ["linux-image-6.8.0-164-generic"],
+          "since": "2026-12-28T06:14:00Z"
         }
       },
       "automatic_run": {
         "status": "known",
         "value": {
           "last_run_at": "2026-12-31T06:20:00Z",
+          "last_success_at": "2026-12-31T06:20:00Z",
           "result": "succeeded",
           "problem": null
         }

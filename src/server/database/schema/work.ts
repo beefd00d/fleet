@@ -1,7 +1,13 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { JsonValue } from '../../../shared/documents';
-import { jobStatuses, jobStepStatuses, notificationKinds, scheduleRunResults } from '../../../shared/values';
+import {
+  checkSeverities,
+  jobStatuses,
+  jobStepStatuses,
+  notificationKinds,
+  scheduleRunResults,
+} from '../../../shared/values';
 import { allowedValues, baseColumns, flag, json, timestamp } from './columns';
 import { machine } from './machines';
 
@@ -149,6 +155,8 @@ export const notification = sqliteTable(
     /** The same finding gets the same key, so that it is sent once. */
     dedupeKey: text().notNull().unique(),
     kind: text({ enum: notificationKinds }).notNull(),
+    /** Decides how loud it is. Null when it is about no finding. */
+    severity: text({ enum: checkSeverities }),
     machineId: text().references(() => machine.id, { onDelete: 'set null' }),
     title: text().notNull(),
     body: text().notNull(),
@@ -159,6 +167,7 @@ export const notification = sqliteTable(
   },
   (table) => [
     allowedValues('notification_kind_allowed', table.kind, notificationKinds),
+    allowedValues('notification_severity_allowed', table.severity, checkSeverities),
     index('notification_waiting_index')
       .on(table.nextAttemptAt)
       .where(sql`${table.sentAt} is null`),

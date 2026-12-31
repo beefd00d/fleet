@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { findLongestPause, findNextRun, isInWindow, spreadOf } from '../../src/server/schedules/timing';
+import { findDueRun, findLongestPause, findNextRun, isInWindow, spreadOf } from '../../src/server/schedules/timing';
 import { oldestAcceptable, taskDefinitions, toCronExpression, type Timing } from '../../src/shared';
 
 const minutes = 60_000;
@@ -107,6 +107,26 @@ describe('the spread over machines', () => {
   });
 });
 
+describe('a window on Sundays', () => {
+  // 6 December 2026 is a Sunday. The own time of the machine is 03:30.
+  const sundays = cron('0 3 * * 0', [180, 300]);
+  const isDue = (now: string, after = '2026-11-01T12:00:00Z') =>
+    findDueRun(sundays, new Date(after), new Date(now), 0.25) !== null;
+
+  it('is open only then, however long nothing ran', () => {
+    expect(isDue('2026-12-06T03:29:59-06:00')).toBe(false);
+    expect(isDue('2026-12-06T03:30:00-06:00')).toBe(true);
+    expect(isDue('2026-12-06T04:59:59-06:00')).toBe(true);
+    expect(isDue('2026-12-06T05:00:00-06:00')).toBe(false);
+    expect(isDue('2026-12-07T04:00:00-06:00')).toBe(false);
+    expect(isDue('2026-12-09T04:00:00-06:00')).toBe(false);
+  });
+
+  it('runs once in it', () => {
+    expect(isDue('2026-12-06T04:30:00-06:00', '2026-12-06T03:30:01-06:00')).toBe(false);
+  });
+});
+
 describe('what counts as old', () => {
   it('follows the schedule', () => {
     const now = new Date('2026-12-01T12:00:00Z');
@@ -116,6 +136,14 @@ describe('what counts as old', () => {
     expect(findLongestPause(every(3600, [120, 240]), now)).toBe(25 * 3600);
     expect(findLongestPause(cron('0 3 1 * *'), now)).toBeGreaterThanOrEqual(31 * 86_400);
     expect(findLongestPause(cron('0 3 * * 1,2'), now)).toBeGreaterThanOrEqual(6 * 86_400);
+  });
+
+  it.each([
+    ['*/30 8-17 * * *', '2026-12-01T18:30:00-06:00', 14.5],
+    ['0 * * * 1-5', '2026-12-05T12:00:00-06:00', 49],
+    ['*/15 2-5 * * *', '2026-12-01T12:00:00-06:00', 20.25],
+  ])('sees the pause of %s also when it is not next', (expression, now, hours) => {
+    expect(findLongestPause(cron(expression), new Date(now))).toBe(hours * 3600);
   });
 
   it('makes a cron expression from a plain choice', () => {

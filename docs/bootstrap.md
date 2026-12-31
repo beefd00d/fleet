@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:01 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -27,13 +27,16 @@ The role sections below are in the order in which the roles run.
 | # | Role | `machine.yml` | `central.yml` | Why here |
 |---|---|---|---|---|
 | 1 | `base` | Yes | Yes | It upgrades the system and may end the play for a restart, so nothing else has begun by then |
+| 1b | `automatic_updates` | Yes | Yes | It was a part of `base`, so the tag `base` runs it too |
 | 2 | `user` | Yes | Yes | The admin user must exist before `sshd` turns root off |
 | 3 | `sshd` | Yes | Yes | Before `firewall`, which allows only 22 and `fleet_ssh_port`. A machine that starts with SSH on another port must listen on those first |
 | 4 | `tailscale` | Yes | Yes | Before `firewall`, whose check on a locked machine needs a connected Tailscale |
 | 5 | `firewall` | Yes | Yes | Before anything that starts Docker, so that no container port is public even for a moment |
+| 5b | `firewall_rules`, `remove_access` | Only by name | Only by name | One change that Fleet asks for in a single run. Both are empty |
 | 6 | `docker` | Yes | Yes | |
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
+| 8b | `tailnet_services` | | Yes | Empty |
 | 9 | `pulse_agent`, `logs` | Yes | Yes | Both are empty |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
@@ -415,7 +418,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 ## Role: base
 
-Hostname, `/etc/hosts`, full upgrade, standard packages, security updates and time sync. The clock of every machine is
+Hostname, `/etc/hosts`, full upgrade, standard packages and time sync. The clock of every machine is
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
 Fleet shows times and when its schedules run. When it is not a timezone, the role stops before it changes anything.
 
@@ -432,8 +435,17 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
     `cloud-init.disabled`, because the network of a virtual machine and `fleet-audit` need cloud-init.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
-- `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
 - Time sync is set up only if the system has none, so an image with chrony keeps it.
+
+## Role: automatic_updates
+
+Security updates every day with `unattended-upgrades`, only from the security sources of the distribution. It never restarts the machine.
+
+- `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
+- `fleet_automatic_updates: false` writes "off" and leaves both timers of apt running: `apt-daily.timer` refreshes the lists, without which nobody can count what waits.
+- `fleet_automatic_updates_time`, such as `"03:40"`, is in UTC as the clock of the machine. It replaces the time of `apt-daily-upgrade.timer` with a file in
+  its `.d` folder. Empty takes that file away, and the system's own time with its random delay counts again.
+- The role runs with the tag `base` too, so the step `base` of a setup in Fleet does what it did before.
 
 ## Role: user
 
@@ -799,6 +811,14 @@ Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 - **On a Proxmox node it comes from `proxmox_way_in`,** which `proxmox_ssh` and `proxmox_firewall` have as a dependency. The role `firewall` itself stops on a node. So a node whose setup never got to `proxmox_ssh` has no undo tool.
 - **A node uses the undo but has no lockdown.** Nothing calls `confirm lockdown` there, so it has no mark, no `/var/lib/fleet/before-lockdown` and no `fleet-restore-ssh`.
 
+## Roles: firewall_rules, remove_access, tailnet_services
+
+Empty so far. Each has one setting in `group_vars/all.yml` (`fleet_firewall_owner_rules`, `fleet_access_to_remove`, `fleet_tailnet_services`) and stops with an error when it is
+filled, so that nobody believes that it was done. The first two have the tag `never`, because Fleet asks for them one at a time.
+
+- **Rules that the owner makes in Fleet get the comment `fleet owner`.** The role `firewall` removes only rules whose comment is exactly `fleet`, so those stay. Tried on Ubuntu 24.04.
+- **Do not name a variable of the new role `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
+
 ## Role: docker
 
 Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Stops on a Proxmox node. Existing settings in
@@ -1032,8 +1052,8 @@ Fleet's job. It must run as root, because half of the answers would silently be 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
 else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node.
 
-**Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs only when Fleet
-logs in for a job or for the look at a Proxmox node, or when a role or a person starts it. There is no hourly check of SSH and the firewall.
+**Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
+logs in for a job, for the look at a Proxmox node or for the task `full_check` every 6 hours, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
 
 ### JSON layout
 

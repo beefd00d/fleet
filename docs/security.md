@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:57 CST |
+| Last modified | 2026-12-31 07:04 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -210,7 +210,10 @@ second, private IPv4 address on the public interface, and other customers may sh
   - on a port that was opened after the last check, also not before the next one.
 - **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
-- **No schedule logs in to a locked machine to repeat the check.** `specs_refresh` only asks its public ports once a day, from outside. `fleet-audit.timer` runs every hour, but only on the central machine, for itself: other machines get the program and no timer. A repeated check would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
+- **Fleet logs in to every managed machine every 6 hours** and runs its own `fleet-audit` with sudo (`full_check`), which only reads. It finds a rule or an SSH server that a restart would load, and an opening over IPv6, within that time. `specs_refresh` still asks the public ports once a day, from outside.
+  - The program is sent each time. The copy on the machine is never trusted, and the answer still is only as honest as the machine: whoever has root there can fake it.
+  - It gives Fleet no right that it did not have: its key could log in with sudo before too. Who has the central machine has all servers, with or without this task.
+  - A failed login changes nothing that is saved. The whole answer is kept in the database. `fleet-audit` leaves secrets out, but the answer names users, open ports and fingerprints of keys, so a backup of Fleet holds these too.
 
 ## Published container ports
 

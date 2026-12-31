@@ -11,6 +11,7 @@ import {
   snapshot,
   sshAccess,
   systemDetails,
+  taskRequest,
 } from '../../src/server/database/schema';
 import { readSavedAudit } from '../../src/server/detection/savedAudit';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -128,8 +129,23 @@ describe('readMachine', () => {
       writeFileSync(join(fakes, 'go'), '');
       expect(await reading).toMatchObject({ skipped: expect.stringContaining('A job worked') as string });
       expect(saved()).toEqual(before);
+      expect(database.select().from(taskRequest).all()).toMatchObject([{ machineId, taskKey: 'full_check' }]);
     },
   );
+
+  it('stops a machine that sends a line without an end, and keeps nothing of it', async () => {
+    answerWith('exec tr "\\\\0" x < /dev/zero');
+    const before = saved();
+    await expect(read()).rejects.toThrow('atlas: The answer is too long');
+    expect(saved()).toEqual(before);
+  });
+
+  it('does not log in to a machine that Fleet no longer checks', async () => {
+    answerWithAudit();
+    database.update(machine).set({ lifecycle: 'retired' }).run();
+    expect(await read()).toMatchObject({ skipped: expect.any(String) as string });
+    expect(existsSync(join(fakes, 'input'))).toBe(false);
+  });
 
   it('keeps the audit when a reader fails, but not what that reader changed', async () => {
     answerWithAudit();
