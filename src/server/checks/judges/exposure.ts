@@ -117,8 +117,8 @@ export const judgeFromOutside: Judge = (subject) => {
   const evidence = new Evidence(subject);
   evidence.problems.push(...outside.problems);
   // Which ports were tried comes from the machine, so without its answer some can be missing.
-  if ('problem' in audit) evidence.problems.push(audit.problem);
-  const listening = 'problem' in audit ? null : readAuditCheck(audit, 'exposure.listening');
+  if (!('sections' in audit)) evidence.problems.push(audit.problem);
+  const listening = 'sections' in audit ? readAuditCheck(audit, 'exposure.listening') : null;
   const programs = listening && 'value' in listening ? listening.value : [];
   // SSH has a check of its own.
   const open = outside.answers.filter(

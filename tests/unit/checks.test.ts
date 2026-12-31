@@ -67,15 +67,18 @@ beforeEach(async () => {
 });
 
 const place = (name: string) => {
-  const [section = '', check = ''] = name.split('.');
-  return { checks: (sections[section] ??= {}), check };
+  const [section = '', part = ''] = name.split('.');
+  return { parts: (sections[section] ??= {}), part };
 };
-const valueOf = <Value>(name: string) => place(name).checks[place(name).check]?.value as Value;
-function set(name: string, value: unknown) {
-  place(name).checks[place(name).check] = { status: 'known', value };
+function setAnswer(name: string, answer: Sections[string][string]) {
+  const { parts, part } = place(name);
+  parts[part] = answer;
 }
-const setAnswer = (name: string, answer: Sections[string][string]) => {
-  place(name).checks[place(name).check] = answer;
+const set = (name: string, value: unknown) => setAnswer(name, { status: 'known', value });
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- each test says what it expects there
+const valueOf = <Value>(name: string) => {
+  const { parts, part } = place(name);
+  return parts[part]?.value as Value;
 };
 
 /** One check of the machine as it is now, a few hours after the one before. */

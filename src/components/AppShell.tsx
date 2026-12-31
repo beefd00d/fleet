@@ -4,6 +4,7 @@ import {
   MenuOutlined,
   PlusCircleOutlined,
   ReadOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
@@ -16,6 +17,7 @@ const navigation = [
   // ProLayout gives every other entry its path as key.
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
+  { path: '/checks', name: 'Checks', icon: <SafetyCertificateOutlined /> },
   { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
   { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
   {
@@ -27,6 +29,7 @@ const navigation = [
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
       { path: '/settings/integrations', name: 'Integrations' },
+      { path: '/settings/checks', name: 'Checks' },
     ],
   },
 ];

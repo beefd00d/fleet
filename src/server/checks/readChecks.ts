@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   checkDefinitions,
   isCheckKey,
   longestUnknownMilliseconds,
   shownCheckStates,
+  type ChangeResult,
   type CheckHistoryEntry,
   type ChecksPage,
   type CheckSeverity,
@@ -11,13 +12,15 @@ import {
   type ShownCheck,
   type ShownCheckState,
 } from '../../shared';
-import type { Reader } from '../database/connection';
-import { checkResult, event, expectedState, machine } from '../database/schema';
+import type { Database, Reader } from '../database/connection';
+import { checkResult, event, expectedState, machine, scheduleRun, taskRequest } from '../database/schema';
 import type { EventType } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
+import { requestTask } from '../schedules/schedules';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual } from './compare';
+import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
 
 const historyShown = 100;
@@ -117,6 +120,34 @@ const listHistory = (database: Reader, machineId: string | null): CheckHistoryEn
       at: formatMoment(entry.createdAt),
     }));
 
+const isFullCheck = (table: typeof taskRequest | typeof scheduleRun, machineId: string | null) =>
+  and(eq(table.taskKey, 'full_check'), machineId === null ? undefined : eq(table.machineId, machineId));
+
+const isChecking = (database: Reader, machineId: string | null) =>
+  Boolean(
+    database.select({ id: taskRequest.id }).from(taskRequest).where(isFullCheck(taskRequest, machineId)).get() ??
+    database
+      .select({ id: scheduleRun.id })
+      .from(scheduleRun)
+      .where(and(isFullCheck(scheduleRun, machineId), isNull(scheduleRun.finishedAt)))
+      .get(),
+  );
+
+/** Asks for a full check of one machine, or of all. The worker does it within seconds, or when a job on the machine has ended. */
+export function checkNow(database: Database, machineId: string | null, actor: string): ChangeResult {
+  return database.transaction((transaction): ChangeResult => {
+    const targets = listCheckedMachines(transaction).filter(({ id }) => machineId === null || id === machineId);
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        problem: machineId === null ? 'There is no machine that Fleet checks yet' : 'Fleet does not check this machine',
+      };
+    }
+    for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
+    return { ok: true };
+  });
+}
+
 /** All that is not right, worst first. */
 export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
   const checks = listChecks(database, null, now);
@@ -128,6 +159,8 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
     waiting: listCheckedMachines(database)
       .filter(({ id }) => !known.has(id))
       .map(({ id, name }) => ({ id, name: nameOf(name, null) })),
+    isChecking: isChecking(database, null),
+    hasOutsideMachine: readOutsideMachineId(database) !== null,
   };
 }
 
@@ -139,6 +172,7 @@ export function readMachineChecks(database: Reader, machineId: string, now = new
     isChecked,
     checks: listChecks(database, machineId, now),
     isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
+    isChecking: isChecking(database, machineId),
   };
 }
 

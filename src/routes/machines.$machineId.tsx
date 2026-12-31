@@ -3,6 +3,7 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
+import { machineChecksQuery } from '../functions/checks';
 import { outdatedRecordsQuery } from '../functions/domains';
 import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
@@ -17,6 +18,7 @@ export const Route = createFileRoute('/machines/$machineId')({
     const [machine] = await Promise.all([
       queryClient.query({ ...machineQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineEventsQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...machineChecksQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineJobsQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),

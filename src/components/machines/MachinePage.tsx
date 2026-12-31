@@ -5,6 +5,7 @@ import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
+import { MachineCheckList } from '../checks/MachineCheckList';
 import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { JobList } from '../jobs/JobList';
 import { AddressList } from './AddressList';
@@ -32,7 +33,12 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
     { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
-    { key: 'checks', label: 'Checks', children: null, isHidden: true },
+    {
+      key: 'checks',
+      label: 'Checks',
+      children: <MachineCheckList machineId={machine.id} />,
+      isHidden: !server || machine.setupExclusion !== null,
+    },
     { key: 'firewall', label: 'Firewall', children: null, isHidden: true },
     { key: 'updates', label: 'Updates', children: null, isHidden: true },
     { key: 'system', label: 'System', children: null, isHidden: true },

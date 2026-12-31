@@ -329,6 +329,8 @@ export const acceptCheckSchema = z.strictObject({
 });
 export type CheckAcceptance = z.infer<typeof acceptCheckSchema>;
 
+/** All machines without one. */
+export const checkNowSchema = z.strictObject({ machineId: idSchema.nullable() });
 export const chooseOutsideMachineSchema = z.strictObject({ machineId: idSchema.nullable() });
 
 export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
@@ -376,6 +378,8 @@ export interface MachineChecks {
   checks: ShownCheck[];
   /** Fleet only monitors it and the owner has not asked for the checks of its firewall. */
   isFirewallSkipped: boolean;
+  /** A check was asked for or runs now. */
+  isChecking: boolean;
 }
 
 export interface ChecksPage {
@@ -386,6 +390,9 @@ export interface ChecksPage {
   history: CheckHistoryEntry[];
   /** Machines that Fleet checks and that have no result yet. */
   waiting: { id: string; name: string }[];
+  isChecking: boolean;
+  /** Public addresses can go unchecked, because no machine was chosen that looks at those of the central machine and at IPv6. */
+  hasOutsideMachine: boolean;
 }
 
 export interface OutsideMachineChoice {
