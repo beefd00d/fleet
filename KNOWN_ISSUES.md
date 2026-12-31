@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:48 CST |
+| Last modified | 2026-12-31 01:10 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -146,8 +146,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 166 | An undo that an older version of the tool armed is confirmed by no role. Every setup stops at it, before it changes SSH or the firewall. On a machine on which no lockdown was ever started its old timer stays, and every start of `install.sh` reloads systemd, which begins the whole wait again | Wait 15 minutes without starting a setup. Or, only after a normal setup with the new version, without `--lockdown`, has stopped with "An earlier change waits" or "an undo has begun", `sudo fleet-rollback run`. Then start the setup again |
 | 167 | Lockdown, undo. Fixed on the development branch, not yet in a release: the undo no longer depends on finding the holder of its lock. After 5 seconds it opens SSH in memory, ends the root processes it finds holding the lock by device and inode, and in every case replaces the lock file and goes on. Shown on guests of Ubuntu 26.04 and Debian 13: a holder in a container, 25 processes that take the lock again and again, a stopped holder beside 21 million open files, a full disk with the tailnet cut. Not yet tried from the internet, and not on Ubuntu 24.04 with many open files | None needed on the development branch. In a release: end the holder, or restart the machine |
 | 168 | Jobs: "Run again" on an unfinished job from before an update never runs a step that the update added, and the job can still end as succeeded | Start a new job instead of running the old one again |
-| 169 | Dashboard: no warning about a machine reaches it, also not when SSH answers from outside again on a machine that was closed; only the page of the machine says so | Open the page of the machine |
 | 170 | Undo on Debian with `ssh.socket` turned on by hand: when somebody deletes the file with its ports and leaves the unit running, the undo starts the unit again and it listens on port 22 only. The next setup stops because SSH listens on another port than it should | `sudo systemctl disable --now ssh.socket`, `sudo systemctl enable --now ssh.service`, then the setup again |
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
 | 173 | A preview of a setup (`ansible-playbook machine.yml --check`) stops in the `tailscale` role at "Read whether this machine has joined already" on a machine that has joined, because the task does not run in a preview. In 0.1.3 and on the development branch | Preview with `--skip-tags tailscale` |
+| 174 | The lookup of a location reads the whole location database of 125 MB into `web`, which has a limit of 512 MB. It is gone a moment later, and lookups at the same moment share it. Without anything else going on `web` then has about 330 MB. The kernel ended `web` once at the limit, together with long logs of jobs, which now come in parts | None needed |

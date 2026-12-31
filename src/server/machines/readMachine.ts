@@ -30,6 +30,7 @@ import { findHostingChangeProblem } from './changeHosting';
 import { listPossibleKinds } from './changeMachine';
 import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
+import { listWarnings } from './warnings';
 import { readMainRoleCode } from './mainRole';
 import { listGuests, readProxmoxFacts } from './proxmoxFacts';
 
@@ -186,7 +187,7 @@ export function readMachine(database: Database, machineId: string) {
   );
   return {
     ...values,
-    ...describeStatus(row.lifecycle),
+    ...describeStatus(row.lifecycle, listWarnings(database).get(machineId)),
     details,
     possibleKinds: listPossibleKinds(database, target),
     /** Why "Is it rented or at home?" cannot be corrected, or null. */

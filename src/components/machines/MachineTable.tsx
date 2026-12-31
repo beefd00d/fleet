@@ -1,6 +1,6 @@
 import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { Link } from '@tanstack/react-router';
-import { Button, Empty, Tag, Tooltip } from 'antd';
+import { Button, Empty, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { describeHosting, formatPrice, isRented, machineKindLabels } from '../../shared';
 import { MachineCards } from './MachineCards';
@@ -38,14 +38,13 @@ const columns: MachineColumn[] = [
   {
     title: 'Status',
     key: 'status',
-    width: 130,
+    width: 170,
     sorter: byText(({ status }) => statusLabels[status]),
     render: (_, { status, reasons }) => (
-      <Tooltip title={reasons.join('. ')}>
-        <span tabIndex={0}>
-          <StatusText status={status} />
-        </span>
-      </Tooltip>
+      <>
+        <StatusText status={status} />
+        <div className="text-xs text-text-secondary">{reasons.join('. ')}</div>
+      </>
     ),
   },
   {

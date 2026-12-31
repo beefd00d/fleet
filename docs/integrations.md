@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.0 |
+| Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:28 CST |
+| Last modified | 2026-12-31 01:10 CST |
 
 | Service | Client |
 |---|---|
@@ -44,7 +44,8 @@ the worker image sets, so tests and `pnpm dev` never download. **The monthly ref
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
 - `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
-  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
+  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it. In `web` that is a quarter of its
+  limit of 512 MB, for a moment.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
 Surprises in the data:

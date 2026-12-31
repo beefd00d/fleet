@@ -4,6 +4,7 @@ import {
   jobTitles,
   jobTypes,
   type JobLog,
+  type JobLogLine,
   type JobPage,
   type JobStepKey,
   type JobStepState,
@@ -145,6 +146,8 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
 }
 
 const cursorSeparator = '.';
+/** In one answer. The web process writes it into a page several times over, and has little memory for many pages at once. */
+const mostLogCharacters = 500_000;
 
 /**
  * The lines after a cursor, which holds how much of each step was read. The steps are counted one by one, because a
@@ -152,25 +155,46 @@ const cursorSeparator = '.';
  */
 export function readJobLog(database: Database, jobId: string, after: string | null): JobLog {
   const alreadyRead = (after ?? '').split(cursorSeparator).map(Number);
-  // SQLite counts characters in another way than JavaScript, so only SQLite counts and cuts.
-  const offset = sql<number>`(select value from json_each(${JSON.stringify(alreadyRead)}) where key = ${jobStep.order})`;
-  const steps = database
-    .select({
-      key: jobStep.key,
-      length: sql<number>`length(${jobStep.output})`,
-      text: sql<string>`substr(${jobStep.output}, coalesce(${offset}, 0) + 1)`,
-    })
-    .from(jobStep)
-    .where(eq(jobStep.jobId, jobId))
-    .orderBy(asc(jobStep.order))
-    .all();
-  return {
-    lines: steps.flatMap(({ key, text }) =>
-      text
+  // One moment for all steps, although each is read alone: together they can be many megabytes.
+  return database.transaction((transaction) => {
+    const steps = transaction
+      .select({ id: jobStep.id, key: jobStep.key, order: jobStep.order })
+      .from(jobStep)
+      .where(eq(jobStep.jobId, jobId))
+      .orderBy(asc(jobStep.order))
+      .all();
+    const lines: JobLogLine[] = [];
+    let room = mostLogCharacters;
+    let hasMore = false;
+    const cursor = steps.map(({ id, key, order }) => {
+      const start = alreadyRead[order] ?? 0;
+      if (hasMore) return start;
+      // SQLite counts characters in another way than JavaScript, so only SQLite cuts.
+      const text =
+        transaction
+          .select({ text: sql<string>`substr(${jobStep.output}, ${start} + 1, ${room + 1})` })
+          .from(jobStep)
+          .where(eq(jobStep.id, id))
+          .get()?.text ?? '';
+      const length = countCharacters(text);
+      hasMore = length > room;
+      // Every line ends with a line break, so only a text that was cut has a rest without one.
+      const whole = text.slice(0, text.lastIndexOf('\n') + 1);
+      const wholeLength = hasMore ? countCharacters(whole) : length;
+      room -= wholeLength;
+      whole
         .split('\n')
         .slice(0, -1)
-        .map((line) => ({ stepKey: key, text: line })),
-    ),
-    cursor: steps.map(({ length }) => length).join(cursorSeparator) || '0',
-  };
+        .forEach((line) => lines.push({ stepKey: key, text: line }));
+      return start + wholeLength;
+    });
+    return { lines, cursor: cursor.join(cursorSeparator) || '0', hasMore };
+  });
+}
+
+/** As SQLite counts them: a character outside of the basic plane is one, and two in the length of a string. */
+function countCharacters(text: string): number {
+  let count = 0;
+  for (const _ of text) count += 1;
+  return count;
 }

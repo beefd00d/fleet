@@ -127,7 +127,38 @@ describe('runJob', () => {
       { stepKey: 'second', text: 'ünï 🚀' },
       { stepKey: 'third', text: 'ünï 🚀' },
     ]);
-    expect(readJobLog(database, id, after.cursor)).toEqual({ lines: [], cursor: after.cursor });
+    expect(readJobLog(database, id, after.cursor)).toEqual({
+      lines: [],
+      cursor: after.cursor,
+      hasMore: false,
+    });
+  });
+
+  it('gives a long log in parts, without losing or repeating a line', async () => {
+    const id = queue(['first', 'second', 'third']);
+    // A character outside of the basic plane counts differently in SQLite and JavaScript.
+    const linesOf = (name: string) =>
+      Array.from({ length: 6000 }, (_, index) => `${name} 🚀 ${index} ${'x'.repeat(80)}`);
+    const write =
+      (name: string): Step =>
+      ({ log }) => {
+        log(linesOf(name).join('\n'));
+        return Promise.resolve(succeeded);
+      };
+    await run({ first: write('first'), second: write('second'), third: write('third') });
+    const texts: string[] = [];
+    const sizes: number[] = [];
+    let cursor: string | null = null;
+    let hasMore = true;
+    while (hasMore) {
+      const part = readJobLog(database, id, cursor);
+      texts.push(...part.lines.map(({ text }) => text));
+      sizes.push(part.lines.reduce((sum, { text }) => sum + text.length, 0));
+      ({ cursor, hasMore } = part);
+    }
+    expect(texts).toEqual([...linesOf('first'), ...linesOf('second'), ...linesOf('third')]);
+    expect(sizes.length).toBeGreaterThan(2);
+    expect(Math.max(...sizes)).toBeLessThan(550_000);
   });
 
   it('makes a new job when the old one had succeeded', async () => {

@@ -267,7 +267,10 @@ async function followUndo(
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
   if (!state || state.isArmed) {
-    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure));
+    // Nobody could log in, but whoever answers on a port of SSH can be seen without that.
+    const reachable = (await askPorts(context, listPublicPorts(context))).filter(({ answer }) => answer === 'open');
+    const openPorts = [...new Set(reachable.map(({ port }) => port))];
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, openPorts));
     const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
       confirmed: null,
@@ -275,8 +278,11 @@ async function followUndo(
         ? `The undo ran at ${state.lastUndoAt} but could not put everything back. ` +
           `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
-        : 'Fleet could not see whether the machine has undone the change. If you cannot log in either, open the console of ' +
-          'the provider and run: sudo fleet-restore-ssh',
+        : `Fleet could not see whether the machine has undone the change. ${
+            reachable.length > 0
+              ? `It could not log in, but the internet reaches ${reachable.map(describePort).join(' and ')}. `
+              : ''
+          }If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh`,
     };
   }
   const { lockdown, lastUndoAt } = state;

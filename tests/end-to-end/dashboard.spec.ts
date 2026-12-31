@@ -1,4 +1,7 @@
 import type { Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import { machine } from '../../src/server/database/schema';
+import { saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { expect, expectNoSidewaysScrolling, openPage, isDark, isPhone, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines, manyMachines } from './manyMachines';
 
@@ -31,6 +34,36 @@ test('shows the machines, as a table on a computer and as cards on a phone', asy
   await expect(shown.getByText('3.8 GB')).toBeVisible();
   await expect(shown.getByText('Unknown').first()).toBeVisible();
   await takeScreenshot(page, 'dashboard');
+});
+
+test('warns on the machine where SSH answers from outside again', async ({ page, startOwnFleet }, { project }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      addManyMachines(database);
+      const reopened = database.select().from(machine).where(eq(machine.name, 'machine-07')).get();
+      if (!reopened) throw new Error('The machine is missing');
+      database.update(machine).set({ lifecycle: 'active' }).where(eq(machine.id, reopened.id)).run();
+      saveLockdownState(database, reopened.id, { isLockedDown: true, since: '2026-12-30T08:10:00Z', openPorts: [22] });
+    },
+  });
+  await openPage(page, address);
+  const rows = machineRows(page, project.name);
+  const warned = rows.filter({ hasText: 'SSH is open to the internet' });
+  await expect(warned).toHaveCount(1);
+  await expect(warned).toContainText('machine-07');
+  await expect(warned).toContainText('Warning');
+  // Not a fault: nothing watches the machines yet, and the row says so.
+  await expect(rows.filter({ hasText: 'No monitoring is connected yet' }).first()).toContainText('Unknown');
+  const summary = page.getByRole('list', { name: 'Summary' }).getByRole('listitem');
+  await expect(summary.filter({ hasText: 'Warning' })).toContainText('1');
+  await expect(summary.filter({ hasText: 'Unknown' })).toContainText('Not monitored yet');
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'dashboard-warning');
+
+  await openPage(page, `${address}/?status=${encodeURIComponent('["Warning"]')}`);
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('link', { name: 'machine-07' }).click();
+  await expect(page.getByText('SSH is open to the internet').first()).toBeVisible();
 });
 
 test('follows the color scheme of the system', async ({ page }, { project }) => {

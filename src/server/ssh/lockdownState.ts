@@ -161,6 +161,19 @@ export function readLockdownState(database: Reader, machineId: string): (Lockdow
   return row && state ? { ...state, seenAt: row.seenAt } : null;
 }
 
+/** The machines on which SSH was closed, or a job tried it, and a port of SSH has answered from outside since then. */
+export const listMachinesReachedFromOutside = (database: Reader): string[] =>
+  database
+    .select({ machineId: snapshot.machineId, payload: snapshot.payload })
+    .from(snapshot)
+    .where(eq(snapshot.integration, snapshotKey))
+    .all()
+    .filter(({ payload }) => {
+      const state = lockdownStateSchema.safeParse(payload).data;
+      return state?.isLockedDown && state.openPorts.length > 0;
+    })
+    .map(({ machineId }) => machineId);
+
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
   database.delete(snapshot).where(ofMachine(machineId)).run();
 
@@ -209,9 +222,16 @@ export function saveAnswers(
     .run();
 }
 
-/** Until a check gets to its end, nothing that the machine says about itself makes it closed again. */
-export const saveUnfinishedCheck = (database: Pick<Database, 'insert'>, machineId: string, failure: string) =>
-  saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure });
+/**
+ * Until a check gets to its end, nothing that the machine says about itself makes it closed again. `openPorts` answered
+ * from outside meanwhile.
+ */
+export const saveUnfinishedCheck = (
+  database: Pick<Database, 'insert'>,
+  machineId: string,
+  failure: string,
+  openPorts: number[] = [],
+) => saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure, openPorts });
 
 /**
  * Saves what the machine says about itself. That never makes it closed, because nobody has looked from outside: a state
