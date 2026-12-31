@@ -334,7 +334,7 @@ export function judgeSilence(database: Reader, machineId: string, looked: readon
   };
 }
 
-/** Every address where one of the ports has answered was asked again, and none of them answered. */
+/** Every port that was open was asked again, also at each address where it has answered, and none of them answered. */
 export function areSilentNow(
   database: Reader,
   machineId: string,
@@ -345,12 +345,13 @@ export function areSilentNow(
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const addresses = target ? listPublicAddresses(database, target).map(({ address }) => address) : [];
   const answerOf = (host: string, port: number) => looked.find((one) => one.host === host && one.port === port)?.answer;
-  const asked = addresses.flatMap((host) =>
-    openPorts
-      .filter((port) => answerOf(host, port) !== undefined || readLastAnswer({ host, port }) !== null)
-      .map((port) => answerOf(host, port)),
-  );
-  return asked.length > 0 && asked.every((answer) => answer === 'silent');
+  const isSilent = (port: number) => {
+    const hosts = addresses.filter(
+      (host) => answerOf(host, port) !== undefined || readLastAnswer({ host, port }) !== null,
+    );
+    return hosts.length > 0 && hosts.every((host) => answerOf(host, port) === 'silent');
+  };
+  return openPorts.length > 0 && openPorts.every(isSilent);
 }
 
 /**

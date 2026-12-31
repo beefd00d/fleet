@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.86.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 13:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1286,13 +1286,13 @@ them all the same.
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
-- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. The order is compared only among the rules that are expected.
+- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. The order is compared only among the rules that are expected.
 
 A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
 
 **After SSH answered from outside** the state of the machine says "open" until a later look says something else (`src/server/ssh/lockdownState.ts`). There are two:
 
-- A full check that logged in, that found nothing on the machine which lets SSH in, and that got no answer on every port that was open, makes it closed again (`saveClosedAgain`). That is what a job that closes public SSH needs too.
+- A full check that logged in, that found nothing on the machine which lets SSH in, and that got no answer on every port that was open (each has to be asked), makes it closed again (`saveClosedAgain`). That is what a job that closes public SSH needs too.
 - A look that got no answer, without that proof, stores `silentAt`. The page then says "not known", with the time, and the warning on the dashboard says that SSH was open. It is never called closed, because silence can have other reasons.
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only

@@ -376,10 +376,24 @@ def plan(request, existing, has_ipv6, lets_in_by_default=False):
     return removed, added
 
 
-def judge_own(request, existing, lets_in_by_default):
-    """The role firewall takes away what has the comment of Fleet and is not in its list. Fleet makes no rule that refuses."""
-    after = [rule for rule in existing if not (is_fleets(rule) and rule["action"] in REFUSING)]
-    refuse_result(existing, after, request, lets_in_by_default)
+def is_in_list(rule, wanted):
+    """`wanted` is one entry of `firewall_rules` in the role firewall."""
+    return (
+        rule["action"] == "allow" and rule["direction"] == "in"
+        and rule["interface_in"] == wanted.get("interface")
+        and rule["protocol"] == wanted.get("proto", "any")
+        and rule["to_port"] == wanted.get("port", "any")
+        and rule["from_address"] == wanted.get("from", ANYWHERE[rule["family"]])
+    )
+
+
+def judge_own(request, existing):
+    """
+    The role firewall takes away what has the comment of Fleet and is not in its list. It also sets the default to deny, so
+    only the rules decide.
+    """
+    after = [rule for rule in existing if not is_fleets(rule) or any(is_in_list(rule, wanted) for wanted in request["rules"])]
+    refuse_result(existing, after, request, lets_in_by_default=False)
 
 
 def compare(request, existing, has_ipv6):
@@ -494,7 +508,7 @@ def main():
         has_ipv6, lets_in_by_default = read_settings()
         existing = read_rules()
         if sys.argv[1] == "judge":
-            judge_own(request, existing, lets_in_by_default)
+            judge_own(request, existing)
         else:
             removed, added = plan(request, existing, has_ipv6, lets_in_by_default)
             answer["changes"] = describe_changes(removed, added)

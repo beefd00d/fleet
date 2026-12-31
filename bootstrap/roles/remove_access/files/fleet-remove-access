@@ -73,7 +73,7 @@ UNIT_NAME = re.compile(r"[\w@.:\\-]+\.(service|socket)")
 # The same as in fleet-audit, which a test compares.
 SSH_SERVERS = r"(sshd|dropbear|tinysshd)\b"
 PORT_TRIES = 10
-# After this an undo that fails gives up, so that it does not stop every later change. Never for the keys of the admin user.
+# After this an undo that fails gives up, so that it does not stop every later change. Never for a user and for the keys of the admin user.
 UNDO_TRY_SECONDS = 600
 OWN_SSH_UNITS = ("ssh.service", "ssh.socket", "sshd.service", "tailscaled.service")
 # These run something for a login or a schedule of the user. Other services belong to the machine.
@@ -189,7 +189,7 @@ class Ballast:
         with open_folder(STATE_FOLDER) as folder:
             create_file(os.path.basename(BALLAST), folder, b"\0" * BALLAST_BYTES)
 
-    def release(self):
+    def release(self, _saved):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(BALLAST)
 
@@ -333,7 +333,7 @@ class User:
                 if os.path.exists(path):
                     create_file(file, folder, b"\0" * (os.path.getsize(path) + SPARE_ROOM))
 
-    def release(self):
+    def release(self, _saved):
         if not os.path.isdir(ACCOUNTS_SPARES):
             return
         with open_folder(ACCOUNTS_SPARES) as folder:
@@ -431,11 +431,12 @@ def split_keys(text, fingerprints):
 class KeyFile:
     """
     The file of a user, who can put a link in its place at any moment. So it is opened without following links, below a
-    folder that is opened once, and is replaced only there.
+    folder that is opened once, and is replaced only there. The path has no links: `plan` resolves it once, and what comes later
+    uses that. Resolving it again would lead root to where the user points by then.
     """
 
     def __init__(self, path):
-        self.path = os.path.realpath(path)
+        self.path = path
         self.name = os.path.basename(self.path)
         self.spare = f".{self.name}.fleet-undo"
         folder = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
@@ -503,7 +504,8 @@ class Key:
     def plan(self):
         gone = [f"This key is not in {show(self.path)} any more"]
         try:
-            text, status = KeyFile(self.path).read()
+            real_path = os.path.realpath(self.path)
+            text, status = KeyFile(real_path).read()
         except FileNotFoundError:
             return [], gone, None
         except OSError as error:
@@ -526,40 +528,42 @@ class Key:
         ]
         notes = [f"A copy stays in {KEPT_FOLDER}. Who is logged in with the key now stays logged in"]
         saved = {
-            "text": text, "rest": rest, "taken": taken,
+            "text": text, "rest": rest, "taken": taken, "real_path": real_path,
             "owner": status.st_uid, "group": status.st_gid, "mode": stat.S_IMODE(status.st_mode),
         }
         return changes, notes, saved
 
     def change(self, saved):
-        KeyFile(self.path).write(saved["rest"], self.like(saved))
+        KeyFile(saved["real_path"]).write(saved["rest"], self.like(saved))
 
     @staticmethod
     def like(saved):
         return saved["owner"], saved["group"], saved["mode"]
 
     def reserve(self, saved):
-        KeyFile(self.path).reserve(len(encode_keys(saved["text"])))
+        KeyFile(saved["real_path"]).reserve(len(encode_keys(saved["text"])))
 
-    def release(self):
+    def release(self, saved):
         # Without the folder, or with a link in its place, there is nothing to take away.
         with contextlib.suppress(OSError):
-            KeyFile(self.path).release()
+            KeyFile(saved["real_path"]).release()
 
     def undo(self, saved):
         try:
-            text, _ = KeyFile(self.path).read()
+            file = KeyFile(saved["real_path"])
+        except FileNotFoundError:
+            # Without the folder there is no place for the file, and whoever took it away took the keys with it.
+            return
+        try:
+            text, _ = file.read()
         except FileNotFoundError:
             text = saved["rest"]
-            if not os.path.isdir(os.path.dirname(self.path)):
-                # Without the folder there is no place for the file, and whoever took it away took the keys with it.
-                return
         if text == saved["rest"]:
-            KeyFile(self.path).write_back(saved["text"], self.like(saved))
+            file.write_back(saved["text"], self.like(saved))
         elif not split_keys(text, self.fingerprints)[0]:
             # Somebody changed the file meanwhile, and that has to stay.
             end = "" if not text or text.endswith("\n") else "\n"
-            KeyFile(self.path).write_back(text + end + "".join(saved["taken"]), self.like(saved))
+            file.write_back(text + end + "".join(saved["taken"]), self.like(saved))
 
     def finish(self):
         return []
@@ -629,7 +633,7 @@ class Container(Ballast):
             run(["docker", "stop", saved["id"]])
 
     def undo(self, saved):
-        self.release()
+        self.release(saved)
         found = run(["docker", "container", "inspect", "--", saved["id"]], accepted_codes=())
         if found.returncode != 0 and "no such container" in found.stderr.lower():
             return
@@ -708,7 +712,7 @@ class SshServer(Ballast):
         raise Refusal(f"Something still listens on port {self.port}")
 
     def undo(self, saved):
-        self.release()
+        self.release(saved)
         for unit, state in saved["units"].items():
             if state["is_enabled"]:
                 run(["systemctl", "enable", "--", unit])
@@ -848,7 +852,7 @@ def undo(is_now):
         write_whole(STATE, json.dumps({**state, "problem": problem}))
     os.replace(STATE, f"{STATE_FOLDER}/last-undone.json")
     sync_folder(STATE_FOLDER)
-    target.release()
+    target.release(state["saved"])
     save_problem(None)
     take_timer_away()
     return {"undone": True, "problem": problem}
@@ -876,7 +880,8 @@ def may_give_up(state, error):
     # A full disk is no reason to leave a change that nobody has confirmed.
     if is_disk_full(error):
         return False
-    if request["kind"] == "key" and request["user"] in (None, request["admin_user"]):
+    # A user fails only while another program holds the files of accounts, and that ends.
+    if request["kind"] == "user" or (request["kind"] == "key" and request["user"] in (None, request["admin_user"])):
         return False
     boot, running = read_boot()
     is_same_start = state["boot"] == boot
@@ -896,7 +901,7 @@ def confirm():
     sync_folder(KEPT_FOLDER)
     sync_folder(STATE_FOLDER)
     target = open_target(state["request"])
-    target.release()
+    target.release(state["saved"])
     save_problem(None)
     take_timer_away()
     return {"confirmed": True, "notes": target.finish()}
@@ -916,7 +921,7 @@ def apply(request, minutes):
     except (OSError, Refusal, subprocess.TimeoutExpired) as error:
         if os.path.exists(STATE):
             os.unlink(STATE)
-        target.release()
+        target.release(saved)
         take_timer_away()
         raise Refusal(f"The undo could not be armed, so nothing was changed: {show(error)}") from None
     try:

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 13:57 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -239,3 +239,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 332 | On a Proxmox node a rule of the firewall with the comment `fleet` that somebody adds while the setup of the node runs is taken for the work of the setup. On other machines rules are compared with the list of the role | Fleet has no list of the rules of a node | Look at the tab Firewall after the setup |
 | 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
 | 334 | An undo of UFW or SSH that runs puts the whole settings back, so what somebody changed by hand in these minutes is lost | The preview says it | Change nothing on the machine by hand while a job runs |
+| 335 | The change and the undo of `remove_access` keep the owner, the group and the mode of a file, and not its ACLs or labels of SELinux | None on the systems that Fleet supports, which use neither for these files | None needed |

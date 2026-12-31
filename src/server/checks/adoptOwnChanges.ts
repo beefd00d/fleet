@@ -3,7 +3,7 @@ import { readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRul
 import type { Transaction } from '../database/connection';
 import { job, type checkResult } from '../database/schema';
 import { readFleetRules } from '../firewall/fleetRules';
-import { isMadeOf, mayBelongTo } from '../firewall/loadedRules';
+import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { toExpected, type ExpectedItem } from './compare';
 import { isRuleOfUfw, itemOfRule, orderId, orderOfRules, readLoadedText } from './judges/firewall';
@@ -19,7 +19,7 @@ interface OwnChange {
   values?: ReadonlySet<string> | undefined;
   /** Rules that the owner took away with it. */
   removed?: readonly UfwRule[];
-  /** Runs the role `firewall`, which also sets what no single rule says, and takes away its own rules that are not in its list. */
+  /** Runs the role `firewall`, which also sets the level of logging, and takes away its own rules that are not in its list. */
   isWholeFirewall?: boolean;
 }
 
@@ -160,12 +160,7 @@ function adoptLoaded(
   const isOwnRule = (rule: UfwRule) => own.some(isSame(itemOfRule(rule)));
   const ownRules = rules.filter(isOwnRule);
   const removed = changes.flatMap((change) => change.removed ?? []);
-  const others = (list: readonly { id: string; value: string }[]) =>
-    list.filter(({ id, value }) => id !== orderId && !readLoadedText(value));
-  const present = others(items);
-  const known = others(adopted);
-  // The role `firewall` also changes what is loaded for the log and the like. It is its work only when no rule differs.
-  const isAllExpected = present.length === known.length && present.every((item) => known.some(isSame(item)));
+  const hasWholeFirewall = changes.some(({ isWholeFirewall }) => isWholeFirewall);
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
 
   const isLoadedByChange = (item: ObservedItem) => {
@@ -175,7 +170,7 @@ function adoptLoaded(
       (change) =>
         !wasOpen(item, change) &&
         (ownRules.some((rule) => isMadeOf(rule, loaded.family, loaded.line)) ||
-          (change.isWholeFirewall && isAllExpected)),
+          (change.isWholeFirewall && isLogging(loaded.line))),
     );
   };
   const isUnloadedByChange = (entry: ExpectedItem) => {
@@ -183,7 +178,7 @@ function adoptLoaded(
     if (!loaded || isThere(entry)) return false;
     return (
       removed.some((rule) => mayBelongTo(rule, loaded.family, loaded.line)) ||
-      (isAllExpected && changes.some(({ isWholeFirewall }) => isWholeFirewall))
+      (hasWholeFirewall && (isLogging(loaded.line) || isLettingInByRule(loaded.line)))
     );
   };
   const loaded = items.filter((item) => isLoadedByChange(item) && !adopted.some(isSame(item)));

@@ -83,3 +83,15 @@ export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): bo
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */
 export const mayBelongTo = (rule: UfwRule, family: AddressFamily, line: string) =>
   isForSame(rule, family, readParts(line));
+
+/** UFW writes these for its level of logging, which the role `firewall` sets. They decide about no packet. */
+export function isLogging(line: string): boolean {
+  const { chain = '', target } = readParts(line);
+  return target === 'LOG' || (target === 'RETURN' && /^ufw6?-(?:[a-z]+-)?logging-/.test(chain));
+}
+
+/** Made of a rule that lets something in. When it goes, nobody gets in who did not before. */
+export function isLettingInByRule(line: string): boolean {
+  const { chain = '', target } = readParts(line);
+  return target === 'ACCEPT' && /^ufw6?-user-input$/.test(chain);
+}

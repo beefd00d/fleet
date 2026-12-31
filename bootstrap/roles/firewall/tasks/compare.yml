@@ -95,6 +95,7 @@
     firewall_judged:
       ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
       is_locked: "{{ fleet_is_locked_down | bool }}"
+      rules: "{{ firewall_rules }}"
       home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
 
 - name: Stop when it would

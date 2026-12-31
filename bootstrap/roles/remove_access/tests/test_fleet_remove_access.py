@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import pwd
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,21 +118,56 @@ class Keys(Folder):
         # The same key at another user is only the one of the setup.
         self.assertTrue(self.open(ADMIN_KEY).plan()[0])
 
-    def test_never_writes_through_a_link(self):
+    def make_own_folder(self):
+        """A user has a folder of keys, and another one belongs to somebody else."""
+        own, other = self.folder / "eve", self.folder / "root"
+        for folder in (own, other):
+            folder.mkdir()
+        (own / "authorized_keys").write_text(self.text)
+        (other / "authorized_keys").write_text(f"{ADMIN_KEY}\n")
+        target = self.open(STRANGE_KEY, path=str(own / "authorized_keys"))
+        return own, other, target, target.plan()[2]
+
+    def test_never_follows_a_link_that_came_after_the_plan(self):
+        def link_folder(own, other):
+            own.rename(self.folder / "away")
+            own.symlink_to(other)
+
+        def link_file(own, other):
+            (own / "authorized_keys").unlink()
+            (own / "authorized_keys").symlink_to(other / "authorized_keys")
+
+        def link_to_nothing(own, other):
+            (own / "authorized_keys").unlink()
+            (own / "authorized_keys").symlink_to(other / "new")
+
+        for put_link in (link_folder, link_file, link_to_nothing):
+            for step in ("reserve", "change", "undo", "release"):
+                with self.subTest(f"{put_link.__name__} before {step}"):
+                    own, other, target, saved = self.make_own_folder()
+                    if step == "undo":
+                        target.reserve(saved)
+                        target.change(saved)
+                    put_link(own, other)
+                    with contextlib.suppress(OSError):
+                        getattr(target, step)(saved)
+                    self.assertEqual((other / "authorized_keys").read_text(), f"{ADMIN_KEY}\n")
+                    self.assertEqual([entry.name for entry in other.iterdir()], ["authorized_keys"])
+                    for name in ("eve", "root", "away"):
+                        path = self.folder / name
+                        path.unlink() if path.is_symlink() else shutil.rmtree(path, ignore_errors=True)
+
+    def test_follows_a_link_that_was_there_at_the_plan(self):
+        real = self.folder / "real"
+        self.path.rename(real)
+        self.path.symlink_to(real)
         target = self.open(STRANGE_KEY)
         saved = target.plan()[2]
-        victim = self.folder / "victim"
-        victim.write_text("stays")
-        self.path.unlink()
-        self.path.symlink_to(victim)
-        with self.assertRaises(OSError):
-            access.KeyFile(f"{self.folder}/other/../authorized_keys/x")
-        opened = access.KeyFile(str(self.folder / "authorized_keys2"))
-        opened.name = "authorized_keys"
-        with self.assertRaises(OSError):
-            opened.read()
-        opened.write(saved["rest"], (os.getuid(), os.getgid(), 0o600))
-        self.assertEqual(victim.read_text(), "stays")
+        target.change(saved)
+        self.assertNotIn(f'"192.0.2.1" {STRANGE_KEY}', real.read_text())
+        target.undo(saved)
+        self.assertEqual(real.read_text(), self.text)
+        self.assertTrue(self.path.is_symlink())
 
 
 class Users(unittest.TestCase):
@@ -188,7 +224,7 @@ class Accounts(Folder):
         self.assertEqual(self.read("group"), "sudo:x:27:alex,nobody\nempty:x:28:nobody\nother:x:29:nobody\nnew:x:30:\n")
         self.assertEqual(self.read("gshadow"), "sudo:*::alex,nobody\nempty:!::nobody\nother:!::nobody\n")
         self.assertEqual((self.folder / "shadow").stat().st_mode & 0o777, 0o640)
-        self.user.release()
+        self.user.release(self.saved)
         self.assertFalse((self.folder / "spares").exists())
 
     def test_undo_unlocks_nobody_who_was_locked_or_had_no_password(self):
@@ -389,6 +425,12 @@ class Undo(Folder):
                                 access.undo(False)
                 self.assertEqual(access.describe_status()["armed"], not gives_up)
                 self.path.write_text(self.before)
+
+    def test_never_gives_up_on_a_user(self):
+        late = {"boot": "another", "wall_until": 0}
+        for kind, gives_up in (("user", False), ("container", True)):
+            state = {**late, "request": {"kind": kind, "name": "sam", "admin_user": "alex"}}
+            self.assertEqual(access.may_give_up(state, access.Refusal("busy")), gives_up)
 
     def test_a_folder_that_is_gone_does_not_keep_the_undo_waiting(self):
         folder = self.folder / "ssh"

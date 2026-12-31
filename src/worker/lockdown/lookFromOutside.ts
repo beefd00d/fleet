@@ -15,6 +15,8 @@ import {
 import { defaultSshPort, fleetSshPort } from '../../shared';
 import { probePort, probeSshBanner } from '../ssh';
 
+const sshPorts: readonly number[] = [defaultSshPort, fleetSshPort];
+
 /** Of the ports that are open for another service, those on which an SSH server answers. */
 export async function findSshBehind(
   addresses: ReturnType<typeof listPublicAddresses>,
@@ -44,9 +46,10 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
       const looked: PortSeenFromOutside[] = [];
       await Promise.all(
         addresses.flatMap(({ address: host }) =>
-          [defaultSshPort, fleetSshPort].map(async (port) => {
+          [...new Set([...sshPorts, ...before.openPorts])].map(async (port) => {
             const answer = await probePort(host, port, signal);
-            if (answer === 'open') openPorts.add(port);
+            // Another one that is open can be another service by now.
+            if (answer === 'open' && sshPorts.includes(port)) openPorts.add(port);
             looked.push({ host, port, answer });
           }),
         ),

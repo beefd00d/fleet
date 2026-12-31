@@ -448,6 +448,39 @@ describe('a machine that Fleet has set up', () => {
     );
   });
 
+  it.each([
+    ['set_up_machine', {}],
+    ['lock_down_machine', {}],
+    ['fix_check', { change: { type: 'role', tag: 'firewall' } }],
+  ] as [JobType, object][])('credits %s with the logging of UFW, and with no other loaded line', (type, parameters) => {
+    const { rules } = valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4;
+    const opening = '-A ufw-before-input -p tcp -m tcp --dport 22 -j ACCEPT';
+    const logging = '-A ufw-before-logging-input -m conntrack --ctstate NEW -j LOG --log-prefix "[UFW AUDIT] "';
+    const refusal = '-A ufw-not-local -j DROP';
+    rules.splice(rules.indexOf(refusal), 1);
+    rules.push(opening, logging);
+    finishJob(type, parameters);
+    check();
+    const found = read('firewall_rules').differences.map(({ actual, expected }) => actual ?? `gone: ${expected}`);
+    expect(found.sort()).toEqual([`Loaded over IPv4: ${opening}`, `gone: Loaded over IPv4: ${refusal}`]);
+  });
+
+  it('expects the rules for public SSH no more after a lockdown, nor what was loaded for them', () => {
+    const audit = valueOf<{ rules: { to_port: string }[] }>('firewall.ufw_rules');
+    const loaded = valueOf<Record<string, { rules: string[] }>>('firewall.ufw_loaded');
+    set('firewall.ufw_rules', {
+      ...audit,
+      rules: audit.rules.filter(({ to_port }) => !['22', '5822'].includes(to_port)),
+    });
+    for (const family of Object.values(loaded)) {
+      family.rules = family.rules.filter((text) => !/--dport (22|5822) -j ACCEPT/.test(text));
+    }
+    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: true });
+    finishJob('lock_down_machine');
+    check();
+    expect(read('firewall_rules').differences).toEqual([]);
+  });
+
   it.each(['hostname', 'sshd'])('takes no rule for the work of a fix with the role %s', (tag) => {
     addRule(rule('4444', 'fleet'));
     finishJob('fix_check', { change: { type: 'role', tag } });

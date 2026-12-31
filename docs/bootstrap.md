@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:33 CST |
+| Last modified | 2026-12-31 13:57 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -563,7 +563,7 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
    `/var/lib/fleet/firewall-before-fleet/`.
 5. Arm the undo, apply, prove a new connection works, confirm.
 
-The comparison in step 3 also stops the role when one of its own rules that refuses would go away and SSH would be open to the internet then. It asks `fleet-firewall-rules judge` of the role `firewall_rules`. In a preview it says in words what changes, and which rules begin to count when UFW was off.
+The comparison in step 3 also stops the role when one of its own rules that refuses would go away and SSH would be open to the internet then. It asks `fleet-firewall-rules judge` of the role `firewall_rules`, which gets the list of the role and leaves out everything else that has the comment `fleet`. In a preview it says in words what changes, and which rules begin to count when UFW was off.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
 "must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
@@ -894,9 +894,9 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
   The timer is enabled, so it goes on after a restart, and asks every 15 seconds, because a reload of systemd starts the time of a timer again. The earlier of two clocks counts.
 - **The undo needs no space.** `arm` writes everything that the undo will need before the change, with real data and not only a length: `.authorized_keys.fleet-undo` beside the file of keys, the four files of accounts in `/etc/fleet-access-undo`, and 8 MB in the folder of its state, which it frees before it starts a container or a server again. When there is no space for that, nothing is changed.
   The undo of a user writes the files of accounts itself, under the lock that `usermod` uses, because `usermod` needs space for new files. `confirm` and `undo` take the reserve away.
-- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For the keys of the admin user, and when the disk is full, it never gives up.
+- A second change is refused while one waits. **An undo that fails is tried for 10 minutes and then given up,** or it would stop every later change: `last_problem` in `status` says why, and the job tells the owner. For a user, for the keys of the admin user, and when the disk is full, it never gives up.
   While it is still being tried, `undo_problem` in `status` has the reason of the last try. It is kept in `/run`, which a full disk does not touch.
-- The file of keys belongs to a user who can put a link in its place, so it is opened without following links and replaced below a folder that is held open.
+- The file of keys belongs to a user who can put a link in its place, so it is opened without following links and replaced below a folder that is held open. `plan` resolves the path once and saves it. No later step resolves it again: a link that the user makes meanwhile would lead root into another file.
 - By hand: `fleet-remove-access status`, and `fleet-remove-access undo --now` while it is armed. After the confirmation the folder above has what it was before, readable by root only. For a user that includes the shell and the groups, not the password: `sudo usermod --unlock --expiredate '' --shell /bin/bash --groups sudo <user>`.
 
 ## Role: docker
