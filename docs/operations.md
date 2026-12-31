@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:19 CST |
+| Last modified | 2026-12-30 17:46 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -16,7 +16,7 @@ On the central machine, with `sudo`:
 |---|---|
 | `fleet status` | Version, containers, free space, last backup, last change of the version, and problems. Exit code 1 when there is one |
 | `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
-| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, never a path |
+| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, or the path of a copy from elsewhere |
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." A change that ends because the machine shuts down says that instead. Wrong arguments and a missing `sudo` give 2. `install`,
@@ -115,7 +115,8 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 - Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
 - **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
   soon as it starts.
-- Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
+- Backups are deleted after 14 days. For an older one, put your copy into that folder under a name of the same form, owned by user 1000
+  (`sudo chown 1000:1000`). Only `fleet restore` takes a path.
 - There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
 - With `--build`, the older source is built and installed in the same way, but the backup is named `before-update`, and `--backup`
   works only for a release.
@@ -134,12 +135,13 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
+| `from-elsewhere` | By `fleet restore`, from a copy that was given with its path |
 | `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. `fleet restore` refuses it, because the newest changes can be missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - **A copy gets its name only when it is complete and checked.** One that was cut off ends in `.unfinished`, is not in the list,
   and is removed by a nightly backup after a day.
-- Every copy is made with SQLite's own backup. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+- Every copy but `from-elsewhere` is made with SQLite's own backup. That one is copied as it is, and before the copy `fleet` checks only that it is a database of Fleet. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
@@ -157,15 +159,17 @@ sudo ls /var/lib/fleet/app/data/backups
 sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
 ```
 
-Give the name only. A path is refused. Fleet stops, saves the present database, checks the backup and starts with it. It is
-watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
+Give the name of a file in that folder, or the path of a copy from elsewhere. `fleet` first looks whether the file is there and is a database
+of Fleet. Only then Fleet stops, saves the present database, checks the backup as a whole and starts with it. It is watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
 version is migrated at the start. One from a newer version is undone when that version had changed the tables, and works
 otherwise. The installed version stays the same. What exactly is checked is under "The database command" in
 `docs/architecture.md`.
 
-**A copy from elsewhere,** such as from restic: put it into that folder under a name of the form above, owned by user 1000
-(`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
-it from the folder, so keep the original.
+**A copy from elsewhere,** such as from restic, can have any name, folder and owner: `sudo fleet restore ./my-copy.sqlite`. A path has a
+`/` in it. `fleet` first copies the file into the folder as `from-elsewhere-<time of now>.sqlite`, which is kept for 14 days,
+and leaves the original as it is. It takes no link, nothing that is not a database of Fleet, and no database with a `-wal` file beside it, whose newest
+changes would be lost. The app owns that folder, so `fleet` writes through the opened folder and
+follows no link in it. When the restore fails, it removes the copy again, unless an undo is still open that needs it.
 
 **On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
@@ -326,8 +330,10 @@ It asks nothing, takes about 2 minutes and restarts the machine once. For a mach
 
 ## Locked out
 
-**During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
-restart. Then log in as before, with `ssh -p 5822 alex@<ip>`.
+**During a lockdown:** wait. The machine opens public SSH again by itself within 5 minutes after the change, or after its
+restart. When it does not come back on the tailnet after the restart, or the installer was cut off while it made the
+change, it is at the latest 15 minutes after that. Then log in as before, with `ssh -p 5822 alex@<ip>`. This works with a
+full disk too, and a few seconds later when another program on the machine hangs.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:
@@ -336,8 +342,10 @@ run:
 sudo fleet-restore-ssh
 ```
 
-It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
-before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that
+It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The
+firewall is as it was before the first lockdown, so UFW rules added since then are gone. When it says that the saved
+settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is
+open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that
 machine, because newer rules of Fleet are gone too, and then run `--lockdown` again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it

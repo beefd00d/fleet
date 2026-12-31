@@ -8,10 +8,30 @@
     group: root
     mode: "0755"
 
-- name: Set how long the undo waits
+- name: Set how long the undo waits, and the ports that it opens when nothing else works
   ansible.builtin.copy:
-    content: "MINUTES={{ fleet_rollback_minutes }}\n"
+    content: |
+      MINUTES={{ fleet_rollback_minutes }}
+      SSH_PORTS={{ [22, fleet_ssh_port | int] | unique | join(',') }}
     dest: /etc/default/fleet-rollback
     owner: root
     group: root
     mode: "0644"
+  when: not fleet_firewall_keeps_undo_ports | bool
+
+# The lockdown role installs it too, but a machine that is closed already does not need another lockdown.
+- name: Install the current way back in from the console
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../lockdown/files/fleet-restore-ssh"
+    dest: /usr/local/sbin/fleet-restore-ssh
+    owner: root
+    group: root
+    mode: "0755"
+  when: fleet_is_locked_down | bool
+
+# A machine that an older version locked down has no copies for a full disk yet.
+- name: Make the state for fleet-restore-ssh ready for a full disk
+  ansible.builtin.command: fleet-rollback prepare
+  register: firewall_prepared
+  changed_when: "'Prepared' in firewall_prepared.stdout"
+  when: not ansible_check_mode

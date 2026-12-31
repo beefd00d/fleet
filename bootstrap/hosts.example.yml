@@ -28,6 +28,7 @@ all:
         fleet_timezone: America/Chicago
     copper:
       ansible_host: 192.0.2.11
+      ansible_port: 22
       ansible_user: root
       fleet_name: copper
       fleet_roles: [prx]

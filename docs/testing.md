@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:06 CST |
+| Last modified | 2026-12-30 20:37 CST |
 
 ## The web app
 
@@ -83,8 +83,11 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading. `CUT_OFF_STATES` has the containers that a kill or a power failure leaves, with a pretended Docker that behaves as Compose 5 did |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
-| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_closed.py` | What `install.sh` says at its end about public SSH on a machine that is marked as closed |
+| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
+| `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |
+| `bootstrap/roles/fleet_app/tests/test_preflight.py` | Which listeners make `preflight.sh` refuse a machine, also while its SSH server is stopped or missing |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
@@ -113,7 +116,7 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 
 ```
 ansible-lint --offline --profile production central.yml machine.yml
-shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
+shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
 ```
 
 Use ShellCheck 0.11.0, the version that the workflow pins as an image. An older one names other findings and fails. Run it
@@ -125,6 +128,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
+| `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
@@ -169,7 +173,8 @@ rebuild, delete that folder, because the VM has a new host key.
 
 Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts, in time sync and in sudo.
 
-- **Second run:** the same command must ask nothing and report `changed=0`.
+- **Second run:** the same command must ask nothing and report `changed=0`. Do it once more after a restart, on a virtual machine that Proxmox
+  made with cloud-init: its settings have `manage_etc_hosts: true`, and `/etc/hosts` must keep the full name.
 - **Without `--machine-only`:** a later run must say that it uses it again, and not start `central.yml`.
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
@@ -186,6 +191,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   another SSH program such as `dropbear` on another port, started after the check for unused machines.
 - **Another workstation:** on a finished machine, use an empty `XDG_STATE_HOME`, run without `--admin-user`, then with it.
   `fail2ban` must not ban.
+- **Bots:** set `MaxStartups 1:100:1` on the new machine, and let another machine open port 22 for 6 seconds at a time with a
+  pause of 2 seconds. The run must say that a connection ended before a login, and still finish.
 - **`-p`:** start with `Port 2222`, and drop the connection after the `sshd` role. It must reconnect within a minute.
 - **sudo with a password:** make a user in the group `sudo` with a password and a key, then remove root's key. Run once on
   a terminal and once with `--yes --sudo-password-file`. Use a password with spaces, quotes, `$` and a backslash, and also
@@ -233,7 +240,20 @@ before each test and compare them after it.
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
 | Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
-| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown` | Fails and is undone at once |
+| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown`, also with `-i` and the public interface | Fails, names the rule, and is undone at once |
+| The same rule in `before6.rules` or `before.rules` without a reload | Fails, and names the rule, the file and that the next start loads it. Without the check, a restart opens the port |
+| A unit that runs `sshd -D -f /etc/ssh/second.conf` with `Port 2322`, enabled and not started | Fails, and names the unit and the port |
+| A socket on 443 that starts `systemd-socket-proxyd 127.0.0.1:5822`, with 443 open in UFW | Fails and names 443. |
+| Debian: `ssh.service` off and `ssh.socket` on, then `--lockdown` and a restart | Confirmed. The socket listens on 5822 alone, also after the restart. `fleet-restore-ssh` brings 22 back |
+| Fill `/` to 0 bytes before `--lockdown` | Refused, nothing changed |
+| Fill `/` to 0 bytes with `tailscaled` stopped: after the undo is armed, while it runs, and before a restart | SSH answers on the public address by the deadline, and `last_run` says `restored` |
+| `fleet-restore-ssh` with 0 bytes free | Public SSH is back |
+| Change one byte below `/var/lib/fleet/rollback/saved/files`, then wait | SSH answers, nothing is deleted, `last_run` says `damaged` |
+| The same with `ufw insert 1 deny proto tcp to any port 22,5822` | SSH answers for good, and Fleet's rules come first |
+| The same with a `DROP` for these ports in `before.rules`, or `iptables -I INPUT ... -j REJECT` | SSH answers through the rules in memory, still armed, the rule is named. Done by itself once the rule is gone |
+| `systemctl daemon-reload` every 10 seconds during the wait | Undone by the same deadline |
+| Set the clock 2 hours ahead, and back | Undone at once, and by the same deadline |
+| `ListenStream=443` in `/etc/systemd/system/ssh.socket.d/`, and `Port 443` in `sshd_config.d`, before `--lockdown` | Turned off and named, on every system |
 | Kill `ufw-init start` in the middle of `ufw reload` | The guard stays, nothing new opens. `ufw --force enable` or a restart takes it down |
 | `ENABLED=no` in `ufw.conf` with the rules loaded, then the firewall role | Changed, and `ENABLED=yes` again |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |
@@ -351,6 +371,8 @@ A useful test covers all of this:
 - Probe IPv4 and IPv6 from outside, and the tailnet address, with `fleet_roles` as `[]` and as `[app]`. Repeat after
   `ufw reload`, after `systemctl restart docker` and after a restart of the machine.
 - For the undo: arm it, delete the SSH rules, stop `tailscaled` and wait. Repeat with a restart in between.
+- **With a run that is stuck:** the same, then `fleet-rollback extend 2 &`, and `kill -STOP` it as soon as `flock -n /run/fleet-rollback.lock true` fails.
+  SSH answers by the deadline. Also with a program that keeps `/run/ufw.lock` (`lockf`).
 - Without a second machine that has IPv6, a network namespace joined to the machine by a `veth` pair can stand in for
   an outside IPv6 client. It passes the same rules, but does not test the provider's network.
 - Run the role in both ways: from another machine, and on the machine itself with `-c local`. They confirm differently.

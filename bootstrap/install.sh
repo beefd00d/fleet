@@ -52,9 +52,12 @@ readonly RUN_FAILED=3
 readonly RECONNECT_SECONDS=900
 readonly RECONNECT_PAUSE_SECONDS=5
 readonly FIRST_ANSWER_SECONDS=180
+readonly DROPPED_LOGIN_SECONDS=60
 readonly PORT_CHECK_SECONDS=5
 readonly DEFAULT_UNDO_MINUTES=5
 readonly RESTART_MINUTES=5
+# lockdown_apply_minutes of the role lockdown
+readonly LONGEST_UNDO_MINUTES=15
 readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
@@ -178,6 +181,8 @@ if [ "$playbook" = machine ]; then
 elif [ "$roles_given" = true ]; then
   die "--roles is only for --machine-only. The central machine always has the role mgt"
 fi
+
+[ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
 
 # check_answer <option> <value> <pattern>: an empty value is fine here and is asked for later
 check_answer() { [ -z "$2" ] || matches "$2" "$3" || die "$1 is not valid: $2"; }
@@ -316,16 +321,45 @@ for known_port in $given_ssh_port $(remembered ssh_ports); do
 done
 [ -n "$fleet_ssh_ports" ] || fleet_ssh_ports=$fleet_ssh_port
 
+# has_passed <seconds> <since>: counts everything that took time since then, the pauses as well as the logins
+has_passed() { [ $((SECONDS - $2)) -ge "$1" ]; }
+
+# run_login <ssh options and command>: keeps what ssh says in "error", and that with the details of -v in "details".
+# To files, because a shared connection stays open and would keep a pipe from closing.
+run_login() {
+  local code=0
+  ssh -v "$@" < /dev/null > "$work_dir/output" 2> "$work_dir/details" || code=$?
+  grep -vE '^(debug|OpenSSH_)' "$work_dir/details" > "$work_dir/error" || true
+  return "$code"
+}
+
+# An SSH server that has too many logins under way, such as those of bots, drops new ones before it says who it is
+# (MaxStartups), and from an address with refused logins (PerSourcePenalties). It has then not looked at any key. ssh names that stage only with -v when the server closed in an orderly way.
+was_dropped() { grep -qE '^(kex|ssh)_exchange_identification' "$work_dir/error"; }
+was_refused() { grep -qiE 'permission denied \(|too many authentication failures' "$work_dir/error"; }
+# wait_after_drop <since> <number of the attempt>: fails when it has been tried for long enough
+wait_after_drop() {
+  ! has_passed "$DROPPED_LOGIN_SECONDS" "$1" || return 1
+  if [ "$2" -eq 1 ]; then
+    say "The connection ended before a login: $(tail -n 1 "$work_dir/error" | tr -d '\r')"
+    say "An SSH server does this when many logins fail, those of bots or your own. Trying for $DROPPED_LOGIN_SECONDS seconds"
+  fi
+  sleep "$RECONNECT_PAUSE_SECONDS"
+}
+
 readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
 # try_login <user> <host> <port> any|key: opens the shared connection. "key" never asks for a password.
 try_login() {
-  local code=0 method=()
+  local code attempt=0 started=$SECONDS method=()
   attempted_port=$3
   if [ "$4" = key ]; then method=(-o PreferredAuthentications=publickey); fi
   close_connection
-  # Output goes to files because the shared connection stays open and would keep a pipe from closing.
-  ssh "${ssh_options[@]}" ${method[@]+"${method[@]}"} -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$control_socket" \
-    -p "$3" "$1@$2" true < /dev/null > "$work_dir/output" 2> "$work_dir/error" || code=$?
+  while true; do
+    code=0 attempt=$((attempt + 1))
+    run_login "${ssh_options[@]}" ${method[@]+"${method[@]}"} -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$control_socket" \
+      -p "$3" "$1@$2" true || code=$?
+    if [ "$code" -ne "$SSH_LOST" ] || ! was_dropped || ! wait_after_drop "$started" "$attempt"; then break; fi
+  done
   if [ "$code" -eq 0 ]; then
     connection_user=$1 connection_host=$2 connection_port=$3 sudo=""
     [ "$1" = root ] || sudo="sudo -n"
@@ -339,7 +373,7 @@ try_login() {
     cat "$work_dir/error" >&2
     die "the machine's SSH host key is not the expected one. If you reinstalled it, run: ssh-keygen -R '$host_key_name' -f '$known_hosts_file'"
   fi
-  if grep -qiE 'permission denied|too many authentication failures' "$work_dir/error"; then return "$LOGIN_REFUSED"; fi
+  if was_refused; then return "$LOGIN_REFUSED"; fi
   return "$LOGIN_UNREACHABLE"
 }
 
@@ -421,7 +455,7 @@ connect() {
         ;;
     esac
     # Only silence is tried again, never a refused login.
-    if [ $((SECONDS - started)) -ge "$FIRST_ANSWER_SECONDS" ]; then
+    if has_passed "$FIRST_ANSWER_SECONDS" "$started"; then
       cat "$work_dir/error" >&2
       die "$target_host does not answer on port $initial_port. After refused logins, its fail2ban may have banned this workstation for 30 minutes"
     fi
@@ -434,9 +468,9 @@ connect() {
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
 # sshd role, the admin user from the user role on. So at most one of the two is refused.
 reconnect() {
-  local waited=0 root_code admin_code started=$SECONDS
-  while [ "$waited" -lt "$RECONNECT_SECONDS" ]; do
-    if [ "$lockdown" = true ] && [ $((SECONDS - started)) -ge $(((undo_minutes + RESTART_MINUTES) * 60)) ]; then
+  local root_code admin_code started=$SECONDS
+  until has_passed "$RECONNECT_SECONDS" "$started"; do
+    if [ "$lockdown" = true ] && has_passed $(((undo_minutes + RESTART_MINUTES) * 60)) "$started"; then
       lockdown_unconfirmed
     fi
     admin_code=0 root_code=0
@@ -461,7 +495,6 @@ reconnect() {
       die "the machine refuses the login. Run the same command again in a moment"
     fi
     sleep "$RECONNECT_PAUSE_SECONDS"
-    waited=$((waited + RECONNECT_PAUSE_SECONDS))
   done
   die "the machine did not come back within $((RECONNECT_SECONDS / 60)) minutes. Look at its console"
 }
@@ -707,7 +740,7 @@ save_answers() {
 # The run turns off root and passwords, so first prove that one of the chosen keys can log in from here.
 # This also gives a way back in without a password when the machine restarts halfway.
 prove_key_login() {
-  local used
+  local used attempt=1 started
   # shellcheck disable=SC2016 # expanded by the remote shell
   printf '%s\n' "$admin_keys" | remote 'umask 077
     mkdir -p ~/.ssh
@@ -717,11 +750,20 @@ prove_key_login() {
     while read -r type key comment; do
       grep -qF "$key" "$file" || printf "%s %s %s\n" "$type" "$key" "$comment" >> "$file"
     done'
-  if ! ssh -v "${ssh_options[@]}" -o ControlPath=none -o PreferredAuthentications=publickey \
-    -p "$connection_port" "$connection_user@$connection_host" true < /dev/null > /dev/null 2> "$work_dir/error"; then
-    die "none of the chosen SSH keys can log in from this workstation. Nothing was changed except $connection_user's authorized_keys"
-  fi
-  used=$(sed -n 's/.*Server accepts key:.*\(SHA256:[A-Za-z0-9+/=]*\).*/\1/p' "$work_dir/error" | tail -n 1)
+  started=$SECONDS
+  until run_login "${ssh_options[@]}" -o ControlPath=none -o PreferredAuthentications=publickey \
+    -p "$connection_port" "$connection_user@$connection_host" true; do
+    # Only a server that has not got as far as looking at a key is asked again, because fail2ban counts refused ones.
+    if was_refused || grep -q 'SSH2_MSG_SERVICE_ACCEPT received' "$work_dir/details"; then
+      die "none of the chosen SSH keys can log in from this workstation. Nothing was changed except $connection_user's authorized_keys"
+    fi
+    if ! wait_after_drop "$started" "$attempt"; then
+      cat "$work_dir/error" >&2
+      die "every new connection ended before a login for $DROPPED_LOGIN_SECONDS seconds, so the chosen SSH keys could not be tried. Nothing was changed except $connection_user's authorized_keys. Run the same command again in 10 minutes"
+    fi
+    attempt=$((attempt + 1))
+  done
+  used=$(sed -n 's/.*Server accepts key:.*\(SHA256:[A-Za-z0-9+/=]*\).*/\1/p' "$work_dir/details" | tail -n 1)
   if ! ssh-keygen -lf "$work_dir/admin-keys" | grep -qF "${used:-unknown}"; then
     die "this workstation logs in with a key that is not among the chosen ones ($used), so it would be locked out. Choose that key too"
   fi
@@ -800,7 +842,8 @@ finish() {
     password=$(read_remote "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; else echo; fi")
     if [ -n "$password" ]; then
       say ""
-      say "Password for $admin_user, only for the provider's console. Shown once, saving it is optional: $password"
+      say "Password for $admin_user, only for the provider's console. Shown once: $password"
+      say "Saving it is optional. To choose another at any time, run this on the machine: sudo passwd $admin_user"
       say ""
     fi
   elif remote_root "test -e $CONSOLE_PASSWORD_FILE" < /dev/null; then
@@ -831,6 +874,35 @@ finish() {
   fi
 }
 
+# The mark only says that a lockdown was confirmed once.
+say_whether_ssh_is_closed() {
+  local answer openings
+  # One line for the audit's answer, then the rules. A home network that stays open has a private source.
+  answer=$(remote_root "fleet-audit --section firewall 2> /dev/null | python3 -c '
+import ipaddress, json, sys
+found = json.load(sys.stdin)[\"sections\"][\"firewall\"][\"ssh_openings\"]
+print(\"audit:\" + found[\"status\"])
+for opening in found.get(\"value\") or []:
+    if not opening[\"source\"] or not ipaddress.ip_network(opening[\"source\"], strict=False).is_private:
+        print(\"  \" + opening[\"family\"] + \": \" + opening[\"rule\"])
+' 2> /dev/null" < /dev/null) || answer=""
+  # The shell of the user can print a greeting first.
+  answer=$(printf '%s\n' "$answer" | sed -n '/^audit:/,$p')
+  if [ "${answer%%$'\n'*}" != "audit:known" ]; then
+    say "Public SSH is marked as closed. This run could not check it."
+    return
+  fi
+  openings=$(printf '%s\n' "$answer" | tail -n +2)
+  if [ -z "$openings" ]; then
+    say "Public SSH is marked as closed, and no rule of the firewall lets it in from the internet. This run did not try it from outside."
+    return
+  fi
+  say "Public SSH is marked as closed, but the firewall lets it in from the internet with these rules:"
+  say "$openings"
+  say "Remove them on the machine. Then this closes and checks it again:"
+  say "  $0 --lockdown$connection_arguments $name"
+}
+
 say_what_is_next() {
   local address first_user_shell=""
   if [ "$playbook" = central ]; then
@@ -852,12 +924,16 @@ say_what_is_next() {
     say "The user $login_user, which this setup started with, can still log in with its key and use sudo."
     say "Once you have logged in as $admin_user yourself, turn that account off on the machine with:"
     say "  sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin $login_user"
+    say "Its sessions and its own services go on until you end them:"
+    say "  sudo loginctl disable-linger $login_user; sudo loginctl terminate-user $login_user"
     say "To turn it on again. A warning about a missing password does no harm:"
     say "  sudo usermod --unlock --expiredate '' --shell $first_user_shell $login_user"
+    say "If its own services ran without a login before, also:"
+    say "  sudo loginctl enable-linger $login_user"
     say ""
   fi
   if is_marked_locked_down; then
-    say "Public SSH is closed."
+    say_whether_ssh_is_closed
   else
     say "SSH is still open to the internet. Close it with:"
     say "  $0 --lockdown$connection_arguments $name"
@@ -881,6 +957,13 @@ lockdown_failed() {
   if [ "$(read_undo_state)" != idle ]; then
     die "lockdown failed and is not confirmed. The reason is above. The machine undoes the change by itself. This shows when: sudo fleet-rollback status"
   fi
+  case "$(read_last_undo)" in
+    "$last_undo") ;;
+    *'"ssh":"not open"'*)
+      die "lockdown did not happen. The reason is above. The settings saved before it were damaged, and SSH could not be opened. Use the provider's console: sudo fleet-restore-ssh" ;;
+    *'"saved_state":"damaged"'*)
+      die "lockdown did not happen. The reason is above. The settings saved before it were damaged, so SSH was opened and nothing else was put back" ;;
+  esac
   die "lockdown did not happen. The reason is above. SSH and the firewall are as they were before"
 }
 
@@ -888,7 +971,7 @@ lockdown_unconfirmed() {
   run_started=false
   say ""
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
-  say "The machine undoes the change by itself $undo_minutes minutes after it was made, or after its restart. Then log in as before:"
+  say "The machine undoes the change by itself within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
   say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
   if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
   die "lockdown is not confirmed"
@@ -1002,7 +1085,56 @@ lock_down() {
 read_machine_state() {
   read_remote "if [ -e $PENDING_FILE ]; then echo pending-\$(cat $PENDING_FILE); elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi"
 }
-saved_answer() { read_remote "value=\$(sed -n 's/^$1: *//p' $ANSWERS_FILE); echo \"\$value\"" | sed 's/ *#.*//' | tr -d "\"' "; }
+# Empty when the setting or the whole file is not there.
+saved_answer() { read_remote "value=; if [ -e $ANSWERS_FILE ]; then value=\$(sed -n 's/^$1: *//p' $ANSWERS_FILE); fi; echo \"\$value\"" | sed 's/ *#.*//' | tr -d "\"' "; }
+
+# Counts also on a machine that has its answers already. An earlier run without the option has saved an empty one, and Fleet
+# then lets in only who signed the machine in to the tailnet.
+use_owner_login() {
+  local saved
+  [ -n "$owner_login" ] || return 0
+  [ "$playbook" = central ] || die "--owner-login has no use on a machine without Fleet"
+  saved=$(saved_answer fleet_owner_login)
+  [ "$saved" != "$owner_login" ] || return 0
+  [ -z "$saved" ] || die "--owner-login names $owner_login, but the machine has $saved as fleet_owner_login. Nothing was changed. $CHANGE_ANSWER"
+  remote_root "
+    set -e
+    umask 077
+    { sed '/^fleet_owner_login:/d' $ANSWERS_FILE; echo; echo 'fleet_owner_login: \"$owner_login\"'; } > $ANSWERS_FILE.new
+    mv $ANSWERS_FILE.new $ANSWERS_FILE" < /dev/null
+  say "Saved $owner_login as fleet_owner_login in $ANSWERS_FILE on the machine. From this run on, only this login may use Fleet"
+}
+
+# warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.
+# --fleet-ssh-port has a warning of its own in learn_ports.
+warn_about_unused_options() {
+  local unused="" unused_answers="" option setting value
+  [ "$allow_downgrade" = false ] || unused="$unused --allow-downgrade"
+  [ "$build" = false ] || unused="$unused --build"
+  [ -z "$auth_key" ] || unused="$unused --tailscale-auth-key"
+  if [ "$playbook_given" = true ] && [ "$playbook" != "$1" ]; then
+    if [ "$playbook" = central ]; then unused="$unused --central"; else unused="$unused --machine-only"; fi
+  fi
+  if [ -n "$owner_login" ] && [ "$(saved_answer fleet_owner_login)" != "$owner_login" ]; then unused="$unused --owner-login"; fi
+  [ -z "$unused" ] || warn "no effect on a setup that was started before:$unused. Run the same command again afterwards"
+
+  while read -r option setting value; do
+    if [ -n "$value" ] && [ "$(saved_answer "$setting" < /dev/null)" != "$value" ]; then unused_answers="$unused_answers $option"; fi
+  done <<OPTIONS
+--name fleet_name $name
+--location fleet_location $location
+--admin-user fleet_admin_user $admin_user
+--domain fleet_base_domain $domain
+--timezone fleet_timezone $timezone
+--roles fleet_roles ${roles:+[$roles]}
+OPTIONS
+  if [ "$domain_given" = true ] && [ -z "$domain" ] && [ -n "$(saved_answer fleet_base_domain)" ]; then
+    unused_answers="$unused_answers --domain"
+  fi
+  [ -z "$admin_key_file" ] || unused_answers="$unused_answers --admin-key-file"
+  [ -z "$unused_answers" ] ||
+    warn "not used, because this setup has its answers already:$unused_answers. When it has ended, change them in $ANSWERS_FILE on the machine, then run the same command again"
+}
 
 # The ports of a machine that was set up before, from its own settings
 learn_ports() {
@@ -1074,7 +1206,7 @@ gain_root() {
 }
 
 main() {
-  local machine_state saved_admin ignored_options=""
+  local machine_state saved_admin running_playbook=""
   warn_about_uncommitted_changes
 
   step "Connecting to $target_host"
@@ -1085,7 +1217,7 @@ main() {
   machine_state=$(read_machine_state)
   case "$machine_state" in
     pending-lockdown*) die "a lockdown is running on this machine. Follow it with --lockdown, or try again in a few minutes" ;;
-    pending-*) playbook=${machine_state#pending-} machine_state=pending ;;
+    pending-*) running_playbook=${machine_state#pending-} machine_state=pending ;;
     configured) choose_playbook ;;
   esac
   if [ "$machine_state" = new ]; then
@@ -1096,12 +1228,12 @@ main() {
   fi
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
-    [ "$allow_downgrade" = false ] || ignored_options="$ignored_options --allow-downgrade"
-    [ "$build" = false ] || ignored_options="$ignored_options --build"
-    [ -z "$ignored_options" ] || warn "no effect on a setup that was started before:$ignored_options. Run the same command again afterwards"
+    warn_about_unused_options "$running_playbook"
+    playbook=$running_playbook
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     stop_before_downgrade
+    [ "$machine_state" = new ] || use_owner_login
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
     step "Checking the machine"

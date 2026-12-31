@@ -42,6 +42,7 @@
     - "{{ lockdown_facts.firewall.ufw_settings }}"
     - "{{ lockdown_facts.firewall.ufw_rules }}"
     - "{{ lockdown_facts.ssh.units }}"
+    - "{{ lockdown_facts.ssh.listening }}"
     - "{{ lockdown_facts.recovery.undo }}"
     - "{{ lockdown_facts.recovery.lockdown }}"
   loop_control:

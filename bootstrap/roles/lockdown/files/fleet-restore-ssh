@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
 # Opens public SSH again: puts back the firewall and SSH settings from before lockdown. Installed by Fleet's
-# lockdown role. For the provider's console. Needs no network. See docs/operations.md, "Locked out".
+# lockdown role. For the provider's console. Needs no network and no free disk space. See docs/operations.md, "Locked out".
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly KEPT_STATE=/var/lib/fleet/before-lockdown
-readonly EXIT_NOT_ARMED=3
+readonly EXIT_NOT_THERE=3
+readonly EXIT_OPENED=4
 
 [ "$(id -u)" -eq 0 ] || { echo "Run it as root: sudo fleet-restore-ssh" >&2; exit 1; }
 [ $# -eq 0 ] || { echo "Usage: fleet-restore-ssh" >&2; exit 2; }
 
-fleet-rollback run "$KEPT_STATE" || exit
-
-# An undo that is still waiting would put back its own saved state later.
+# An undo that was still waiting is cancelled by this too.
 code=0
-fleet-rollback confirm > /dev/null 2>&1 || code=$?
-[ "$code" -eq 0 ] || [ "$code" -eq "$EXIT_NOT_ARMED" ] || { echo "Could not cancel the undo that is still armed" >&2; exit "$code"; }
-echo "Public SSH is open again, as before lockdown. The firewall has its files from then too: run install.sh again for this"
-echo "machine once it is reachable, because newer rules in it are missing after the next restart."
+fleet-rollback run "$KEPT_STATE" || code=$?
+if [ "$code" -eq "$EXIT_NOT_THERE" ]; then
+  code=0
+  fleet-rollback open || code=$?
+fi
+case $code in
+  0)
+    echo "Public SSH is open again, as before lockdown. The firewall has its files from then too: run install.sh again for this"
+    echo "machine once it is reachable, because newer rules in it are missing after the next restart."
+    ;;
+  "$EXIT_OPENED")
+    echo "Public SSH is open again. The saved settings from before lockdown are missing or damaged, so nothing else was put back."
+    ;;
+  *)
+    echo "This is not finished. \"sudo fleet-rollback status\" shows how far it is. The machine tries again by itself." >&2
+    exit "$code"
+    ;;
+esac

@@ -28,23 +28,24 @@
   register: fleet_app_earlier_content
   when: fleet_app_earlier_settings.stat.exists
 
-# The machine loses its owner in Tailscale once it gets a tag, so the first answer is kept.
+# The machine loses its owner in Tailscale once it gets a tag, so the first answer is kept. Every login has an @. Without
+# one it is the name of the machine, which Fleet 0.1.3 and older saved for a machine that had a tag from the start.
 - name: Find out who may use Fleet
   ansible.builtin.set_fact:
     fleet_app_owner_logins: >-
       {{ fleet_owner_login | default(fleet_app_earlier_login, true)
-         | default('' if fleet_app_tailnet_login == 'tagged-devices' else fleet_app_tailnet_login, true) }}
+         | default(fleet_app_tailnet_login, true) }}
   vars:
     fleet_app_earlier_login: >-
       {{ (fleet_app_earlier_content.content | default('') | b64decode
-          | regex_search("FLEET_OWNER_LOGINS='([^']*)'", '\1') | default([''], true)) | first }}
+          | regex_search("FLEET_OWNER_LOGINS='([^']*@[^']*)'", '\1') | default([''], true)) | first }}
 
 - name: Check that somebody may use Fleet
   ansible.builtin.assert:
     that: fleet_app_owner_logins is match('^[A-Za-z0-9._%+@,-]+$')
     fail_msg: >-
       Nobody could sign in to Fleet, because this machine has a tag and so no owner in Tailscale.
-      Set fleet_owner_login in /etc/fleet/bootstrap.yml to your Tailscale login
+      Run install.sh again with --owner-login and your Tailscale login, or set fleet_owner_login in /etc/fleet/bootstrap.yml
     quiet: true
 
 # The audit role makes the same group and folder, but may run later. Fleet is not started again only because of that.

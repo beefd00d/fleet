@@ -46,16 +46,30 @@
       retries: 30
       delay: 2
 
+    # One quiet command, because retries and "async" print a line every few seconds. The link would scroll away from an
+    # owner who is still signing in. So it stays the last thing on the screen until the machine has joined.
     - name: Show the link
       ansible.builtin.debug:
-        msg: "Open this link to add the machine to your tailnet: {{ (tailscale_link.stdout | from_json).AuthURL }}"
+        msg:
+          - "Open this link to add the machine to your tailnet: {{ (tailscale_link.stdout | from_json).AuthURL }}"
+          - "Waiting for you, for up to {{ fleet_tailscale_sign_in_minutes }} minutes. The setup continues by itself afterwards."
       when: (tailscale_link.stdout | from_json).BackendState != 'Running'
 
-    # One quiet command, because retries would print "FAILED" every few seconds to an owner who is still signing in.
     - name: Wait for the owner to open the link
-      ansible.builtin.shell: until [[ $(tailscale status --json --peers=false) == *'"Running"'* ]]; do sleep 3; done
-      args:
-        executable: /bin/bash
-      async: "{{ fleet_tailscale_sign_in_minutes * 60 }}"
-      poll: 5
+      ansible.builtin.command:
+        argv:
+          - timeout
+          - "{{ fleet_tailscale_sign_in_minutes * 60 }}"
+          - bash
+          - -c
+          - until [[ $(tailscale status --json --peers=false) == *'"Running"'* ]]; do sleep 3; done
+      register: tailscale_sign_in
       changed_when: false
+      failed_when: false
+
+    - name: Stop when the machine did not join in time
+      ansible.builtin.fail:
+        msg: >-
+          The machine did not join your tailnet within {{ fleet_tailscale_sign_in_minutes }} minutes. Run the same command again,
+          open the link that it shows, and approve the machine if your tailnet asks for that
+      when: tailscale_sign_in.rc != 0

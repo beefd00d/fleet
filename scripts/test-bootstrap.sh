@@ -31,7 +31,10 @@ set -euo pipefail
 roles=$1
 until [ -S /run/systemd/private ]; do sleep 0.2; done
 systemctl is-system-running --wait > /dev/null || true
-systemctl start ssh
+# Installed but stopped, as on a machine that is only reached through Tailscale SSH. The role has to start it.
+if [ -e /usr/lib/systemd/system/ssh.socket ]; then systemctl disable --now ssh.socket; fi
+systemctl disable --now ssh.service
+rm -rf /run/sshd
 # Docker mounts these over the image's own, and the roles replace them.
 for file in /etc/hostname /etc/hosts; do
   content=$(cat "$file")

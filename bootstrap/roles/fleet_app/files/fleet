@@ -14,8 +14,10 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -62,6 +64,10 @@ RELEASE_WORKFLOW = ".github/workflows/release.yml"
 
 VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 BACKUP_PATTERN = re.compile(r"[a-z-]{1,40}-[0-9TZ.-]{10,40}\.sqlite")
+# The first bytes of every file of SQLite.
+DATABASE_START = b"SQLite format 3\0"
+# Every version of Fleet has these. The first is where it notes its migrations: src/server/database/migrate.ts.
+FLEET_TABLES = {"__drizzle_migrations", "machine"}
 LARGEST_REQUEST_BYTES = 32
 LARGEST_DOWNLOAD_BYTES = 1_048_576
 LARGEST_REASON_LENGTH = 300
@@ -227,14 +233,29 @@ def read_state():
     return read_json(STATE_FILE, {"current": None, "previous": None, "switching": None})
 
 
+def read_setup_version():
+    """The version of the last setup of this machine, or None. A damaged file must not stop a change of Fleet."""
+    try:
+        version = read_json(SETTINGS_FILE, {}).get("setupVersion")
+        return version if parse_version(version) else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def write_state(state):
     write_json(STATE_FILE, state)
+    write_installed(state)
+
+
+def write_installed(state):
+    """What the page in Fleet knows about this machine. An app from before a field ignores it."""
     current, previous = state["current"], state["previous"]
     installed = {
         "version": current["version"],
         "built": current["built"],
         "installedAt": current["installedAt"],
         "previous": {"version": previous["version"], "until": previous["until"]} if previous else None,
+        "setupVersion": read_setup_version(),
     } if current else None
     write_json(INSTALLED_FILE, installed, 0o644)
 
@@ -261,11 +282,11 @@ def count_image_bytes():
     return sum(int(size) for size in sizes) if sizes and all(size.isdigit() for size in sizes) else FIRST_IMAGES_BYTES
 
 
-def check_room(database_copies, with_images=False):
+def check_room(database_copies, with_images=False, other_bytes=0):
     """Refuses a change before it touches Fleet, when the disk could become full in the middle of it."""
     # The reserve grows as soon as there is space, so what it still misses is not free.
     reserve = os.stat(RESERVE_FILE).st_size if os.path.exists(RESERVE_FILE) else 0
-    needs = {SHARED_FOLDER: SPARE_BYTES + database_copies * count_database_bytes() + max(0, RESERVE_BYTES - reserve)}
+    needs = {SHARED_FOLDER: SPARE_BYTES + other_bytes + database_copies * count_database_bytes() + max(0, RESERVE_BYTES - reserve)}
     if with_images:
         is_same_disk = os.stat(SHARED_FOLDER).st_dev == os.stat(IMAGE_FOLDER).st_dev
         folder = SHARED_FOLDER if is_same_disk else IMAGE_FOLDER
@@ -1065,7 +1086,7 @@ def downgrade(state, version, backup):
     try:
         # An empty name, such as from a variable that is not set, must not pass for "with the present data".
         if backup is not None:
-            check_backup_name(backup)
+            check_backup(backup)
         check_room(DATABASE_COPIES_OF_A_CHANGE, with_images=True)
         release = fetch_release(read_json(SETTINGS_FILE), version, report)
         switch(
@@ -1212,6 +1233,9 @@ def apply_settings(state):
         use_release(release)
     has_changed = start_containers()
     watch(WATCH_SECONDS, until_healthy=True)
+    # The setup can be a newer one. Fleet runs, so a full disk is no reason to fail here.
+    with contextlib.suppress(OSError):
+        write_installed(state)
     # The wording is what the Ansible role looks for.
     if has_changed:
         log("Started Fleet with its current settings")
@@ -1221,17 +1245,145 @@ def apply_settings(state):
         log("Fleet runs already. Nothing changed")
 
 
-def check_backup_name(name):
-    if not BACKUP_PATTERN.fullmatch(name):
+def check_backup(name):
+    """Refuses a backup that cannot be used, as far as that shows without stopping Fleet."""
+    if not name or "/" in name:
         raise FleetError(f"Give the name of a file in {BACKUP_FOLDER}, without its folder")
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
-        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}")
+        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. Only `fleet restore` takes a file from another folder, by its path, such as ./{name}")
+    if not BACKUP_PATTERN.fullmatch(name):
+        raise FleetError(f"{name} does not have the name of a backup. Move it to another folder, and give its path there to `fleet restore`")
+    open_backup(f"{BACKUP_FOLDER}/{name}").close()
 
 
-def restore(name):
-    check_backup_name(name)
+def open_backup_folder():
+    """Opens the folder of backups, and makes it when no backup was made yet.
+
+    The app owns the folder around it and could put a link there, which root would follow. So nothing here uses the path.
+    """
+    data = os.open(os.path.dirname(BACKUP_FOLDER), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    name = os.path.basename(BACKUP_FOLDER)
+    try:
+        is_new = False
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(name, 0o700, dir_fd=data)
+            is_new = True
+        try:
+            backups = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=data)
+        except OSError as error:
+            raise FleetError(f"{BACKUP_FOLDER} is not a folder that can be used") from error
+        if is_new:
+            owner = os.fstat(data)
+            os.fchown(backups, owner.st_uid, owner.st_gid)
+        return backups
+    finally:
+        os.close(data)
+
+
+def open_backup(path):
+    """Refuses what is no database of Fleet before the app gets a copy of it, such as a file with secrets given by mistake."""
+    try:
+        source = open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+    except OSError as error:
+        raise FleetError(f"{path} cannot be read. Give the path of a file, not of a link: {error.strerror}") from error
+    try:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode) or source.read(len(DATABASE_START)) != DATABASE_START:
+            raise FleetError(f"{path} is not a database of Fleet")
+        check_tables(source, path)
+        source.seek(0)
+    except BaseException:
+        source.close()
+        raise
+    return source
+
+
+def check_tables(source, path):
+    # Immutable, so that SQLite makes no files beside it and needs none that is missing.
+    address = f"file:/proc/self/fd/{source.fileno()}?mode=ro&immutable=1"
+    try:
+        with contextlib.closing(sqlite3.connect(address, uri=True)) as database:
+            tables = {name for (name,) in database.execute("select name from sqlite_master where type = 'table'")}
+    except sqlite3.Error as error:
+        raise FleetError(f"{path} is damaged, or not a database of Fleet: {error}") from error
+    if not FLEET_TABLES <= tables:
+        raise FleetError(f"{path} is not a database of Fleet")
+
+
+def is_in_backup_folder(given):
+    """A name without a folder means one there too."""
+    folder = os.path.dirname(given)
+    return not folder or os.path.abspath(folder) == BACKUP_FOLDER
+
+
+def bring_backup(given):
+    """Copies a backup from anywhere on this machine into the folder of backups. Returns its name there.
+
+    Its new name has the time of now, so it needs no name of a certain form, replaces none and is kept for 14 days.
+    """
+    name = os.path.basename(given)
+    if is_in_backup_folder(given):
+        return name
+    if name.startswith("damaged-"):
+        raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
+    if not read_state()["current"]:
+        raise FleetError(NOT_INSTALLED)
+    if os.path.exists(f"{given}-wal") and os.stat(f"{given}-wal").st_size > 0:
+        raise FleetError(
+            f"The newest changes are in {given}-wal and not in {given} itself, so it would be restored without them. "
+            "Join the two first, with both files in one folder on a machine that has the program sqlite3: "
+            f"sqlite3 {shlex.quote(name)} 'pragma wal_checkpoint(truncate)'"
+        )
+    copied = f"from-elsewhere-{now().strftime('%Y-%m-%dT%H-%M-%S')}.000Z.sqlite"
+    unfinished = f"{copied}.unfinished"
+    with open_backup(given) as source:
+        # The copy here, and the one that takes the place of the database.
+        check_room(DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * os.fstat(source.fileno()).st_size)
+        backups = open_backup_folder()
+        try:
+            target = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=backups)
+            try:
+                with os.fdopen(target, "wb") as copy:
+                    shutil.copyfileobj(source, copy)
+                    copy.flush()
+                    owner = os.fstat(backups)
+                    os.fchown(copy.fileno(), owner.st_uid, owner.st_gid)
+                    os.fsync(copy.fileno())
+                os.rename(unfinished, copied, src_dir_fd=backups, dst_dir_fd=backups)
+            except (OSError, KeyboardInterrupt):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(unfinished, dir_fd=backups)
+                raise
+            os.fsync(backups)
+        finally:
+            os.close(backups)
+    log(f"Copied {given} to {BACKUP_FOLDER}/{copied}")
+    return copied
+
+
+def restore(given):
+    name = bring_backup(given)
+    try:
+        restore_backup(name)
+    except (Exception, KeyboardInterrupt):
+        # A change that is still open needs the copy when it is tried again.
+        if not is_in_backup_folder(given) and not read_state()["switching"]:
+            with contextlib.suppress(OSError):
+                remove_backup(name)
+        raise
+
+
+def remove_backup(name):
+    backups = open_backup_folder()
+    try:
+        os.unlink(name, dir_fd=backups)
+    finally:
+        os.close(backups)
+
+
+def restore_backup(name):
+    check_backup(name)
     state = read_state()
     try:
         finish_interrupted_switch(state)
@@ -1343,7 +1495,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="show what is running, the last backup and problems")
     commands.add_parser("backup", help="make a backup now")
-    commands.add_parser("restore", help="go back to a backup").add_argument("name", help="file name of the backup")
+    commands.add_parser("restore", help="go back to a backup").add_argument("file", help="file name of the backup, or the path of one from elsewhere")
     # Without a help text these are left out of the list. They are for the Ansible role and the systemd service.
     install_command = commands.add_parser("install")
     install_command.add_argument("version")
@@ -1398,7 +1550,7 @@ def run_command(options):
         check_room(database_copies=1)
         log(f"Saved {BACKUP_FOLDER}/{back_up('manual')}")
     elif options.command == "restore":
-        restore(options.name)
+        restore(options.file)
     elif options.command == "install":
         if not parse_version(options.version):
             raise FleetError("Give a version such as 1.2.3")

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.1 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:23 CST |
+| Last modified | 2026-12-30 17:46 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -131,15 +131,23 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 - **Only a login from outside can confirm it.** The machine cannot tell whether someone can reach it. A local check that
   Tailscale is connected does not cover a wrong Tailscale policy, a missing key or a workstation that left the tailnet.
-- **The undo is armed before the first change** and survives a restart. It needs no network.
+- **The undo is armed before the first change** and survives a restart. It needs no network and no free disk space, is tried until it has succeeded, and opens SSH
+  before it does anything else. Neither a reload of systemd, nor a restart, nor the clock can put it off, and neither can a program that hangs or keeps a lock: "The undo tool" in `docs/bootstrap.md`.
+- **A role confirms only its own change.** Otherwise the proof of one role would keep what another one has left half done and never proven.
+- **A damaged saved state opens SSH** and changes nothing else. So does one with SSH settings that the server does not start with. The keys and the other settings of sshd still protect it, and the alternative is a machine without a way in.
 - **It stops for rules that are not Fleet's.** Fleet never removes them, so SSH would stay public after a lockdown that
   says it worked. This includes a rule for a single source address.
 - **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A
   machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
-  and a rule written into `before6.rules` by hand is not in UFW's own list. Not seen by this test: a rule for one
-  interface or one source address in those files.
+  and a rule written into `before6.rules` by hand is not in UFW's own list. This test does not come in through the public
+  interface, so the machine also reads its rules, those that are loaded and those that UFW loads at the next start: one that lets SSH in from outside the tailnet makes the lockdown fail. So does
+  another SSH server that starts with the machine, also when it does not run now.
+- **From outside, only the workstation looks,** at the address with which the machine was set up. That is mostly its IPv4
+  address. Nothing looks at IPv6 from outside: there only the two checks on the machine itself count.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
+- **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Nothing on this line notices that before the next lockdown.
+- **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
 
 ## Published container ports
 

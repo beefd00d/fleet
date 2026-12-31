@@ -14,6 +14,7 @@ const reasonLabels: Record<string, string> = {
   'before-go-back': 'Before going back',
   'before-restore': 'Before a restore',
   'before-undo': 'Before a change that was cut off was undone',
+  'from-elsewhere': 'Copied here to restore it',
   damaged: 'Damaged, cannot be restored',
   'before-migration': 'Before a change of the tables',
 };
