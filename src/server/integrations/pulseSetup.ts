@@ -111,7 +111,17 @@ const trueNasPath = '/api/truenas/connections';
 /** Longer than the 10 seconds after which Pulse itself gives up. */
 const trueNasTestMilliseconds = 20_000;
 const connectionsSchema = z
-  .array(z.object({ id: idSchema, name: shownText, host: z.string() }))
+  .array(
+    z
+      .object({
+        id: idSchema,
+        name: shownText,
+        host: shownText,
+        port: z.int().nullish(),
+        enabled: z.boolean().nullish(),
+      })
+      .transform(({ port, enabled, ...one }) => ({ ...one, port: port ?? null, isOn: enabled !== false })),
+  )
   .nullable()
   .transform((connections) => connections ?? []);
 

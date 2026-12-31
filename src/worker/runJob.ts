@@ -53,6 +53,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
       signal: AbortSignal.any([stopping, cancelled.signal]),
       directory,
       protectSecret: (secret) => secrets.add(secret),
+      secrets,
     };
     if (!definition) throw new Error(`There is no definition for jobs of type ${job.type}`);
     definition.begin?.(context);
@@ -112,7 +113,7 @@ async function runStep(
     isOptional,
   }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal; isOptional: boolean },
 ): Promise<StepRow['status']> {
-  const { database, job } = context;
+  const { database, settings, job } = context;
   // Only a step that waited has a time and has not ended. Running a job again takes it away.
   const isLookingAgain = row.startedAt !== null;
   const startedAt = row.startedAt ?? new Date();
@@ -154,6 +155,8 @@ async function runStep(
   } finally {
     log.close();
   }
+  // The job ends here. Saving that can take until somebody frees the disk, and the login must not wait so long.
+  if (result.status === 'failed') eraseQueuedLogin(settings, job.id);
   await saveUntilItWorks(
     () => {
       log.save();

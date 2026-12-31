@@ -13,6 +13,7 @@ import { readTailscaleClient, unreadableClientProblem } from '../../server/integ
 import { lookUpTailnetAddresses } from '../../server/integrations/tailnetNames';
 import { describeError, writeLog } from '../../server/log';
 import { findOnTailnet, readTailnetSuffix, suggestTailnetAddress } from '../../server/machines/tailnet';
+import { hideSecrets } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 import {
@@ -39,6 +40,7 @@ import {
   openPulse,
   planPulse,
   planTailscale,
+  readWebPort,
   runningState,
 } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
@@ -54,7 +56,7 @@ import {
   withTemporaryKey,
   type SetupContext,
 } from './temporaryAccess';
-import { TrueNasError, withTrueNas, type TrueNasClient } from './trueNasClient';
+import { RefusedKeyError, SlowAnswerError, TrueNasError, withTrueNas, type TrueNasClient } from './trueNasClient';
 
 const byHand =
   'Install the app by hand as the guide says and start again, or start again and choose to go on without it';
@@ -66,7 +68,12 @@ const askAgainMilliseconds = 2000;
 const tailnetTries = 12;
 const tailnetPauseMilliseconds = 5000;
 const cleanUpMilliseconds = 30_000;
-const proofPauses = [0, 3000, 10_000];
+const lateKeyTries = 5;
+const lateKeyPauseMilliseconds = 3000;
+/** Longer in all than the minute in which TrueNAS counts logins, because it refuses all of them after too many. */
+const proofPauses = [0, 3000, 15_000, 45_000];
+
+const isDifferent = 'Something is different since you approved the changes. Look again';
 
 /** Throws unless the owner has approved each of these changes. */
 function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPlan>) {
@@ -83,7 +90,11 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
   const other = listTrueNasChanges({ ...nothing, ...now }, { withoutTailscale }).find(
     (change) => !approved.includes(change),
   );
-  if (other) throw new StepFailure(`Something is different since you approved the changes. Look again. New: ${other}`);
+  if (other) throw new StepFailure(`${isDifferent}. New: ${other}`);
+  // Its text has no ID, and two connections can have the same name.
+  if (now.pulse?.action === 'update' && !(plan?.pulse.action === 'update' && plan.pulse.id === now.pulse.id)) {
+    throw new StepFailure(isDifferent);
+  }
 }
 
 const requirePossible = ({ problems }: Pick<TrueNasPlan, 'problems'>) => {
@@ -134,15 +145,26 @@ const jobsSchema = z.array(
 );
 const longestText = 300;
 
+/** Null when this answer did not come in time, which is no reason to give up on a system that downloads an app. */
+async function orNull<Result>(answer: Promise<Result>): Promise<Result | null> {
+  try {
+    return await answer;
+  } catch (error) {
+    if (error instanceof SlowAnswerError) return null;
+    throw error;
+  }
+}
+
 /** Waits for a job of TrueNAS, which goes on there when Fleet stops waiting. */
 async function waitForTrueNasJob(client: TrueNasClient, id: number, { signal, log }: SetupContext) {
   const end = Date.now() + installMilliseconds;
   let shown = '';
   while (Date.now() < end) {
-    const [found] = await askFor(client, 'core.get_jobs', jobsSchema, [
-      [['id', '=', id]],
-      { select: ['state', 'error', 'progress'] },
-    ]);
+    const jobs = await orNull(
+      askFor(client, 'core.get_jobs', jobsSchema, [[['id', '=', id]], { select: ['state', 'error', 'progress'] }]),
+    );
+    if (!jobs) continue;
+    const [found] = jobs;
     if (found?.state === 'SUCCESS') return;
     if (!found || found.state === 'FAILED' || found.state === 'ABORTED') {
       const reason = cleanText(found?.error ?? 'TrueNAS does not say why', longestText);
@@ -161,7 +183,9 @@ async function waitForTailscaleApp(client: TrueNasClient, { signal }: SetupConte
   const end = Date.now() + installMilliseconds;
   let state = '';
   while (Date.now() < end) {
-    state = (await findTailscaleApp(client))?.state ?? 'not there';
+    const found = await orNull(findTailscaleApp(client).then((app) => app?.state ?? 'not there'));
+    if (!found) continue;
+    state = found;
     if (state === runningState) return;
     if (state === 'CRASHED' || state === 'STOPPED') break;
     await wait(askAgainMilliseconds, undefined, { signal });
@@ -170,8 +194,6 @@ async function waitForTailscaleApp(client: TrueNasClient, { signal }: SetupConte
     `The app "Tailscale" is installed, but it did not join your tailnet (${state}). Look at its log in TrueNAS, and delete the app there before you start again. ${byHand}`,
   );
 }
-
-const webSettingsSchema = z.object({ ui_httpsport: z.int().positive() });
 
 const installTailscale: Step = async (context) => {
   const { database, job, settings, log } = context;
@@ -184,21 +206,28 @@ const installTailscale: Step = async (context) => {
     requireApproval(context, { tailscale: now });
     const authKey = await makeTailscaleKey(context);
     log('TrueNAS installs the app');
-    const trueNasJobId = await askFor(client, 'app.create', z.int(), [
-      {
-        app_name: tailscaleApp,
-        catalog_app: tailscaleApp,
-        train: appTrain,
-        version: now.version,
-        values: {
-          TZ: 'Etc/UTC',
-          tailscale: { hostname: now.hostname, auth_key: authKey, userspace: false },
-          network: { host_network: true },
+    try {
+      const trueNasJobId = await askFor(client, 'app.create', z.int(), [
+        {
+          app_name: tailscaleApp,
+          catalog_app: tailscaleApp,
+          train: appTrain,
+          version: now.version,
+          values: {
+            TZ: 'Etc/UTC',
+            tailscale: { hostname: now.hostname, auth_key: authKey, userspace: false },
+            network: { host_network: true },
+          },
         },
-      },
-    ]);
-    await waitForTrueNasJob(client, trueNasJobId, context);
-    await waitForTailscaleApp(client, context);
+      ]);
+      await waitForTrueNasJob(client, trueNasJobId, context);
+      await waitForTailscaleApp(client, context);
+    } catch (error) {
+      if (!(error instanceof TrueNasError)) throw error;
+      throw new StepFailure(
+        `${error.message}. TrueNAS can still go on installing the app, so look at "Apps" there first. ${byHand}`,
+      );
+    }
     return false;
   });
   const address = await findTailnetAddress(context);
@@ -209,10 +238,6 @@ const installTailscale: Step = async (context) => {
       : `${start}. Fleet did not reach TrueNAS over the tailnet, so look at it in the list of Tailscale`,
   );
 };
-
-/** The port of the web page can be another one inside than at the address that the owner entered. */
-const readWebPort = async (client: TrueNasClient) =>
-  (await askFor(client, 'system.general.config', webSettingsSchema)).ui_httpsport;
 
 /** Its address on the tailnet, saved only after the system there showed the certificate that the owner confirmed. */
 async function findTailnetAddress(context: SetupContext): Promise<string | null> {
@@ -271,26 +296,44 @@ const createUser: Step = async (context) => {
 
 const newKeySchema = z.object({ key: z.string().regex(/^\d+-\w+$/) });
 
-/** Deletes every key that a setup made for Pulse. Another user's key with this name stays. */
-async function deletePulseKeys(client: TrueNasClient) {
+/** Deletes every key that a setup made for Pulse, and gives how many. Another user's key with this name stays. */
+async function deletePulseKeys(client: TrueNasClient): Promise<number> {
   const keys = await listKeys(client, ['name', '=', pulseKeyName]);
-  for (const { id, username } of keys) {
-    if (username === null || username === pulseUsername) await client.call('api_key.delete', [id]);
-  }
+  const own = keys.filter(({ username }) => username === null || username === pulseUsername);
+  for (const { id } of own) await client.call('api_key.delete', [id]);
+  return own.length;
 }
 
+const keyCanBeLeft = `TrueNAS can still have the API key "${pulseKeyName}", which nobody has a copy of. A new setup replaces it, or delete it in TrueNAS`;
+
 /** After a failure. Works also when the job was cancelled, so that no key is left that nobody has. */
-async function takeKeyBack(context: SetupContext, access: TrueNasAccess): Promise<string> {
+async function takeKeyBack(
+  context: SetupContext,
+  { access, hasAnswer }: { access: TrueNasAccess; hasAnswer: boolean },
+): Promise<string> {
   try {
     const signal = AbortSignal.timeout(cleanUpMilliseconds);
-    await withTemporaryKey({ ...context, signal }, deletePulseKeys, access);
-    return `Fleet deleted the API key "${pulseKeyName}" again`;
+    const count = await withTemporaryKey(
+      { ...context, signal },
+      async (client) => {
+        let deleted = await deletePulseKeys(client);
+        // TrueNAS can still be making the key that it was asked for.
+        for (let tries = 0; !hasAnswer && deleted === 0 && tries < lateKeyTries; tries += 1) {
+          await wait(lateKeyPauseMilliseconds, undefined, { signal });
+          deleted = await deletePulseKeys(client);
+        }
+        return deleted;
+      },
+      access,
+    );
+    if (count > 0) return `Fleet deleted the API key "${pulseKeyName}" again`;
+    return hasAnswer ? `The API key "${pulseKeyName}" is not in TrueNAS any more` : keyCanBeLeft;
   } catch (error) {
     writeLog('warning', 'The key for Pulse could not be deleted again', {
       jobId: context.job.id,
-      error: error instanceof StepFailure ? error.message : (describeError(error).split('\n')[0] ?? ''),
+      error: hideSecrets(describeError(error).split('\n')[0] ?? '', context.secrets),
     });
-    return `TrueNAS can still have the API key "${pulseKeyName}", which nobody has a copy of. A new setup replaces it, or delete it in TrueNAS`;
+    return keyCanBeLeft;
   }
 }
 
@@ -328,7 +371,7 @@ const connectPulse: Step = async (context) => {
   const access = openAccess(context);
   const pulse = openPulse(settings);
   if ('problem' in pulse) throw new StepFailure(pulse.problem);
-  const reached = { isKeyMade: false, isConnected: false };
+  const reached = { isKeyAskedFor: false, hasAnswer: false, isConnected: false };
   try {
     const made = await withTemporaryKey(context, async (client) => {
       const now = await planPulse(client, context, target);
@@ -339,9 +382,10 @@ const connectPulse: Step = async (context) => {
       const webPort = await readWebPort(client);
       if (now.key === 'replace') await deletePulseKeys(client);
       // Before the answer, which can be lost.
-      reached.isKeyMade = true;
+      reached.isKeyAskedFor = true;
       const newKey = { name: pulseKeyName, username: pulseUsername };
       const { key } = await askFor(client, 'api_key.create', newKeySchema, [newKey]);
+      reached.hasAnswer = true;
       protectKey(context, key);
       return { key, webPort, plan: now.pulse };
     });
@@ -366,8 +410,8 @@ const connectPulse: Step = async (context) => {
     return succeededWith(`Pulse logs in at ${connection.host}:${connection.port}, and Fleet did not keep the key`);
   } catch (error) {
     // Pulse has the key and could log in with it, so it is not one that nobody has.
-    if (!reached.isKeyMade || (reached.isConnected && signal.aborted)) throw error;
-    const left = await takeKeyBack(context, access);
+    if (!reached.isKeyAskedFor || (reached.isConnected && signal.aborted)) throw error;
+    const left = await takeKeyBack(context, { access, hasAnswer: reached.hasAnswer });
     if (error instanceof StepFailure || error instanceof PulseError) {
       throw new StepFailure(`${error.message}. ${left}`);
     }
@@ -376,47 +420,63 @@ const connectPulse: Step = async (context) => {
   }
 };
 
-/** Whether TrueNAS refuses a new login. An open connection goes on working after its key was deleted. */
+/**
+ * Whether TrueNAS refuses a new login because of the key. An open connection goes on working after its key was deleted,
+ * and an answer about anything else, such as a second factor, proves nothing.
+ */
 async function isKeyDead(context: SetupContext, access: TrueNasAccess): Promise<boolean> {
-  const { database, settings, signal, log } = context;
+  const { database, settings, signal, secrets, log } = context;
   const { machineId } = openTrueNasMachine(context);
   let problem: unknown;
   for (const pause of proofPauses) {
     await wait(pause, undefined, { signal });
     try {
-      await reachTrueNas(database, { machineId, access, settings, signal }, () => Promise.resolve());
-      return false;
+      await reachTrueNas(database, { machineId, access, settings, signal, secrets }, () => Promise.resolve());
+      problem = undefined;
+      log('The temporary key still works');
     } catch (error) {
+      if (error instanceof RefusedKeyError) return true;
       if (!(error instanceof TrueNasError)) throw error;
-      if (error.kind === 'key') return true;
       problem = error;
       log(error.message);
     }
   }
-  throw toFailure(problem);
+  if (problem) throw toFailure(problem);
+  return false;
+}
+
+/** False when TrueNAS says that it did not, and still lists the key. */
+async function askToDelete(client: TrueNasClient, id: number, log: SetupContext['log']): Promise<boolean> {
+  try {
+    await client.call('api_key.delete', [id]);
+    return true;
+  } catch (error) {
+    if (!(error instanceof TrueNasError)) throw error;
+    log(error.message);
+    // Somebody can have deleted it in the same moment, which TrueNAS answers with an error too.
+    return error.kind !== 'answer' || (await listKeys(client, ['id', '=', id])).length === 0;
+  }
 }
 
 const deleteTemporaryKey: Step = async (context) => {
   const { database, job, log } = context;
   const access = openAccess(context);
   const save = (temporaryKey: TemporaryKeyState) => saveTrueNasJob(database, job.id, { temporaryKey });
-  await withTemporaryKey(context, async (client) => {
+  const canBeDeleted = await withTemporaryKey(context, async (client) => {
     save('deleting');
-    try {
-      await client.call('api_key.delete', [idOfKey(access.apiKey)]);
-      save('deleted');
-    } catch (error) {
-      // The answer can be lost after the key was deleted, so only the next login says what is true.
-      if (!(error instanceof TrueNasError)) throw error;
-      log(error.message);
-    }
+    return askToDelete(client, idOfKey(access.apiKey), log);
   });
-  if (!(await isKeyDead(context, access))) {
-    save('exists');
-    throw new StepFailure('The temporary key still works, so TrueNAS did not delete it');
+  const isDead = await isKeyDead(context, access);
+  if (isDead && canBeDeleted) {
+    save('dead');
+    return succeededWith('The key is deleted, and TrueNAS refused a new login with it');
   }
-  save('dead');
-  return succeededWith('The key is deleted, and TrueNAS refused a new login with it');
+  save(isDead ? 'refused' : 'exists');
+  throw new StepFailure(
+    isDead
+      ? 'TrueNAS refuses the temporary key now, but did not delete it'
+      : 'The temporary key still works, so TrueNAS did not delete it',
+  );
 };
 
 export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up_truenas'>, Step> } = {

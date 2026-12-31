@@ -7,6 +7,8 @@ import { event, job, jobStep, machine, machineAddress } from '../../src/server/d
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs, listQueuedJobs } from '../../src/server/jobs/claimJob';
+import { removeAddress } from '../../src/server/machines/addresses';
+import { assignMachine } from '../../src/server/machines/changeMachine';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { eraseForgottenLogins } from '../../src/server/secrets/queuedLogins';
 import { parseWorkerSettings, queuedLoginsDirectoryIn, type WorkerSettings } from '../../src/server/settings';
@@ -31,6 +33,15 @@ import { exampleAuthKey, exampleClient, startFakeTailscale, type FakeTailscale }
 import { startFakeTrueNas, type FakeTrueNas } from '../fakeTrueNas';
 import { administrator, prepareForSetup, pulseSecret, temporaryKeyText, type FakeSystem } from '../fakeTrueNasSetup';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+// The pauses between tries, which are long for a real system.
+vi.mock('node:timers/promises', async (load) => {
+  const timers = await load<typeof import('node:timers/promises')>();
+  const longestPause = 5;
+  const wait = (pause: number, value: unknown, options: object) =>
+    timers.setTimeout(Math.min(pause, longestPause), value, options);
+  return { ...timers, setTimeout: wait };
+});
 
 const actor = 'owner@example.dev';
 const address = '127.0.0.1';
@@ -375,7 +386,7 @@ describe('setting up', () => {
       {
         id: 'truenas-1',
         name: 'nas',
-        host: `https://${address}`,
+        host: `https://${address}:${trueNas.port}`,
         port: 443,
         username: 'pulse',
         apiKey: '8-old',
@@ -388,7 +399,7 @@ describe('setting up', () => {
     expect(listTrueNasChanges(plan, { withoutTailscale: true })).toEqual([
       expect.stringContaining('deletes the old API key "fleet-pulse"'),
       expect.stringContaining('creates the API key "fleet-pulse"'),
-      expect.stringContaining('gives the connection "nas"'),
+      expect.stringContaining(`changes the connection "nas" to ${address}:${trueNas.port}`),
     ]);
     expect(await setUp(true)).toMatchObject({ state: 'succeeded' });
     expect(keyNames()).toEqual(['mine', 'fleet-pulse']);
@@ -446,6 +457,159 @@ describe('setting up', () => {
   });
 });
 
+describe('a TrueNAS that lies or is slow', () => {
+  const echoed = (length: number) => `${'x'.repeat(length)} ${temporaryKeyText} ${'t'.repeat(64)}`;
+
+  it('can bring a key into nothing that Fleet keeps', async () => {
+    trueNas.handlers['docker.config'] = () => ({ pool: temporaryKeyText });
+    system.apiKeys = system.apiKeys.map((one) => ({ ...one, name: `fleet ${temporaryKeyText}` }));
+    const { plan } = await readPlan();
+    expect(plan.tailscale).toMatchObject({ pool: '[hidden]' });
+    expectNoSecret();
+    // Also where the text is cut in the middle of the key.
+    for (const length of [0, 150, 180]) {
+      trueNas.handlers['docker.config'] = () => {
+        throw new Error(echoed(length));
+      };
+      expect((await look()).look.state).toBe('failed');
+      expect(JSON.stringify([output, database.select().from(jobStep).all()])).not.toContain('tttttttt');
+    }
+  });
+
+  it('can bring no key into the log when the one for Pulse cannot be taken back', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId, true));
+    pulse.canLogIn = () => {
+      trueNas.handlers['api_key.query'] = () => {
+        throw new Error(`${echoed(150)} ${pulseSecret}`);
+      };
+      return false;
+    };
+    await work();
+    expect(show(jobId).notes).toContain('can still have the API key "fleet-pulse"');
+    expect(JSON.stringify([output, database.select().from(jobStep).all()])).not.toMatch(/t{8}|p{8}/);
+    expectNoSecret();
+  });
+
+  it('takes back a key that TrueNAS makes only after Fleet stopped waiting', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId, true));
+    const stopping = new AbortController();
+    const create = trueNas.handlers['api_key.create'];
+    const list = trueNas.handlers['api_key.query'];
+    let looks = 0;
+    trueNas.handlers['api_key.create'] = () => {
+      stopping.abort();
+      looks = 1;
+      return null;
+    };
+    trueNas.handlers['api_key.query'] = (parameters, username) => {
+      if (looks > 0) looks += 1;
+      if (looks === 4) create?.([{ name: 'fleet-pulse', username: 'pulse' }], administrator);
+      return list?.(parameters, username);
+    };
+    await work(stopping.signal);
+    expect(show(jobId).state).toBe('interrupted');
+    expect(keyNames()).toEqual(['fleet-setup']);
+  });
+
+  it('can still be installing the app when it fails in the middle, and the owner hears that', async () => {
+    const list = trueNas.handlers['core.get_jobs'];
+    let calls = 0;
+    trueNas.handlers['core.get_jobs'] = (parameters, username) => {
+      calls += 1;
+      if (calls === 1) throw new Error('[EFAULT] busy');
+      return list?.(parameters, username);
+    };
+    const failed = await setUp();
+    expect(failed.notes).toContain('can still go on installing the app');
+    expect(failed.notes).toContain('choose to go on without it');
+  });
+
+  it.each(['OTP_REQUIRED', 'EXPIRED'])('proves nothing about the key with the answer %s', async (answer) => {
+    system.deletesKeys = false;
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId, true));
+    const remove = trueNas.handlers['api_key.delete'];
+    trueNas.handlers['api_key.delete'] = (parameters, username) => {
+      trueNas.loginResult = answer;
+      return remove?.(parameters, username);
+    };
+    await work();
+    expect(show(jobId)).toMatchObject({ state: 'failed', temporaryKey: { isGone: false } });
+  });
+
+  it('does not call a key deleted that TrueNAS refused to delete', async () => {
+    trueNas.handlers['api_key.delete'] = () => {
+      trueNas.keys = [];
+      throw new Error('[EPERM] no');
+    };
+    const failed = await setUp(true);
+    expect(failed).toMatchObject({ state: 'failed', temporaryKey: { isGone: false } });
+    expect(failed.temporaryKey?.text).toContain('delete it if it is still there');
+  });
+
+  it('is believed when the deletion works a moment later', async () => {
+    let logins = 0;
+    const remove = trueNas.handlers['api_key.delete'];
+    trueNas.handlers['api_key.delete'] = (parameters, username) => {
+      const before = [...trueNas.keys];
+      const answer = remove?.(parameters, username);
+      const after = trueNas.keys;
+      Object.defineProperty(trueNas, 'keys', { configurable: true, get: () => ((logins += 1) > 1 ? after : before) });
+      return answer;
+    };
+    expect(await setUp(true)).toMatchObject({ state: 'succeeded', temporaryKey: { isGone: true } });
+  });
+
+  it('that never answers leaves the key as it is, and Fleet does not claim to know it', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId));
+    await trueNas.stop();
+    await work();
+    expect(show(jobId).temporaryKey?.text).toContain('did not get far enough');
+  });
+});
+
+it('leaves a connection of Pulse to another system at the same address alone, and shows one that is off', async () => {
+  const other = {
+    id: 'truenas-1',
+    name: 'other',
+    host: address,
+    port: 9443,
+    username: 'pulse',
+    apiKey: '8-old',
+    fingerprint: '',
+    insecureSkipVerify: true,
+  };
+  pulse.connections = [other];
+  expect((await readPlan()).plan.pulse).toEqual({ action: 'add', name: 'granite' });
+  pulse.connections = [Object.assign({ ...other, port: trueNas.port }, { enabled: false })];
+  const { plan, jobId } = await readPlan();
+  expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('is turned on');
+  // Another one with the same name is not the approved one.
+  pulse.connections = pulse.connections.map((one) => ({ ...one, id: 'truenas-9' }));
+  const setupId = jobIdOf(approve(jobId, true));
+  await work();
+  expect(show(setupId)).toMatchObject({ state: 'failed', states: { truenas_check: 'failed' } });
+  expect(system.changes).toEqual([]);
+});
+
+it('keeps the role and the address of the machine while a job for it waits', async () => {
+  const problem = expect.stringContaining('A job for this machine waits or runs');
+  const { jobId } = await readPlan();
+  approve(jobId);
+  const { id: addressId } = database.select().from(machineAddress).get() ?? { id: '' };
+  expect(removeAddress(database, addressId, actor)).toEqual({ ok: false, problem });
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const { primaryRoleId } = machines.addMachine({ name: 'basalt', lifecycle: 'active' });
+  const change = { machineId, primaryRoleId, locationId: target?.locationId ?? '', newIdentifier: null };
+  expect(assignMachine(database, { ...change, seenUpdatedAt: target?.updatedAt.getTime() ?? 0 }, actor)).toEqual({
+    ok: false,
+    problem,
+  });
+});
+
 describe('a setup that is cut off', () => {
   /** Runs `act` while the worker is in the middle of a method of TrueNAS, which it answers nevertheless. */
   const during = (method: string, act: () => void) => {
@@ -463,7 +627,7 @@ describe('a setup that is cut off', () => {
     expect(cancelJob(database, jobId, options())).toEqual({ ok: true });
     expect(show(jobId)).toMatchObject({
       state: 'cancelled',
-      temporaryKey: { isGone: false, text: expect.stringContaining('still exists on TrueNAS') },
+      temporaryKey: { isGone: false, text: expect.stringContaining('did not delete it') },
     });
     expect(system.changes).toEqual([]);
     expectNoSecret();

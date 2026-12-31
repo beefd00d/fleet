@@ -27,21 +27,22 @@ interface Reaching {
   access: TrueNasAccess;
   settings: WorkerSettings;
   signal: AbortSignal;
+  secrets?: Iterable<string>;
 }
 
 /** Logs in to a TrueNAS system, directly or through the gateway of its home. */
 export async function reachTrueNas<Result>(
   database: Database,
-  { machineId, access, settings, signal }: Reaching,
+  { machineId, access, settings, signal, secrets }: Reaching,
   work: (client: TrueNasClient) => Promise<Result>,
 ): Promise<Result> {
   const route = findWay(database, machineId, access);
   if (route.kind === 'blocked') throw new TrueNasError('unreachable', route.problem);
-  if (route.kind === 'direct') return withTrueNas(access, { signal }, work);
+  if (route.kind === 'direct') return withTrueNas(access, { signal, ...(secrets && { secrets }) }, work);
   const target = { host: access.address, port: access.port };
   return withStreamThroughGateway(route.gateway, target, { settings, signal }, async ({ stream, findFault }) => {
     try {
-      return await withTrueNas(access, { signal, stream }, work);
+      return await withTrueNas(access, { signal, stream, ...(secrets && { secrets }) }, work);
     } catch (error) {
       const fault = error instanceof TrueNasError && error.kind === 'unreachable' ? await findFault() : null;
       throw fault === null ? error : new TrueNasError('unreachable', fault);

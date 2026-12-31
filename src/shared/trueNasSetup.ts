@@ -32,7 +32,13 @@ export const trueNasPlanSchema = z.object({
   key: z.enum(['create', 'replace', 'none']),
   pulse: z.discriminatedUnion('action', [
     z.object({ action: z.literal('add'), name: z.string() }),
-    z.object({ action: z.literal('update'), id: z.string(), name: z.string() }),
+    z.object({
+      action: z.literal('update'),
+      id: z.string(),
+      name: z.string(),
+      host: z.string(),
+      port: z.int(),
+    }),
     z.object({ action: z.literal('none') }),
   ]),
   /** Why the setup cannot be done now. */
@@ -65,7 +71,7 @@ export function listTrueNasChanges(
   }
   if (pulse.action === 'update') {
     changes.push(
-      `In Pulse: gives the connection "${pulse.name}", which does not work now, that key, the fingerprint and an address that works`,
+      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, which does not work now. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
     );
   }
   return changes;
@@ -90,7 +96,7 @@ const whereToDelete = 'In the web page of TrueNAS, open the menu of your user at
 
 const isErased = 'Fleet has erased its copy';
 
-/** For a job that has ended. Null as the state means that Fleet never got as far as using the key. */
+/** For a job that has ended. Null as the state means that no login with the key has said anything about it. */
 export function describeTemporaryKey(state: TemporaryKeyState | null, name: string | null): string {
   const key = name ? `The temporary key "${name}"` : 'The temporary key';
   const texts: Record<TemporaryKeyState, string> = {
@@ -100,7 +106,8 @@ export function describeTemporaryKey(state: TemporaryKeyState | null, name: stri
     dead: `${key} is deleted on TrueNAS, and TrueNAS refused a login with it`,
     refused: `TrueNAS refuses the temporary key, so it does not work. ${whereToDelete}, and delete it if it is still there`,
   };
-  return `${texts[state ?? 'exists']}. ${isErased}`;
+  const unused = `Fleet did not get far enough to try the temporary key, and did not delete it. ${whereToDelete}, and delete it there`;
+  return `${state ? texts[state] : unused}. ${isErased}`;
 }
 
 /** Held sealed for one job, and never in the database. */
@@ -151,6 +158,7 @@ export type TrueNasJob = z.infer<typeof trueNasJobSchema>;
 /** For the page, while and after the worker looks. */
 export type TrueNasLook =
   | { state: 'looking' }
-  | { state: 'failed'; problem: string }
+  /** `temporaryKey` says what is true about the key. */
+  | { state: 'failed'; problem: string; temporaryKey: string | null }
   | { state: 'certificate'; fingerprint: string }
   | { state: 'plan'; plan: TrueNasPlan };

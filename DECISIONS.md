@@ -381,3 +381,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 399 | Fleet proves that the app joined by reaching TrueNAS at its Tailscale address with the certificate that the owner confirmed. The spec says to look for `tailscale0` | The API of TrueNAS does not name that interface |
 | 400 | Fleet changes no app `tailscale` and no user `pulse` that is there already. It only replaces its own key `fleet-pulse` | They can be the owner's, and be used for something else |
 | 401 | Pulse is asked for the address on the tailnet first and then for the others, and a connection of this system that Pulse has but cannot use is corrected | A second connection would show the system twice |
+| 402 | A disabled connection of Pulse for this system counts as one that does not work, and the setup turns it on. The list says so | Pulse would else never read the system |

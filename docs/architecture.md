@@ -1212,6 +1212,8 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **`listTrueNasChanges` makes the text of each change, and that text is what the owner approves.** Each step makes its part of the plan again and compares the texts (`requireApproval`). So a new kind of change needs its text there, or no step can make it.
 - **Every step logs in by itself** (`withTemporaryKey`), so a key that was revoked in between is noticed. It saves what the login says about the key in `trueNas.temporaryKey`: `exists`, `refused`, `deleting`, `deleted` or `dead`. `describeTemporaryKey` turns that into the sentence on the page of the job, also for a job that was cut off.
 - **No job of these can run again.** The key is gone, and a new list has to be approved. The page links to the tab.
+- **A connection of Pulse belongs to this system only when its address and its port do.** Behind one public address there can be two. The ID of one that is changed is compared too, because its text has only the name.
+- **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - With nothing left to change, a setup still deletes the temporary key.
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.

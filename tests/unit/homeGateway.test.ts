@@ -349,6 +349,7 @@ describe('a machine behind the gateway', () => {
       isLookingAgain: false,
       log: () => undefined,
       protectSecret: () => undefined,
+      secrets: new Set(),
     };
     const wayIn = { access: overTailnet, files: writeKnownSshFiles(context, overTailnet), sudoPassword: null };
     const answer = await askFromAnywhere(context, wayIn, (_, { access, files }) =>

@@ -220,8 +220,10 @@ function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
       title="Nothing was changed"
       description={
         <>
-          <p className="mt-0 mb-2 wrap-anywhere">{problem}.</p>
-          <p className="m-0">{describeTemporaryKey(null, null)}.</p>
+          <p className="m-0 wrap-anywhere">{problem}.</p>
+          {look.state === 'failed' && look.temporaryKey && (
+            <p className="mt-2 mb-0 wrap-anywhere">{look.temporaryKey}.</p>
+          )}
         </>
       }
     />
@@ -251,7 +253,7 @@ function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; 
           description={
             <>
               <p className="mt-0 mb-2 wrap-anywhere">{problems.join('. ')}.</p>
-              <p className="m-0">{describeTemporaryKey(null, null)}.</p>
+              <p className="m-0">{describeTemporaryKey('exists', null)}.</p>
             </>
           }
         />

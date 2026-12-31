@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import {
+  describeTemporaryKey,
   trueNasSetupJob,
   type TrueNasJob,
   type TrueNasLook,
@@ -71,14 +72,19 @@ const readLookJob = (database: Reader, jobId: string) => {
 
 export function readTrueNasLook(database: Reader, jobId: string): TrueNasLook {
   const found = readLookJob(database, jobId);
-  if (!found) return { state: 'failed', problem: lookGoneProblem };
+  if (!found) return { state: 'failed', problem: lookGoneProblem, temporaryKey: null };
   const { status } = found.row;
-  const { plan, fingerprint } = found.trueNas;
+  const { plan, fingerprint, username, temporaryKey = null, keyName = null } = found.trueNas;
   if (status === 'queued' || status === 'running') return { state: 'looking' };
   if (status === 'succeeded' && plan) return { state: 'plan', plan };
   if (status === 'succeeded' && fingerprint) return { state: 'certificate', fingerprint };
   const step = database.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, jobId)).get();
-  return { state: 'failed', problem: step?.error ?? 'Fleet could not look at TrueNAS' };
+  return {
+    state: 'failed',
+    problem: step?.error ?? 'Fleet could not look at TrueNAS',
+    // Without a user, only the certificate was read.
+    temporaryKey: username ? describeTemporaryKey(temporaryKey, keyName) : null,
+  };
 }
 
 /**

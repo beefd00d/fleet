@@ -20,6 +20,8 @@ export interface JobContext {
   log: (text: string) => void;
   /** Call it before a secret is used, so that it never reaches the output. */
   protectSecret: (secret: string) => void;
+  /** All that were protected. Text that is saved outside the output has to be cleaned of them. */
+  secrets: ReadonlySet<string>;
 }
 
 /** One step. Must be safe to run again, and end soon after the signal. Throws a `StepFailure` when it failed. */

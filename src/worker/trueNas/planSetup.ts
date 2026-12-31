@@ -148,12 +148,23 @@ async function planKey(client: TrueNasClient): Promise<Planned<TrueNasPlan['key'
     : { problem: `TrueNAS has an API key "${pulseKeyName}" of another user already` };
 }
 
-/** Without the scheme, port and path that the owner can have entered in Pulse. */
-const hostOf = (host: string) =>
-  host
+const webSettingsSchema = z.object({ ui_httpsport: z.int().positive() });
+
+/** The port of the web page can be another one inside than at the address that the owner entered. */
+export const readWebPort = async (client: TrueNasClient) =>
+  (await askFor(client, 'system.general.config', webSettingsSchema)).ui_httpsport;
+
+const httpsPort = 443;
+
+/** Without the scheme and path that the owner can have entered in Pulse. A port in the address wins. */
+function placeOf({ host: entered, port }: { host: string; port: number | null }) {
+  const [host = '', portInHost] = entered
     .replace(/^\w+:\/\//, '')
-    .replace(/[:/].*$/, '')
-    .toLowerCase();
+    .replace(/\/.*$/, '')
+    .toLowerCase()
+    .split(':');
+  return { host, port: Number(portInHost ?? 0) || port || httpsPort };
+}
 
 function listOwnHosts(database: Reader, machineId: string): Set<string> {
   const addresses = database
@@ -185,7 +196,7 @@ export function openPulse(settings: WorkerSettings): PulseAccess | { problem: st
 export async function planPulse(
   client: TrueNasClient,
   { database, settings, signal }: { database: Database; settings: WorkerSettings; signal: AbortSignal },
-  { machineId, name }: { machineId: string; name: string },
+  { machineId, name, port }: { machineId: string; name: string; port: number },
 ): Promise<PulsePlan> {
   const access = openPulse(settings);
   if ('problem' in access) return { ...nothingToDo, problems: [access.problem], notes: [] };
@@ -195,11 +206,18 @@ export async function planPulse(
     const asking = { access, signal };
     const hosts = listOwnHosts(database, machineId);
     const connections = await listTrueNasConnections(asking);
-    const own = connections.filter(({ host }) => hosts.has(hostOf(host)));
-    for (const { id } of own)
-      if (await doesTrueNasConnectionWork(asking, id)) return { ...nothingToDo, problems: [], notes: [] };
+    // At another port it is another system, such as behind the same public address.
+    const ports = [port, await readWebPort(client)];
+    const own = connections.filter((one) => {
+      const place = placeOf(one);
+      return hosts.has(place.host) && ports.includes(place.port);
+    });
+    for (const { id, isOn } of own)
+      if (isOn && (await doesTrueNasConnectionWork(asking, id))) return { ...nothingToDo, problems: [], notes: [] };
     const [broken] = own;
-    pulse = broken ? { action: 'update', id: broken.id, name: broken.name } : { action: 'add', name };
+    pulse = broken
+      ? { action: 'update', id: broken.id, name: broken.name, ...placeOf(broken) }
+      : { action: 'add', name };
     others = connections.filter((one) => !own.includes(one)).map((one) => one.name);
   } catch (error) {
     if (!(error instanceof PulseError)) throw error;

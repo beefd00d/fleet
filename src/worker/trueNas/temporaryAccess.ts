@@ -9,13 +9,16 @@ import type { TemporaryKeyState, TrueNasJob } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { askFor, listKeys } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
-import { TrueNasError, type TrueNasClient } from './trueNasClient';
+import { secretPartOf, TrueNasError, type TrueNasClient } from './trueNasClient';
 
 const fullAdminRole = 'FULL_ADMIN';
 /** TrueNAS writes a set of names as `{"$set": [...]}`. */
 const loginSchema = z.object({ privilege: z.object({ roles: z.object({ $set: z.array(z.string()) }) }) });
 
-export type SetupContext = Pick<JobContext, 'database' | 'settings' | 'job' | 'signal' | 'log' | 'protectSecret'>;
+export type SetupContext = Pick<
+  JobContext,
+  'database' | 'settings' | 'job' | 'signal' | 'log' | 'protectSecret' | 'secrets'
+>;
 
 /** Reads it each time, because the steps before have changed it. */
 export function readTrueNasJob(database: Database, jobId: string): TrueNasJob {
@@ -34,8 +37,7 @@ export const saveTrueNasJob = (database: Database, jobId: string, added: Partial
 
 export function protectKey({ protectSecret }: Pick<SetupContext, 'protectSecret'>, key: string) {
   protectSecret(key);
-  // Without the number in front, which is no secret.
-  protectSecret(key.slice(key.indexOf('-') + 1));
+  protectSecret(secretPartOf(key));
 }
 
 /** Also looks whether the machine is still a TrueNAS system. */
@@ -43,7 +45,7 @@ export function openTrueNasMachine({ database, job }: Pick<SetupContext, 'databa
   const machineId = job.machineId ?? '';
   const name = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()?.name;
   if (!name || !isActiveTrueNas(database, machineId)) throw new StepFailure(notTrueNasProblem);
-  return { machineId, name };
+  return { machineId, name, port: readTrueNasJob(database, job.id).port };
 }
 
 export function openAccess(context: SetupContext): TrueNasAccess {
@@ -68,14 +70,14 @@ export async function withTemporaryKey<Result>(
   work: (client: TrueNasClient, access: TrueNasAccess) => Promise<Result>,
   access = openAccess(context),
 ): Promise<Result> {
-  const { database, settings, job, signal } = context;
+  const { database, settings, job, signal, secrets } = context;
   const { machineId } = openTrueNasMachine(context);
   const save = (temporaryKey: TemporaryKeyState) => {
     const { temporaryKey: before } = readTrueNasJob(database, job.id);
     if (before !== temporaryKey && !endStates.includes(before)) saveTrueNasJob(database, job.id, { temporaryKey });
   };
   try {
-    return await reachTrueNas(database, { machineId, access, settings, signal }, (client) => {
+    return await reachTrueNas(database, { machineId, access, settings, signal, secrets }, (client) => {
       save('exists');
       return work(client, access);
     });
