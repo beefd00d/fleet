@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.104.0 |
+| Version | 0.106.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:09 CST |
+| Last modified | 2026-12-31 15:55 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -61,7 +61,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 62 | `install.sh --build` does not wait for the disk after the build, so a power failure right after it may leave a broken image as in 57. Not tested | Unknown | Run `--build` again |
 | 63 | A folder or dead link whose name ends in `.unfinished` or `-wal` in the backups folder may stop the nightly cleanup. From reading, not tested. The same for a backup's own name is fixed | Old backups pile up | Remove the odd entry |
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
-| 67 | On a reload, a phone still shows one change: the tab row scrolls to an open tab that does not fit, because the server does not know the width. On a computer the picture is steady since the fix; a pure white border was never reproduced, so the owner still has to confirm that it is gone | Cosmetic | None |
+| 67 | The owner once saw a pure white border on a reload. It was never reproduced, and the picture is steady in every test since the fix, so the owner still has to confirm that it is gone | Cosmetic | None |
 | 70 | Solved in 0.2.0: the worker reads the records of all managed domains every 15 minutes, and a record that was changed elsewhere is shown with both values | In the releases up to 0.1.4 Fleet has no Domains pages | None needed |
 | 71 | A click on a button right after a page loads can be lost before the page's scripts are ready, seen with "Back up now" on a slow connection | The owner has to click again | Click again |
 | 74 | Not detected yet: maker, model, serial number, BIOS, disk model and health, and the other sections of "System details". Specs of machines other than the central one wait for the job engine. No warning when a missing address is still used | Those fields stay empty | Type them |
@@ -230,7 +230,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
-| 302 | When the worker is killed, or stopped for an update of Fleet, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
+| 302 | When the worker is killed, or needs more than a minute to stop, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
 | 303 | TrueNAS keeps the Tailscale key of the app readable in its settings | None: it works once and for 15 minutes | None needed |
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
@@ -243,7 +243,12 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
 | 334 | An undo of UFW or SSH that runs puts the whole settings back, so what somebody changed by hand in these minutes is lost | The preview says it | Change nothing on the machine by hand while a job runs |
 | 335 | The change and the undo of `remove_access` keep the owner, the group and the mode of a file, and not its ACLs or labels of SELinux | None on the systems that Fleet supports, which use neither for these files | None needed |
-| 352 | Pulse answers for no request during its backup, for 1 to 6 seconds in the tests, and the measurements of that time are missing | A check of Fleet that falls into it shows "Pulse cannot be reached" until the next one | None needed. The hour is in Settings > Schedules |
+| 342 | A connection of Pulse to this system through a hostname or another public address, without its fingerprint or with that of a proxy, is not recognised. When there is no key `fleet-pulse` in TrueNAS, the setup only says so and adds a second connection | Pulse shows the system twice | Choose that connection on the page before you approve, or delete one of the two in Pulse |
+| 343 | Two TrueNAS systems with the same certificate, such as a copied virtual machine or one certificate for all names, look like one when Pulse reads one of them | Fleet says that Pulse reads this system already, and connects nothing. It changes nothing either | Give each system its own certificate, or connect it in Pulse by hand |
+| 344 | A login that waits with a job in the queue while Fleet is updated from 0.2.0 or older is lost, because its file has another name now | The job fails and says that it needs the login | Enter the login again |
+| 345 | A disk that was full when Fleet stopped can keep the worker from opening the database, and so from erasing a login that it left | The encrypted file stays until there is room | Free the disk |
+| 346 | A connection of Pulse to the tailnet address or name of another TrueNAS system in Fleet counts as that system, also when a proxy there leads to this one or the same system is in Fleet twice | When it uses the key `fleet-pulse` of this system, a setup that replaces the key does not name it, and it stops working | Give it the address of the system itself in Pulse, or keep only one entry in Fleet |
+| 352 | Pulse answers for no request during its backup, for 1 to 6 seconds in the tests, and the measurements of that time are missing | A check of Fleet that falls into it shows "Pulse cannot be reached" until the next one. A setup of a machine or of TrueNAS that asks Pulse in these seconds fails at that step | Press **Run again** in such a job, and do not press **Back up now** during one. The hour is in Settings > Schedules |
 | 353 | A backup of Pulse that failed or was left out is shown in Settings > Backups and `fleet status` only. The dashboard and the notifications do not name it | It can go unnoticed for days | Look at Settings > Backups now and then |
 | 354 | After a restore of Pulse, Fleet does not find out by itself which agents have a token from after the backup | Their machines show old data, and Pulse refuses them | Install the agent again on the tab Usage |
 | 355 | A backup of Pulse has at most 2 GB of data, and the limit is no setting | With many machines and a long history the backups stop, with a warning | Shorten the history in Pulse, or copy the folder by hand as in `docs/operations.md` |

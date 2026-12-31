@@ -1,6 +1,9 @@
 import { and, eq } from 'drizzle-orm';
 import {
+  decideConnection,
   describeTemporaryKey,
+  findUndecided,
+  listCandidates,
   trueNasSetupJob,
   type TrueNasJob,
   type TrueNasLook,
@@ -13,7 +16,7 @@ import { job, jobStep } from '../database/schema';
 import { busyProblem, queueJob, recordJobEvent, withLogin, type JobStarted } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { hasJobAhead } from '../jobs/runningJobs';
-import type { SecretSettings } from '../secrets/queuedLogins';
+import { isLoginLeft, type SecretSettings } from '../secrets/queuedLogins';
 import { isActiveTrueNas, noSecretKeyProblem, notTrueNasProblem } from './trueNasAccess';
 import { listTrueNasAddresses } from './trueNasSnapshot';
 
@@ -70,20 +73,26 @@ const readLookJob = (database: Reader, jobId: string) => {
   return row && trueNas ? { row, trueNas } : null;
 };
 
-export function readTrueNasLook(database: Reader, jobId: string): TrueNasLook {
+export function readTrueNasLook(
+  database: Reader,
+  jobId: string,
+  settings: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>,
+): TrueNasLook {
   const found = readLookJob(database, jobId);
   if (!found) return { state: 'failed', problem: lookGoneProblem, temporaryKey: null };
   const { status } = found.row;
   const { plan, fingerprint, username, temporaryKey = null, keyName = null } = found.trueNas;
   if (status === 'queued' || status === 'running') return { state: 'looking' };
-  if (status === 'succeeded' && plan) return { state: 'plan', plan };
+  const describeKey = () =>
+    describeTemporaryKey(temporaryKey, { name: keyName, isCopyLeft: isLoginLeft(settings, found.row) });
+  if (status === 'succeeded' && plan) return { state: 'plan', plan, temporaryKey: describeKey() };
   if (status === 'succeeded' && fingerprint) return { state: 'certificate', fingerprint };
   const step = database.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, jobId)).get();
   return {
     state: 'failed',
     problem: step?.error ?? 'Fleet could not look at TrueNAS',
     // Without a user, only the certificate was read.
-    temporaryKey: username ? describeTemporaryKey(temporaryKey, keyName) : null,
+    temporaryKey: username ? describeKey() : null,
   };
 }
 
@@ -92,7 +101,7 @@ export function readTrueNasLook(database: Reader, jobId: string): TrueNasLook {
  */
 export function startTrueNasSetup(
   database: Database,
-  { previewJobId, apiKey, withoutTailscale }: TrueNasSetupStart,
+  { previewJobId, apiKey, withoutTailscale, replacedConnectionId }: TrueNasSetupStart,
   { actor, settings }: Options,
 ): JobStarted {
   if (!settings.FLEET_SECRET_KEY) return { ok: false, problem: noSecretKeyProblem };
@@ -100,16 +109,21 @@ export function startTrueNasSetup(
     const found = readLookJob(transaction, previewJobId);
     const machineId = found?.row.machineId;
     if (!machineId || found.row.status !== 'succeeded') return { ok: false, problem: lookGoneProblem };
-    const { plan, address, port, username, fingerprint } = found.trueNas;
-    if (!plan || !username || !fingerprint) return { ok: false, problem: lookGoneProblem };
+    const { plan: shown, address, port, username, fingerprint } = found.trueNas;
+    if (!shown || !username || !fingerprint) return { ok: false, problem: lookGoneProblem };
+    if (replacedConnectionId !== null && !listCandidates(shown).some(({ id }) => id === replacedConnectionId)) {
+      return { ok: false, problem: lookGoneProblem };
+    }
+    const plan = decideConnection(shown, replacedConnectionId);
     const [firstProblem] = plan.problems;
     const problem =
       findStartProblem(transaction, { machineId, address }) ??
       firstProblem ??
+      findUndecided(plan) ??
       (plan.tailscale.action === 'blocked' && !withoutTailscale ? plan.tailscale.problem : null);
     if (problem) return { ok: false, problem };
     recordJobEvent(transaction, trueNasSetupJob, { machineId, actor });
-    const trueNas: TrueNasJob = { address, port, username, fingerprint, plan, withoutTailscale };
+    const trueNas: TrueNasJob = { address, port, username, fingerprint, plan, withoutTailscale, replacedConnectionId };
     return { ok: true, jobId: queueJob(transaction, trueNasSetupJob, machineId, { trueNas }) };
   });
 }

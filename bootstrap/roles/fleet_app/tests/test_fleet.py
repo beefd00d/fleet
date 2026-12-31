@@ -1173,6 +1173,20 @@ class Containers(unittest.TestCase):
         self.assertEqual(self.steps, ["backup", "restore"])
         self.assertEqual(self.fake.containers, BOTH_RUN)
 
+    def test_the_worker_has_time_to_end_before_it_is_killed(self):
+        compose = pathlib.Path(__file__).parents[1].joinpath("files/compose.yaml").read_text(encoding="utf-8")
+        worker = compose[compose.index("\n  worker:\n    <<"):compose.index("\nnetworks:")]
+        self.assertIn("\n    stop_grace_period: 1m\n", worker)
+        self.use(BOTH_RUN)
+        fleet.stop_containers()
+        stops = [command for command in self.fake.commands if "stop" in command]
+        # A limit on the command would win over the one in the file.
+        self.assertEqual([command[-1] for command in stops], ["stop"])
+        # A container is only removed by force when it has ended.
+        self.assertLess(self.fake.commands.index(stops[0]), next(
+            index for index, command in enumerate(self.fake.commands) if command[0] == "rm"
+        ))
+
     def test_a_container_that_cannot_be_removed_is_reported_and_tried_again(self):
         self.use({"fleet-web-1": "dead"}, cannot_remove={"fleet-web-1"})
         self.write_state(is_cut_off=True)

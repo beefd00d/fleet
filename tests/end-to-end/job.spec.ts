@@ -92,7 +92,6 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   await expect(page.locator('.ant-page-header').getByText('Cancelled')).toBeVisible();
 
   await page.getByRole('link', { name: 'copper' }).click();
-  // On a phone this tab is half outside the row, which must not scroll away under the finger.
   const jobsTab = page.getByRole('tab', { name: 'Jobs' });
   await (hasTouch ? jobsTab.tap() : jobsTab.click());
   await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(3);

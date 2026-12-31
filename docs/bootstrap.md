@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.67.0 |
+| Version | 0.68.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:31 CST |
+| Last modified | 2026-12-31 15:55 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1049,6 +1049,8 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
 
 - **Room is checked before Fleet is stopped** (`check_room`): 200 MB, three times the database, what the reserve still
   misses, and for a download the size of the installed images. The numbers are constants at the top of `files/fleet`.
+- **Docker waits a minute for the worker to end** (`stop_grace_period` in `files/compose.yaml`), because a setup of TrueNAS that is
+  cut off takes its key back first. The updater gives `docker compose stop` no limit of its own, which would win over that.
 - **Docker needs space to start and stop a container.** Without any, it forgets its containers when it starts, and none
   runs. So the updater keeps a file of 256 MB, and when the disk is full takes 64 MB from it: before Docker starts, and before an undo.
   Other containers can use that up within seconds, so the rest is for the next starts.

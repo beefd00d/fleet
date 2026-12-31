@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.93.0 |
+| Version | 0.95.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:09 CST |
+| Last modified | 2026-12-31 15:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -396,6 +396,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 426 | Only a job that succeeded brings something into the expected state, and only the rules that it says it made or that the role lists | A preview and a comment prove nothing. A test keeps the second list of the role's rules the same as the first |
 | 427 | The undo of `remove_access` reserves its space before the change and writes the files of accounts by itself | `usermod` writes new files and fails on a full disk. An undo that waits for space leaves the owner locked out |
 | 428 | After SSH answered from outside, silence alone makes the state "not known" and never "closed" | A stale "open" is wrong, and so is "closed" without a look at the machine |
+| 434 | A connection of Pulse is this TrueNAS system when its address and port can only be this system, or when it works and is tied to the confirmed certificate. Another public address, a private one outside the home of Fleet and another certificate prove nothing | A router can lead another port to another system, and two homes can use the same addresses. A proxy has its own certificate |
+| 435 | While Fleet cannot tell whether a connection of Pulse is this system, it does not delete the key `fleet-pulse`. The owner says which connection it is, or stops. The approved list names the others that can lose their key | That connection can work with this key now. A second connection would show the system twice |
+| 436 | When a login cannot be erased, the worker starts and works on, tries again every second and says on the page that the copy is still there | Standing still would not remove the file, and nothing would be watched or backed up |
+| 437 | The file of a login has the name of the job and the time it was queued. The worker erases every other file all the time, not only when it starts | A job that runs again keeps its ID, so the end of the last run could erase the login of the next one |
+| 438 | Docker waits a minute for the worker before it kills it | A setup of TrueNAS that is cut off can need 30 seconds to delete the key that it made for Pulse. Docker's own limit is 10 |
 | 444 | Pulse is stopped for its backup, for as long as a plain copy takes, and packed after it runs again | Its makers say in the docs of 6.11.1 that a full copy needs a stopped Pulse. A pause of the container would keep it in memory, and they say nothing about that |
 | 445 | The backups of Pulse are made by a program of their own as root. The app can only ask, with one word in a file, as for an update | The folder holds the key of Pulse's secrets, and stopping a container needs root. The app gets neither |
 | 446 | They are not encrypted | Fleet's own secrets lie in files for root on the same disk, so a key beside them would protect nothing. The place for the copies elsewhere has to encrypt |
@@ -404,3 +409,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 449 | No backup is made of a Pulse that does not work or is stopped | After 14 days such copies would have pushed out the last good one |
 | 450 | A restore of Pulse that does not work is undone as a whole, also after a power failure, and never finished later | Nobody is there after a restart to look whether the restored Pulse works |
 | 451 | The checksums in a backup of Pulse find damage and no forger | A signature would need a key on the same machine, and a new machine would not have it |
+| 454 | Tabs that do not fit go to the next line, on every page and at every width. A machine has up to 13 | Every tab stays in sight without a script, so the first picture is the last one, and the open tab is never out of sight. It costs one more row on a narrow computer and two or three on a phone. A row that scrolls hides tabs, and only a script can scroll it to the open one. Groups would put what the spec names one step further away. A list at the side takes width from the tables and needs another answer for a phone |

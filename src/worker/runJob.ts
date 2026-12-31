@@ -81,7 +81,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
       problem: unsavedProblem,
     });
   } catch (error) {
-    forgetLogin(settings, job.id);
+    forgetLogin(settings, job);
     writeLog('error', 'A job failed', {
       jobId: job.id,
       type: job.type,
@@ -94,7 +94,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
     });
   } finally {
     clearInterval(cancelTimer);
-    forgetLogin(settings, job.id);
+    forgetLogin(settings, job);
     try {
       if (directory) rmSync(directory, { recursive: true, force: true });
     } catch (error) {
@@ -103,12 +103,15 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
   }
 }
 
-/** Before the end of a job is saved too, because that can take until somebody frees the disk. */
-function forgetLogin(settings: WorkerSettings, jobId: string) {
+/**
+ * Before the end of a job is saved too, because that can take until somebody frees the disk. The worker tries again when
+ * this fails, see `eraseLeftLogins`.
+ */
+function forgetLogin(settings: WorkerSettings, job: Job) {
   try {
-    eraseQueuedLogin(settings, jobId);
+    eraseQueuedLogin(settings, job);
   } catch (error) {
-    writeLog('error', 'The login of a job could not be erased', { jobId, error: describeError(error) });
+    writeLog('error', 'The login of a job could not be erased', { jobId: job.id, error: describeError(error) });
   }
 }
 
@@ -173,7 +176,7 @@ async function runStep(
   } finally {
     log.close();
   }
-  if (result.status === 'failed' || (isLast && result.status !== 'pending')) forgetLogin(settings, job.id);
+  if (result.status === 'failed' || (isLast && result.status !== 'pending')) forgetLogin(settings, job);
   await saveUntilItWorks(
     () => {
       log.save();

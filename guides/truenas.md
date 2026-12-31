@@ -1,8 +1,8 @@
 ---
 title: A TrueNAS system
-version: 3.0.0
+version: 3.1.0
 created: 2026-12-31 10:29 CST
-modified: 2026-12-31 13:28 CST
+modified: 2026-12-31 14:26 CST
 tested:
 tested_versions:
 ---
@@ -39,12 +39,13 @@ Fleet forgets the key after it has shown the changes. When you approve them, the
 
 ## If the setup stops
 
-The page of the job says whether the temporary key still exists. If it does, delete it under "My API Keys", or press **Start again** and use it for another try. Fleet has erased its copy in any case.
+The page of the job says whether the temporary key still exists. If it does, delete it under "My API Keys", or press **Start again** and use it for another try. It also says whether Fleet has erased its own copy. If not, Fleet goes on trying.
 
 Start again as often as you want. Fleet looks first, and does only what is missing.
 
 - **"This is no key of an administrator":** the user of the key needs the role "Full Admin".
 - **"Something is different since you approved the changes":** somebody changed TrueNAS or Pulse in between. Look at the new list.
+- **"Does Pulse have this system already?":** Pulse has a connection that Fleet cannot tell apart from this system. Look at its address in Pulse. Choose it when it is this system, and Fleet corrects it. If none is, delete the key `fleet-pulse` in TrueNAS and look again. A connection that needs that key stops working then, until you give it a new one in Pulse.
 - **"TrueNAS has no pool for apps yet":** open "Apps" in TrueNAS and choose one.
 - **The app did not join your tailnet:** look at its log in TrueNAS. Delete the app there before you start again.
 - **"File exists" when the app is installed:** TrueNAS was turned off during an installation. This try has cleaned that up, so start again once more.

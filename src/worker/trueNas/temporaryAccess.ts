@@ -45,14 +45,15 @@ export function openTrueNasMachine({ database, job }: Pick<SetupContext, 'databa
   const machineId = job.machineId ?? '';
   const name = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()?.name;
   if (!name || !isActiveTrueNas(database, machineId)) throw new StepFailure(notTrueNasProblem);
-  const { address, port } = readTrueNasJob(database, job.id);
-  return { machineId, name, address, port };
+  const { address, port, fingerprint = '', replacedConnectionId = null, plan } = readTrueNasJob(database, job.id);
+  const approvedConnectionId = plan?.pulse.action === 'update' ? plan.pulse.id : null;
+  return { machineId, name, address, port, fingerprint, replacedConnectionId, approvedConnectionId };
 }
 
 export function openAccess(context: SetupContext): TrueNasAccess {
   const { database, settings, job } = context;
   const { address, port, username, fingerprint } = readTrueNasJob(database, job.id);
-  const apiKey = readQueuedTemporaryKey(settings, job.id);
+  const apiKey = readQueuedTemporaryKey(settings, job);
   if (!username || !fingerprint || !apiKey) {
     throw new StepFailure('Fleet does not have the temporary key any more. Start again with a new look');
   }

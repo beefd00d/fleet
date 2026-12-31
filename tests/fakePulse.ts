@@ -32,6 +32,7 @@ const itemsPerPage = 100;
 const okStatus = 200;
 const createdStatus = 201;
 const badRequestStatus = 400;
+const badGatewayStatus = 502;
 const connectionsPath = '/api/truenas/connections';
 const notFoundStatus = 404;
 
@@ -50,6 +51,8 @@ export interface FakePulse {
   connections: PulseConnection[];
   /** Whether Pulse can log in with a connection. */
   canLogIn: (connection: PulseConnection) => boolean;
+  /** IDs of connections for whose test Pulse answers with an error of its own. */
+  failingTests: string[];
   stop: () => Promise<void>;
 }
 
@@ -82,6 +85,7 @@ export async function startFakePulse(): Promise<FakePulse> {
     nodes: [],
     connections: [],
     canLogIn: () => true,
+    failingTests: [],
     stop: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -99,6 +103,7 @@ export async function startFakePulse(): Promise<FakePulse> {
     const saved = fake.connections.find(({ id }) => id === first);
     if (first === 'test' || second === 'test') {
       const tested = first === 'test' && sent ? { id: '', ...sent } : saved;
+      if (tested && fake.failingTests.includes(tested.id)) return { status: badGatewayStatus, body: {} };
       return tested && fake.canLogIn(tested)
         ? { status: okStatus, body: { success: true } }
         : { status: badRequestStatus, body: { code: 'truenas_connection_failed' } };

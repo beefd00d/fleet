@@ -5,7 +5,6 @@ import { Alert, Button, Card, Empty, Select, Tabs } from 'antd';
 import type { ReactNode } from 'react';
 import { domainsQuery } from '../../functions/domains';
 import type { DomainRow } from '../../shared';
-import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { DnsHistory } from './DnsHistory';
 import { DomainRows } from './DomainRows';
 import { isDomainTab, joinDomains, type DomainTab } from './domainSearch';
@@ -142,12 +141,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
           <Alert key={text} type="warning" showIcon title={text} />
         ))}
         <Card size="small">
-          <Tabs
-            onMouseDown={keepTabsInPlace}
-            activeKey={tab}
-            onChange={(key) => isDomainTab(key) && onTab(key)}
-            items={tabs}
-          />
+          <Tabs activeKey={tab} onChange={(key) => isDomainTab(key) && onTab(key)} items={tabs} />
         </Card>
       </div>
     </PageContainer>

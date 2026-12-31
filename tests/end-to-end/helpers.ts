@@ -39,40 +39,8 @@ export async function pick(page: Page, entry: string) {
   await list.getByTitle(entry, { exact: true }).click();
 }
 
-const mostSwipes = 5;
-const movesOfSwipe = 10;
-
-/**
- * Opens a tab, and swipes to it first when the row is too long for a phone. A click of Playwright would scroll the row itself, which
- * no finger does, and the tabs before that place could not be reached any more.
- */
-export async function openTab(page: Page, name: string) {
-  const row = page.getByRole('tablist');
-  const tab = row.getByRole('tab', { name, exact: true });
-  const session = await page.context().newCDPSession(page);
-  await row.scrollIntoViewIfNeeded();
-  for (let swipe = 0; ; swipe += 1) {
-    const [rowBox, tabBox] = await Promise.all([row.boundingBox(), tab.boundingBox()]);
-    if (!rowBox || !tabBox) throw new Error(`There is no tab ${name}`);
-    const isBefore = tabBox.x < rowBox.x;
-    if (!isBefore && tabBox.x + tabBox.width <= rowBox.x + rowBox.width) break;
-    if (swipe === mostSwipes) throw new Error(`Swiping does not bring the tab ${name} into view`);
-    const y = rowBox.y + rowBox.height / 2;
-    const [from, to] = isBefore ? [0.2, 0.8] : [0.8, 0.2];
-    const touch = (type: 'touchStart' | 'touchMove', part: number) =>
-      session.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: [{ x: rowBox.x + rowBox.width * (from + (to - from) * part), y }],
-      });
-    await touch('touchStart', 0);
-    for (let move = 1; move <= movesOfSwipe; move += 1) await touch('touchMove', move / movesOfSwipe);
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    // The row rolls on for a moment.
-    await page.waitForTimeout(500);
-  }
-  await session.detach();
-  await tab.click();
-}
+export const openTab = (page: Page, name: string) =>
+  page.getByRole('tablist').getByRole('tab', { name, exact: true }).click();
 
 export async function expectNoSidewaysScrolling(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

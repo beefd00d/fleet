@@ -366,7 +366,7 @@ describe('a machine behind the gateway', () => {
     const job = claimJob(database, Object.keys(jobDefinitions));
     if (!job) throw new Error('There is no job');
     await runJob(job, { database, settings, definitions: jobDefinitions, stopping: signal });
-    return readJob(database, started.jobId, adminUser);
+    return readJob(database, started.jobId, settings);
   };
 
   it('shows its fingerprint through the gateway', async () => {

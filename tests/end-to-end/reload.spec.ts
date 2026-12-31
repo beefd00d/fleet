@@ -1,11 +1,11 @@
-import type { Page } from '@playwright/test';
-import { expect, isPhone, openPage, test } from './helpers';
+import type { BrowserContext, Page, TestInfo } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import type { Database } from '../../src/server/database/connection';
+import { location, machine, role } from '../../src/server/database/schema';
+import { expect, isPhone, openPage, takeScreenshot, test } from './helpers';
 
 /** Slow enough to have pictures between the first one and the end of the scripts. */
 const slowerProcessor = 4;
-
-/** Pixels at the ends of the line under the open tab, whose width antd rounds. A phone draws several for each. */
-const edgePixels = 8;
 
 /** What must not change while the scripts of a page start, by the page that shows it. */
 const watchedOnComputer = {
@@ -34,7 +34,7 @@ const watchedOnComputer = {
   settings: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-menu-submenu-title', '.ant-card'],
 } satisfies Record<string, string[]>;
 
-/** A phone has a menu button instead of the menu, cards instead of the table, and not every tab fits. */
+/** A phone has a menu button instead of the menu, and cards instead of the table. */
 const menuOfPhone = ['.ant-pro-global-header', 'button[aria-label="Open the menu"]', '.ant-pro-global-header a'];
 const watchedOnPhone = {
   dashboard: [...menuOfPhone, '.ant-statistic', '.ant-statistic-content', '[aria-label="Machines"] .ant-card'],
@@ -47,8 +47,7 @@ const watchedOnPhone = {
     'button[aria-label="Edit Purpose"]',
     'button[aria-label="Edit Notes"]',
   ],
-  // Without the tabs: a script scrolls to the open one, and the server cannot know how wide they are.
-  disks: [...menuOfPhone, ...watchedOnComputer.disks.filter((selector) => !/sider|tabs-tab/.test(selector))],
+  disks: [...menuOfPhone, ...watchedOnComputer.disks.filter((selector) => !selector.includes('sider'))],
   settings: [...menuOfPhone, '.ant-card'],
 } satisfies typeof watchedOnComputer;
 
@@ -107,7 +106,7 @@ function watchLoading(selectors: string[]) {
   }).observe(document, { childList: true, subtree: true });
 }
 
-/** Counts the pixels that look different to the eye, and leaves out the edge of a line that is half a pixel longer. */
+/** Counts the pixels that look different to the eye. */
 const countDifferentPixels = (page: Page, pictures: Buffer[]) =>
   page.evaluate(
     async ({ encoded, visibleDifference }) => {
@@ -131,56 +130,170 @@ const countDifferentPixels = (page: Page, pictures: Buffer[]) =>
     { encoded: pictures.map((picture) => picture.toString('base64')), visibleDifference: 16 },
   );
 
+type Project = TestInfo['project'];
+
+async function expectNoChangeWhileLoading(page: Page, project: Project, address: string, watched: string[]) {
+  await openPage(page, address);
+  await page.addInitScript(watchLoading, watched);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: slowerProcessor });
+  await page.reload({ waitUntil: 'networkidle' });
+  // The scripts are done when React has taken over an element. Then colors and widths may still be moving.
+  await page.waitForFunction(() =>
+    Object.keys(document.querySelector('.ant-pro-layout') ?? {}).some((key) => key.startsWith('__react')),
+  );
+  await page.waitForTimeout(1000);
+  await session.detach();
+
+  const { looks, removedStyles } = await page.evaluate(() => (window as unknown as { watch: Watch }).watch);
+  // A phone has no menu at the side, and its styles go with it.
+  if (!isPhone(project.name)) expect(removedStyles).toEqual([]);
+  for (const selector of watched) {
+    expect(looks[selector], selector).toHaveLength(1);
+    expect(looks[selector]?.[0], selector).not.toContain('missing');
+  }
+}
+
+async function expectSameWithoutScripts(
+  page: Page,
+  project: Project,
+  address: string,
+  prepare?: (context: BrowserContext) => Promise<unknown>,
+) {
+  await openPage(page, address);
+  await page.waitForTimeout(500);
+  const withScripts = await page.screenshot({ animations: 'disabled' });
+
+  const { baseURL, colorScheme, deviceScaleFactor, isMobile, hasTouch, userAgent } = project.use;
+  const context = await page.context().browser()?.newContext({
+    baseURL,
+    viewport: page.viewportSize(),
+    colorScheme,
+    deviceScaleFactor,
+    isMobile,
+    hasTouch,
+    userAgent,
+    javaScriptEnabled: false,
+  });
+  if (!context) throw new Error('The browser is gone');
+  await prepare?.(context);
+  // The server learns the colors from the cookie, which a script has set.
+  await context.addCookies(await page.context().cookies());
+  const pageWithoutScripts = await context.newPage();
+  await openPage(pageWithoutScripts, address);
+  const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled' });
+  await context.close();
+  expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBe(0);
+}
+
 for (const name of pageNames) {
   test(`does not change the ${name} page while its scripts start`, async ({ page }, { project }) => {
-    const address = await findAddress(page, name);
-    await openPage(page, address);
     const watched = (isPhone(project.name) ? watchedOnPhone : watchedOnComputer)[name];
-    await page.addInitScript(watchLoading, watched);
-    const session = await page.context().newCDPSession(page);
-    await session.send('Emulation.setCPUThrottlingRate', { rate: slowerProcessor });
-    await page.reload({ waitUntil: 'networkidle' });
-    // The scripts are done when React has taken over an element. Then colors and widths may still be moving.
-    await page.waitForFunction(() =>
-      Object.keys(document.querySelector('.ant-pro-layout') ?? {}).some((key) => key.startsWith('__react')),
-    );
-    await page.waitForTimeout(1000);
-
-    const { looks, removedStyles } = await page.evaluate(() => (window as unknown as { watch: Watch }).watch);
-    // A phone has no menu at the side, and its styles go with it.
-    if (!isPhone(project.name)) expect(removedStyles).toEqual([]);
-    for (const selector of watched) {
-      expect(looks[selector], selector).toHaveLength(1);
-      expect(looks[selector]?.[0], selector).not.toContain('missing');
-    }
+    await expectNoChangeWhileLoading(page, project, await findAddress(page, name), watched);
   });
 
-  test(`shows the ${name} page without scripts as with them`, async ({ page, browser }, { project }) => {
-    test.skip(isPhone(project.name) && name === 'disks', 'On a phone a script scrolls to the open tab');
-    const address = await findAddress(page, name);
-    await openPage(page, address);
-    await page.waitForTimeout(500);
-    const withScripts = await page.screenshot({ animations: 'disabled' });
-
-    const { baseURL, viewport, colorScheme, deviceScaleFactor, isMobile, hasTouch, userAgent } = project.use;
-    const context = await browser.newContext({
-      baseURL,
-      viewport,
-      colorScheme,
-      deviceScaleFactor,
-      isMobile,
-      hasTouch,
-      userAgent,
-      javaScriptEnabled: false,
-    });
-    // The server learns the colors from the cookie, which a script has set.
-    await context.addCookies(await page.context().cookies());
-    const pageWithoutScripts = await context.newPage();
-    await openPage(pageWithoutScripts, address);
-    const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled' });
-    await context.close();
-    expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBeLessThanOrEqual(
-      edgePixels * (deviceScaleFactor ?? 1) ** 2,
-    );
+  test(`shows the ${name} page without scripts as with them`, async ({ page }, { project }) => {
+    await expectSameWithoutScripts(page, project, await findAddress(page, name));
   });
 }
+
+/** Both have a tab that no other machine has, and the node has the most tabs of all. */
+const machinesWithManyTabs = [
+  { title: 'a Proxmox node', roleCode: 'pve', ownTab: 'Guests' },
+  { title: 'a TrueNAS system', roleCode: 'nas', ownTab: 'TrueNAS' },
+];
+const widthsOfComputer = [1280, 1024];
+const widthsOfPhone = [360];
+const height = 760;
+
+const addMachineWithRole = (roleCode: string) => (database: Database) => {
+  const mainRole = database.select().from(role).where(eq(role.code, roleCode)).get();
+  const place = database.select().from(location).where(eq(location.code, 'nyc')).get();
+  database
+    .insert(machine)
+    .values({
+      name: 'copper',
+      kind: 'dedicated',
+      lifecycle: 'active',
+      // Otherwise it has no tab Schedules.
+      manageLevel: 'manage',
+      primaryRoleId: mainRole?.id,
+      locationId: place?.id,
+    })
+    .run();
+};
+
+/** In the page as it arrives, so that the first picture has the font too. */
+const useWideFont = (context: BrowserContext) =>
+  context.route('**/machines/**', async (route) => {
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch();
+    const style = '<style>* { font-family: "DejaVu Sans" !important; }</style>';
+    return route.fulfill({ response, body: (await response.text()).replace('</head>', `${style}</head>`) });
+  });
+
+/** Without the font the browser takes another one, and the test would say nothing. */
+const hasWideFontInstalled = (page: Page) =>
+  page.evaluate(() => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    const widthIn = (font: string) => {
+      if (!context) throw new Error('This browser cannot draw');
+      context.font = `20px ${font}`;
+      return context.measureText('Costs and traffic').width;
+    };
+    return widthIn('"DejaVu Sans", monospace') !== widthIn('monospace');
+  });
+
+for (const { title, roleCode, ownTab } of machinesWithManyTabs) {
+  for (const hasWideFont of [false, true]) {
+    test(`shows every tab of ${title} from the first picture${hasWideFont ? ' in a wide font' : ''}`, async ({
+      page,
+      startOwnFleet,
+    }, { project }) => {
+      test.slow();
+      const { address } = await startOwnFleet({ prepare: addMachineWithRole(roleCode) });
+      await openPage(page, address);
+      const link = page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true');
+      const lastTab = `${address}${await link.getAttribute('href')}?tab=events`;
+      if (hasWideFont) {
+        expect(await hasWideFontInstalled(page), 'The font DejaVu Sans is installed').toBe(true);
+        await useWideFont(page.context());
+      }
+      for (const width of isPhone(project.name) ? widthsOfPhone : widthsOfComputer) {
+        await page.setViewportSize({ width, height });
+        await openPage(page, lastTab);
+        const tabs = page.getByRole('tab');
+        await expect(page.getByRole('tab', { name: ownTab, exact: true })).toBeVisible();
+        for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('tab', { selected: true })).toHaveText('Events');
+        await expect(page.locator('.ant-tabs-nav-more')).toBeHidden();
+        await takeScreenshot(page, `tabs-${roleCode}-${width}${hasWideFont ? '-wide' : ''}`);
+
+        const everyTab = Array.from(
+          { length: await tabs.count() },
+          (_, index) => `.ant-tabs-tab:nth-child(${index + 1})`,
+        );
+        await expectNoChangeWhileLoading(page, project, lastTab, ['.ant-card', '.ant-tabs-nav', ...everyTab]);
+        await expectSameWithoutScripts(page, project, lastTab, hasWideFont ? useWideFont : undefined);
+      }
+    });
+  }
+}
+
+test('opens the tabs of a machine with the keyboard', async ({ page }) => {
+  await openPage(page, await findAddress(page, 'disks'));
+  // antd says "Tab 8 of 12" before the name of the one with the focus.
+  const tab = (name: string) => page.getByRole('tab').filter({ hasText: name });
+  await tab('Disks').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab('Addresses')).toBeFocused();
+  await expect(tab('Disks')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(tab('Addresses')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Disks')).toHaveAttribute('aria-selected', 'false');
+  await expect(page).toHaveURL(/tab=addresses/);
+  await page.keyboard.press('End');
+  await expect(tab('Events')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Overview')).toBeFocused();
+});

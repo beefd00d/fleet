@@ -202,3 +202,51 @@ test('says what the owner has to do about the app and the key when a setup stops
   await expect(button(page, 'Read the certificate')).toBeVisible();
   await outside.stop();
 });
+
+test('asks which connection of Pulse is this system before a key is deleted', async ({ page, startOwnFleet }) => {
+  const outside = await startOutside();
+  let machineId = '';
+  const { address, dataDirectory } = await startOwnFleet({
+    environment: { FLEET_SECRET_KEY: secretKey },
+    prepare: (database) => {
+      machineId = addTrueNas(database);
+    },
+  });
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  savePulseAccess(database, settingsOf(dataDirectory, outside), outside.pulse.access, 'owner@example.dev');
+  database.$client.close();
+  outside.system.users.push({ id: 50, username: 'pulse', roles: ['READONLY_ADMIN'], locked: false });
+  outside.system.apiKeys.push({ id: 8, name: 'fleet-pulse', username: 'pulse', key: '8-old' });
+  const other = { port: 443, username: 'pulse', apiKey: '8-old', fingerprint: '', insecureSkipVerify: true };
+  outside.pulse.connections = [
+    { id: 'truenas-1', name: 'basalt', host: 'nas.example.dev', ...other },
+    { id: 'truenas-2', name: 'marble', host: '[2001:db8::5]', ...other },
+  ];
+
+  await openPage(page, `${address}/machines/${machineId}?tab=truenas`);
+  await showChanges(page, dataDirectory, outside);
+  await expect(page.getByText('Does Pulse have this system already?')).toBeVisible();
+  await expect(
+    page.getByText('cannot tell whether Pulse uses it for "basalt", which works now', { exact: false }),
+  ).toBeVisible();
+  await page.getByLabel('Go on without the Tailscale app').check();
+  await expect(button(page, 'Make these changes')).toBeDisabled();
+  await expect(page.getByLabel('None of them is this system')).toHaveCount(0);
+  await expectToFit(page);
+  await takeScreenshot(page, 'truenas-setup-unsure');
+  await page.getByLabel('basalt at nas.example.dev:443', { exact: false }).check();
+  const changes = page.getByRole('region', { name: 'What Fleet would change' });
+  await expect(changes.getByRole('listitem').filter({ hasText: '"basalt"' })).toContainText(
+    'is this system, as you say',
+  );
+  await expect(changes).toContainText('stops working. In Pulse this can be "marble"');
+  await button(page, 'Make these changes').click();
+  await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
+  await work(dataDirectory, outside);
+  await expect(page.getByText('The temporary key is gone')).toBeVisible();
+  expect(outside.pulse.connections.map(({ id, host }) => [id, host])).toEqual([
+    ['truenas-1', loopback],
+    ['truenas-2', '[2001:db8::5]'],
+  ]);
+  await outside.stop();
+});

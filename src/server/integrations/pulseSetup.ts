@@ -119,11 +119,24 @@ const connectionsSchema = z
         host: shownText,
         port: z.int().nullish(),
         enabled: z.boolean().nullish(),
+        username: z.string().nullish(),
+        fingerprint: z.string().nullish(),
+        insecureSkipVerify: z.boolean().nullish(),
       })
-      .transform(({ port, enabled, ...one }) => ({ ...one, port: port ?? null, isOn: enabled !== false })),
+      .transform(({ port, enabled, username, fingerprint, insecureSkipVerify, ...one }) => ({
+        ...one,
+        port: port ?? null,
+        isOn: enabled !== false,
+        username: username || null,
+        fingerprint: fingerprint || null,
+        // Otherwise an authority vouches for the certificate, and the fingerprint can be an old one.
+        isTiedToCertificate: Boolean(fingerprint) && insecureSkipVerify === true,
+      })),
   )
   .nullable()
   .transform((connections) => connections ?? []);
+
+export type SavedTrueNasConnection = z.infer<typeof connectionsSchema>[number];
 
 /** Every TrueNAS system that Pulse reads or should read, without its key. */
 export const listTrueNasConnections = async (asking: Asking) =>

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.89.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:09 CST |
+| Last modified | 2026-12-31 15:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1016,18 +1016,15 @@ picture. This keeps both the same:
 | ProLayout guesses a narrow screen on the server, starts with a narrow menu, and opens it with an animation. Everything beside it shrinks | `defaultCollapsed={false}` and `breakpoint="md"` in `AppShell.tsx`. Between 768 and 992 px the menu therefore starts open too |
 | ProLayout selects and opens entries of the menu in an effect | `selectedKeys` and `openKeys` in `AppShell.tsx`, from the address. A new group in `navigation` needs nothing more |
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
-| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
+| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab, which antd can only place below the last row of tabs | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
-| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
-| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs of an active server fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **There is hardly room for more:** a Proxmox node has the tab Guests as well, and with such a font the button is back there, and in a narrower window it still appears a moment late |
+| antd measures the tabs, hides those that do not fit behind a button, and scrolls to the open one | Tabs go to the next line instead, with a rule in `styles.css`. All of them are then always in sight, at every width and with every font, and antd finds nothing to hide or to scroll. On a phone the rows are closer together |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
-  wide the tabs are.
 - **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
   menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
@@ -1242,7 +1239,16 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **`listTrueNasChanges` makes the text of each change, and that text is what the owner approves.** Each step makes its part of the plan again and compares the texts (`requireApproval`). So a new kind of change needs its text there, or no step can make it.
 - **Every step logs in by itself** (`withTemporaryKey`), so a key that was revoked in between is noticed. It saves what the login says about the key in `trueNas.temporaryKey`: `exists`, `refused`, `deleting`, `deleted` or `dead`. `describeTemporaryKey` turns that into the sentence on the page of the job, also for a job that was cut off.
 - **No job of these can run again.** The key is gone, and a new list has to be approved. The page links to the tab.
-- **A connection of Pulse belongs to this system only when its address and its port do.** Behind one public address there can be two. The ID of one that is changed is compared too, because its text has only the name.
+- **A connection of Pulse is sorted by `tellApart` in `planSetup.ts`:**
+
+  | It is | When |
+  |---|---|
+  | this system | its address and port can only be this system: the entered ones, the tailnet, or a private address in the home of Fleet. Or it works and is tied to the confirmed certificate |
+  | another system | it does not show the signs above, and uses another user than `pulse` or leads to the tailnet address or name of another TrueNAS system in Fleet. A note names those with another user, when a new connection would be added |
+  | unsure | anything else: a hostname, another public address, one that works with another certificate, such as behind a proxy, and one with the same certificate that does not work |
+
+  A public address is never paired with the port of the web page, because a router can lead that port to another system. The ID of a connection that is changed is compared too, because its text has only the name.
+- **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The others that stay unsure, and those of this system that do not work and stay as they are, are named where the key is deleted. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - With nothing left to change, a setup still deletes the temporary key.
 
