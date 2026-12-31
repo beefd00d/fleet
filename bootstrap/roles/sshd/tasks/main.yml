@@ -4,49 +4,15 @@
     name: base
     tasks_from: check-ports
 
-# An undo puts back the settings of SSH too, so it would take the changes of this role away again after the run.
 - name: Look for the undo tool
   ansible.builtin.stat:
     path: /usr/local/sbin/fleet-rollback
   register: sshd_undo_tool
-  when: not sshd_undo_is_armed | bool
 
-# The one of 0.1.3 takes a leftover of a confirmation that was cut off for an undo that waits. Its "run" would open SSH then,
-# and deletes files that a damaged copy lacks.
-- name: Install the current undo tool
-  ansible.builtin.include_role:
-    name: firewall
-    tasks_from: undo-tool
-  vars:
-    fleet_firewall_keeps_undo_ports: true # noqa: var-naming[no-role-prefix]
-  when: not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
-
-- name: Read the state of the undo tool
-  ansible.builtin.command: fleet-rollback status
-  register: sshd_undo
-  changed_when: false
-  check_mode: false
-  when: not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
-
-- name: Stop while an earlier change waits to be confirmed or undone
-  ansible.builtin.fail:
-    msg: >-
-      An earlier change waits to be confirmed or undone, so SSH was not changed. Wait 15 minutes without starting a setup,
-      or undo that change now: sudo fleet-rollback run. Then start the setup again
-  when:
-    - not ansible_check_mode # In a preview the tool can still be the old one.
-    - not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
-    - (sshd_undo.stdout | from_json).armed
-    - not sshd_firewall_finishes_undo
-
-# Starts its wait again, or it could run between this role and the firewall role. It fails when that undo has begun already.
-- name: Keep the undo of the firewall role waiting until that role finishes its change
-  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall
-  changed_when: true
-  when:
-    - not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
-    - (sshd_undo.stdout | from_json).armed
-    - sshd_firewall_finishes_undo
+# An undo puts back the settings of SSH too, so it would take the changes of this role away again after the run.
+- name: Stop while an undo waits
+  ansible.builtin.include_tasks: waiting_undo.yml
+  when: sshd_undo_tool.stat.exists and not sshd_undo_is_armed | bool
 
 - name: See whether SSH runs or starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl show --property=UnitFileState,ActiveState ssh.socket ssh.service

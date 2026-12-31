@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:56 CST |
+| Last modified | 2026-12-30 22:02 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -454,8 +454,10 @@ Which ports, and who can reach them: "The SSH ports".
 - **It stops before its first change while an undo waits,** because that undo would put the old settings of SSH back after the run. Two undos do not stop it: that of the lockdown
   role, which includes this one, and that of the role `firewall` when it comes later in the same run, because it then finishes its own change and confirms it. With `--tags sshd` alone or `--skip-tags firewall`
   nobody would confirm it, so then it stops the role too: run the whole setup, or undo that change first.
-- **It starts the wait of that undo of `firewall` again,** or it could run between the two roles and take the settings of SSH back unnoticed. When it has begun already, this fails and the run stops.
-- **Where an undo tool is installed, the role first brings it up to date,** with `undo-tool.yml` of the role `firewall`, and only then asks it. It leaves the ports in `/etc/default/fleet-rollback` as they are, because SSH does not listen on a new `fleet_ssh_port` yet. In a preview the old tool
+- **It starts the wait of that undo of `firewall` again,** so that it hardly ever runs between the two roles and takes the settings of SSH back unnoticed. That still happens when `tailscale`, which comes between them, needs longer than
+  `fleet_rollback_minutes`. When the undo has begun already, arming fails with "an undo has begun" and the run stops.
+- **Where an undo tool is installed, the role first brings it up to date,** with `undo-tool.yml` of the role `firewall`, and only then asks it. It leaves the ports in `/etc/default/fleet-rollback` as they are, because SSH does not listen on a new `fleet_ssh_port` yet. Where 0.1.3 left
+  none, it writes 22 and those of `sshd -T`: without them the tool assumes 5822, takes a good saved state with another port for one that does not work, never finishes, and would stop every setup. In a preview the old tool
   stays, so the preview does not stop at an undo. The one of 0.1.3 takes what a cut-off confirmation left for an armed undo, so
   every setup would stop for ever, and its `run` can delete live files. A new machine has no tool yet, and gets it from the role `firewall`.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
