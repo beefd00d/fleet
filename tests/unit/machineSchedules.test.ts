@@ -167,7 +167,11 @@ describe('a run that somebody asked for', () => {
     const [due] = findDueTasks(database);
     if (!due) throw new Error('Nothing is due');
     // What is asked for during the run needs another one.
-    await runScheduledTask(database, due, () => Promise.resolve(ask()), signal);
+    const askMeanwhile = () => {
+      ask();
+      return Promise.resolve();
+    };
+    await runScheduledTask(database, due, askMeanwhile, signal);
     expect(dueMachines()).toEqual([id]);
     await runScheduledTask(database, due, () => Promise.resolve(), signal);
     expect(dueMachines()).toEqual([]);
