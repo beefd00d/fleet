@@ -10,6 +10,7 @@ interface FakeRecord {
   type: string;
   content: string;
   ttl: string;
+  prio?: string | null;
   notes?: string;
 }
 
@@ -17,6 +18,10 @@ export interface FakePorkbun {
   address: string;
   /** What is at Porkbun. A test changes it to play somebody who works on Porkbun's website. */
   records: FakeRecord[];
+  /** What the key can see. A record belongs to the domain that its name ends with. */
+  domains: { name: string; apiAccess: number }[];
+  /** How many of the next requests are refused because there were too many. */
+  refusals: number;
   /** Changes that were asked for, such as `dns/create`. */
   changes: string[];
   /** What Porkbun says about the domain. */
@@ -27,22 +32,30 @@ export interface FakePorkbun {
   delayMilliseconds: number;
   /** Called after a change was made and before its answer is sent. Throw to lose the answer. */
   beforeAnswer: () => void;
+  /** Called before the records of a domain are read. */
+  beforeRetrieve: () => void;
+  /** Requests for a change are lost on their way, or refused. */
+  changesAre: 'made' | 'lost' | 'refused';
   stop: () => Promise<void>;
 }
 
 const firstId = 100_000_001;
 
-/** Plays Porkbun for the domain example.dev, with the answers in `tests/recorded/porkbun.json`. */
+/** Plays Porkbun, for the domain example.dev unless a test adds others, with the answers in `tests/recorded/porkbun.json`. */
 export async function startFakePorkbun(): Promise<FakePorkbun> {
   let nextId = firstId;
   const fake: FakePorkbun = {
     address: '',
     records: [],
+    domains: [{ name: 'example.dev', apiAccess: 1 }],
+    refusals: 0,
     changes: [],
     preflight: recorded.preflight,
     warnings: [],
     delayMilliseconds: 0,
     beforeAnswer: () => undefined,
+    beforeRetrieve: () => undefined,
+    changesAre: 'made',
     stop: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -52,17 +65,22 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
 
   const change = (
     action: string,
-    id: string | undefined,
-    body: Partial<Record<'name' | 'type' | 'content' | 'notes', string>>,
+    { domain, id }: { domain: string; id: string | undefined },
+    body: Partial<Record<'name' | 'type' | 'content' | 'notes', string> & Record<'ttl' | 'prio', number>>,
   ) => {
     fake.changes.push(`dns/${action}`);
-    const name = `${body.name ?? ''}.example.dev`;
+    if (fake.changesAre === 'refused') return recorded.duplicate;
+    const name = body.name ? `${body.name}.${domain}` : domain;
+    const numbers = {
+      ...(body.ttl !== undefined && { ttl: String(body.ttl) }),
+      ...(body.prio !== undefined && { prio: String(body.prio) }),
+    };
     if (action === 'create') {
       const { type = '', content = '', notes = '' } = body;
       if (fake.records.some((record) => record.name === name && record.type === type && record.content === content)) {
         return recorded.duplicate;
       }
-      const created = { id: String(nextId++), name, type, content, notes, ttl: '600' };
+      const created = { id: String(nextId++), name, type, content, notes, ttl: '600', prio: '0', ...numbers };
       fake.records.push(created);
       return { ...recorded.created, id: Number(created.id), warnings: fake.warnings };
     }
@@ -70,18 +88,29 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     const present = fake.records[index];
     if (!present) return recorded.wrongRecord;
     if (action === 'delete') fake.records.splice(index, 1);
-    else fake.records[index] = { ...present, ...body, name };
+    else {
+      const { type = present.type, content = present.content, notes = present.notes ?? '' } = body;
+      Object.assign(present, { type, content, notes, ...numbers, name });
+    }
     return { ...recorded.changed, warnings: fake.warnings };
   };
 
   const answer = (address: string, body: string) => {
     const [subject, action, domain, id] = address.split('?')[0]?.slice(1).split('/') ?? [];
     if (subject === 'ping') return recorded.ping;
-    if (subject === 'domain') return recorded.listAll;
-    if (domain !== 'example.dev') return recorded.wrongDomain;
+    if (subject === 'domain') {
+      const [example] = recorded.listAll.domains;
+      const domains = fake.domains.map(({ name, apiAccess }) => ({ ...example, domain: name, apiAccess }));
+      return { ...recorded.listAll, domains };
+    }
+    if (domain === undefined || !fake.domains.some(({ name }) => name === domain)) return recorded.wrongDomain;
     if (action === 'preflight') return fake.preflight;
-    if (action === 'retrieve') return { ...recorded.retrieve, records: fake.records };
-    return change(action ?? '', id, JSON.parse(body) as Record<string, string>);
+    if (action === 'retrieve') {
+      fake.beforeRetrieve();
+      const isInDomain = ({ name }: FakeRecord) => name === domain || name.endsWith(`.${domain}`);
+      return { ...recorded.retrieve, records: fake.records.filter(isInDomain) };
+    }
+    return change(action ?? '', { domain, id }, JSON.parse(body) as Parameters<typeof change>[2]);
   };
 
   const answersByKey = new Map<string, ReturnType<typeof answer>>();
@@ -91,6 +120,16 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
       body += chunk.toString();
     });
     request.on('end', () => {
+      if (fake.refusals > 0) {
+        fake.refusals -= 1;
+        response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '1' });
+        response.end(JSON.stringify({ status: 'ERROR', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' }));
+        return;
+      }
+      if (request.method === 'POST' && fake.changesAre === 'lost') {
+        request.socket.destroy();
+        return;
+      }
       const isKnown =
         request.headers['x-api-key'] === exampleKeys.apiKey &&
         request.headers['x-secret-api-key'] === exampleKeys.secretKey;

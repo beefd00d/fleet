@@ -22,6 +22,7 @@ import {
   role,
   tag,
 } from '../database/schema';
+import { listNamesOfMachine } from '../dns/recordAddresses';
 import { formatMoment } from '../formatMoment';
 import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
@@ -136,6 +137,53 @@ export function readMachine(database: Database, machineId: string) {
   const mainRoleCode = readMainRoleCode(database, machineId);
   const isNode = isProxmoxNode(mainRoleCode);
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
+  const addressRows = database
+    .select({
+      id: machineAddress.id,
+      address: machineAddress.address,
+      family: machineAddress.family,
+      scope: machineAddress.scope,
+      label: machineAddress.label,
+      isPrimary: machineAddress.isPrimary,
+      source: machineAddress.source,
+      status: machineAddress.status,
+      networkInterface: machineAddress.interface,
+      prefix: machineAddress.prefix,
+      evidence: machineAddress.evidence,
+      reverseNames: machineAddress.reverseNames,
+      reverseLookedUpAt: machineAddress.reverseLookedUpAt,
+      lastSeenAt: machineAddress.lastSeenAt,
+    })
+    .from(machineAddress)
+    .where(eq(machineAddress.machineId, machineId))
+    .orderBy(
+      asc(machineAddress.family),
+      desc(machineAddress.isPrimary),
+      // 'active' comes before 'missing'.
+      asc(machineAddress.status),
+      asc(machineAddress.address),
+    )
+    .all();
+  const names = listNamesOfMachine(
+    database,
+    machineId,
+    addressRows.map(({ address }) => address),
+  );
+  const addresses = addressRows.map(
+    ({ networkInterface, prefix, evidence, reverseLookedUpAt, lastSeenAt, ...address }) => ({
+      ...address,
+      names: names.byAddress.get(address.address) ?? [],
+      networkInterface,
+      place: describeAddressPlace({ scope: address.scope, networkInterface, evidence }),
+      // An IPv6 address often comes with a whole range, of which only the addresses in use are on the list.
+      range:
+        address.scope === 'public' && address.family === 'ipv6' && prefix !== null
+          ? networkOf(address.address, prefix)
+          : null,
+      reverseLookedUpAt: reverseLookedUpAt && formatMoment(reverseLookedUpAt),
+      lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
+    }),
+  );
   return {
     ...values,
     ...describeStatus(row.lifecycle),
@@ -175,45 +223,9 @@ export function readMachine(database: Database, machineId: string) {
             .where(and(eq(fleetKey.type, 'ed25519'), isNull(fleetKey.retiredAt)))
             .get()?.key ?? null)
         : null,
-    addresses: database
-      .select({
-        id: machineAddress.id,
-        address: machineAddress.address,
-        family: machineAddress.family,
-        scope: machineAddress.scope,
-        label: machineAddress.label,
-        isPrimary: machineAddress.isPrimary,
-        source: machineAddress.source,
-        status: machineAddress.status,
-        networkInterface: machineAddress.interface,
-        prefix: machineAddress.prefix,
-        evidence: machineAddress.evidence,
-        reverseNames: machineAddress.reverseNames,
-        reverseLookedUpAt: machineAddress.reverseLookedUpAt,
-        lastSeenAt: machineAddress.lastSeenAt,
-      })
-      .from(machineAddress)
-      .where(eq(machineAddress.machineId, machineId))
-      .orderBy(
-        asc(machineAddress.family),
-        desc(machineAddress.isPrimary),
-        // 'active' comes before 'missing'.
-        asc(machineAddress.status),
-        asc(machineAddress.address),
-      )
-      .all()
-      .map(({ networkInterface, prefix, evidence, reverseLookedUpAt, lastSeenAt, ...address }) => ({
-        ...address,
-        networkInterface,
-        place: describeAddressPlace({ scope: address.scope, networkInterface, evidence }),
-        // An IPv6 address often comes with a whole range, of which only the addresses in use are on the list.
-        range:
-          address.scope === 'public' && address.family === 'ipv6' && prefix !== null
-            ? networkOf(address.address, prefix)
-            : null,
-        reverseLookedUpAt: reverseLookedUpAt && formatMoment(reverseLookedUpAt),
-        lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
-      })),
+    addresses,
+    /** The names of services that run here, and that visitors reach through another machine. */
+    namesBehindOthers: names.behindOthers,
   };
 }
 

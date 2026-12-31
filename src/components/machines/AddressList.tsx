@@ -9,12 +9,16 @@ import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes, 
 import { CopyableAddress } from '../common/CopyableAddress';
 import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
+import { OutdatedRecords } from '../domains/OutdatedRecords';
 import { useConfirmSameAddress } from './useConfirmSameAddress';
 
 /** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
   return (
     <>
+      <div className="mb-4 empty:hidden">
+        <OutdatedRecords machineId={machine.id} />
+      </div>
       {machine.addresses.length === 0 ? (
         <Empty description="No addresses yet" />
       ) : (
@@ -31,6 +35,11 @@ export function AddressList({ machine }: { machine: MachinePage }) {
               </ul>
             </section>
           ))
+      )}
+      {machine.namesBehindOthers.length > 0 && (
+        <p className="wrap-anywhere">
+          Services here that visitors reach through another machine: {machine.namesBehindOthers.join(', ')}
+        </p>
       )}
       {machine.lifecycle !== 'awaiting_ip' && (
         <AddressForm machineId={machine.id} trigger={<Button>Add an address</Button>} />
@@ -106,7 +115,7 @@ function AddressItem({ address }: { address: AddressRow }) {
 }
 
 function AddressNotes({ address }: { address: AddressRow }) {
-  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt } =
+  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt, names } =
     address;
   return (
     <>
@@ -132,6 +141,7 @@ function AddressNotes({ address }: { address: AddressRow }) {
           )}
         </div>
       )}
+      {names.length > 0 && <div className="wrap-anywhere">Names in DNS: {names.join(', ')}</div>}
       {source === 'entered' && <div>Entered by you</div>}
       {status === 'missing' && lastSeenAt && <div>Last seen on the machine {lastSeenAt}</div>}
     </>

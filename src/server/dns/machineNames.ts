@@ -1,37 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { findNamesExclusion, type AddressFamily, type NamesPreview, type PorkbunKeys } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { dnsChange, dnsRecord, domain, machine, machineAddress } from '../database/schema';
-import { recordEvent } from '../events/events';
+import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import {
   DnsProviderError,
   logProviderFailure,
-  type DnsProvider,
-  type DomainCheck,
   type DnsRecordValues,
   type PresentDnsRecord,
 } from '../integrations/dnsProvider';
 import { connectToPorkbun } from '../integrations/porkbun';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
 import {
+  checkBeforeFirstChange,
+  listUnfinishedChanges,
+  makeChange,
+  noteChange,
+  RecordsChanged,
+  recordForMachines,
+  settleChanges,
+  type Zone,
+  type ZoneChange,
+} from './changeRecords';
+import {
   describeRecord,
   findCurrentRecords,
-  noteOf,
   planRecords,
   wholeName,
   type CurrentRecords,
   type ManagedRecord,
   type RecordChange,
   type RecordPlan,
-  type SettledChange,
-  type UnfinishedChange,
 } from './planRecords';
+import { columnsOf, noLink, recordTtlSeconds, savedRecordOf } from './savedRecord';
 
-const recordTtlSeconds = 600;
 /** Marks the records of this file in `dns_record.purpose`. */
-const machineNamePurpose = 'machine_name';
+export const machineNamePurpose = 'machine_name';
 /** The owner waits for the preview. The job has the longer limits of the client. */
 const previewLimitMilliseconds = 8000;
 const typeOfFamily = { ipv4: 'A', ipv6: 'AAAA' } as const satisfies Record<AddressFamily, string>;
@@ -51,6 +55,7 @@ interface Request {
 
 type Machine = typeof machine.$inferSelect;
 
+export const changedOutside = 'Changed outside Fleet';
 const noNameProblem = 'This machine has no name yet, or no longer exists';
 const skipped = (note: string) => ({ status: 'skipped', note }) as const;
 const failed = (problem: string, lines: string[] = []) => ({ status: 'failed', problem, lines }) as const;
@@ -137,7 +142,10 @@ function planNames(
 ): NamesPlan {
   const domainId = findDomain(database, baseDomain)?.id;
   const saved = domainId === undefined ? [] : listManaged(database, target, domainId);
-  const unfinished = domainId === undefined ? [] : listUnfinishedChanges(database, target, domainId);
+  const unfinished =
+    domainId === undefined
+      ? []
+      : listUnfinishedChanges(database, domainId).filter(({ record }) => isNameOf(target, record));
   const current = findCurrentRecords(saved, unfinished, present);
   const names = findWantedRecords(database, target, target.name, baseDomain);
   return { ...current, ...planRecords({ domain: baseDomain, managed: current.managed, present, ...names }) };
@@ -210,17 +218,24 @@ export async function publishMachineNames(
     const provider = connectToPorkbun({ address, keys, signal });
     const present = await provider.list(baseDomain);
     const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
-    if (!nameserversOk) await checkBeforeFirstChange({ database, provider, domainId, domainName: baseDomain, lines });
+    const zone: Zone = {
+      database,
+      provider,
+      domainId,
+      domainName: baseDomain,
+      actor,
+      say: (line) => lines.push(line),
+    };
+    if (!nameserversOk) await checkBeforeFirstChange(zone);
     // Read only now, because the owner can change the machine while Porkbun is asked. Nothing waits from here to the first
     // change, so that `keepsNames` always sees that there are names.
     const target = findMachine(database, machineId);
     if (!target?.name) return failed(noNameProblem);
     const namedMachine = { ...target, name: target.name };
-    const zone: Zone = { database, provider, domainId, domainName: baseDomain, target, actor, lines };
     const { managed, records, alreadyRight } = database.transaction(
       (transaction) => {
         const plan = planNames(transaction, namedMachine, { baseDomain, present });
-        saveCurrentRecords(transaction, zone, plan, present);
+        saveCurrentRecords(transaction, zone, plan, { machineId, present });
         return plan;
       },
       { behavior: 'immediate' },
@@ -232,14 +247,14 @@ export async function publishMachineNames(
     for (const { record, after } of alreadyRight) {
       noteOutsideChange(zone, record, after);
     }
-    const changes = records.flatMap(({ change }) => change ?? []);
-
     const groupId = managed.find((record) => record.groupId)?.groupId ?? randomUUID();
-    for (const change of changes) {
-      await makeChange(zone, change, groupId);
+    const why = { reason: `Names of ${target.name}`, saveId: randomUUID() };
+    for (const { change } of records) {
+      if (change) await makeChange(zone, completeChange(change, { machineId, groupId }), why);
     }
     return { status: 'succeeded', lines: [...new Set(lines)] };
   } catch (error) {
+    if (error instanceof RecordsChanged) return failed(error.message, lines);
     if (!(error instanceof DnsProviderError)) throw error;
     logProviderFailure('Names in DNS could not be updated', error);
     return failed(error.message, lines);
@@ -252,15 +267,22 @@ const findMachine = (database: Reader, machineId: string): Machine | undefined =
 const findDomain = (database: Reader, name: string) =>
   database.select().from(domain).where(eq(domain.name, name)).get();
 
-/** What a call works with. */
-interface Zone {
-  database: Database;
-  provider: DnsProvider;
-  domainId: string;
-  domainName: string;
-  target: Machine;
-  actor: string;
-  lines: string[];
+/** Adds what Fleet keeps with the names of a machine. */
+function completeChange(
+  change: RecordChange,
+  { machineId, groupId }: { machineId: string; groupId: string },
+): ZoneChange {
+  if (change.action === 'delete') return change;
+  if (change.action === 'edit') return { ...change, after: { ...savedRecordOf(change.record), ...change.after } };
+  const link = {
+    ...noLink,
+    machineId,
+    addressMode: 'primary' as const,
+    groupId: change.after.type === 'CNAME' ? null : groupId,
+    reach: 'internet' as const,
+    purpose: machineNamePurpose,
+  };
+  return { action: 'create', after: { ...change.after, ttl: recordTtlSeconds, prio: null, link } };
 }
 
 /** From the primary public addresses. One that is missing from the machine makes no new record and removes none. */
@@ -291,6 +313,9 @@ function findWantedRecords(database: Reader, target: Machine, name: string, base
   return { wanted, untouchedTypes };
 }
 
+const isNameOf = (target: Machine, { machineId, owner, purpose }: ManagedRecord) =>
+  machineId === target.id && owner === 'fleet' && purpose === machineNamePurpose;
+
 const isOfMachine = (target: Machine) =>
   and(eq(dnsRecord.machineId, target.id), eq(dnsRecord.owner, 'fleet'), eq(dnsRecord.purpose, machineNamePurpose));
 
@@ -305,7 +330,7 @@ const listManaged = (database: Reader, target: Machine, domainId: string): Manag
     .all();
 
 /** Adds the domain of the settings when it is new. It is managed, because the installer asked the owner for it. */
-const findOrAddBaseDomain = (database: Database, name: string, provider: string) =>
+export const findOrAddBaseDomain = (database: Database, name: string, provider: string) =>
   database.transaction(
     (transaction) => {
       const known = findDomain(transaction, name);
@@ -319,36 +344,16 @@ const findOrAddBaseDomain = (database: Database, name: string, provider: string)
     { behavior: 'immediate' },
   );
 
-const recordValuesSchema = z.object({ type: z.string(), name: z.string(), content: z.string() });
-
-/** Changes that were cut off after they were sent. Only the provider's records say whether they were made. */
-const listUnfinishedChanges = (database: Reader, target: Machine, domainId: string): UnfinishedChange[] =>
-  database
-    .select({ change: dnsChange, record: dnsRecord })
-    .from(dnsChange)
-    .innerJoin(dnsRecord, eq(dnsChange.dnsRecordId, dnsRecord.id))
-    .where(and(eq(dnsChange.result, 'pending'), eq(dnsChange.domainId, domainId), isOfMachine(target)))
-    .all()
-    .map(({ change, record }) => ({
-      changeId: change.id,
-      actor: change.actor,
-      record,
-      after: change.after === null ? null : recordValuesSchema.parse(change.after),
-    }));
-
 /** Settles what an earlier call left open, then notes what is at the provider now. */
 function saveCurrentRecords(
   transaction: Transaction,
   zone: Zone,
   { managed, settled, lost }: CurrentRecords,
-  present: PresentDnsRecord[],
+  { machineId, present }: { machineId: string; present: PresentDnsRecord[] },
 ) {
-  const { domainId, target, lines, domainName } = zone;
+  const { domainId, say, domainName } = zone;
   const now = new Date();
-  for (const change of settled) {
-    if (change.wasMade) finishChange(transaction, zone, change);
-    else undoChange(transaction, change.changeId, change.record);
-  }
+  settleChanges(transaction, zone, settled);
   for (const record of managed) {
     // The TTL is the owner's to change at the provider. It is not a reason to stop.
     const ttl = present.find(({ externalId }) => externalId === record.externalId)?.ttl ?? record.ttl;
@@ -357,159 +362,25 @@ function saveCurrentRecords(
   for (const record of lost) {
     transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
     const message = describeLoss(domainName, record);
-    recordEvent(transaction, { machineId: target.id, type: 'dns_changed', message, actor: zone.provider.key });
-    lines.push(message);
+    recordForMachines(transaction, [machineId], message, zone.provider.key);
+    say(message);
   }
   transaction.update(domain).set({ lastSyncedAt: now }).where(eq(domain.id, domainId)).run();
 }
 
 /** Follows a change that somebody else made. It is in the history like one of Fleet's own. */
-function noteOutsideChange(zone: Zone, record: ManagedRecord, after: DnsRecordValues) {
-  const { database, domainId, domainName, target, provider, lines } = zone;
-  const message = `${describeRecord(domainName, after)} was already changed to ${after.content} outside Fleet`;
+function noteOutsideChange(zone: Zone, record: ManagedRecord, values: DnsRecordValues) {
+  const { database, domainName, provider, say } = zone;
+  const message = `${describeRecord(domainName, values)} was already changed to ${values.content} outside Fleet`;
+  const after = { ...savedRecordOf(record), ...values };
   database.transaction((transaction) => {
-    transaction.update(dnsRecord).set(valuesOf(after)).where(eq(dnsRecord.id, record.id)).run();
-    transaction
-      .insert(dnsChange)
-      .values({
-        dnsRecordId: record.id,
-        domainId,
-        before: valuesOf(record),
-        after: valuesOf(after),
-        reason: 'Changed outside Fleet',
-        actor: provider.key,
-        changedAt: new Date(),
-        result: 'succeeded',
-      })
-      .run();
-    recordEvent(transaction, { machineId: target.id, type: 'dns_changed', message, actor: provider.key });
-  });
-  lines.push(message);
-}
-
-/** Finds out whether changes to the domain have an effect. Neither a problem nor a failed check stops Fleet. */
-async function checkBeforeFirstChange({
-  database,
-  provider,
-  domainId,
-  domainName,
-  lines,
-}: Omit<Zone, 'target' | 'actor'>) {
-  let check: DomainCheck;
-  try {
-    check = await provider.checkDomain(domainName);
-  } catch (error) {
-    if (!(error instanceof DnsProviderError)) throw error;
-    logProviderFailure('The domain could not be checked', error);
-    return;
-  }
-  const { areNameserversOk, problems } = check;
-  database.update(domain).set({ nameserversOk: areNameserversOk }).where(eq(domain.id, domainId)).run();
-  if (areNameserversOk === false) {
-    lines.push(`${domainName} does not use the nameservers of Porkbun, so these names have no effect yet`);
-  }
-  lines.push(...problems.map((problem) => `Porkbun reports a problem with ${domainName}: ${problem}`));
-}
-
-/** Notes the change first, so that one that is cut off is not forgotten. */
-async function makeChange(zone: Zone, change: RecordChange, groupId: string) {
-  const { database, provider, domainName } = zone;
-  const { changeId, record } = beginChange(zone, change, groupId);
-  const after = change.action === 'delete' ? null : change.after;
-  let { externalId } = record;
-  let warnings: string[];
-  try {
-    if (change.action === 'create') {
-      ({ externalId, warnings } = await provider.create(domainName, {
-        ...change.after,
-        ttl: record.ttl,
-        note: noteOf(record),
-      }));
-    } else if (change.action === 'edit') {
-      ({ warnings } = await provider.edit(domainName, savedIdOf(record), change.after));
-    } else {
-      ({ warnings } = await provider.delete(domainName, savedIdOf(record)));
-    }
-  } catch (error) {
-    if (error instanceof DnsProviderError && error.wasRefused) {
-      database.transaction((transaction) => undoChange(transaction, changeId, record));
-    }
-    throw error;
-  }
-  database.transaction((transaction) =>
-    finishChange(transaction, zone, { changeId, record, after, externalId, actor: zone.actor }),
-  );
-  zone.lines.push(...warnings);
-}
-
-function savedIdOf({ externalId }: ManagedRecord): string {
-  if (externalId === null) throw new Error('A DNS record without an ID was not settled');
-  return externalId;
-}
-
-const valuesOf = ({ type, name, content }: DnsRecordValues) => ({ type, name, content });
-
-const beginChange = ({ database, domainId, target, actor }: Zone, change: RecordChange, groupId: string) =>
-  database.transaction(
-    (transaction) => {
-      const record =
-        change.action === 'create'
-          ? transaction
-              .insert(dnsRecord)
-              .values({
-                ...valuesOf(change.after),
-                domainId,
-                ttl: recordTtlSeconds,
-                owner: 'fleet',
-                machineId: target.id,
-                addressMode: 'primary',
-                groupId: change.after.type === 'CNAME' ? null : groupId,
-                reach: 'internet',
-                purpose: machineNamePurpose,
-              })
-              .returning()
-              .get()
-          : change.record;
-      const { id: changeId } = transaction
-        .insert(dnsChange)
-        .values({
-          dnsRecordId: record.id,
-          domainId,
-          before: change.action === 'create' ? null : valuesOf(change.record),
-          after: change.action === 'delete' ? null : valuesOf(change.after),
-          reason: `Names of ${target.name ?? 'a machine'}`,
-          actor,
-          changedAt: new Date(),
-          result: 'pending',
-        })
-        .returning({ id: dnsChange.id })
-        .get();
-      return { changeId, record };
-    },
-    { behavior: 'immediate' },
-  );
-
-type FinishedChange = Omit<SettledChange, 'wasMade'>;
-
-function finishChange(transaction: Transaction, zone: Zone, finished: FinishedChange) {
-  const { changeId, record, after, externalId, actor } = finished;
-  transaction.update(dnsChange).set({ result: 'succeeded' }).where(eq(dnsChange.id, changeId)).run();
-  if (after) {
+    noteChange(transaction, { record, after, actor: provider.key, reason: changedOutside, saveId: randomUUID() });
     transaction
       .update(dnsRecord)
-      .set({ ...valuesOf(after), externalId, lastSyncedAt: new Date() })
+      .set({ ...columnsOf(after), outside: null })
       .where(eq(dnsRecord.id, record.id))
       .run();
-  } else {
-    transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
-  }
-  const before = record.externalId === null ? 'none' : record.content;
-  const message = `${describeRecord(zone.domainName, after ?? record)}: ${before} → ${after?.content ?? 'none'}`;
-  recordEvent(transaction, { machineId: zone.target.id, type: 'dns_changed', message, actor });
-  zone.lines.push(message);
-}
-
-function undoChange(transaction: Transaction, changeId: string, record: ManagedRecord) {
-  transaction.update(dnsChange).set({ result: 'failed' }).where(eq(dnsChange.id, changeId)).run();
-  if (record.externalId === null) transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
+    recordForMachines(transaction, [record.machineId], message, provider.key);
+  });
+  say(message);
 }

@@ -9,9 +9,10 @@ import {
   type JobStepState,
   type JobSummary,
   type JobType,
+  type ServiceCheck,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { job, jobStep, machine } from '../database/schema';
+import { domain, job, jobStep, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
@@ -78,6 +79,24 @@ const readSteps = (database: Reader, jobId: string) =>
     .orderBy(asc(jobStep.order))
     .all();
 
+function listDomainNames(database: Reader, { parameters }: Job): string[] {
+  const { save, check } = jobParametersSchema.safeParse(parameters).data ?? {};
+  const domainIds = [...(save?.changes ?? []), ...(check ? [check] : [])].map(({ domainId }) => domainId);
+  return database
+    .select({ name: domain.name })
+    .from(domain)
+    .where(inArray(domain.id, domainIds))
+    .orderBy(asc(domain.name))
+    .all()
+    .map(({ name }) => name);
+}
+
+/** What a job `check_service` found. Null while it runs, or when it gave no answer. */
+export function readServiceCheck(database: Reader, jobId: string): ServiceCheck | null {
+  const row = database.select({ parameters: job.parameters }).from(job).where(eq(job.id, jobId)).get();
+  return jobParametersSchema.safeParse(row?.parameters).data?.checkResult ?? null;
+}
+
 export function readJob(database: Database, jobId: string, adminUser: string | undefined): JobPage | null {
   // One moment for all of it, so that the page never sees a job that ended with a step that still runs.
   return database.transaction((transaction) => {
@@ -107,6 +126,7 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
         startedAt: step.startedAt && formatMoment(step.startedAt),
         finishedAt: step.finishedAt && formatMoment(step.finishedAt),
       })),
+      domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
       canRunAgain: !isActive,

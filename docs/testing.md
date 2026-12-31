@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.1 |
+| Version | 0.54.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:31 CST |
+| Last modified | 2026-12-30 21:51 CST |
 
 ## The web app
 
@@ -115,6 +115,10 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
+| `tests/unit/domains.test.ts` | Reading the domains, **Managed**, taking over records, and records that were changed outside, against the fake Porkbun |
+| `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, and new addresses, against the fake Porkbun |
+| `tests/unit/checkService.test.ts` | The check before a name points at a machine. `askSite` asks a server of the test, and the rest plays its answers |
+| `tests/end-to-end/domains.spec.ts` | The Domains pages. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, which it plays |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
 | `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
@@ -155,7 +159,8 @@ In `tests/unit/setUpMachine.test.ts` the object `programs` has a small shell scr
 ### Services and files in tests
 
 **Porkbun in tests.** `tests/recorded/porkbun.json` has real answers with example values. `startFakePorkbun` in
-`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer. Point
+`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer (`beforeAnswer`), lose or refuse a change (`changesAre`), or refuse requests as too many (`refusals`).
+It knows `example.dev`, and what a test adds to `domains`. Change its `records` to play somebody who changes them at Porkbun. Point
 `FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
 tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.
 

@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Form, Input, Popconfirm, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
@@ -39,13 +40,13 @@ export function PorkbunForm() {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        Fleet creates the names of your machines in DNS at Porkbun. Create a key on{' '}
+        Fleet creates the names of your machines and changes other records in DNS at Porkbun. Create a key on{' '}
         <a href={keysPage} target="_blank" rel="noreferrer">
           Porkbun&apos;s page for API keys
         </a>
-        , with the DNS permission only. The key has to cover every domain whose records Fleet should manage. Today Fleet
-        uses it only for {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'}, where the names of
-        your machines are.
+        , with the DNS permission only. The key has to cover every domain whose records Fleet should manage, and{' '}
+        {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'} is one of them. Which of them Fleet may
+        change is chosen in one place, on the page <Link to="/domains">Domains</Link>.
       </p>
       <div>
         <GuideLink to={guideLinks.porkbunKeys}>How to create the key</GuideLink>

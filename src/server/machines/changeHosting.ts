@@ -12,6 +12,7 @@ import {
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, job, machine, machineAddress } from '../database/schema';
+import { machineNamePurpose } from '../dns/machineNames';
 import { recordEvent } from '../events/events';
 import { applyAssignment, describeChanges, findKindChangeProblem, findUnchanged } from './changeMachine';
 import { readMainRoleCode } from './mainRole';
@@ -39,7 +40,7 @@ export function findHostingChangeProblem(database: Reader, target: Machine): str
   const hasNames = database
     .select({ id: dnsRecord.id })
     .from(dnsRecord)
-    .where(eq(dnsRecord.machineId, machineId))
+    .where(and(eq(dnsRecord.machineId, machineId), eq(dnsRecord.purpose, machineNamePurpose)))
     .get();
   if (hasNames) return `Fleet has already made names in DNS for this machine as one that is ${place}. ${startAgain}`;
   const isOnTailnet = database

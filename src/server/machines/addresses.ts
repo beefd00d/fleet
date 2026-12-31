@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { findSetupExclusion, type AddedAddress, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { machine, machineAddress } from '../database/schema';
+import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { describeAddress, scopeAt } from './addressScope';
 import { readMainRoleCode } from './mainRole';
@@ -229,6 +229,17 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
   changeAddress(database, addressId, actor, (transaction, address) => {
     if (address.source !== 'entered') {
       return { problem: `${address.address} was found on the machine, so it cannot be removed here` };
+    }
+    const usedBy = transaction
+      .select({ name: dnsRecord.name, domainName: domain.name })
+      .from(dnsRecord)
+      .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
+      .where(eq(dnsRecord.machineAddressId, addressId))
+      .all()
+      .map(({ name, domainName }) => [name, domainName].filter(Boolean).join('.'));
+    if (usedBy.length > 0) {
+      const names = [...new Set(usedBy)].join(', ');
+      return { problem: `${address.address} is used by ${names} in DNS. Point that at another address first` };
     }
     transaction.delete(machineAddress).where(eq(machineAddress.id, addressId)).run();
     const message = `Removed the address ${address.address}`;

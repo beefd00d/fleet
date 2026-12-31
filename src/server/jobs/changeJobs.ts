@@ -1,11 +1,13 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
+  isDomainJob,
   isSetupJob,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
   refusedLoginsBeforeWarning,
   type ChangeResult,
+  type CheckRequest,
   type Connection,
   type HostKeyReading,
   type FirstLoginRemoval,
@@ -20,6 +22,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { keepsNames } from '../dns/machineNames';
+import type { RecordsSave } from '../dns/applyChanges';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
@@ -49,12 +52,18 @@ import {
 } from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
+import { isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
 
 /** Adds a job with all its steps to the queue. */
-function queueJob(transaction: Transaction, type: JobType, machineId: string, parameters: JobParameters): string {
+function queueJob(
+  transaction: Transaction,
+  type: JobType,
+  machineId: string | null,
+  parameters: JobParameters,
+): string {
   const { id } = transaction
     .insert(job)
     .values({ type, machineId, parameters: { ...parameters } })
@@ -232,6 +241,26 @@ export function queueNamesUpdate(
   queueJob(transaction, 'update_names', machineId, {});
 }
 
+/** Changes records in DNS. What they were and will be is in `save`, so the job can tell when somebody else changed one. */
+export function queueRecordsSave(transaction: Transaction, save: RecordsSave): string {
+  recordJobEvent(transaction, 'change_records', { machineId: null, actor: save.actor });
+  return queueJob(transaction, 'change_records', null, { save });
+}
+
+/** Asks the machine for the service, and changes nothing. */
+export const queueServiceCheck = (transaction: Transaction, check: CheckRequest): string =>
+  queueJob(transaction, 'check_service', null, { check });
+
+/** Reads the domains and their records now. One that waits already will see the same. */
+export function queueDomainReading(transaction: Transaction): string {
+  const waiting = transaction
+    .select({ id: job.id })
+    .from(job)
+    .where(and(eq(job.type, 'read_domains'), eq(job.status, 'queued')))
+    .get();
+  return waiting?.id ?? queueJob(transaction, 'read_domains', null, {});
+}
+
 interface FleetKeyJob {
   machineId: string;
   actor: string;
@@ -341,6 +370,9 @@ export function runJobAgain(
   return withLogin(database, settings, login, (transaction) => {
     const target = transaction.select().from(job).where(eq(job.id, jobId)).get();
     const parameters = jobParametersSchema.safeParse(target?.parameters);
+    if (target && parameters.success && isDomainJob(target.type)) {
+      return runDomainJobAgain(transaction, target, { actor, parameters: parameters.data });
+    }
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
     if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
@@ -363,26 +395,50 @@ export function runJobAgain(
       return { ok: true, jobId: queueJob(transaction, type, machineId, settingsOfJob) };
     }
     const isFirstLogin = Boolean(login) || startsWithLogin(transaction, target, adminUser);
-    // Skipped ones too, because what was missing may be there now.
-    transaction
-      .update(jobStep)
-      .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
-      .where(
-        and(
-          eq(jobStep.jobId, jobId),
-          // The first step is the one that uses a login.
-          or(notInArray(jobStep.status, ['succeeded']), isFirstLogin ? eq(jobStep.order, 0) : undefined),
-        ),
-      )
-      .run();
-    const { failureReason: _, ...kept } = parameters.data;
-    transaction
-      .update(job)
-      .set({ status: 'queued', finishedAt: null, parameters: kept })
-      .where(eq(job.id, jobId))
-      .run();
+    startAgain(transaction, target, { parameters: parameters.data, isFirstLogin });
     return { ok: true, jobId };
   });
+}
+
+/** Puts a job that has ended back in the queue, with the steps that have not succeeded. */
+function startAgain(
+  transaction: Transaction,
+  { id: jobId }: Job,
+  { parameters, isFirstLogin }: { parameters: JobParameters; isFirstLogin: boolean },
+) {
+  // Skipped ones too, because what was missing may be there now.
+  transaction
+    .update(jobStep)
+    .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
+    .where(
+      and(
+        eq(jobStep.jobId, jobId),
+        // The first step is the one that uses a login.
+        or(notInArray(jobStep.status, ['succeeded']), isFirstLogin ? eq(jobStep.order, 0) : undefined),
+      ),
+    )
+    .run();
+  const { failureReason: _, ...kept } = parameters;
+  transaction.update(job).set({ status: 'queued', finishedAt: null, parameters: kept }).where(eq(job.id, jobId)).run();
+}
+
+/** Safe at any time, because each change is compared with what is in DNS right before it is made. */
+function runDomainJobAgain(
+  transaction: Transaction,
+  target: Job,
+  { actor, parameters }: { actor: string; parameters: JobParameters },
+): JobStarted {
+  if (['queued', 'running'].includes(target.status) || hasRunningStep(transaction, eq(job.id, target.id))) {
+    return { ok: false, problem: 'This job is waiting or running' };
+  }
+  if (parameters.save && isSaveUndone(transaction, parameters.save.saveId)) {
+    return { ok: false, problem: 'You undid these changes. Make them again on the page of the domain' };
+  }
+  const type = target.type as JobType;
+  recordJobEvent(transaction, type, { machineId: null, actor });
+  if (target.status === 'succeeded') return { ok: true, jobId: queueJob(transaction, type, null, parameters) };
+  startAgain(transaction, target, { parameters, isFirstLogin: false });
+  return { ok: true, jobId: target.id };
 }
 
 /** What has changed since the job was started can make it unsafe. */
@@ -412,7 +468,7 @@ function findRepetitionProblem(
 function recordJobEvent(
   transaction: Transaction,
   type: JobType,
-  { machineId, actor }: { machineId: string; actor: string },
+  { machineId, actor }: { machineId: string | null; actor: string },
 ) {
   recordEvent(transaction, { machineId, type: 'job_started', message: `Started: ${jobTitles[type]}`, actor });
 }

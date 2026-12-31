@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:58 CST |
+| Last modified | 2026-12-30 21:48 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -127,6 +127,18 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
+
+## Who can change DNS
+
+- **Only `worker` changes or reads records for the Domains pages.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
+- **A domain that is not managed is never touched.** `applyChanges` looks at `domain.managed` at the start and again before each change, so a job in the queue stops too when Managed is turned off.
+- **A record that Fleet did not make is never changed** before the owner chose **Manage in Fleet**. NS and SOA records can never be taken over.
+- **Nothing is overwritten that the owner has not seen.** Right before each change the record is compared with what the page showed.
+- **MX records and TXT records for email need a second confirmation**, which the server asks for too (`isEmailConfirmed`), also for deleting and undoing.
+- **The check of a service sends only the name**, to an address of a machine in Fleet, or to where the name points now when that is a public or a Tailscale address. It follows no redirect,
+  and reads only the status. It accepts a wrong certificate, because it reports that, and nothing secret is sent.
+- **A name for Tailscale only is no protection.** Fleet does not yet block a request for it on the public address of the machine, and the form says so.
+- The key at Porkbun is the limit that holds even when Fleet has a fault or was taken over: give it only the domains that Fleet should manage.
 
 ## Who can reach what
 

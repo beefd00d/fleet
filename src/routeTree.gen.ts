@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as UpdateProgressRouteImport } from './routes/update-progress'
+import { Route as DomainsIndexRouteImport } from './routes/domains/index'
+import { Route as DomainsNameRouteImport } from './routes/domains/$name'
 import { Route as GuidesIndexRouteImport } from './routes/guides/index'
 import { Route as GuidesGuideRouteImport } from './routes/guides/$guide'
 import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
@@ -21,6 +23,7 @@ import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsSetupRouteImport } from './routes/settings/setup'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings/updates'
+import { Route as DomainsNamePointRouteImport } from './routes/domains/$name_.point'
 import { Route as MachinesMachineIdSetupRouteImport } from './routes/machines.$machineId_.setup'
 
 const IndexRoute = IndexRouteImport.update({
@@ -36,6 +39,16 @@ const HealthzRoute = HealthzRouteImport.update({
 const UpdateProgressRoute = UpdateProgressRouteImport.update({
   id: '/update-progress',
   path: '/update-progress',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DomainsIndexRoute = DomainsIndexRouteImport.update({
+  id: '/domains/',
+  path: '/domains/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DomainsNameRoute = DomainsNameRouteImport.update({
+  id: '/domains/$name',
+  path: '/domains/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuidesIndexRoute = GuidesIndexRouteImport.update({
@@ -83,6 +96,11 @@ const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
   path: '/settings/updates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DomainsNamePointRoute = DomainsNamePointRouteImport.update({
+  id: '/domains/$name_/point',
+  path: '/domains/$name/point',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MachinesMachineIdSetupRoute = MachinesMachineIdSetupRouteImport.update({
   id: '/machines/$machineId_/setup',
   path: '/machines/$machineId/setup',
@@ -93,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/domains/$name': typeof DomainsNameRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
@@ -101,13 +120,16 @@ export interface FileRoutesByFullPath {
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
+  '/domains/$name/point': typeof DomainsNamePointRoute
   '/machines/$machineId/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/domains/$name': typeof DomainsNameRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
@@ -116,7 +138,9 @@ export interface FileRoutesByTo {
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/domains': typeof DomainsIndexRoute
   '/guides': typeof GuidesIndexRoute
+  '/domains/$name/point': typeof DomainsNamePointRoute
   '/machines/$machineId/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRoutesById {
@@ -124,6 +148,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/domains/$name': typeof DomainsNameRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
@@ -132,7 +157,9 @@ export interface FileRoutesById {
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
+  '/domains/$name_/point': typeof DomainsNamePointRoute
   '/machines/$machineId_/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRouteTypes {
@@ -141,6 +168,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/domains/$name'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
@@ -149,13 +177,16 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
+    | '/domains/'
     | '/guides/'
+    | '/domains/$name/point'
     | '/machines/$machineId/setup'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/domains/$name'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
@@ -164,13 +195,16 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
+    | '/domains'
     | '/guides'
+    | '/domains/$name/point'
     | '/machines/$machineId/setup'
   id:
     | '__root__'
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/domains/$name'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
@@ -179,7 +213,9 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
+    | '/domains/'
     | '/guides/'
+    | '/domains/$name_/point'
     | '/machines/$machineId_/setup'
   fileRoutesById: FileRoutesById
 }
@@ -187,6 +223,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HealthzRoute: typeof HealthzRoute
   UpdateProgressRoute: typeof UpdateProgressRoute
+  DomainsNameRoute: typeof DomainsNameRoute
   GuidesGuideRoute: typeof GuidesGuideRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
@@ -195,7 +232,9 @@ export interface RootRouteChildren {
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsSetupRoute: typeof SettingsSetupRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
+  DomainsIndexRoute: typeof DomainsIndexRoute
   GuidesIndexRoute: typeof GuidesIndexRoute
+  DomainsNamePointRoute: typeof DomainsNamePointRoute
   MachinesMachineIdSetupRoute: typeof MachinesMachineIdSetupRoute
 }
 
@@ -220,6 +259,20 @@ declare module '@tanstack/react-router' {
       path: '/update-progress'
       fullPath: '/update-progress'
       preLoaderRoute: typeof UpdateProgressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/domains/': {
+      id: '/domains/'
+      path: '/domains'
+      fullPath: '/domains/'
+      preLoaderRoute: typeof DomainsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/domains/$name': {
+      id: '/domains/$name'
+      path: '/domains/$name'
+      fullPath: '/domains/$name'
+      preLoaderRoute: typeof DomainsNameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guides/': {
@@ -285,6 +338,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsUpdatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/domains/$name_/point': {
+      id: '/domains/$name_/point'
+      path: '/domains/$name/point'
+      fullPath: '/domains/$name/point'
+      preLoaderRoute: typeof DomainsNamePointRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/machines/$machineId_/setup': {
       id: '/machines/$machineId_/setup'
       path: '/machines/$machineId/setup'
@@ -299,6 +359,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HealthzRoute: HealthzRoute,
   UpdateProgressRoute: UpdateProgressRoute,
+  DomainsNameRoute: DomainsNameRoute,
   GuidesGuideRoute: GuidesGuideRoute,
   JobsJobIdRoute: JobsJobIdRoute,
   MachinesMachineIdRoute: MachinesMachineIdRoute,
@@ -307,7 +368,9 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsSetupRoute: SettingsSetupRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
+  DomainsIndexRoute: DomainsIndexRoute,
   GuidesIndexRoute: GuidesIndexRoute,
+  DomainsNamePointRoute: DomainsNamePointRoute,
   MachinesMachineIdSetupRoute: MachinesMachineIdSetupRoute,
 }
 export const routeTree = rootRouteImport

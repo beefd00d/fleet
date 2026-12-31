@@ -10,6 +10,8 @@ export interface DnsRecordValues {
 export interface PresentDnsRecord extends DnsRecordValues {
   externalId: string;
   ttl: number;
+  /** Null for a type that has none. */
+  prio: number | null;
   /** Text that is kept with the record and not served in DNS. */
   note: string;
 }
@@ -36,10 +38,14 @@ export interface DnsProvider {
   /** `warnings` are sentences of the provider for the owner. The change was made all the same. */
   create(
     domain: string,
-    record: DnsRecordValues & { ttl: number; note: string },
+    record: DnsRecordValues & { ttl: number; prio: number | null; note: string },
   ): Promise<{ externalId: string; warnings: string[] }>;
-  /** Changes a record in place and leaves its TTL as it is. */
-  edit(domain: string, externalId: string, record: DnsRecordValues): Promise<{ warnings: string[] }>;
+  /** Changes a record in place. A null TTL or priority stays as it is. */
+  edit(
+    domain: string,
+    externalId: string,
+    record: DnsRecordValues & { ttl: number | null; prio: number | null },
+  ): Promise<{ warnings: string[] }>;
   delete(domain: string, externalId: string): Promise<{ warnings: string[] }>;
 }
 

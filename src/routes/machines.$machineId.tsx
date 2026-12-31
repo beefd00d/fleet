@@ -3,6 +3,7 @@ import { createFileRoute, notFound } from '@tanstack/react-router';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
+import { outdatedRecordsQuery } from '../functions/domains';
 import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
     ]);
     if (!machine) throw notFound();
   },
