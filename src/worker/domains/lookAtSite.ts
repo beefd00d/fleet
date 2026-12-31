@@ -9,7 +9,7 @@ const firstErrorStatus = 400;
 const loginStatuses: readonly number[] = [401, 403];
 
 export const isLoginAnswer = ({ status }: SiteAnswer) => loginStatuses.includes(status);
-export const sameAnswerNote = 'Both give the same error, so Fleet cannot tell whether the service works there';
+export const sameAnswerNote = 'Both give the same answer, which does not show that the service works';
 
 /** Without HTTPS a redirect proves little: it most likely leads to HTTPS, which did not answer. */
 const isWorking = (answer: SiteAnswer) =>

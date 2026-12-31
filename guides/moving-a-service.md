@@ -1,8 +1,8 @@
 ---
 title: Moving a service to another machine
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 22:18 CST
-modified: 2026-12-30 22:36 CST
+modified: 2026-12-30 22:39 CST
 tested:
 tested_versions:
 ---
@@ -31,7 +31,7 @@ Changing where a name points moves your visitors, not your data. Move the servic
 
 ## If something goes wrong
 
-- **"Both give the same error":** the old and the new machine answer alike, such as with 404. When you stopped the old service, that says nothing. Open the new one yourself, for example at its own address.
+- **"Both give the same answer":** the old and the new machine answer alike, such as with 404. When you stopped the old service, that says nothing. Look in Dokploy whether the service runs on the new machine and has the domain name.
 - **The site does not work on the new machine:** press **Point back**, on the page of the job or at the name on the page of the domain. Both records go back at once. Anything saved on the new machine in the meantime is not copied back.
 - **There is no such button any more:** the name was changed again since, the old machine has lost its address, or the name did not point at a machine in Fleet before. Press **Edit** at the name and pick the machine yourself.
 - **"Test the site" failed:** the records are changed all the same. Correct the service, then press **Run again** on the page of the job. It only tests the site again.

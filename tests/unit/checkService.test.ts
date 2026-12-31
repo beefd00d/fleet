@@ -126,7 +126,7 @@ describe('the check before a name points at a machine', () => {
       { '203.0.113.20': error, '203.0.113.30': error },
     );
     expect(same.answers.ipv4).toBe(false);
-    expect(linesOf(same, 'warning').join()).toContain('cannot tell');
+    expect(linesOf(same, 'warning').join()).toContain('does not show that the service works');
     expect(linesOf(missing, 'warning').join()).toContain('404');
   });
 

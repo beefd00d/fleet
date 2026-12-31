@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:36 CST |
+| Last modified | 2026-12-30 22:39 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -363,7 +363,7 @@ unless the undo ended before its first change.
 | Step | What it does |
 |---|---|
 | `wait_for_dns` | Asks 1.1.1.1, 8.8.8.8 and 9.9.9.9 for A and AAAA every 15 seconds, until all give exactly the new addresses, and none for a type that was removed. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
-| `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. The same error at both addresses says nothing, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
+| `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So does HTTPS that is gone, and a refusal (401, 403) where the site worked before, except after an undo. The same error at both addresses says nothing, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
 
 Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
 
@@ -422,7 +422,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   again too.
 
 - **A step that waits for something outside** returns `lookAgainIn(milliseconds, note)`. The step goes back to `pending`, the job goes back to the queue with `notBefore` in its parameters, and
-  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker. Only when the worker ends during a look the job is interrupted, as every other.
+  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker. It is interrupted only when the worker is killed during a look, or stops just as a look has succeeded.
   The step is called again from its beginning, with the `startedAt` of the first time, so that it can limit the wait. Pages show such a job as running, and it can be cancelled.
   Only for a job without `begin`, `end` and a machine: those would run each time, and another job could take the machine in between.
 

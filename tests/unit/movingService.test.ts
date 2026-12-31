@@ -240,7 +240,7 @@ describe('moving a service', () => {
     await finish(same);
     expect(stepOf(same, 'test_site')).toMatchObject({
       state: 'skipped',
-      note: expect.stringContaining('cannot tell') as string,
+      note: expect.stringContaining('does not show that the service works') as string,
     });
   });
 
@@ -256,6 +256,33 @@ describe('moving a service', () => {
       state,
       note: expect.stringContaining('another answer than before') as string,
     });
+  });
+
+  it('counts HTTPS that is gone as broken', async () => {
+    await finish(point());
+    sites['203.0.113.30'] = { ...working, protocol: 'http' };
+    const jobId = move();
+    await finish(jobId);
+    expect(stepOf(jobId, 'test_site')).toMatchObject({
+      state: 'failed',
+      note: expect.stringContaining('no answer over HTTPS') as string,
+    });
+  });
+
+  it('does not call a refusal fine when nothing worked before, or after an undo', async () => {
+    await finish(point());
+    sites['203.0.113.20'] = { ...working, status: 404 };
+    sites['203.0.113.30'] = { ...working, status: 403 };
+    const jobId = move();
+    await finish(jobId);
+    const refusal = { state: 'skipped', note: expect.stringContaining('look at the site yourself') as string };
+    expect(stepOf(jobId, 'test_site')).toMatchObject(refusal);
+    sites = { '203.0.113.20': { ...working, status: 401 }, '203.0.113.30': working };
+    sites['2001:db8::20'] = { ...working, status: 401 };
+    const back = undoSave(database, { saveId: photos()?.lastMove?.saveId ?? '', isEmailConfirmed: false }, actor);
+    if (!back.ok) throw new Error(back.problem);
+    await finish(back.jobId);
+    expect(stepOf(back.jobId, 'test_site')).toMatchObject(refusal);
   });
 
   it('stops looking when a record joined the name', async () => {

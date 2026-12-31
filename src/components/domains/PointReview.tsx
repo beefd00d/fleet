@@ -137,7 +137,7 @@ export function PointReview(props: PointReviewProps) {
           title={
             check.answers.ipv6 === null
               ? 'Fleet did not check whether the service answers over IPv6'
-              : 'The service does not answer over IPv6'
+              : 'The service does not work over IPv6, or Fleet cannot tell'
           }
           description="A wrong AAAA record makes a site fail for some visitors only, which is hard to notice."
         />

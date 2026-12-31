@@ -21,7 +21,8 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt }) 
   const findings: Finding[] = [];
   try {
     for (const { address, before } of records) {
-      if (address !== null) findings.push(await testAddress(name, { address, before }, signal));
+      if (address !== null)
+        findings.push(await testAddress(name, { address, before, isUndo: save.undoes !== undefined }, signal));
     }
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
@@ -39,7 +40,7 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt }) 
 
 async function testAddress(
   name: string,
-  { address, before }: { address: string; before: string | null },
+  { address, before, isUndo }: { address: string; before: string | null; isUndo: boolean },
   signal: AbortSignal,
 ): Promise<Finding> {
   if (!isAskable(address)) {
@@ -55,18 +56,20 @@ async function testAddress(
   );
   if (!answer) return { state: 'broken', text: description };
   const { certificateProblem, protocol } = answer;
-  // It can ask who you are now because the files of the site are missing.
-  const isLoginNew = isOther && isLoginAnswer(answer);
+  // It can refuse now because the files of the site are missing, or because this machine has the right service at last.
+  const isLoginNew = isLoginAnswer(answer) && !(earlier && isLoginAnswer(earlier));
+  const hasLostHttps = protocol === 'http' && earlier?.protocol === 'https';
   // One that was wrong before too, such as on a private name, is not what the move broke.
   const isCertificateWorse = certificateProblem !== null && !earlier?.certificateProblem;
   const remarks = [
     ...(isSame ? [sameAnswerNote] : []),
     ...(isOther ? ['This is another answer than before the change'] : []),
+    ...(isLoginNew ? ['It asks for a login or refuses, so look at the site yourself'] : []),
     ...(certificateProblem ? [`Its certificate is not valid (${certificateProblem})`] : []),
     ...(protocol === 'http' ? ['It gives no answer over HTTPS'] : []),
   ];
   const text = [description, ...remarks].join('. ');
-  if (isCertificateWorse || isLoginNew) return { state: 'broken', text };
-  if (isSame) return { state: 'unchecked', text };
+  if (isCertificateWorse || hasLostHttps || (isLoginNew && isOther && !isUndo)) return { state: 'broken', text };
+  if (isSame || isLoginNew) return { state: 'unchecked', text };
   return { state: isFine ? 'fine' : 'broken', text };
 }
