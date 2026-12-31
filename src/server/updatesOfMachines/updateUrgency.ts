@@ -21,14 +21,14 @@ const isOlder = (moment: Date, days: number, now: Date) => now.getTime() - momen
 export const areListsOld = ({ listsRefreshedAt }: Pick<State, 'listsRefreshedAt'>, now: Date): boolean =>
   !listsRefreshedAt || isOlder(listsRefreshedAt, oldestListsDays, now);
 
-function judgeWaiting({ packages }: State, isAutomatic: boolean, now: Date) {
+function judgeWaiting({ packages, heldPackages, checkedAt: now }: State, isAutomatic: boolean) {
   const waitsOver = (days: number, among = packages) =>
     among.some(({ isSecurity, firstSeenAt }) => isSecurity && isOlder(new Date(firstSeenAt), days, now));
   const describe = (days: number) => `Security updates wait for over ${days} days`;
   if (waitsOver(daysUntilCritical)) return { critical: describe(daysUntilCritical) };
   if (waitsOver(daysWithoutAutomatic)) return { warning: describe(daysWithoutAutomatic) };
-  // Automatic updates never install the ones that they leave out, so those are not late yet.
-  const expected = packages.filter(({ name }) => !isLeftOut(name));
+  // Automatic updates never install these, so they are not late yet.
+  const expected = packages.filter(({ name }) => !isLeftOut(name) && !heldPackages?.includes(name));
   return isAutomatic && waitsOver(daysWithAutomatic, expected) ? { warning: describe(daysWithAutomatic) } : {};
 }
 
@@ -39,20 +39,33 @@ function judgeEndOfSupport({ supportEnds }: State, now: Date) {
   return support === 'ends_soon' ? { warning: `Support ends on ${formatDay(supportEnds)}` } : {};
 }
 
-/** How much a machine needs the owner because of its updates, and why. The reasons are only those that the spec warns about. */
+interface UrgencyOptions {
+  /** Since when the machine should install security updates by itself. Null when it should not. */
+  automaticSince: Date | null;
+  /** The makers of Proxmox VE give no date for the newest version. */
+  canLackSupportEnd: boolean;
+  now: Date;
+}
+
+/**
+ * How much a machine needs the owner because of its updates, and why. The reasons are only those that the spec warns about. Waiting times
+ * end at the last look: a machine that does not answer can have installed everything since, and is `unknown` when its lists get old.
+ */
 export function judgeUrgency(
   state: State,
-  isAutomatic: boolean,
-  now: Date,
+  { automaticSince, canLackSupportEnd, now }: UrgencyOptions,
 ): { urgency: UpdateUrgency; reasons: string[] } {
-  const { lastAutoRunAt, lastAutoSuccessAt, restartNeeded, restartNeededSince, securityCount, otherCount } = state;
-  // A machine that has not run them yet can be new.
+  const { lastAutoSuccessAt, restartNeeded, restartNeededSince, securityCount, otherCount, supportEnds, checkedAt } =
+    state;
+  // Without a known run too, because then nothing shows that they work.
   const isAutomaticFailing =
-    isAutomatic && lastAutoRunAt && (!lastAutoSuccessAt || isOlder(lastAutoSuccessAt, daysWithoutSuccess, now));
-  const isRestartLate = restartNeeded && restartNeededSince && isOlder(restartNeededSince, daysUntilRestart, now);
+    automaticSince &&
+    isOlder(automaticSince, daysWithoutSuccess, checkedAt) &&
+    (!lastAutoSuccessAt || isOlder(lastAutoSuccessAt, daysWithoutSuccess, checkedAt));
+  const isRestartLate = restartNeeded && restartNeededSince && isOlder(restartNeededSince, daysUntilRestart, checkedAt);
   const found: { critical?: string; warning?: string }[] = [
     judgeEndOfSupport(state, now),
-    judgeWaiting(state, isAutomatic, now),
+    judgeWaiting(state, automaticSince !== null),
     isAutomaticFailing ? { warning: `Automatic updates have not worked for ${daysWithoutSuccess} days` } : {},
     isRestartLate ? { warning: `Restart needed for over ${daysUntilRestart} days` } : {},
   ];
@@ -60,6 +73,15 @@ export function judgeUrgency(
   const reasons = [...criticals, ...found.flatMap(({ warning }) => warning ?? [])];
   if (criticals.length > 0) return { urgency: 'critical', reasons };
   if (reasons.length > 0) return { urgency: 'warning', reasons };
-  if (securityCount === null || otherCount === null || areListsOld(state, now)) return { urgency: 'unknown', reasons };
+  const isSupportUnknown = supportEnds === null && !canLackSupportEnd;
+  if (
+    securityCount === null ||
+    otherCount === null ||
+    restartNeeded === null ||
+    isSupportUnknown ||
+    areListsOld(state, now)
+  ) {
+    return { urgency: 'unknown', reasons };
+  }
   return { urgency: securityCount + otherCount > 0 || restartNeeded ? 'waiting' : 'none', reasons };
 }

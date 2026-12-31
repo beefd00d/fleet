@@ -67,8 +67,8 @@ export interface TaskDefinition {
 
 /** Once a day is all that a machine which keeps the time itself can do. The groups are the minute and the hour. */
 export const dailyExpression = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
-export const isDaily = ({ intervalSeconds, cronExpression }: Timing): boolean =>
-  cronExpression === null ? intervalSeconds === day : dailyExpression.test(cronExpression);
+export const isDaily = ({ intervalSeconds, cronExpression, windowStart }: Timing): boolean =>
+  cronExpression === null ? intervalSeconds === day && windowStart === null : dailyExpression.test(cronExpression);
 
 const every = (intervalSeconds: number): TaskDefinition['first'] => ({
   intervalSeconds,

@@ -27,17 +27,20 @@ export type SupportList = z.infer<typeof supportListSchema>;
 
 export const supportList: SupportList = supportListSchema.parse(supportFile);
 
-/** Null when the list does not have the system. A Proxmox node is supported by Proxmox, not as the Debian that it is made of. */
-export function findSystem(audit: Audit, { systems, sources }: SupportList = supportList) {
+/** As in the list. A Proxmox node is supported by Proxmox, not as the Debian that it is made of. */
+export function identifySystem(audit: Audit): { id: string | null; versionId: string | null } {
   const node = readAuditCheck(audit, 'proxmox.node');
+  if (node.status === 'known') return { id: 'proxmox', versionId: node.value.version.split('.')[0] ?? null };
   const system = readAuditCheck(audit, 'system.operating_system');
-  const [id, version] =
-    node.status === 'known'
-      ? ['proxmox', node.value.version.split('.')[0]]
-      : system.status === 'known'
-        ? [system.value.id, system.value.version_id]
-        : [];
-  const found = systems.find((entry) => entry.id === id && entry.version === version);
+  return system.status === 'known'
+    ? { id: system.value.id, versionId: system.value.version_id }
+    : { id: null, versionId: null };
+}
+
+/** Null when the list does not have the system. */
+export function findSystem(audit: Audit, { systems, sources }: SupportList = supportList) {
+  const { id, versionId } = identifySystem(audit);
+  const found = systems.find((entry) => entry.id === id && entry.version === versionId);
   return found ? { ...found, source: sources[found.id] } : null;
 }
 

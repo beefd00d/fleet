@@ -25,6 +25,7 @@ const urgencies: Record<UpdateUrgency, { label: string; badge: BadgeProps['statu
   unknown: { label: 'Unknown', badge: 'default' },
   waiting: { label: 'Waiting', badge: 'processing' },
   none: { label: 'Nothing to do', badge: 'success' },
+  offline: { label: 'Offline', badge: 'default' },
   not_checked: { label: 'Not checked by Fleet', badge: 'default' },
 };
 
@@ -93,7 +94,8 @@ interface UpdatesPageProps {
 
 /** The updates of all machines. A table on a computer and cards on a phone; the stylesheet shows one of them. */
 export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
-  const { data: rows } = useSuspenseQuery(allMachineUpdatesQuery());
+  const { data } = useSuspenseQuery(allMachineUpdatesQuery());
+  const { machines: rows, supportDatesFrom } = data;
   const found = show ? rows.filter(updateFilters[show].fits) : rows;
   const nothing = (
     <Empty description={rows.length === 0 ? 'No machines in use yet' : 'No machine fits this filter'}>
@@ -114,6 +116,12 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
           label: `${label} (${rows.filter(fits).length})`,
         }))}
       />
+      {supportDatesFrom && (
+        <p className="m-0 text-text-secondary">
+          The dates of support were last compared on {supportDatesFrom}, so they can be out of date. A newer version of
+          Fleet can have newer ones.
+        </p>
+      )}
       <div className="hidden md:block">
         <Table<MachineUpdatesRow>
           rowKey="id"
@@ -188,10 +196,17 @@ function Urgency({ row: { urgency, reasons } }: { row: MachineUpdatesRow }) {
   );
 }
 
-function Waiting({ row: { waiting, listsRefreshedAt } }: { row: MachineUpdatesRow }) {
+function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount } }: { row: MachineUpdatesRow }) {
   const text = describeWaiting(waiting);
   if (!waiting) return text;
-  return <TimedValue timeText={`Package lists of ${listsRefreshedAt ?? 'an unknown time'}`}>{text}</TimedValue>;
+  return (
+    <div>
+      <TimedValue timeText={`Package lists of ${listsRefreshedAt ?? 'an unknown time'}`}>{text}</TimedValue>
+      {paidPlanCount !== null && paidPlanCount > 0 && (
+        <div className="text-xs text-text-secondary">{paidPlanCount} more need a paid plan</div>
+      )}
+    </div>
+  );
 }
 
 function describeRestart({ restartNeeded, restartNeededSince }: MachineUpdatesRow): string {

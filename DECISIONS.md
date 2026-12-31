@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.77.0 |
+| Version | 0.78.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:39 CST |
+| Last modified | 2026-12-31 08:48 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -321,3 +321,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 309 | The page Updates sorts by the warnings of the spec. Updates that automatic updates leave out, such as Docker, are late after 7 days also where automatic updates are on | The spec gives 2 days "because they should have been installed", and nothing installs these |
 | 310 | The count on the dashboard is the number of machines on which security updates wait, as a line below the numbers and not as one of them | Section 9 lists the numbers of the strip without it, and section 6 asks for a count |
 | 311 | The dashboard and the page show "Unknown" and not "None" when the package lists are older than 3 days, and "(old lists)" beside a count | The spec: never zero from old lists |
+| 312 | After a restart that failed or was cancelled, a machine with the same main role can be restarted once a full check has seen the first one, or after a day | The spec: wait until one is healthy. Without an end, a machine that is gone for good would block the others for ever |

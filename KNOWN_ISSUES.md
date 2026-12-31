@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:33 CST |
+| Last modified | 2026-12-31 08:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -190,6 +190,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 212 | After an update of `docker.io` of Ubuntu the old daemon runs until the machine or Docker restarts, and `docker` on the command line refuses to talk to it: "client version is too new". Seen on Ubuntu 24.04 | Containers run on. The machine says that it needs a restart | Restart the machine |
 | 213 | A container without a restart policy does not come back after a restart, and one that ends by itself during an installation counts too. The job then fails although the machine is fine | The job names the containers | Start them, or give them a restart policy |
 | 214 | The role clears the distribution's list of sources, so with Ubuntu Pro its extra updates (ESM) are not installed automatically | They are counted on the page as updates of a paid plan | Install them on the machine |
-| 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time, and another machine with the same main role can be restarted while the first is still away | Two restarts, or two machines away at once | Wait until the machine answers before you run the job again |
+| 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time | Two restarts | Wait until the machine answers before you run the job again |
 | 216 | When an installation outlives its job, the next job compares the services with those that ran at its own start, not at the start of the first one. A service that the first one stopped is then not named | The output of the first one is shown | Look at the services after a job that was cut off |
 | 217 | A published port of a container from 32768 to 60999 that the owner chose is shown once as gone and as new, at the first check with `fleet-audit` 1.7.0 or newer after one with an older program, which does not say who chose the number | One false change for each such port | None. It happens once |

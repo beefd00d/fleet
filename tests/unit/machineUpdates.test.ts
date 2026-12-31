@@ -7,19 +7,21 @@ import { event, job, jobStep, machine, role, schedule, sshAccess, updateState } 
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { runJobAgain, startRestart, startUpdates } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { saveSchedule } from '../../src/server/schedules/changeSchedules';
+import { resetSchedule, saveSchedule } from '../../src/server/schedules/changeSchedules';
 import { listMachineSchedules, listSchedules } from '../../src/server/schedules/listSchedules';
 import { spreadOf } from '../../src/server/schedules/timing';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
+import { describeSections } from '../../src/server/systemDetails/describeSections';
 import {
   applyKeptSchedule,
   findUnappliedReason,
   readWantedUpdates,
   saveAppliedUpdates,
+  saveApplyProblem,
   saveAutomaticUpdates,
 } from '../../src/server/updatesOfMachines/automaticUpdates';
-import { findUpdatesProblem } from '../../src/server/updatesOfMachines/findUpdatesProblem';
+import { findRestartProblem, findUpdatesProblem } from '../../src/server/updatesOfMachines/findUpdatesProblem';
 import { readMachineUpdates } from '../../src/server/updatesOfMachines/readMachineUpdates';
 import {
   findSystem,
@@ -28,6 +30,7 @@ import {
   supportList,
 } from '../../src/server/updatesOfMachines/systemSupport';
 import {
+  findSupportEnd,
   isLeftOut,
   leftOutPackages,
   listInterruptions,
@@ -230,6 +233,10 @@ describe('the support of a system', () => {
   it('is that of Proxmox on a node, and unknown for a system that is not in the list', () => {
     const node = makeAudit({}, { proxmox: { node: known({ name: 'granite', version: '8.4.1', in_cluster: false }) } });
     expect(findSystem(node)).toMatchObject({ name: 'Proxmox VE 8', supportEnds: '2026-08-31' });
+    // The tab System must say the same.
+    const { system } = describeSections(node, { disks: null, filesystems: null });
+    expect(system?.release).toEqual({ value: { id: 'proxmox', versionId: '8' } });
+    expect(findSupportEnd('proxmox', '8')).toBe('2026-08-31');
     const other = makeAudit(
       {},
       { system: { operating_system: known({ name: 'Alpine', id: 'alpine', version_id: '3' }) } },
@@ -366,6 +373,64 @@ describe('what Fleet changes on which machine', () => {
     const other = database.insert(role).values({ name: 'Mail', code: 'eml', color: 'red' }).returning().get();
     database.update(machine).set({ primaryRoleId: other.id }).where(eq(machine.id, second)).run();
     expect(startRestart(database, second, options())).toMatchObject({ ok: true });
+  });
+});
+
+describe('a restart after one that did not end well', () => {
+  const finishedAt = new Date(now.getTime() - 60_000);
+  const addEnded = (id: string, status: 'failed' | 'cancelled') =>
+    database
+      .insert(job)
+      .values({ machineId: id, type: 'restart_machine', status, startedAt: finishedAt, finishedAt })
+      .run();
+
+  it.each(['failed', 'cancelled'] as const)('waits until a machine with the same main role was seen: %s', (status) => {
+    const second = addManaged('cobalt', '100.64.0.10');
+    addEnded(machineId, status);
+    readAudit(makeAudit(), new Date(finishedAt.getTime() - 60_000));
+    expect(findRestartProblem(database, second, now)).toContain('atlas');
+    expect(findRestartProblem(database, machineId, now)).toBeNull();
+    expect(findRestartProblem(database, second, new Date(now.getTime() + 2 * day))).toBeNull();
+    readAudit(makeAudit(), now);
+    expect(findRestartProblem(database, second, now)).toBeNull();
+  });
+});
+
+describe('the schedule of automatic updates on the pages of schedules', () => {
+  const timing = { intervalSeconds: null, cronExpression: '40 3 * * *', windowStart: null, windowEnd: null };
+  const target = () => ({ taskKey: 'automatic_updates' as const, machineId });
+
+  it('is refused and not shown where Fleet may not change the machine', () => {
+    database.update(machine).set({ manageLevel: 'monitor' }).where(eq(machine.id, machineId)).run();
+    expect(saveSchedule(database, { ...target(), timing, enabled: false }, actor)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('only watches') as string,
+    });
+    const keys = listMachineSchedules(database, machineId).map(({ taskKey }) => taskKey);
+    expect(keys).toContain('full_check');
+    expect(keys).not.toContain('automatic_updates');
+  });
+
+  it('keeps a time that is the one of the default, until a reset', () => {
+    database.insert(schedule).values({ taskKey: 'automatic_updates', cronExpression: '40 3 * * *' }).run();
+    const shown = () =>
+      listMachineSchedules(database, machineId).find(({ taskKey }) => taskKey === 'automatic_updates');
+    expect(readWantedUpdates(database, machineId).time).not.toBe('03:40');
+    saveSchedule(database, { ...target(), timing, enabled: true }, actor);
+    expect(readWantedUpdates(database, machineId)).toMatchObject({ time: '03:40', hasOwnSchedule: true });
+    expect(shown()?.usual).not.toBeNull();
+    resetSchedule(database, target(), actor);
+    expect(readWantedUpdates(database, machineId).hasOwnSchedule).toBe(false);
+    expect(shown()?.usual).toBeNull();
+  });
+
+  it('is not applied after a change that failed, also when the old time is back', () => {
+    saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:00' }, options());
+    database.transaction((transaction) => {
+      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:00', timezone });
+      saveApplyProblem(transaction, machineId, 'The connection broke');
+    });
+    expect(findUnappliedReason(database, machineId, timezone)).toBe('The connection broke');
   });
 });
 

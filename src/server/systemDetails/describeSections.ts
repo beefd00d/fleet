@@ -1,3 +1,4 @@
+import { identifySystem } from '../updatesOfMachines/systemSupport';
 import {
   parseAudit,
   readAuditCheck,
@@ -94,7 +95,7 @@ export function describeSections(
     system: {
       hostname: read('system.hostname', ({ running }) => running),
       operatingSystem: read('system.operating_system', ({ name }) => name),
-      release: read('system.operating_system', ({ id, version_id: versionId }) => ({ id, versionId })),
+      release: read('system.operating_system', () => identifySystem(audit)),
       kernel: read('system.kernel', ({ release }) => release),
       architecture: read('system.kernel', ({ architecture }) => architecture),
       virtualization: read('system.virtualization', ({ type }) => type),

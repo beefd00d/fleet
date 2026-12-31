@@ -14,6 +14,8 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { schedule } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { listCheckedMachines } from '../machines/checkedMachines';
+import { getWebSettings } from '../settings';
+import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { isBuilt, isTarget, readSchedule, requestTask } from './schedules';
 import { findLongestPause, findShortestPause } from './timing';
 
@@ -66,10 +68,19 @@ export function findTargetProblem(database: Reader, { taskKey, machineId }: Sche
   if (!isBuilt(taskKey)) return 'This version of Fleet does not have this task';
   if (machineId === null) return null;
   if (!isMachineTask(taskKey)) return 'This task does not run on a machine';
-  return listCheckedMachines(database).some(({ id }) => id === machineId)
-    ? null
-    : 'Fleet does nothing on this machine by itself';
+  if (!listCheckedMachines(database).some(({ id }) => id === machineId)) {
+    return 'Fleet does nothing on this machine by itself';
+  }
+  // Nobody would bring the change to the machine.
+  return taskDefinitions[taskKey].isKeptByMachine ? findUpdatesProblem(database, machineId, getWebSettings()) : null;
 }
+
+/** A machine that keeps the time itself takes exactly this one, and spreads the same time of the default. So it needs a row of its own. */
+export const isExactTime = (taskKey: ScheduleTarget['taskKey'], values: ScheduleValues) =>
+  Boolean(taskDefinitions[taskKey].isKeptByMachine) &&
+  values.enabled &&
+  values.cronExpression !== null &&
+  values.windowStart === null;
 
 const refuse = (problem: string): ChangeResult => ({ ok: false, problem });
 
@@ -93,7 +104,7 @@ export function resetSchedule(database: Database, target: ScheduleTarget, actor:
   if (problem) return refuse(problem);
   const readDefault = (reader: Reader) =>
     target.machineId === null ? taskDefinitions[target.taskKey].first : readSchedule(reader, target.taskKey);
-  return writeValues(database, target, readDefault, actor);
+  return writeValues(database, target, readDefault, actor, true);
 }
 
 function writeValues(
@@ -101,17 +112,20 @@ function writeValues(
   target: ScheduleTarget,
   chooseValues: (reader: Reader) => ScheduleValues,
   actor: string,
+  isReset = false,
 ): ChangeResult {
   return database.transaction(
     (transaction) => {
       const { taskKey, machineId } = target;
       const before = readSchedule(transaction, taskKey, machineId);
       const after = valuesOf(chooseValues(transaction));
-      const isDefault = machineId !== null && areSameValues(after, readSchedule(transaction, taskKey));
+      const isExact = machineId !== null && !isReset && isExactTime(taskKey, after);
+      const isDefault = machineId !== null && !isExact && areSameValues(after, readSchedule(transaction, taskKey));
+      const hasRow = 'machineId' in before && before.machineId === machineId;
       if (isDefault) {
         // Without a row of its own, the machine also follows later changes of the default.
         transaction.delete(schedule).where(isTarget(schedule, target)).run();
-      } else if (!areSameValues(before, after)) {
+      } else if (!areSameValues(before, after) || (isExact && !hasRow)) {
         writeRow(transaction, target, after);
       }
       if (!areSameValues(before, after)) {

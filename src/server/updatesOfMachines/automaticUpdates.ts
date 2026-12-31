@@ -131,7 +131,9 @@ export function findUnappliedReason(database: Reader, machineId: string, timezon
   const { settings, problem } = readApplied(database, machineId);
   // Its rules can be older too, such as which packages are left out.
   if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
-  return isSame(wanted, timezone, settings) ? null : (problem ?? 'Fleet has not changed it on the machine yet');
+  // A try that failed can have changed a part of it.
+  if (problem) return problem;
+  return isSame(wanted, timezone, settings) ? null : 'Fleet has not changed it on the machine yet';
 }
 
 /** For the pages of schedules: what the machine says, or on how many machines the default is missing. */

@@ -114,7 +114,7 @@ export const countSecurityUpdates = (waiting: WaitingUpdates | null): number | n
   waiting?.security || (waiting && !waiting.areListsOld ? waiting.security : null);
 
 /** What needs the owner first. */
-export const updateUrgencies = ['critical', 'warning', 'unknown', 'waiting', 'none', 'not_checked'] as const;
+export const updateUrgencies = ['critical', 'warning', 'unknown', 'waiting', 'none', 'offline', 'not_checked'] as const;
 export type UpdateUrgency = (typeof updateUrgencies)[number];
 
 interface SortableMoment {
@@ -133,6 +133,8 @@ export interface MachineUpdatesRow {
   reasons: string[];
   /** Null when no audit has looked for updates yet. */
   waiting: WaitingUpdates | null;
+  /** Security updates that wait for a paid plan, and are not in the counts. */
+  paidPlanCount: number | null;
   listsRefreshedAt: string | null;
   restartNeeded: boolean | null;
   restartNeededSince: SortableMoment | null;
@@ -144,4 +146,11 @@ export interface MachineUpdatesRow {
   automaticIsOn: boolean | null;
   /** Why the machine does not follow its schedule yet, or null. */
   notApplied: string | null;
+}
+
+export interface AllMachineUpdates {
+  /** The most urgent first. */
+  machines: MachineUpdatesRow[];
+  /** When somebody compared the dates of support with their sources last. Null while that is recent enough. */
+  supportDatesFrom: string | null;
 }

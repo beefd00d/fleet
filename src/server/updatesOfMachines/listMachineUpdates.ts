@@ -1,14 +1,15 @@
 import { asc, eq, sql } from 'drizzle-orm';
-import { isProxmoxNode, isServer, updateUrgencies, type MachineUpdatesRow } from '../../shared';
+import { isProxmoxNode, isServer, updateUrgencies, type AllMachineUpdates, type MachineUpdatesRow } from '../../shared';
 import type { Database } from '../database/connection';
 import { machine, role, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
+import { readMonitoring } from '../machines/monitoring';
 import type { AccessSettings } from '../ssh/access';
-import { findUnappliedReason, readWantedUpdates } from './automaticUpdates';
+import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { formatDay } from './formatDay';
-import { judgeSupport } from './systemSupport';
+import { isListOutdated, judgeSupport, supportList } from './systemSupport';
 import { areListsOld, judgeUrgency } from './updateUrgency';
 
 const toMoment = (moment: Date | null | undefined) =>
@@ -19,9 +20,10 @@ export function listMachineUpdates(
   database: Database,
   settings: AccessSettings & { FLEET_TIMEZONE: string },
   now = new Date(),
-): MachineUpdatesRow[] {
+): AllMachineUpdates {
   const checked = new Set(listCheckedMachines(database).map(({ id }) => id));
-  return database
+  const monitoring = readMonitoring(database, { now });
+  const machines = database
     .select({ target: machine, roleCode: role.code, state: updateState })
     .from(machine)
     .leftJoin(role, eq(machine.primaryRoleId, role.id))
@@ -30,40 +32,50 @@ export function listMachineUpdates(
     .orderBy(sql`${machine.name} is null`, asc(machine.name), asc(machine.createdAt))
     .all()
     .filter(({ target }) => isServer(target.kind))
-    .map(({ target: { id, name, identifier, isCentral, manageLevel }, roleCode, state }): MachineUpdatesRow => {
-      const canChange = findUpdatesProblem(database, id, settings) === null;
-      const { isOn } = readWantedUpdates(database, id);
-      // The installer turns them on for the central machine, whatever its level.
-      const isAutomatic = isOn && (isCentral || manageLevel === 'manage') && !isProxmoxNode(roleCode);
-      return {
-        id,
-        name,
-        identifier,
-        isCentral,
-        ...(state
-          ? judgeUrgency(state, isAutomatic, now)
-          : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
-        waiting: state && {
-          security: state.securityCount,
-          other: state.otherCount,
-          areListsOld: areListsOld(state, now),
-        },
-        listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
-        restartNeeded: state?.restartNeeded ?? null,
-        restartNeededSince: toMoment(state?.restartNeededSince),
-        lastAutoSuccess: toMoment(state?.lastAutoSuccessAt),
-        hasAutoRunFailed: state?.lastAutoResult === 'failed',
-        supportState: judgeSupport(state?.supportEnds ?? null, now),
-        supportEnds: state?.supportEnds
-          ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
-          : null,
-        automaticIsOn: canChange ? isOn : null,
-        notApplied: canChange ? findUnappliedReason(database, id, settings.FLEET_TIMEZONE) : null,
-      };
-    })
+    .map(
+      ({ target: { id, name, identifier, isCentral, manageLevel, createdAt }, roleCode, state }): MachineUpdatesRow => {
+        const canChange = findUpdatesProblem(database, id, settings) === null;
+        const { isOn } = readWantedUpdates(database, id);
+        const isNode = isProxmoxNode(roleCode);
+        // The installer turns them on for the central machine, whatever its level and its schedule.
+        const isAutomatic = isCentral || (isOn && manageLevel === 'manage' && !isNode);
+        const automaticSince = isAutomatic ? (readAppliedAt(database, id) ?? createdAt) : null;
+        // It is no fault that a machine is switched off, and nobody can update it then.
+        const isOff = monitoring.get(id)?.status === 'offline';
+        return {
+          id,
+          name,
+          identifier,
+          isCentral,
+          ...(isOff
+            ? { urgency: 'offline', reasons: [] }
+            : state
+              ? judgeUrgency(state, { automaticSince, canLackSupportEnd: isNode, now })
+              : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
+          waiting: state && {
+            security: state.securityCount,
+            other: state.otherCount,
+            areListsOld: areListsOld(state, now),
+          },
+          paidPlanCount: state?.paidPlanCount ?? null,
+          listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
+          restartNeeded: state?.restartNeeded ?? null,
+          restartNeededSince: toMoment(state?.restartNeededSince),
+          lastAutoSuccess: toMoment(state?.lastAutoSuccessAt),
+          hasAutoRunFailed: state?.lastAutoResult === 'failed',
+          supportState: judgeSupport(state?.supportEnds ?? null, now),
+          supportEnds: state?.supportEnds
+            ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
+            : null,
+          automaticIsOn: canChange ? isOn : null,
+          notApplied: canChange ? findUnappliedReason(database, id, settings.FLEET_TIMEZONE) : null,
+        };
+      },
+    )
     .toSorted(
       (first, second) =>
         updateUrgencies.indexOf(first.urgency) - updateUrgencies.indexOf(second.urgency) ||
         (second.waiting?.security ?? 0) - (first.waiting?.security ?? 0),
     );
+  return { machines, supportDatesFrom: isListOutdated(supportList, now) ? formatDay(supportList.checkedOn) : null };
 }

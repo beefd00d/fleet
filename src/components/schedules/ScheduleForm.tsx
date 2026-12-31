@@ -32,7 +32,10 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
     if (!saved) return;
     setIsSaving(true);
     const data = { taskKey, machineId, enabled: draft.enabled, timing: saved };
-    const result = await change(() => saveTaskSchedule({ data }), 'The schedule is saved and works from now on');
+    const message = isKeptByMachine
+      ? 'The schedule is saved. Fleet brings it to the machines now'
+      : 'The schedule is saved and works from now on';
+    const result = await change(() => saveTaskSchedule({ data }), message);
     setIsSaving(false);
     if (result) onClose();
   };
@@ -84,7 +87,16 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
               </Form.Item>
             )}
             {isCalendarDraft(draft) && (
-              <TimeFields draft={draft} hasWindow={schedule.isForAll || machineId !== null} set={set} />
+              <TimeFields
+                draft={draft}
+                hasWindow={schedule.isForAll || machineId !== null}
+                withoutWindow={
+                  isKeptByMachine && schedule.isForAll
+                    ? 'each starts within an hour after it'
+                    : 'all start at the same time'
+                }
+                set={set}
+              />
             )}
             {draft.repeat === 'cron' && (
               <Form.Item
@@ -113,10 +125,12 @@ interface TimeFieldsProps {
   draft: ScheduleDraft;
   /** Only a task of several machines has a reason to be spread over a time. */
   hasWindow: boolean;
+  /** What the machines do without a window. */
+  withoutWindow: string;
   set: (values: Partial<ScheduleDraft>) => void;
 }
 
-function TimeFields({ draft, hasWindow, set }: TimeFieldsProps) {
+function TimeFields({ draft, hasWindow, withoutWindow, set }: TimeFieldsProps) {
   return (
     <div className="flex flex-wrap gap-x-4">
       <Form.Item label={hasWindow ? 'From' : 'At'} htmlFor="schedule-from">
@@ -131,7 +145,7 @@ function TimeFields({ draft, hasWindow, set }: TimeFieldsProps) {
         <Form.Item
           label="Until (optional)"
           htmlFor="schedule-until"
-          extra="Spreads the machines over this time. Without it all start at the same time."
+          extra={`Spreads the machines over this time. Without it ${withoutWindow}.`}
         >
           <Input
             id="schedule-until"

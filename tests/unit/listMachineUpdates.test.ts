@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { sshAccess, updateState } from '../../src/server/database/schema';
+import { integrationState, schedule, snapshot, sshAccess, updateState } from '../../src/server/database/schema';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { countSecurityUpdates, type WaitingPackage } from '../../src/shared';
@@ -31,7 +31,13 @@ type NewMachine = Parameters<typeof machines.addMachine>[0];
 
 /** A machine that Fleet changes, with everything in order unless said otherwise. */
 function add(name: string, state: State | null = {}, values: NewMachine = {}) {
-  const { id } = machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage', ...values });
+  const { id } = machines.addMachine({
+    name,
+    lifecycle: 'active',
+    manageLevel: 'manage',
+    createdAt: daysAgo(100),
+    ...values,
+  });
   database
     .insert(sshAccess)
     .values({
@@ -75,7 +81,7 @@ const waiting = (days: number, name = 'openssl'): State => {
   };
   return { securityCount: 1, packages: [entry] };
 };
-const list = () => listMachineUpdates(database, settings, now);
+const list = () => listMachineUpdates(database, settings, now).machines;
 const only = () => {
   const [row] = list();
   if (!row) throw new Error('The list is empty');
@@ -112,6 +118,28 @@ describe('how urgent the updates of a machine are', () => {
     ['a count that is not known', { securityCount: null, otherCount: null }, 'unknown', []],
     ['old lists', { listsRefreshedAt: daysAgo(4) }, 'unknown', []],
     ['lists of an unknown age', { listsRefreshedAt: null }, 'unknown', []],
+    ['a need for a restart that is not known', { restartNeeded: null }, 'unknown', []],
+    ['a system without a known end of support', { supportEnds: null }, 'unknown', []],
+    [
+      'automatic updates that stopped without a trace',
+      { lastAutoRunAt: null, lastAutoResult: null, lastAutoSuccessAt: daysAgo(20) },
+      'warning',
+      ['Automatic updates have not worked for 3 days'],
+    ],
+    [
+      'automatic updates that never ran',
+      { lastAutoRunAt: null, lastAutoResult: null, lastAutoSuccessAt: null },
+      'warning',
+      ['Automatic updates have not worked for 3 days'],
+    ],
+    ['a held package that waits 3 days', { ...waiting(3), heldPackages: ['openssl'] }, 'waiting', []],
+    // It can have installed everything since then.
+    [
+      'a machine that has not answered for a month',
+      { ...waiting(31), checkedAt: daysAgo(30), listsRefreshedAt: daysAgo(30), lastAutoSuccessAt: daysAgo(30) },
+      'unknown',
+      [],
+    ],
   ])('judges %s', (_, state, urgency, reasons) => {
     add('atlas', state);
     expect(only()).toMatchObject({ urgency, reasons });
@@ -121,6 +149,32 @@ describe('how urgent the updates of a machine are', () => {
     add('atlas', waiting(3), { manageLevel: 'monitor' });
     expect(only()).toMatchObject({ urgency: 'waiting', automaticIsOn: null, notApplied: null });
   });
+});
+
+it('gives a new machine 3 days for its first automatic updates', () => {
+  add('atlas', { lastAutoResult: null, lastAutoSuccessAt: null }, { createdAt: daysAgo(1) });
+  expect(only()).toMatchObject({ urgency: 'none', reasons: [] });
+});
+
+it('misses no end of support on a Proxmox node, whose makers give none yet', () => {
+  const { primaryRoleId } = machines.addNode({ name: 'spare', lifecycle: 'draft' });
+  add('granite', { supportEnds: null }, { primaryRoleId });
+  expect(only()).toMatchObject({ urgency: 'none', supportState: 'unknown' });
+});
+
+it('warns about nothing while a machine at home is switched off', () => {
+  const id = add('atlas', waiting(31), { alwaysOn: false });
+  expect(only().urgency).toBe('critical');
+  const device = { name: 'atlas', isOnline: false, lastSeenAt: null, keyExpiresAt: null, isRemoved: false };
+  database.insert(snapshot).values({ machineId: id, integration: 'tailscale', payload: device, fetchedAt: now }).run();
+  database.insert(integrationState).values({ integration: 'tailscale', lastAttemptAt: now, lastSuccessAt: now }).run();
+  expect(only()).toMatchObject({ urgency: 'offline', reasons: [] });
+});
+
+it('does not ask the schedule of the central machine, which the installer sets up', () => {
+  add('central', waiting(3), { isCentral: true });
+  database.insert(schedule).values({ taskKey: 'automatic_updates', enabled: false, intervalSeconds: 86_400 }).run();
+  expect(only().urgency).toBe('warning');
 });
 
 it('lists every server in use, the most urgent first, and nothing else', () => {
