@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 16:05 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -766,7 +766,7 @@ two homes with the same private range never get mixed up, and two homes in one c
 - **The gateway must have been set up by Fleet.** Fleet goes through its own SSH server on port 5822 as the admin user, and not through Tailscale SSH. The reason is in `docs/security.md`, "The home gateway".
 - **After a failure through a gateway, Fleet first asks the gateway itself.** When that fails, the step ends with `gateway_unavailable`, names the gateway, and changes nothing about the login of the machine behind it.
 - When the setup has installed Tailscale, the login over the tailnet is preferred, as everywhere. Without it the machine stays behind the gateway.
-- `ssh_access.via_machine_id` is not filled: the owner can choose another gateway at any time, and a saved one would be wrong then.
+- `ssh_access` does not say which gateway: the owner can choose another one at any time, and a saved one would be wrong then.
 - A gateway that is the central machine itself makes the route `direct`.
 
 **What answers over the network.** `network_read` (`src/worker/home/readNetwork.ts`) asks every network device, and every machine at home without a Tailscale address, which nothing else watches (`listWatchedDevices`). From the gateway of
@@ -1273,7 +1273,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **A warning is taken out of the outbox when a summary shows it.** One without room waits for the next. When a summary is given up, the next one has its warnings again: `sent_at` of a warning is the moment in the `dedupe_key` of its summary.
 - **Never twice, so in doubt not again.** `sendMessage` tells apart `failed` (it surely did not arrive: no connection, or any answer but 2xx) and `unknown` (the connection was open and no answer came, or a proxy says so with 504 or 524). Only `failed` is tried again.
   This is why it uses `node:http` and not `fetch`, which does not say whether anything was sent, and has the address in some error texts.
-- **Before each attempt a mark is saved** (setting `notification_deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
+- **Before each attempt a mark is saved** (`notification.deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
   Marks that are left are settled at the start of a run, so a run ends only when every address has ended.
   The addresses are read again before each message, because the owner can change them meanwhile. When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
 - **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. One message that an address always refuses goes last, so others pass it. After 24 hours Fleet gives a message up.

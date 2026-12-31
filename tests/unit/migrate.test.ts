@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
@@ -22,6 +22,7 @@ import {
   updateState,
 } from '../../src/server/database/schema';
 import { removeTriggers } from '../../src/server/database/triggers';
+import { settleInterrupted, takeMessage } from '../../src/server/notifications/outbox';
 import { firstRoles } from '../../src/server/seed/roles';
 import { updateMachine } from '../../src/server/machines/changeMachine';
 import { createDatabase, createTemporaryDirectory, migrationsDirectory, prepareMachines } from '../testDatabase';
@@ -69,6 +70,7 @@ describe('migrateDatabase', () => {
     expect(await migrateDatabase(database, { migrationsDirectory, backupDirectory })).toEqual({
       applied: 0,
       backupFile: null,
+      losses: [],
     });
     expect(existsSync(backupDirectory)).toBe(false);
   });
@@ -435,5 +437,176 @@ describe('countPendingMigrations', () => {
     empty.$client.close();
     const current = await createDatabase();
     expect(countPendingMigrations(current.$client, migrationsDirectory)).toBe(0);
+  });
+});
+
+describe('the migration that puts the deliveries on the messages', () => {
+  const setUp = async (lastOne: string) => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    await migrateDatabase(database, { migrationsDirectory: copyMigrationsUntil(lastOne, directory), backupDirectory });
+    return { directory, database, backupDirectory, insert: rowsIn(database.$client) };
+  };
+  const rowsIn = (connection: DatabaseDriver.Database) => (table: string, values: Record<string, unknown>) => {
+    const now = Date.now();
+    const row = { created_at: now, updated_at: now, ...values };
+    const names = Object.keys(row);
+    connection
+      .prepare(`insert into ${table} (${names.join(', ')}) values (${names.map((name) => `@${name}`).join(', ')})`)
+      .run(row);
+  };
+  const messageOf = (id: string, values: Record<string, unknown> = {}) => ({
+    id,
+    dedupe_key: id,
+    kind: 'finding',
+    severity: 'critical',
+    title: id,
+    body: 'x',
+    next_attempt_at: 0,
+    ...values,
+  });
+  const readDeliveries = (connection: DatabaseDriver.Database) =>
+    Object.fromEntries(
+      connection
+        .prepare<[], { id: string; deliveries: string | null }>('select id, deliveries from notification order by id')
+        .all()
+        .map(({ id, deliveries }) => [id, deliveries === null ? null : (JSON.parse(deliveries) as unknown)]),
+    );
+  const settingKeys = (connection: DatabaseDriver.Database) =>
+    connection.prepare('select key from setting').pluck().all();
+
+  it('keeps every row of a database of 0.2.0, and how Fleet logs in', async () => {
+    const { database, backupDirectory, insert } = await setUp('0005_dns_outside_and_saves');
+    const connection = database.$client;
+    insert('machine', { id: 'atlas', name: 'atlas', kind: 'vps' });
+    insert('machine', { id: 'copper', name: 'copper', kind: 'vps' });
+    const access = { machine_id: 'copper', port: 5822, username: 'admin', method: 'fleet_key', host_key: 'key' };
+    insert('ssh_access', { ...access, id: 'first', host: '192.0.2.20', status: 'working' });
+    // Fleet never did this, but the database allowed it.
+    insert('ssh_access', { ...access, id: 'second', host: '192.0.2.21', status: 'untested', via_machine_id: 'atlas' });
+    insert('machine_address', {
+      id: 'address',
+      machine_id: 'copper',
+      address: '192.0.2.20',
+      family: 'ipv4',
+      scope: 'public',
+      source: 'detected',
+      first_seen_at: 1,
+    });
+    insert('snapshot', { id: 'lockdown', machine_id: 'copper', integration: 'lockdown', payload: '{}', fetched_at: 1 });
+    insert('event', { id: 'event', machine_id: 'copper', type: 'x', message: 'x', actor: 'fleet' });
+    insert('job', { id: 'job', machine_id: 'copper', type: 'x', status: 'queued', parameters: '{}' });
+    insert('setting', { id: 'limits', key: 'health_limits', value: '{"a":1}' });
+    const tables = ['machine', 'machine_address', 'snapshot', 'event', 'job', 'setting'];
+    const readAll = () =>
+      tables.map((table) => connection.prepare(`select id from ${table} order by id`).pluck().all());
+    const before = readAll();
+    const logins = 'select id, machine_id, host, port, username, method, host_key, status, created_at from ssh_access';
+    const loginsBefore = connection.prepare(logins).all();
+
+    const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(applied).toBe(3);
+    expect(losses).toEqual([]);
+    expect(readAll()).toEqual(before);
+    expect(connection.prepare(logins).all()).toEqual(loginsBefore);
+    expect(connection.pragma('table_info(ssh_access)')).not.toContainEqual(
+      expect.objectContaining({ name: 'via_machine_id' }),
+    );
+    expect(() => insert('ssh_access', { ...access, id: 'again', host: '192.0.2.20' })).toThrow(/UNIQUE/);
+    connection.prepare(`delete from machine where id = 'copper'`).run();
+    expect(connection.prepare('select id from ssh_access').all()).toEqual([]);
+  });
+
+  it('sends nothing twice afterwards, and removes the setting', async () => {
+    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    for (const id of ['half', 'interrupted', 'new']) insert('notification', messageOf(id));
+    insert('notification', messageOf('done', { sent_at: 1 }));
+    const value = {
+      half: { webhook: 'sent' },
+      interrupted: { webhook: 'sending', ntfy: 'unknown' },
+      done: { webhook: 'sent' },
+      gone: { webhook: 'sent' },
+    };
+    insert('setting', { id: 'deliveries', key: 'notification_deliveries', value: JSON.stringify(value) });
+    insert('setting', { id: 'limits', key: 'work_limits', value: '{}' });
+
+    const { losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(losses).toEqual([]);
+    expect(readDeliveries(database.$client)).toEqual({
+      done: null,
+      half: value.half,
+      interrupted: value.interrupted,
+      new: null,
+    });
+    expect(settingKeys(database.$client)).toEqual(['work_limits']);
+    settleInterrupted(database, ['webhook', 'ntfy']);
+    expect(takeMessage(database, 'webhook')?.id).toBe('new');
+    expect(takeMessage(database, 'webhook')).toBeUndefined();
+    const takenForNtfy = new Set([takeMessage(database, 'ntfy')?.id, takeMessage(database, 'ntfy')?.id]);
+    expect(takenForNtfy).toEqual(new Set(['half', 'new']));
+    expect(takeMessage(database, 'ntfy')).toBeUndefined();
+  });
+
+  it.each([
+    ['is cut off', '{"half":{"webhook":"sent"', null],
+    ['is no JSON', 'nonsense', null],
+    ['is a list', '[1]', null],
+    ['is a word', '"half"', null],
+    ['is a number', '7', null],
+    ['is null', 'null', null],
+    ['is empty', '', null],
+    ['has too many levels', `${'['.repeat(5000)}${']'.repeat(5000)}`, null],
+    ['has a message that is no object', '{"half":{"webhook":"sent"},"new":7}', { webhook: 'sent' }],
+    ['has an unknown address', '{"half":{"webhook":"sent","pigeon":"sent"}}', { webhook: 'sent' }],
+    ['has an unknown state', '{"half":{"webhook":"sent","ntfy":[1]},"new":{"ntfy":"lost"}}', { webhook: 'sent' }],
+  ])('keeps what it can read of a setting that %s, and says so', async (_, value, half) => {
+    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    for (const id of ['half', 'new']) insert('notification', messageOf(id));
+    insert('setting', { id: 'deliveries', key: 'notification_deliveries', value });
+    const { losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(losses).toEqual([expect.stringContaining('can arrive twice')]);
+    expect(readDeliveries(database.$client)).toEqual({ half, new: null });
+    expect(settingKeys(database.$client)).toEqual([]);
+    expect(await migrateDatabase(database, { migrationsDirectory, backupDirectory })).toMatchObject({ losses: [] });
+  });
+
+  it('is done in a moment with thousands of messages', async () => {
+    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    const ids = Array.from({ length: 20_000 }, (_, index) => `message-${index}`);
+    database.$client.transaction(() => {
+      for (const [index, id] of ids.entries()) insert('notification', messageOf(id, { sent_at: index % 2 || null }));
+      const value = JSON.stringify(Object.fromEntries(ids.map((id) => [id, { webhook: 'sent', ntfy: 'unknown' }])));
+      insert('setting', { id: 'deliveries', key: 'notification_deliveries', value });
+    })();
+    const startedAt = performance.now();
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(performance.now() - startedAt).toBeLessThan(5000);
+    const count = 'select count(*) from notification where deliveries is';
+    expect(database.$client.prepare(`${count} not null and sent_at is null`).pluck().get()).toBe(10_000);
+    expect(database.$client.prepare(`${count} null and sent_at is not null`).pluck().get()).toBe(10_000);
+  });
+
+  it('changes nothing when it does not get to its end', async () => {
+    const { directory, database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    insert('notification', messageOf('half'));
+    insert('setting', { id: 'deliveries', key: 'notification_deliveries', value: '{"half":{"webhook":"sent"}}' });
+    const readDatabase = () => [
+      database.$client.prepare('select type, name, sql from sqlite_master where sql is not null order by name').all(),
+      database.$client.prepare('select * from setting').all(),
+      database.$client.prepare('select * from notification').all(),
+    ];
+    removeTriggers(database.$client);
+    const before = readDatabase();
+    const failing = join(directory, 'failing');
+    cpSync(migrationsDirectory, failing, { recursive: true });
+    appendFileSync(join(failing, '0008_parked_state.sql'), '--> statement-breakpoint\nSELECT nonsense');
+    await expect(migrateDatabase(database, { migrationsDirectory: failing, backupDirectory })).rejects.toThrow();
+    expect(readDatabase()).toEqual(before);
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(readDeliveries(database.$client)).toEqual({ half: { webhook: 'sent' } });
   });
 });

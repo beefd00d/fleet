@@ -11,12 +11,16 @@ export type Connection = Database['$client'];
 
 export const unfinishedBackupEnding = '.unfinished';
 const migrationsTable = '__drizzle_migrations';
+/** The migrations write this name too. */
+const lossEventType = 'database_migrated';
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
 
 export interface MigrationResult {
   applied: number;
   backupFile: string | null;
+  /** What a migration could not keep. For the log. */
+  losses: string[];
 }
 
 /**
@@ -30,6 +34,7 @@ export async function migrateDatabase(
   const connection = database.$client;
   const pending = countPendingMigrations(connection, migrationsDirectory);
   let backupFile: string | null = null;
+  const startedAt = Date.now();
 
   if (pending > 0) {
     if (hasMigrations(connection)) {
@@ -66,8 +71,14 @@ export async function migrateDatabase(
     );
   }
   installTriggers(connection);
-  return { applied: pending, backupFile };
+  return { applied: pending, backupFile, losses: pending > 0 ? readLosses(connection, startedAt) : [] };
 }
+
+const readLosses = (connection: Connection, startedAt: number) =>
+  connection
+    .prepare<[string, number], { message: string }>('select message from event where type = ? and created_at >= ?')
+    .all(lossEventType, startedAt)
+    .map(({ message }) => message);
 
 export function countPendingMigrations(connection: Connection, migrationsDirectory: string): number {
   const known = readMigrationFiles({ migrationsFolder: migrationsDirectory });

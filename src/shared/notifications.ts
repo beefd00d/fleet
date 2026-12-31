@@ -5,6 +5,10 @@ export const notificationFormats = ['webhook', 'ntfy', 'discord'] as const;
 export const notificationFormatSchema = z.enum(notificationFormats);
 export type NotificationFormat = z.infer<typeof notificationFormatSchema>;
 
+/** `unknown` is for a message that may have arrived. */
+export type Delivery = 'sending' | 'sent' | 'unknown';
+export type Deliveries = Partial<Record<NotificationFormat, Delivery>>;
+
 export const notificationFormatLabels: Readonly<Record<NotificationFormat, string>> = {
   webhook: 'Webhook',
   ntfy: 'ntfy',

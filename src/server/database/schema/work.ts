@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { RunTimings } from '../../../shared/diagnostics';
 import type { JsonValue } from '../../../shared/documents';
+import type { Deliveries } from '../../../shared/notifications';
 import {
   checkSeverities,
   jobStatuses,
@@ -172,6 +173,8 @@ export const notification = sqliteTable(
     sentAt: timestamp(),
     attempts: integer().notNull().default(0),
     lastError: text(),
+    /** Which address has it already, or may have it. Null when none has, and once Fleet is done with the message. */
+    deliveries: json<Deliveries>(),
   },
   (table) => [
     allowedValues('notification_kind_allowed', table.kind, notificationKinds),

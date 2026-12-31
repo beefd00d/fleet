@@ -57,6 +57,13 @@
       "when": 1798724252251,
       "tag": "0007_diagnostics",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798754597561,
+      "tag": "0008_parked_state",
+      "breakpoints": true
     }
   ]
 }

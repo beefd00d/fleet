@@ -375,6 +375,22 @@ describe('a message that can have arrived', () => {
     ).toEqual(['sent', 'unknown']);
   });
 
+  it('is given up after a day, also when one address has it and another one was removed since', async () => {
+    await useTargets('webhook', 'ntfy');
+    addFinding();
+    takeMessage(database, 'webhook');
+    passTime(25 * hour);
+    await send();
+    expect(receiver.received).toEqual([]);
+    expect(listMessages(database)).toMatchObject([{ state: 'given_up' }]);
+    expect(rows()).toMatchObject([
+      { deliveries: null, lastError: expect.stringContaining('Fleet was stopped') as string },
+    ]);
+    removeTarget(database, settings, 'ntfy', actor);
+    await send();
+    expect(listMessages(database)).toMatchObject([{ state: 'given_up' }]);
+  });
+
   it('gets some seconds for its answer when the worker stops', async () => {
     await useTargets('webhook');
     addFinding();

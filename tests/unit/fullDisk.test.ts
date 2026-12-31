@@ -100,7 +100,7 @@ it('starts without writing when nothing has changed, from a copy that has the la
   const { database: copy, isCopy } = openDatabaseOrCopy(databaseFile);
   expect(isCopy).toBe(true);
   const options = { migrationsDirectory, backupDirectory: backupDirectoryIn(directory) };
-  expect(await migrateDatabase(copy, options)).toEqual({ applied: 0, backupFile: null });
+  expect(await migrateDatabase(copy, options)).toEqual({ applied: 0, backupFile: null, losses: [] });
   expect(seedDatabase(copy, exampleSeedDirectory)).toBe(false);
   expect(copy.select({ name: machine.name }).from(machine).all()).toEqual([{ name: 'atlas' }]);
   expect(() => {

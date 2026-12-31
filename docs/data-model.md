@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:13 CST |
+| Last modified | 2026-12-31 16:05 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -55,7 +55,6 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
-| `notification_deliveries` | For messages in the outbox: which address has it already, or may have it. Only the worker writes it |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `homes_without_gateway` | By the ID of the location: the open ports of a home, their findings and what was accepted, from when its gateway left until the next one takes over, at most 24 hours. Never the address. The shape is in `src/server/home/homesWithoutGateway.ts` |
 | `work_limits` | On how many machines tasks work at once, and how many jobs run at once. Without it, or when it is damaged, 4 and 3 |
@@ -69,7 +68,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `tag`, `machine_tag` | Tags | `machine` |
 | `machine_role` | Additional roles, never the main one | `machine`, `role` |
 | `machine_address` | IP addresses | `machine` |
-| `ssh_access` | How Fleet logs in. `via_machine_id` is never filled: the way through a home gateway is looked up each time | `machine`, and the one it goes through |
+| `ssh_access` | How Fleet logs in. The way through a home gateway is not here, because it is looked up each time | `machine` |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
@@ -166,7 +165,7 @@ These have no list in the database, so a new value needs no migration:
 | `machine` | The form of `name` and `identifier`. `sequence` from 1 to 99. `identifier` and `sequence` only together, and with a main role and a location. Except when `unassigned`: a name, a location and a main role, which a network device does not need |
 | `machine` | The central one is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
 | `machine_address` | `prefix` up to 32 or 128, by family |
-| `ssh_access`, `sftp_endpoint`, `monitor` | `port` from 1 to 65535. `ssh_access.via_machine_id` is not the machine itself |
+| `ssh_access`, `sftp_endpoint`, `monitor` | `port` from 1 to 65535 |
 | `role`, `location`, `reserved_label` | The form of the code or the identifier |
 | `traffic_period` | It ends after it starts, and no traffic is negative |
 | `guide_progress` | `overridden` needs `override_reason` |
@@ -558,16 +557,8 @@ the code.
 | `notification.severity` | Whether it is sent alone (critical, or null when it is about no finding) or waits for the daily summary |
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` is only for reading, because the pause belongs to the address (`notification_target_*`) |
+| `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent` or `unknown`. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
-
-## Waiting for the migration at the end of Phase 3
-
-Wishes for columns, for whoever makes that migration. Remove a row once it is done.
-
-| Column | Holds | Until then |
-|---|---|---|
-| `notification.deliveries`, JSON, may be null | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent` or `unknown` | The setting `notification_deliveries`, by the ID of the message. `changeDeliveries` and `readDeliveries` in `src/server/notifications/outbox.ts` are the only code that uses it. Move what is in it, or a message can be sent twice after the update |
-| `ssh_access.via_machine_id`: drop it, with its check | Nothing. It is never filled | The way through a home gateway is looked up at each use: `findRoute` in `src/server/home/homeGateway.ts` |
 
 ## Migrations
 
@@ -580,5 +571,10 @@ Wishes for columns, for whoever makes that migration. Remove a row once it is do
   check in the database.
 - Drizzle silently skips a migration dated before the newest applied one. Fleet stops with an error instead, and a
   test checks the order. Another test fails when the schema has changes without a migration.
+- **A migration that moves data must not stop at a value that it cannot read,** or the update fails on that machine. SQLite's JSON functions stop
+  at damaged JSON, and `json_type` too: ask `json_valid` first, in a `CASE` of its own. `0008_parked_state` is an example. What it could not keep goes into an
+  event of the type `database_migrated`, without the value. `migrateDatabase` returns these as `losses`, and `web` logs them.
+- **State goes into `setting` when there is one of it for all of Fleet.** What belongs to a message, a machine or a job gets a column or a table.
+  `homes_without_gateway` is the exception: a few homes, for a day at most.
 - Foreign keys are off while migrations run, because rebuilding a table would delete the rows that refer to it. They
   are checked afterwards, and at every start. Fleet does not start when a row refers to nothing.

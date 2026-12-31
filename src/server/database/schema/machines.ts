@@ -221,16 +221,13 @@ export const sshAccess = sqliteTable(
     username: text().notNull(),
     method: text({ enum: sshMethods }).notNull(),
     hostKey: text(),
-    viaMachineId: text().references(() => machine.id, { onDelete: 'restrict' }),
     status: text({ enum: sshAccessStatuses }).notNull().default('untested'),
   },
   (table) => [
     allowedValues('ssh_access_method_allowed', table.method, sshMethods),
     allowedValues('ssh_access_status_allowed', table.status, sshAccessStatuses),
     check('ssh_access_port_range', sql`${table.port} between 1 and 65535`),
-    check('ssh_access_not_via_itself', sql`${table.viaMachineId} <> ${table.machineId}`),
     uniqueIndex('ssh_access_unique').on(table.machineId, table.host, table.port, table.username),
-    index('ssh_access_via_index').on(table.viaMachineId),
   ],
 );
 
