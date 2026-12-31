@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.81.0 |
+| Version | 0.82.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:53 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -351,3 +351,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 349 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported. After a failed role both stay | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
 | 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
 | 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
+| 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |

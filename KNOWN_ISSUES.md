@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.89.0 |
+| Version | 0.90.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:42 CST |
+| Last modified | 2026-12-31 09:53 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -208,7 +208,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 240 | When `svc:pulse` works later, or Pulse moves, machines that have the agent keep the old address | They go offline in Pulse once the old address is gone | **Install the Pulse agent again** on each |
 | 241 | What a machine sent and received between the last reading and a restart is not counted, at most 30 seconds in normal use | Traffic is a little too low | None. The provider's meter counts |
 | 242 | Pulse gives no counters for a Proxmox node, so Fleet has no traffic for one | Its allowance is never compared | Look at the provider's meter |
-| 243 | The data of Pulse, its history and settings, is in no backup. Section 12 of the spec wants it off the machine | They are lost with the disk. Fleet's own data is not affected | Copy the volume `fleet-pulse-data` with restic |
+| 243 | The data of Pulse, its history and settings, is in no backup. Section 12 of the spec wants it off the machine. Fleet's own backup cannot take it along: the worker has no access to the volume, a copy of a running database can be broken, and the folder holds the key of Pulse's own secrets. It needs a task of its own as root on the central machine, with a consistent copy, a limit for its size, and a restore | They are lost with the disk. Fleet's own data is not affected | Copy the volume `fleet-pulse-data` with restic |
 | 244 | `install.sh --pulse` adds a rule with the comment `fleet pulse` to the firewall of the central machine. As in 219, the next check shows it as a critical finding | No job of Fleet did it | Accept it once on the page of the central machine |
 | 248 | After **Go back** to 0.1.4, Settings > Updates shows "Installed 0.1.4" after about 10 seconds, with no progress until it is loaded again. Fleet still watches 0.1.4 for 2 minutes, and puts back 0.2.0 and its data if it fails. What was changed in 0.1.4 meanwhile is then lost. The page is the one of the published 0.1.4, so it cannot be repaired | Wait 3 minutes, load the page again, and change nothing before that |
 | 249 | After a downgrade that was undone, with `install.sh --allow-downgrade` from an older clone, the last line says to run the same command again. That fails again. The right hint is higher up: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | Use the command with `--backup`, or run `install.sh` from the newer clone to repair the setup |

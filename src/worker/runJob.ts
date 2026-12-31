@@ -62,7 +62,12 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
     for (const row of steps.filter(({ status }) => status === 'pending')) {
       if (stopping.aborted || isCancelled(database, job.id)) break;
       const step = definition.steps[row.key];
-      const status = await runStep(row, step, context, { secrets, stopping, cancelled: cancelled.signal });
+      const status = await runStep(row, step, context, {
+        secrets,
+        stopping,
+        cancelled: cancelled.signal,
+        isOptional: row.key === definition.optionalStep,
+      });
       hasFailed = status === 'failed';
       isWaiting = status === 'pending';
       if (hasFailed || isWaiting) break;
@@ -100,7 +105,12 @@ async function runStep(
   row: StepRow,
   step: Step | undefined,
   context: Omit<JobContext, 'log' | 'startedAt' | 'isLookingAgain'>,
-  { secrets, stopping, cancelled }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal },
+  {
+    secrets,
+    stopping,
+    cancelled,
+    isOptional,
+  }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal; isOptional: boolean },
 ): Promise<StepRow['status']> {
   const { database, job } = context;
   // Only a step that waited has a time and has not ended. Running a job again takes it away.
@@ -114,6 +124,7 @@ async function runStep(
   const log = new StepLog(database, row.id, secrets);
   let result: Pick<StepRow, 'status' | 'error'>;
   let failureReason: FailureReason | undefined;
+  let optionalStepProblem: string | null = null;
   let until: Date | undefined;
   try {
     // A line between the output of the last try and this one.
@@ -128,11 +139,14 @@ async function runStep(
     if (stopping.aborted) result = { status: 'failed', error: interruptedNote };
     else if (cancelled.aborted) result = { status: 'failed', error: cancelledNote };
     else {
-      result = {
-        status: 'failed',
-        error: error instanceof StepFailure ? reason : explainUnexpected(error, secrets),
-      };
-      if (error instanceof StepFailure) failureReason = error.reason;
+      const problem = error instanceof StepFailure ? reason : explainUnexpected(error, secrets);
+      if (isOptional) {
+        optionalStepProblem = problem;
+        result = { status: 'skipped', error: `Not done, and the job went on without it. ${problem}` };
+      } else {
+        result = { status: 'failed', error: problem };
+        if (error instanceof StepFailure) failureReason = error.reason;
+      }
       writeLog('error', 'A step of a job failed', { jobId: job.id, step: row.key, error: reason });
     }
     // Whether it goes on by itself is only known when the job is settled.
@@ -151,6 +165,7 @@ async function runStep(
             .where(eq(jobStep.id, row.id))
             .run();
           if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
+          if (isOptional) saveJobParameters(transaction, job.id, { optionalStepProblem });
           if (until && !putBackInQueue(transaction, job.id, until)) {
             transaction
               .update(jobStep)

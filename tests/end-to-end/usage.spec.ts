@@ -1,5 +1,14 @@
+import type { Page } from '@playwright/test';
 import type { Database } from '../../src/server/database/connection';
-import { integrationState, machine, snapshot, trafficPeriod } from '../../src/server/database/schema';
+import {
+  integrationState,
+  job,
+  machine,
+  machineAddress,
+  snapshot,
+  sshAccess,
+  trafficPeriod,
+} from '../../src/server/database/schema';
 import type { PulseSnapshot } from '../../src/server/integrations/pulse';
 import type { JsonValue } from '../../src/shared';
 import { atlasAlert } from '../fakePulse';
@@ -88,20 +97,74 @@ test('keeps the last use of a machine and calls it old when Pulse is stopped', a
   await expect(now).toContainText('12.3% of 4 threads');
 });
 
-test('the access to Pulse is entered, kept secret and removed', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet({ environment: { FLEET_SECRET_KEY: secretKey } });
-  await openPage(page, `${address}/settings/integrations`);
+async function enterAccess(page: Page) {
   const card = page.getByTestId('pulse');
-  await expect(card).toContainText('install.sh --pulse');
   await card.getByLabel('Address for Fleet').fill('http://172.20.0.1:7655');
   await card.getByLabel('Address for the machines').fill('https://pulse.example.ts.net');
   await card.getByLabel('Token for reading').fill('r'.repeat(64));
   await card.getByLabel('Token for adding machines').fill('s'.repeat(64));
   await card.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('pulse-state')).toHaveText('Not read yet');
+}
+
+test('the access to Pulse is entered, kept secret and removed', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ environment: { FLEET_SECRET_KEY: secretKey } });
+  await openPage(page, `${address}/settings/integrations`);
+  const card = page.getByTestId('pulse');
+  await expect(card).toContainText('install.sh --pulse');
+  await enterAccess(page);
   expect(await page.content()).not.toContain('r'.repeat(64));
   await expectNoSidewaysScrolling(page);
   await card.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByTestId('pulse-state')).toHaveText('Not set');
+});
+
+test('warns when the setup ended without Pulse, and installs the agent again', async ({ page, startOwnFleet }) => {
+  let id = '';
+  const { address } = await startOwnFleet({
+    environment: { FLEET_SECRET_KEY: secretKey },
+    prepare: (database) => {
+      addManyMachines(database, 1);
+      id = database.update(machine).set({ manageLevel: 'manage' }).returning().get().id;
+      const host = '100.64.0.9';
+      const seenAt = new Date();
+      database
+        .insert(machineAddress)
+        .values({
+          machineId: id,
+          address: host,
+          family: 'ipv4',
+          scope: 'tailnet',
+          source: 'detected',
+          firstSeenAt: seenAt,
+        })
+        .run();
+      const hostKey = 'ssh-ed25519 AAAAexample';
+      database
+        .insert(sshAccess)
+        .values({ machineId: id, host, port: 5822, username: 'fleet', method: 'fleet_key', hostKey, status: 'working' })
+        .run();
+      const parameters = { optionalStepProblem: 'This machine cannot reach Pulse' };
+      database
+        .insert(job)
+        .values({ type: 'set_up_machine', machineId: id, status: 'succeeded', finishedAt: seenAt, parameters })
+        .run();
+    },
+  });
+  const warning = page.getByRole('alert').filter({ hasText: 'The setup could not connect this machine to Pulse' });
+  const install = page.getByRole('button', { name: 'Install the Pulse agent again' });
+  await openPage(page, `${address}/machines/${id}`);
+  await expect(warning).toContainText('This machine cannot reach Pulse');
+  await expect(warning).toContainText('Pulse is not connected to Fleet yet');
+  await expect(install).toHaveCount(0);
+
+  await openPage(page, `${address}/settings/integrations`);
+  await enterAccess(page);
+  await openPage(page, `${address}/machines/${id}?tab=usage`);
+  await expect(warning).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'usage-warning');
+  await install.click();
+  await expect(page).toHaveURL(/\/jobs\//);
 });

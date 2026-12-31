@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:53 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -481,7 +481,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` and `point_name` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. For a job that looks again later `notBefore`, in milliseconds since 1970: it is `queued` until then, and its step `pending` with a `started_at`. The time 0 means at once, before all others. While it waits for DNS `silentLooks`: how often each nameserver did not answer, one look after the other. For a DNS change that the worker went on with after a stop `timesContinued`. Never a secret |
+| `job.parameters` | `optionalStepProblem`, why a setup ended without Pulse; `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` and `point_name` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. For a job that looks again later `notBefore`, in milliseconds since 1970: it is `queued` until then, and its step `pending` with a `started_at`. The time 0 means at once, before all others. While it waits for DNS `silentLooks`: how often each nameserver did not answer, one look after the other. For a DNS change that the worker went on with after a stop `timesContinued`. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job.queued_at` | When it was last put into the queue: at first, by **Run again**, or because the worker goes on with it after a stop. Not when it only looks again later. The wait before a start is counted from it. Null for a job of an older version, whose wait is not shown |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |

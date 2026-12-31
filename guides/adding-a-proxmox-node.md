@@ -1,8 +1,8 @@
 ---
 title: Adding a new Proxmox node
-version: 1.5.0
+version: 1.6.0
 created: 2026-12-30 03:35 CST
-modified: 2026-12-30 15:23 CST
+modified: 2026-12-31 09:53 CST
 tested: 2026-12-30
 tested_versions: Proxmox VE 9
 tested_limits: The nodes were virtual machines with made-up public addresses, and a key took the place of the sign-in link of Tailscale. IPv6 was not tested. The firewall that closes every port of a node came after this test.
@@ -41,6 +41,7 @@ This is so when Fleet's roles were run on the node by hand. The node must be on 
 
 - The two steps that close something undo themselves when Fleet cannot log in any more. Wait 5 minutes, then use **Run again** on the page of the job.
 - **Firewall skipped:** Fleet leaves it alone on a node of a cluster, on a node at home whose network it does not know, when somebody has set it up already, and when a guest has its own firewall switched on. The note says what to do.
+- **The page of the node says that the setup could not connect it to Pulse:** the node is set up. Repair what the warning says, then press **Add to Pulse again** there.
 - **The node has a new address in Tailscale:** **Run again** fails after 10 minutes, because Fleet looks for the old one. Press **Set up** on the page of the node instead.
 - **The Tailscale key expires:** this can happen when you added the node to your tailnet yourself. Turn off key expiry for it in the Tailscale admin console, then use **Run again**.
 - **Something on the node does not answer any more:** its port is closed. To open one on purpose, open "Datacenter", then "Firewall", in the panel, press "Add", and enter the direction `in`, the action `ACCEPT`, the protocol and the port. Tick the box "Enable". Fleet never removes your rules. Add it there and not at the node: rules of the node come first, and one that is too wide would open SSH and the panel.

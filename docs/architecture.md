@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.73.0 |
+| Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:53 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -466,7 +466,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
   - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
     the SSH server that is installed later keeps the fingerprint.
-- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. After a failure the later
+- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. A failure of the `optionalStep` of a definition is saved as skipped, with the
+  reason in `parameters.optionalStepProblem`, and the job goes on: `pulse` in both setups. After another failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
 
@@ -517,7 +518,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 |---|---|---|
 | `read_host_key` | `read_host_key` | `readHostKey` in `src/worker/readHostKey.ts` |
 | `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
-| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `pulse`, `logs`, `dokploy`, `facts`, `lockdown`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
+| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `dokploy`, `facts`, `lockdown`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
 | `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
 | `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
@@ -1138,6 +1139,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | The poll | All items of type `agent`, linked with `planLinks` and saved with `saveItems`. A machine that Fleet does not know goes to Discovered, never into the inventory |
 | Specs | Threads and RAM are taken only when nothing was detected (`specs_source` is `none`) |
 | Joining Pulse | `connectToPulse`. For a server: a token of its own, the role `pulse_agent`, a wait of up to 2 minutes for the first report, then the older tokens of the machine are deleted. Before the role has started, a failure deletes the new token. After that the agent can have either, so both stay until an installation succeeds. For a Proxmox node: its read-only token and the fingerprint of its certificate go to Pulse |
+| In a setup | `pulse` comes after every step that closes a way in, and its failure does not stop the setup. The page of the machine then has a warning above the tabs with the reason and the button (`connectionProblem` in `readPulseUsage`). It stays until such a job or a new setup succeeds, or the machine reports to Pulse. In the job `install_pulse_agent` a failure is one |
 | Who cannot join | A machine without an address on the tailnet, such as one that is reached only through a home gateway: refused by the button and skipped in a setup, with the reason. With Tailscale of its own a machine at home joins like any other. Its traffic is not counted |
 | Checks | `services_pulse_agent` finds the agent by itself. The job needs no row in `changesOfJobs`: its user cannot log in and gets the group of Docker only from its unit, so `/etc/group` does not change, and it listens only on `127.0.0.1` |
 | The page | `readPulseUsage` for the tab Usage. **Open Pulse** leads to the address for the machines, because the one for Fleet exists only inside the central machine |
