@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:58 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -186,7 +186,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm`, which `/settings/setup` shows too | `integrations.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -329,7 +329,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | Reading for the pages | `src/server/jobs/readJobs.ts` |
 | Running the steps, saving output and result | `src/worker/runJob.ts`, `stepLog.ts` |
 | What a step gets | `JobContext` in `src/worker/jobContext.ts` |
-| Which function runs which step | `src/worker/jobDefinitions.ts`, `src/worker/setUpMachine/`, `src/worker/lockdown/` |
+| Which function runs which step | `jobDefinitions` in `src/worker/jobDefinitions.ts`. The functions are in `src/worker/setUpMachine/`, `setUpProxmoxNode/` and `lockdown/`. See "Job types and their steps" |
 | Logging in with `ssh`, and explaining a failure | `src/worker/ssh.ts` |
 | Running the roles, and turning Ansible's events into lines | `src/worker/ansible.ts` |
 | Which steps are skipped, and the plan before the setup | `src/server/jobs/setupPlan.ts` |
@@ -345,6 +345,74 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **With a full disk** the end of a job is saved again and again until it works (`saveUntilItWorks`), because a job that
   stays `running` would block its machine and every update. The log says so once. When the worker stops before that, its
   next start marks the job as interrupted, and the output that waited is lost.
+
+### Job types and their steps
+
+`jobStepKeys` in `src/shared/jobs.ts` is one object with a list for each job type. The order in the list is the order of the steps. `jobDefinitions` has the functions
+for each type, and `pnpm typecheck` fails when a key has none.
+
+| Job type | Steps, in order | Functions |
+|---|---|---|
+| `read_host_key` | `read_host_key` | `readHostKey` in `src/worker/readHostKey.ts` |
+| `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
+| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `pulse`, `logs`, `dokploy`, `facts`, `lockdown`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
+| `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
+| `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
+| `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
+| `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
+
+The database has no list of job types or steps, so a new one needs no migration. See "Allowed values" in `docs/data-model.md`.
+
+**A job keeps the steps that it was queued with.** `queueJob` writes one row of `job_step` for each key at that moment, and the worker runs these rows, not the list. So after an update that
+added a step, **Run again** does this:
+
+| The old job | What happens |
+|---|---|
+| Had succeeded | A new job with the steps of today, so the new step runs |
+| Had failed, was cancelled or interrupted | The same job goes on with its old rows. The new step is not added, not run and not shown, and the job can still end as `succeeded`. Run it once more after that, which makes a new job |
+| Has a step that no longer exists | That step fails with "There is no step ..." |
+
+### Running a command on a machine
+
+A step is `(context: JobContext) => Promise<StepResult>`. `JobContext` has:
+
+| Field | Is |
+|---|---|
+| `database`, `settings`, `job` | The database, the settings of the worker, and the row of the job. `job.machineId` can be null |
+| `signal` | Aborted when the owner cancels the job or the worker stops. Give it to everything that waits |
+| `directory` | A folder for this job only, removed when it ends |
+| `log(text)` | Adds a line to the output of the step |
+| `protectSecret(secret)` | Hides a value in every later line. Call it before the value is used |
+
+The functions for a login are in `src/worker/ssh.ts` and `src/worker/setUpMachine/login.ts`:
+
+| Function | Use |
+|---|---|
+| `openWayIn(context)` | Gives a `WayIn` (`access`, `files`, `sudoPassword`): the best login that Fleet has. Throws `StepFailure` when there is none. Most steps that log in after the first one begin with it. The lockdown uses `findTailnetAccess` instead, because only the login over the tailnet counts there |
+| `readFromMachine(context, wayIn, command, input?)` | Runs a fixed command as the user of the login, with Fleet's key |
+| `runAsRoot(context, wayIn, { script, loginWith?, timeoutMilliseconds? })` | Runs a fixed shell script as root, also when sudo asks for the password of the first login. When the user cannot become root, nothing of the script runs, the exit code is 0 all the same, and the output is only `sudo=missing`, `sudo=password` or `sudo=refused`. So look at the output |
+| `proveAdminLogin(context, wayIn, { host, port })` | A new login as the admin user with sudo. Saves that way as `working` |
+| `runOnMachine(context, access, files, { command, input?, loginWith, timeoutMilliseconds? })` | What the three above use. `files` come from `writeSshFiles(context, access)`, which refuses a fingerprint that was not confirmed for this job |
+| `runSsh({ directory, signal }, access, files, { ... })` | The same command without a job, for a scheduled task. `files` come from `writeKnownSshFiles`. It never throws for a failed login and changes nothing about the saved one |
+
+- **Each call is a new connection,** and one attempt with one method.
+- **Values go in through `input`,** never into `command` or `script`. Those are fixed texts.
+- The answer is a `CommandResult`: `code`, `output`, `problems` (stderr) and `hasTimedOut`. The limit is 60 seconds unless `timeoutMilliseconds` says another.
+- **As root in a job after the setup:** `readFromMachine` with a command that starts with `sudo -n`, as `readUndoState` does, or `runAsRoot`. The admin user needs no password for sudo.
+- **For a role** use `runRoles(context, ...tags)`, or `runPlaybook` in `src/worker/ansible.ts` for another playbook or other variables.
+
+**When a failure changes the saved login.** `runOnMachine` returns an exit code of the command itself, and the step decides what it means. It throws `StepFailure` when the login did not work, and first saves
+why in `ssh_access.status`:
+
+| What ssh said | Status | Counts as a refused login |
+|---|---|---|
+| The host key is another one | `host_key_changed` | No |
+| The Tailscale policy refuses or asks for an approval, Tailscale SSH is off, or the password has expired | `refused` | No |
+| Password or key refused | `refused` | Yes |
+| Could not connect | `unreachable`, only when it was `working` | No |
+| No answer within the time limit | Not changed | No |
+
+**A command must never end with 255 itself:** ssh uses that code for its own failures, so Fleet would take it for a login that failed. With a password login the same is true for 5, which `sshpass` uses for a wrong password, and Fleet counts it as refused.
 
 ### Setting up a machine
 
@@ -426,14 +494,24 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
     After a lockdown for another network that was cancelled, cut off or failed, a setup is refused until **Check it now** has succeeded.
   - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
   - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
+- **Three things are called "locked down",** and they can differ. The documents use these names for them:
+
+  | Name | What and where | Who writes it |
+  |---|---|---|
+  | **The mark** | `/etc/ansible/facts.d/fleet_lockdown.fact` on the machine, with `locked_down` and `confirmed_at`. The roles read it as `fleet_is_locked_down`, and `fleet-audit` reports it as `recovery.lockdown` | Only `fleet-rollback confirm lockdown`. An undo puts back what was there before, and removes the mark when the saved state cannot be used |
+  | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection` and the daily look from outside. The central machine has none, because its page reads `latest.json` |
+  | **The page state** | `open`, `closed`, `closed_unseen` or `unknown`, made from the saved row at each request and never stored | `describeState` |
+
+  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. When the machine has answered that it went back or is as before, the row says false. So it never means "closed" by itself. No row means that Fleet does not know.
+  A Proxmox node never has the mark and never has a page state: `readPublicSsh` answers null. Its saved row says only `isLockedDown: false`, from the full audit in its setup, and nothing uses it.
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. Silence counts only at an address where each of the ports 22 and 5822 has answered Fleet before, also with a refusal, at the latest in the look right before the change. Otherwise the reason can be the network of the worker (a route that leads nowhere, a provider that drops port 22), and the address goes to `unprovenAddresses`. When a port last answered is in `snapshot` too, as `public_ssh_answers`, and outlives the state. A port that is silent before a lockdown, on a machine that is not locked down, loses its answer. A machine that was closed before Fleet first looked, or by an older version, stays `closed_unseen`, also after **Check it now**, until SSH was open once and is closed again. A port is asked up to three times before that counts, and the job reads the addresses of the machine first. `closed_unseen` is also the best state of the
   central machine, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
   `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
-  public address of the machines that are saved as locked down (`lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
-  changes nothing. A refusal has passed the firewall, so the state is `unknown` then. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+  public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
+  changes nothing. A refusal has passed the firewall, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
-  writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while the job runs, so the
+  writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
   page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
@@ -515,11 +593,12 @@ fleet-audit on a machine -> JSON -> describeAudit (pure) -> applyDetection -> ma
 **`applyDetection(database, { machineId, audit, seenAt })`** is the only entrance for the output of `fleet-audit`, from any machine.
 `audit` is the parsed JSON, and `seenAt` the moment of the answer, now if left out. It answers with a `ChangeResult`:
 
-- `{ ok: true, changes, problems }`: `changes` are the lines of the event, and `problems` what could not be read or used, for a log.
+- `{ ok: true, changes, problems, foreignAddresses, areAddressesRead }`: `changes` are the lines of the event, and `problems` what could not be read or used, for a log.
+  `foreignAddresses` are public ones that were not saved because Fleet has them under another machine. `areAddressesRead` says whether the saved IPv4 addresses are the ones that the machine has now.
 - `{ ok: false, problem }`: the machine is gone, or the JSON is not from a `fleet-audit` that Fleet knows.
 
-It opens its own transaction and is safe to repeat. It needs only the sections `system`, `hardware`, `network` and `tailscale`, and
-takes what is there. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
+It opens its own transaction and is safe to repeat. It takes what is there of the sections `system`, `hardware`, `network`, `tailscale`,
+`proxmox`, `ssh`, `firewall` and `recovery`. From the last three it uses only what public SSH needs. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
 
 For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
 (`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
@@ -527,7 +606,18 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 
 Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
 through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
-follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet, except a Proxmox node.
+follow within seconds, from the loop of the worker.
+
+**What reads a machine again,** after its setup:
+
+| What | When | Fields |
+|---|---|---|
+| `lock_down_machine`, which **Close public SSH** and **Check it now** start | At its start with `detectMachine`, and after the change with `expectNoOpening`. Both run the whole `fleet-audit` and call `applyDetection` | All under "What is detected" in `docs/data-model.md`, so also specs, disks, addresses and the name on the tailnet |
+| A setup that runs again | In `preflight` and `facts`, and in `lockdown` | The same |
+| `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
+| The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
+
+Nothing else does. No schedule logs in to another machine than a Proxmox node, and no button only reads the specs. `turn_off_first_login` and `update_names` do not read them.
 
 ### Reading Proxmox nodes
 
@@ -546,13 +636,18 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Public SSH, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
 | Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
+
+**Public SSH** is a part of Overview, between the login command and Hardware: `PublicSsh` in `src/components/ssh/PublicSsh.tsx`. It shows the page state, what was found, and the users that can be turned off. Its data comes from
+`fetchPublicSsh`, then `readPublicSsh` in `src/server/ssh/publicSsh.ts`. The part is missing when that answers null: for a Proxmox node, for what Fleet does not set up, and before the first setup.
+The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the central machine a command is there instead, only while the state is not closed. When `findLockdownProblem` gives a reason, that
+reason is shown and there is no button.
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
 links to Disks that way. A new tab needs its key in that list too.
@@ -593,6 +688,18 @@ of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, iden
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
+
+**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. It depends only on the lifecycle: a machine that is not `active` shows that, and an active one is always
+`unknown`, with "No monitoring is connected yet". `at_risk`, `down`, `warning` and `healthy` exist in the type, but nothing gives them. So the dashboard shows no warning about a machine today, also not when SSH is open again.
+What the app can show now is in other places:
+
+| About | Where |
+|---|---|
+| One machine | On its page, in the part that it belongs to, such as `finding` under Public SSH |
+| Fleet itself, on every page | A notice in `src/routes/__root.tsx`: `ConnectionNotice` and `DiskNotice` |
+| Fleet itself, only on the dashboard | `UpdateNotice`, and the alert for an unfinished setup in `src/routes/index.tsx` |
+
+No notice is about a machine. A warning for the dashboard belongs in the reasons of `describeStatus`, which then needs more than the lifecycle. The spec puts the health status in Phase 3.
 
 ### A page that is open while Fleet restarts or is updated
 
@@ -714,14 +821,20 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts` with a function that gets the
-`JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
+**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts`, and in `src/worker/setUpProxmoxNode/index.ts` for a node, with a function that gets the
+`JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new step of a setup, add:
+
+- its key to the list of its job type in `jobStepKeys`, and a title to `jobStepTitles`, in `src/shared/jobs.ts`,
+- its function to `work` of that job type,
+- its text for the review to `effects` in `readSetupPlan`, and a rule to `skipRules` when it can be skipped, in `setupPlan.ts`.
+
+`pnpm typecheck` finds all of these except the rule. No migration is needed. Older jobs do not get the step: see "Job types and their steps". How to run a command: "Running a command on a machine". Then:
 
 1. It must be safe to run twice, and change nothing the second time.
 2. Give every secret to `protectSecret` before the first line of `log`.
 3. Throw `StepFailure` with a sentence for the owner. Return `skipped(...)` when a service is not set up.
 4. Pass `signal` to everything that waits. `runCommand` ends the program and its children with it.
-5. Extend `tests/unit/setUpMachine.test.ts`, which has stand-ins for `ssh` and Ansible.
+5. Extend `tests/unit/setUpMachine.test.ts`, which has stand-ins for `ssh` and Ansible: see "The stand-ins for ssh and Ansible" in `docs/testing.md`.
 
 **A job type.** Add it to `jobTypes`, `jobTitles` and `jobStepKeys` in `src/shared/jobs.ts`, its steps to
 `src/worker/jobDefinitions.ts`, and a function that queues it to `changeJobs.ts`. `pnpm typecheck` finds what is missing. A
@@ -739,6 +852,22 @@ type that the worker does not know stays queued.
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
    names that the test is about. Test the work itself next to its own code.
 5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
+
+| Task | First schedule | Runs |
+|---|---|---|
+| `fleet_backup` | `30 2 * * *` | In the loop |
+| `fleet_release_check` | Every 86,400 seconds | In the loop |
+| `specs_refresh` | Every 86,400 seconds | In the loop |
+| `proxmox_refresh` | Every 300 seconds | Beside the loop |
+
+So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
+
+**To run one now.** There is no button, command or function for that.
+
+- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)` and `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)`.
+- In a database for development, `.data/fleet.sqlite`, make it due: `update schedule_run set started_at = 0 where task_key = 'specs_refresh'`. When it has never run: `update schedule set created_at = 0 where task_key = 'specs_refresh'`.
+  The worker starts it within about a second.
+- `specs_refresh` looks up reverse names and asks the locked machines from outside only with `NODE_ENV=production` (`mayLookUpNames`), so never in `pnpm dev`.
 
 How it runs:
 
@@ -764,6 +893,13 @@ update cuts it off: see "Updating Fleet".
 **A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
 `proxmox_refresh`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
 everything that waits: the worker waits for the task when it stops.
+
+**Such a task can meet a machine on which a job runs.** Nothing keeps them apart: only two jobs exclude each other.
+
+- One that only reads need not avoid it. `readProxmoxNodes` does not look for a job. It skips a node that is not `active`, so also one in its first setup, but it reads an active node whose setup runs again.
+- Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then leaves that row alone. It still saves when a port answered (`public_ssh_answers`).
+- One that changes a machine must be a job instead, because two changes would share the undo of the machine.
+- A task has no `JobContext`. It makes its own temporary folder and uses `writeKnownSshFiles` and `runSsh`, as `readNode` in `src/worker/readProxmoxNodes.ts` does.
 
 **The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take

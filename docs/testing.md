@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:41 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 ## The web app
 
@@ -87,14 +87,19 @@ The four projects share the server with the three machines, so a test that chang
 |---|---|
 | `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
-| `tests/unit/setUpMachine.test.ts` | All three jobs from start to end. Small scripts stand in for `ssh`, `sshpass`, `ssh-keyscan` and `ansible-playbook`, and keep what they were given |
-| `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in the file above |
+| `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
+| `tests/unit/lockdown.test.ts` | The other two jobs, `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
+| `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
+| `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
 | `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
+| `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
+| `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |
+| `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
@@ -119,6 +124,34 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
+
+### The stand-ins for ssh and Ansible
+
+In `tests/unit/setUpMachine.test.ts` the object `programs` has a small shell script for each of `ssh-keyscan`, `sshpass`, `ssh` and `ansible-playbook`. Before each test they are written into the temporary folder `fakes`, which is first in
+`PATH`. The worker's own code runs unchanged, except that `probePort` and `waitForPort` can be replaced (`ports.probe`, `ports.wait`). `ports.wait` is the real one by default and asks a small server that the test opens on 127.0.0.1. No test asks another machine. `runNext()` claims the next job and runs it.
+
+- **How `ssh` finds its answer:** it looks at its last argument, the command, in a `case`. A script for root all has the same command (`asRoot`), so that one is told apart by words in the input, such as `END_OF_FLEET_AUDIT`.
+- **A command that it does not know gives no output and exit code 0.** So a step with a new command needs a new line in that `case`.
+- **A script for root that it does not know gets the answer of the check in `preflight`** (`sudo=works`, `system=debian-13` and so on). So a new script needs a line in the inner `case`, by a word that only it has.
+- **A test changes the answers with files in `fakes`:**
+
+| File | Effect |
+|---|---|
+| `audit.json` | The answer of `fleet-audit`. Without it `audit-before.json`, or `audit-joined.json` once the machine has joined |
+| `node`, `token.json` | What a Proxmox node says about itself, and the answer to making its account |
+| `sudo-asks` | sudo wants a password from the user `debian` |
+| `occupied` | Something uses port 80 |
+| `armed`, `mark` | An undo is armed, the machine has the mark of the lockdown |
+| `closed-<argument>` | The login is refused when ssh gets that argument, such as an address |
+| `slow-<command>` | That command takes 30 seconds |
+| `fail-<tag>`, `lost-<tag>`, `cut-off-<tag>` | Ansible fails, loses the machine or hangs in the run with that tag |
+| `closed-root` | Ansible cannot log in as root |
+
+- **What they keep there:** `ssh.log` with every call of `ssh`, `tags` and `playbooks` with the runs of Ansible, `inventory-<tag>`, and `added-key`.
+
+`tests/unit/lockdown.test.ts` works alike with its own `programs` for `ssh` and `ansible-playbook` and other files. The comment above them names the main ones.
+
+### Services and files in tests
 
 **Porkbun in tests.** `tests/recorded/porkbun.json` has real answers with example values. `startFakePorkbun` in
 `tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer. Point
@@ -147,7 +180,7 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 `ansible-lint`, and the collections from `requirements.yml` installed with `--no-deps`:
 
 ```
-ansible-lint --offline --profile production central.yml machine.yml
+ansible-lint --offline --profile production central.yml machine.yml roles/*
 shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
 ```
 
@@ -163,7 +196,8 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
 `dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
-The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
+The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes. **`proxmox.yml` itself is not in it,** so CI does not check that playbook: after a change of it, add
+it to the command by hand. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
 Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
 
 The pinned ansible-core runs on Python 3.12 to 3.14 only. On 3.15 it stops with `module 'dataclasses' has no attribute

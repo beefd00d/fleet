@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.1 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:00 CST |
+| Last modified | 2026-12-30 19:52 CST |
 
 ## What Fleet is
 
@@ -64,7 +64,8 @@ to build. This file and `docs/` describe only what exists now.
 7. Update `docs/` in the same change as the code. A change is not finished until they match.
 8. Every documentation file starts with a version, a created timestamp and a last modified timestamp.
    Raise the version on each change.
-9. Do not add features beyond the spec. Ideas go in `IDEAS.md`.
+9. Do not add features beyond the spec. Ideas go in `IDEAS.md`. `FLEET_SPEC.md` in the root of the repository is the authority. Its
+   section 13, "Phases and acceptance criteria", lists what is in scope for each phase, and `PROGRESS.md` says which phase is being built.
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
 12. One database migration per branch, made last. Never change one that is on the main branch. See `docs/data-model.md`.

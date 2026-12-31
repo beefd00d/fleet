@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:12 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -674,7 +674,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   (`iptables -F`), it loads those of UFW again. A rule counts for a new connection from the internet: rules for single sources, for limits, for other network cards than that of the default route, for addresses that the machine
   does not have, and for damaged packets keep nobody out. A condition that the tool does not know counts against the way in, so a rule with one can be named although it does no harm. With `IPV6=no` in UFW only IPv4 is
   looked at. Not judged: tables of nftables that iptables does not show, the tables `raw` and `nat`, and a program behind `-j NFQUEUE`.
-- **A saved state from before 0.2** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
+- **A saved state that a release of Fleet up to 0.1.3 has made** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
@@ -710,6 +710,61 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 
 `confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
 `fleet-rollback run <that folder>`.
+
+### What `status` prints
+
+`sudo fleet-rollback status` prints one line of JSON and ends with 0. It takes no lock, so it also answers while another run is at work or stuck. While a lockdown waits for its confirmation:
+
+```
+{"armed":true,"armed_by":"lockdown","saved_at":"2026-12-30T08:05:12Z","seconds_left":284,"last_run":null,"blocked_by":null}
+```
+
+| Field | Means |
+|---|---|
+| `armed` | An undo waits, or has begun and is not finished |
+| `armed_by` | The name that was given to `arm`: `firewall`, `lockdown`, `proxmox_ssh` or `proxmox_firewall`. Null when nothing is armed, when a person armed it without a name, and when an older version did |
+| `saved_at` | When the state that an undo goes back to was saved. UTC, whole seconds, always in this form with a `Z` at the end. Arming again and `extend` do not change it. `unknown` when the state has no readable time. Null when nothing is armed |
+| `seconds_left` | Whole seconds until the deadline. The undo begins up to 20 seconds before it. 0 when the time is over or the deadline cannot be read. Null when nothing is armed |
+| `last_run` | The content of `last-run.json`, below. Null when no undo has ever run here. It stays after a later `arm` or `confirm`, so compare `finished_at` with the one from before to see whether an undo ran meanwhile |
+| `blocked_by` | A text that says what is in the way of the undo, such as `fleet-rollback due (process 1234, for 40 seconds)` or `an opening that could not be removed`. Null when nothing is. From `/run/fleet-rollback.blocked`, so it is gone after a restart |
+
+The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that it does not know, so a new one is safe there.
+
+**`/var/lib/fleet/rollback/last-run.json`** has only the last run: each one writes over it, and there is no history. It is one line, filled up with spaces to 300 bytes, so that it can be written on a full disk:
+
+```
+{"finished_at":"2026-12-29T21:14:40Z","saved_at":"2026-12-29T21:09:31Z","result":"restored","failures":0,"saved_state":"usable","ssh":"as before"}
+```
+
+| Field | Means |
+|---|---|
+| `finished_at` | When this run ended. UTC, in the form of `saved_at` |
+| `saved_at` | When the state that it went back to was saved, or `unknown` |
+| `result` | `restored`, or `incomplete` when a step failed or SSH was opened instead |
+| `failures` | How many steps failed |
+| `saved_state` | `usable`, or `damaged` when it was not used: it is damaged or missing, or SSH does not work with its settings |
+| `ssh` | `as before`, `open`, `open until the next restart` or `not open` |
+
+Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
+
+| Run | Writes it |
+|---|---|
+| The timer, and `run`, with or without a folder | Yes. Each try of an undo that did not succeed writes it again |
+| `fleet-restore-ssh` | Yes. It is `run /var/lib/fleet/before-lockdown`, and `open` when that folder does not exist. When the state in the folder is damaged, `run` opens SSH itself, or uses that of an armed undo |
+| `open` | Yes, with `incomplete`, and `damaged` for the state that it did not use |
+| `run` that finds no saved state (exit code 3) | No |
+| `arm`, `extend` | Only when they undo the change themselves: the armed state is damaged, or the wait cannot be started again |
+| `confirm`, `keep`, `prepare` | No |
+
+### The program, its tests and who installs it
+
+- **It is one bash script** without a version number of its own. A version in this file, such as "up to 0.1.3", always means a release of Fleet: the one whose `install.sh`, roles or worker last set up the machine.
+- **Tests:** `bootstrap/roles/firewall/tests/test_fleet_rollback.py` runs the real program on the small machine that `machine.sh` beside it makes, with stand-ins for systemd, UFW and the rest. A new case is a method there. How to run them:
+  "Checking bootstrap/ without a server" in `docs/testing.md`.
+- **`firewall/tasks/undo-tool.yml` installs it,** with `/etc/default/fleet-rollback` (`MINUTES` and `SSH_PORTS`), and on a machine with the mark of the lockdown also `fleet-restore-ssh`. Then it runs `prepare`. Three roles include that file: `firewall`,
+  `lockdown` and `proxmox_way_in`.
+- **On a Proxmox node it comes from `proxmox_way_in`,** which `proxmox_ssh` and `proxmox_firewall` have as a dependency. The role `firewall` itself stops on a node. So a node whose setup never got to `proxmox_ssh` has no undo tool.
+- **A node uses the undo but has no lockdown.** Nothing calls `confirm lockdown` there, so it has no mark, no `/var/lib/fleet/before-lockdown` and no `fleet-restore-ssh`.
 
 ## Role: docker
 
@@ -818,7 +873,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting. It looks at the tags, because Tailscale gives the
-  name of such a machine as its login (seen with 1.106.6), and up to 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
+  name of such a machine as its login (seen with 1.106.6), and in the releases of Fleet up to 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
   machine that has its answers: it replaces an empty `fleet_owner_login` and says so. When another one is saved, the run stops
   before it changes anything and names both, and with `--lockdown` the option is refused. A setup that already runs goes on without it, with a warning.
   The other options for answers are used on a new machine only.
@@ -940,7 +995,10 @@ the standard library. It prints facts as JSON and judges nothing: what is expect
 Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
-else a failure of the script itself. `--section <name>` runs one area, for the hourly SSH and firewall check.
+else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node.
+
+**Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs only when Fleet
+logs in for a job or for the look at a Proxmox node, or when a role or a person starts it. There is no hourly check of SSH and the firewall.
 
 ### JSON layout
 
@@ -1027,6 +1085,92 @@ How to read some of them:
 - tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
 - `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
   changes. The `user` of a program in a container is a number, because the names inside are different.
+
+### The fields of each check
+
+What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` and `enabled_state`, as systemd says them. Null means that the machine does not say.
+
+| Check | Fields |
+|---|---|
+| `system.hostname` | `running`, `configured` |
+| `system.operating_system` | `name`, `id`, `version_id` |
+| `system.kernel` | `release`, `architecture` |
+| `system.virtualization` | `type`, `is_container` |
+| `hardware.processor` | `model`, `maximum_megahertz`, `sockets`, `cores`, `threads` |
+| `hardware.memory` | `total_kilobytes`, `swap_kilobytes` |
+| `hardware.disks` | List of `name`, `model`, `serial`, `size_bytes`, `rotational`, `transport`, `mount_points`, `arrays`, `volumes`. A volume has `name`, `type_name`, `size_bytes`, `filesystem_type`, `label`, `encrypted`, `group`, `mount_points`. `volumes` is missing when `disk_groups` failed |
+| `hardware.disk_groups` | List of `id`, `kind` (`raid`, `zfs`, `btrfs` or `lvm`), `name`, `level`, `expected_members`, `working_members`, `members` (`name`, `disk`, `role`, `is_working`), `is_running`, `size_bytes`, `used_bytes`, `free_bytes`, `mount_points`, `volumes` |
+| `hardware.filesystems` | List of `type`, `mount_points`, `read_only`, `size_bytes`, `used_bytes`, `free_bytes` |
+| `network.addresses` | List of `interface`, `family`, `address`, `prefix_length`, `scope` |
+| `network.outgoing` | `ipv4`, `ipv6`: an address or null |
+| `network.cloud_init` | `cloud`, `addresses` (`address`, `name`) |
+| `ssh.settings` | The options in `SSH_SETTINGS` of the program, in the small letters of `sshd -T`, such as `port` (a list of numbers) and `permitrootlogin` |
+| `ssh.match_blocks` | List of `file`, `condition`, `settings` |
+| `ssh.start` | `command`, `options` |
+| `ssh.units` | `service`, `socket`: a unit or null |
+| `ssh.listening`, `exposure.listening` | List of `protocol`, `address`, `interface`, `port`, `scope`, `processes` (`program`, `executable`, `user`, `unit`) |
+| `ssh.at_next_start` | List of `unit` (its name), `ports` |
+| `ssh.authorized_keys` | List of `user`, `path`, `keys` (`type`, `fingerprint`, `comment`, `options`), `invalid_lines` |
+| `firewall.ufw_loaded` | `ipv4`, `ipv6`, each with `active`, `policies` (`input`, `forward`, `output`), `rules` |
+| `firewall.ufw_settings` | `starts_at_boot`, `logging`, `ipv6`, `default_policies` (`incoming`, `outgoing`, `routed`) |
+| `firewall.ufw_rules` | `other_files_sha256`, and `rules` with `family`, `action`, `direction`, `protocol`, `to_address`, `to_port`, `to_application`, `from_address`, `from_port`, `from_application`, `interface_in`, `interface_out`, `log`, `comment` |
+| `firewall.ssh_openings` | List of `family`, `rule`, `source`, `ports` |
+| `firewall.docker_rules` | `ipv4`, `ipv6`, each with `in_file`, `loaded`, `used_by_docker`, `tailnet_rules_come_first` |
+| `firewall.other_firewalls` | `services` (a unit with its name in `unit`), `nftables_tables`, `legacy_iptables_tables`, `rules` (`ipv4`, `ipv6`, each a list of `table`, `rule`) |
+| `exposure.container_ports` | `containers` (`container`, `image`, `protocol`, `address`, `port`, `container_port`, `scope`), `services` (`service`, `protocol`, `port`, `container_port`, `mode`) |
+| `accounts.login_users` | List of `name`, `user_id`, `group_id`, `home`, `shell`, `password` (`set`, `locked`, `empty` or `missing`) |
+| `accounts.admin_groups` | The members of each group, by its name |
+| `accounts.sudo_rules` | List of `file`, `text`, `without_password` |
+| `tailscale.service` | A unit |
+| `tailscale.connection` | `connected`, `state`, `tags`, `key_expires_at`, `addresses` (`ipv4`, `ipv6`) |
+| `tailscale.name`, `tailscale.ssh` | `full_name`; `on` |
+| `services.fail2ban`, `docker`, `pulse_agent`, `vlagent`, `journal_upload` | A unit |
+| `services.automatic_updates` | `turned_on`, `units` (a unit or null, by its name) |
+| `services.time_sync` | The name of the program's unit in `unit`, and the fields of a unit |
+| `services.clock` | `synchronized`: whether the system says that its clock is synchronized |
+| `services.journal_storage` | `persistent` |
+| `recovery.fleet_restore_ssh`, `fleet_rollback` | `present`, and when it is true `sha256`, `owner`, `mode` |
+| `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
+| `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
+| `proxmox.node` | `name`, `version`, `in_cluster` |
+| `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
+| `proxmox.guests` | List of `id`, `kind`, `name`, `state`, `is_template`, `starts_at_boot`, `cores`, `memory_bytes`, `disks` (`name`, `storage`, `size_bytes`), `networks` (`name`, `bridge`, `vlan`, `hardware_address`, `addresses`, `complete_families`). An address has `address`, `family`, `prefix_length`, `scope`, and `source` (`running` or `settings`) |
+
+Part of the answer of a machine that is locked down, with example values:
+
+```json
+{
+  "services": {
+    "docker": {
+      "status": "known",
+      "value": { "running": true, "starts_at_boot": true, "active_state": "active", "enabled_state": "enabled" }
+    },
+    "time_sync": {
+      "status": "known",
+      "value": {
+        "unit": "chrony.service",
+        "running": true,
+        "starts_at_boot": true,
+        "active_state": "active",
+        "enabled_state": "enabled"
+      }
+    },
+    "clock": { "status": "known", "value": { "synchronized": true } },
+    "pulse_agent": { "status": "unknown", "reason": "not installed" }
+  },
+  "recovery": {
+    "undo": { "status": "known", "value": { "armed": false, "saved_at": null, "last_run": null } },
+    "lockdown": {
+      "status": "known",
+      "value": {
+        "locked_down": true,
+        "confirmed_at": "2026-12-30T08:10:26Z",
+        "restore_goes_back_to": "2026-12-30T08:05:12Z"
+      }
+    }
+  }
+}
+```
 
 ### Why it is made this way
 
@@ -1259,6 +1403,9 @@ These facts come from running `fleet-audit` itself, so there is one place that r
   refuses, because the undo is armed. Try again when it has run.
 
 ### How the machine remembers it
+
+The file below is **the mark**. "Marked as locked down" in this file always means that it is there. What Fleet has saved about the machine, and what its page says, are two other things: see "Closing public SSH" in
+`docs/architecture.md`. A Proxmox node never has the mark: its setup closes SSH with other roles, which confirm under their own names.
 
 `fleet-rollback confirm lockdown` writes `/etc/ansible/facts.d/fleet_lockdown.fact`. The roles read
 `fleet_is_locked_down` from `group_vars/all.yml`, which is true when either that fact or `fleet_locked_down` is. So a
