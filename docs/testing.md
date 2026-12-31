@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:25 CST |
+| Last modified | 2026-12-31 05:23 CST |
 
 ## The web app
 
@@ -37,6 +37,7 @@
 - `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
   them after a change of layout.
 - `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.
+- In `.github/workflows/ci.yml` the job `browser` runs once for each of the four projects (`pnpm test:e2e --project "phone, dark"`), because all four in a row take longer than the limit of 30 minutes on a runner. A new project in `playwright.config.ts` has to be added to that list.
 - The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
 - The suggested location in the browser tests comes from `writeExampleLookups`. See "Location lookups in tests".
 - Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
