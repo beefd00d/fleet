@@ -11,7 +11,7 @@ const ignoredGapMilliseconds = 5 * 60_000;
 type PeriodRow = typeof trafficPeriod.$inferSelect;
 
 /**
- * The row of a period, made when it is missing. When the owner changes the day of the reset, the row that runs now gets
+ * The row of a period, made when it is missing. When the owner changes the day of the reset or the timezone, the row that runs now gets
  * the new dates and keeps what was counted, and is incomplete from then on.
  */
 function openPeriod(

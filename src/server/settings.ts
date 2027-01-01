@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { locationCodeSchema, machineNameSchema } from '../shared/formats';
+import { timezoneSchema } from '../shared/timezones';
 
 const defaultWebPort = 8080;
 const localAddress = '127.0.0.1';
-const defaultTimezone = 'America/Chicago';
 
 /** Stands for the router of the container's network, which is where requests to a published port come from. */
 export const gatewayKeyword = 'gateway';
@@ -18,17 +18,6 @@ const loginSchema = z
   .toLowerCase()
   .regex(/^[^\s,]+$/, 'Must be one login, such as alex@example.dev')
   .refine((login) => login !== taggedDevicesLogin, 'Devices with a tag have no user and can never sign in');
-
-const timezoneSchema = z.string().refine(
-  (timezone) => {
-    try {
-      return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: timezone }));
-    } catch {
-      return false;
-    }
-  },
-  { message: 'Must be a timezone, such as America/Chicago' },
-);
 
 const commaSeparated = <Item extends z.ZodType<string, string>>(item: Item) =>
   z
@@ -61,6 +50,8 @@ const publicKeysSchema = z
     ),
   );
 
+const timezoneFromInstaller = timezoneSchema.default('America/Chicago');
+
 const sharedSettings = {
   // Anything else than the two named modes counts as production, so that a missing value is the strict one.
   NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
@@ -86,7 +77,6 @@ const sharedSettings = {
     .regex(/^[a-z_][a-z0-9_-]*$/, 'Must be the name of a Linux user')
     .optional(),
   FLEET_ADMIN_SSH_KEYS: publicKeysSchema.default([]),
-  FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
   /** Only the tests change it. */
   FLEET_TAILSCALE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api.tailscale.com/api/v2'),
   /** Only the tests change it. */
@@ -161,13 +151,11 @@ export function getWebSettings(): WebSettings {
   return (webSettings ??= parseWebSettings(process.env));
 }
 
-let timezone: string | undefined;
+let defaultTimezone: string | undefined;
 
-/** By itself, because the worker writes moments too and has no settings of the web process. */
-export function getTimezone(): string {
-  const schema = z.object({ FLEET_TIMEZONE: sharedSettings.FLEET_TIMEZONE });
-  return (timezone ??= parseSettings(schema, process.env).FLEET_TIMEZONE);
-}
+/** What counts until the owner saves another one: use `getTimezone` of `timezone.ts`. By itself, because the worker has no settings of the web process. */
+export const readDefaultTimezone = (): string =>
+  (defaultTimezone ??= parseSettings(z.object({ FLEET_TIMEZONE: timezoneFromInstaller }), process.env).FLEET_TIMEZONE);
 
 export const keysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'keys');
 export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'queued-logins');

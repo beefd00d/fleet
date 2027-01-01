@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:33 CST |
+| Last modified | 2027-01-01 14:43 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -532,6 +532,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 742 | A missing package guard is a check of its own with the severity warning, and not a part of "Public SSH is closed" | SSH is closed there, and only an update together with a line that waits would open it. **Fix it** of the critical check would close SSH again, which does not help |
 | 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
+| 745 | The timezone is a setting of the owner on Settings > Schedules, and the one of the installation counts until one is saved. Fleet does not follow the browser, and only offers its timezone | A schedule at 02:00 needs one fixed timezone, and must not move when the owner opens Fleet somewhere else |
+| 746 | After a change of the timezone, a run waits for half of the pause of its schedule after the last one was due, and one that is then in the past starts at once. A run with a window on a set day waits for its next window instead | The same time of day moves by up to 26 hours. Without this a daily run came twice. A restart, a benchmark or a long self-test outside its window would disturb the owner, which is worse than one that is left out |
+| 747 | A change of the timezone starts the job `apply_update_schedule` on each machine whose updates have a time of day | The job exists and does the same after a change of the schedule. Without it the machines would update at the old time until their next setup |
+| 748 | Nothing in Fleet follows `TZ` of the process. `compose.yaml` still sets it | On a machine where it was missing, schedules ran in UTC and were shown in the timezone of the setting |
+| 749 | Timezones have their current names, such as `Asia/Kolkata`, also where Node and the browser say `Asia/Calcutta` | New versions of Debian and Ubuntu have the old names only in an extra package, and the roles stop when the machine does not know the name |
 | 760 | The texts of the server and the worker stay plain text, and the browser makes links of the pages that they name, from one list | The same texts go to logs, the database and messages outside Fleet, where a link of the app means nothing. What a machine says can be in them, so nothing but the list counts |
 | 761 | The name of a tab is a link only where the screen says which machine the text is about | The text does not say it, and a guess could lead to the wrong machine. So a text about another machine says "on its page under Schedules", which is never a link |
 | 762 | "Open Integrations" after the reason why the Pulse agent cannot be installed is gone | The reason names Settings > Integrations itself where that helps, and is a link now. For other reasons the button led to a page that could not help |

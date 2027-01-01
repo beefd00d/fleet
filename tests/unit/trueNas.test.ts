@@ -686,13 +686,7 @@ describe('jobs', () => {
       'test_sftp_login',
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
-    expect(
-      saveAutomaticUpdates(
-        database,
-        { machineId, isOn: true, time: null },
-        { actor, settings: { ...settings, FLEET_TIMEZONE: 'UTC' } },
-      ),
-    ).toEqual(refusal);
+    expect(saveAutomaticUpdates(database, { machineId, isOn: true, time: null }, { actor, settings })).toEqual(refusal);
     expect(database.select().from(job).all()).toEqual([]);
   });
 

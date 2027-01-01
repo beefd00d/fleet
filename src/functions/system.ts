@@ -2,9 +2,9 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import type { z } from 'zod';
 import { getDatabase } from '../server/database';
-import { getWebSettings } from '../server/settings';
 import { readSystemChanges, readSystemOverview, readSystemSection } from '../server/systemDetails/readSystemDetails';
 import { searchSystemDetails } from '../server/systemDetails/searchSystemDetails';
+import { getTimezone } from '../server/timezone';
 import {
   machineIdSchema,
   readSystemChangesSchema,
@@ -26,7 +26,7 @@ export const systemOverviewQuery = (machineId: string) =>
 
 export const fetchSystemSection = createServerFn({ method: 'GET' })
   .validator(readSystemSectionSchema)
-  .handler(({ data }) => readSystemSection(getDatabase(), data, getWebSettings().FLEET_TIMEZONE));
+  .handler(({ data }) => readSystemSection(getDatabase(), data, getTimezone()));
 
 export const systemSectionQuery = (input: z.infer<typeof readSystemSectionSchema>) =>
   queryOptions({
@@ -36,7 +36,7 @@ export const systemSectionQuery = (input: z.infer<typeof readSystemSectionSchema
 
 export const fetchSystemChanges = createServerFn({ method: 'GET' })
   .validator(readSystemChangesSchema)
-  .handler(({ data }) => readSystemChanges(getDatabase(), data, getWebSettings().FLEET_TIMEZONE));
+  .handler(({ data }) => readSystemChanges(getDatabase(), data, getTimezone()));
 
 /** Without days, the last week. */
 export const systemChangesQuery = (input: z.infer<typeof readSystemChangesSchema>) =>

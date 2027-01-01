@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { openDatabase, type Database } from '../../src/server/database/connection';
-import { location, machine, role, schedule, taskRequest } from '../../src/server/database/schema';
+import { location, machine, role, schedule, scheduleRun, taskRequest } from '../../src/server/database/schema';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { databaseFileIn } from '../../src/server/settings';
 import {
@@ -15,8 +15,8 @@ import {
   test,
 } from './helpers';
 
-// The scheduler follows the timezone of the process, and the pages that of the settings.
-const environment = { TZ: 'America/Chicago', FLEET_TIMEZONE: 'America/Chicago' };
+// Nothing may follow the timezone of the process.
+const environment = { TZ: 'UTC', FLEET_TIMEZONE: 'America/Chicago' };
 const machineName = 'atlas';
 
 /** As the worker does at its start, with one machine that it checks. */
@@ -156,4 +156,64 @@ test('the restart window needs a beginning and an end, and nobody starts it by h
   await takeScreenshot(page, 'schedule-restart-window');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(card.getByText('Weekly, on Sunday, between 23:00 and 01:00')).toBeVisible();
+});
+
+test.describe('on a device in another timezone', () => {
+  test.use({ timezoneId: 'Asia/Calcutta' });
+
+  test('the timezone is changed for the times and the next runs', async ({ page, startOwnFleet }) => {
+    const startedAt = new Date(Date.now() - 3_600_000);
+    const { address } = await startOwnFleet({
+      environment,
+      prepare: (database) => {
+        prepare(database);
+        const run = { dueAt: startedAt, startedAt, result: 'succeeded' } as const;
+        database
+          .insert(scheduleRun)
+          .values({ taskKey: 'fleet_release_check', ...run })
+          .run();
+      },
+    });
+    const textOf = (moment: Date, timeZone: string) =>
+      new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone })
+        .format(moment)
+        .replace(/\s/g, ' ');
+    const nextRun = new Date(startedAt.getTime() + 86_400_000);
+    const releases = page.getByTestId('schedule-fleet_release_check');
+    const expectTimesIn = async (timeZone: string) => {
+      await expect(releases.getByText(textOf(startedAt, timeZone))).toBeVisible();
+      await expect(releases.getByRole('listitem').first()).toContainText(textOf(nextRun, timeZone));
+      // It stays at this time of day, which is another moment now.
+      const summary = page.getByTestId('schedule-daily_summary').getByRole('listitem').first();
+      await expect(summary).toContainText('8:00 AM');
+    };
+    await openPage(page, `${address}/settings/schedules`);
+    const card = page.getByTestId('timezone');
+    const choice = card.getByRole('combobox', { name: 'Timezone' });
+    const save = card.getByRole('button', { name: 'Save' });
+    await expectTimesIn('America/Chicago');
+
+    await expect(card.getByText('This device is in Asia/Kolkata')).toBeVisible();
+    await expectNoSidewaysScrolling(page);
+    await expectReadableText(page);
+    await takeScreenshot(page, 'timezone');
+    await card.getByRole('button', { name: 'Use it' }).click();
+    await expect(save).toBeEnabled();
+    await expectTimesIn('America/Chicago');
+    await save.click();
+    await expect(page.getByText('Saved. Times and schedules follow it')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(card.getByText('This device is in')).toHaveCount(0);
+    await expectTimesIn('Asia/Kolkata');
+
+    await choice.click();
+    await choice.fill('new york');
+    await pick(page, 'America/New_York');
+    await save.click();
+    await expect(save).toBeDisabled();
+    await expectTimesIn('America/New_York');
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(card.getByTitle('America/New_York')).toBeVisible();
+    await expectTimesIn('America/New_York');
+  });
 });

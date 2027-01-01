@@ -7,6 +7,7 @@ import { formatMoment } from '../formatMoment';
 import { readMainRoleCode } from '../machines/mainRole';
 import { readSchedule } from '../schedules/schedules';
 import type { AccessSettings } from '../ssh/access';
+import { getTimezone } from '../timezone';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
 import { findUpdatesProblem } from './findUpdatesProblem';
@@ -71,7 +72,7 @@ const proxmoxCommands = [{ title: 'Install the updates on the node', text: 'apt-
 export function readMachineUpdates(
   database: Database,
   machineId: string,
-  settings: AccessSettings & { FLEET_TIMEZONE: string },
+  settings: AccessSettings,
   now = new Date(),
 ): MachineUpdates | null {
   const target = database.select({ isCentral: machine.isCentral }).from(machine).where(eq(machine.id, machineId)).get();
@@ -93,8 +94,8 @@ export function readMachineUpdates(
       ? null
       : {
           wanted: { isOn, time },
-          timezone: settings.FLEET_TIMEZONE,
-          notApplied: findUnappliedReason(database, machineId, settings.FLEET_TIMEZONE),
+          timezone: getTimezone(),
+          notApplied: findUnappliedReason(database, machineId),
           isOnThere: turnedOn && turnedOn.status === 'known' ? turnedOn.value.turned_on : null,
         },
     trueNas: describeTrueNasUpdates(readTrueNasReading(database, machineId, now)),

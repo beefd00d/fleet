@@ -11,7 +11,7 @@ import {
 } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { diskHealth, job, snapshot, type machine } from '../database/schema';
-import { getTimezone } from '../settings';
+import { getTimezone } from '../timezone';
 
 /** Two sections of `fleet-audit`, each read by a task of its own. */
 export type HardwareSection = 'kernel' | 'health';

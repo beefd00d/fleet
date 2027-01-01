@@ -1076,8 +1076,7 @@ describe('a machine that Fleet has set up', () => {
 
     it('says the same as the page Updates', () => {
       saveUpdates({ packages: [waitingFor('curl', 3)], lastAutoSuccessAt: null, supportEnds: '2026-01-31' });
-      const webSettings = { ...settings, FLEET_TIMEZONE: 'UTC' };
-      const [row] = listMachineUpdates(database, webSettings, now).machines;
+      const [row] = listMachineUpdates(database, settings, now).machines;
       const found = readMachineChecks(database, machineId, now)
         .checks.filter(({ key }) => key.startsWith('updates_'))
         .flatMap(({ differences }) => differences.map(({ actual }) => actual));
