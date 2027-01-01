@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { locationCodeSchema, machineNameSchema } from '../shared/formats';
-import { timezoneSchema } from '../shared/timezones';
+import { correctedTimezoneSchema } from '../shared/timezones';
 
 const defaultWebPort = 8080;
 const localAddress = '127.0.0.1';
@@ -50,7 +50,7 @@ const publicKeysSchema = z
     ),
   );
 
-const timezoneFromInstaller = timezoneSchema.default('America/Chicago');
+const timezoneFromInstaller = correctedTimezoneSchema.prefault('America/Chicago');
 
 const sharedSettings = {
   // Anything else than the two named modes counts as production, so that a missing value is the strict one.

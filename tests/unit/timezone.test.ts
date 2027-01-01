@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, job, schedule, scheduleRun, setting, sshAccess } from '../../src/server/database/schema';
@@ -7,7 +7,7 @@ import { saveFormChange } from '../../src/server/savedSettings';
 import { saveSchedule } from '../../src/server/schedules/changeSchedules';
 import { listSchedules, previewSchedule } from '../../src/server/schedules/listSchedules';
 import { addMissingSchedules, findDueTasks } from '../../src/server/schedules/schedules';
-import { findDueRun, findNextRun } from '../../src/server/schedules/timing';
+import { findDueRun, findNextRun, listNextRuns } from '../../src/server/schedules/timing';
 import { followSavedTimezone, getTimezone, saveTimezone } from '../../src/server/timezone';
 import { findPeriod } from '../../src/server/traffic/findPeriod';
 import {
@@ -16,10 +16,11 @@ import {
   saveAppliedUpdates,
 } from '../../src/server/updatesOfMachines/automaticUpdates';
 import {
+  correctedTimezoneSchema,
   formChangeSchema,
+  findTimezone,
   listTimezones,
   timezoneSchema,
-  toCurrentTimezone,
   type TaskKey,
   type Timing,
 } from '../../src/shared';
@@ -73,8 +74,47 @@ describe('the timezone of Fleet', () => {
     expect(getTimezone()).toBe(installed);
   });
 
-  it.each(['', 'Nowhere/Else', '+05:00', 'america/chicago', "UTC'; reboot"])('cannot be %j', (timezone) => {
-    expect(formChangeSchema(timezoneSchema).safeParse({ seen: installed, value: timezone }).success).toBe(false);
+  it.each(['', 'Nowhere/Else', '+05:00', 'america/chicago', 'America/chicago', 'utc', 'US/Central', "UTC'; reboot"])(
+    'cannot be %j',
+    (timezone) => {
+      expect(formChangeSchema(timezoneSchema).safeParse({ seen: installed, value: timezone }).success).toBe(false);
+    },
+  );
+
+  it.each(['America/Chicago', '{"timezone":', '"Nowhere/Else"', '{"timezone":"Europe/Berlin"}', 'null'])(
+    'is the one of the installation when %s is saved, with one line in the log, and can be saved again',
+    (text) => {
+      addMissingSchedules(database);
+      choose('Europe/Berlin');
+      const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      database
+        .update(setting)
+        .set({ value: sql`${text}` })
+        .where(eq(setting.key, 'timezone'))
+        .run();
+      for (let count = 0; count < 3; count += 1) {
+        expect(getTimezone()).toBe(installed);
+        expect(() => findDueTasks(database)).not.toThrow();
+      }
+      expect(() => listSchedules(database)).not.toThrow();
+      const lines = log.mock.calls.filter(([line]) => String(line).includes('timezone cannot be read'));
+      log.mockRestore();
+      expect(lines).toHaveLength(1);
+      choose('Asia/Tokyo');
+    },
+  );
+
+  it.each([
+    ['america/chicago', 'America/Chicago'],
+    ['US/Central', 'America/Chicago'],
+    ['Europe/Kiev', 'Europe/Kyiv'],
+    ['Etc/UTC', 'UTC'],
+  ])('is written the usual way when the installation says %s', (written, usual) => {
+    expect(correctedTimezoneSchema.parse(written)).toBe(usual);
+  });
+
+  it.each(['', 'Nowhere/Else', '+05:00'])('stops the start when the installation says %j', (written) => {
+    expect(correctedTimezoneSchema.safeParse(written).success).toBe(false);
   });
 
   it('is not changed by a form that was filled before another change', () => {
@@ -90,7 +130,7 @@ describe('the timezone of Fleet', () => {
     expect(offered).toEqual(expect.arrayContaining(['UTC', 'America/Chicago', 'Asia/Kolkata', 'Europe/Kyiv']));
     for (const outdated of ['Asia/Calcutta', 'Europe/Kiev']) {
       expect(offered).not.toContain(outdated);
-      expect(offered).toContain(toCurrentTimezone(outdated));
+      expect(offered).toContain(findTimezone(outdated));
     }
     expect(offered.filter((name) => !timezoneSchema.safeParse(name).success)).toEqual([]);
   });
@@ -210,6 +250,8 @@ describe('a change of the timezone', () => {
     choose('Pacific/Kiritimati');
     addMissingSchedules(database);
     const { id: machineId } = prepareMachines(database).addMachine({
+      // The time of a machine in the window follows from its identifier, and a late one is between two steps of `simulate`.
+      id: '00000000-0000-4000-8000-000000000001',
       name: 'atlas',
       lifecycle: 'active',
       manageLevel: 'manage',
@@ -247,6 +289,124 @@ describe('a change of the timezone', () => {
     const from = Date.now();
     const [first] = simulate(taskKey, { from, until: from + 14 * day, changes: [] });
     expect(new Date(first ?? 0).toISOString().slice(0, 16)).toBe(expected);
+  });
+
+  const spreads = Array.from({ length: 19 }, (_, index) => (index + 1) / 20);
+  const daily: Timing = { intervalSeconds: day / 1000, cronExpression: null, windowStart: 120, windowEnd: 300 };
+  const everyNight = cron('0 2 * * *', [120, 300]);
+  /** When the scheduler starts the run after this one, if it looks all the time. `changedAt` is the change to the present timezone. */
+  function findStartAfter(last: Date, spread: number, timezoneThen: string, changedAt = last) {
+    const isDueAt = (moment: Date) => findDueRun(daily, last, moment, spread, timezoneThen) !== null;
+    let next = findNextRun(daily, last, spread, timezoneThen) ?? new Date(0);
+    if (next < changedAt) {
+      // Its moment had passed already in the new timezone.
+      const openings = [new Date(+changedAt - 3 * hour), changedAt].map((from) =>
+        findNextRun(everyNight, from, spread),
+      );
+      next = isDueAt(changedAt) ? changedAt : (openings.find((opening) => opening && opening >= changedAt) ?? next);
+    }
+    expect(isDueAt(next)).toBe(true);
+    if (next > changedAt) expect(isDueAt(new Date(+next - 1000))).toBe(false);
+    return next;
+  }
+  const findStarts = (spread: number, first: Date, second: Date) => {
+    const starts = [first, second];
+    while (starts.length < 5) starts.push(findStartAfter(starts.at(-1) ?? first, spread, getTimezone()));
+    return pausesOf(starts.map(Number));
+  };
+  const judge = (spread: number, pauses: number[], [shortest, longest]: [number, number]) =>
+    expect({ spread, pauses: pauses.filter((pause) => pause < shortest || pause > longest) }).toEqual({
+      spread,
+      pauses: [],
+    });
+
+  it.each([
+    ['America/New_York', 'America/Chicago'],
+    ['America/New_York', 'America/Halifax'],
+    ['America/Chicago', 'Asia/Tokyo'],
+    ['Asia/Tokyo', 'America/Chicago'],
+    ['UTC', 'Asia/Kolkata'],
+    ['Pacific/Pago_Pago', 'Pacific/Kiritimati'],
+    ['Pacific/Kiritimati', 'Pacific/Pago_Pago'],
+  ])('from %s to %s keeps the daily run of every machine in its window', (before, after) => {
+    setTime(start);
+    choose(before);
+    const firsts = spreads.map((spread) => findNextRun(daily, new Date(start), spread) ?? new Date(0));
+    choose(after);
+    for (const [index, spread] of spreads.entries()) {
+      const first = firsts[index] ?? new Date(0);
+      // After a later change the window of the new timezone can be over, and the run has to wait for the next one.
+      for (const [hours, longest] of [
+        [1, 36],
+        [9, 36],
+        [12, 36],
+        [16, 40],
+        [23, 47],
+      ] as const) {
+        const second = findStartAfter(first, spread, before, new Date(+first + hours * hour));
+        judge(spread, findStarts(spread, first, second), [12, longest]);
+      }
+    }
+  });
+
+  it.each(['2027-03-11T12:00:00Z', '2027-11-04T12:00:00Z'])(
+    'is not needed for one run a day in the window when the clocks change after %s',
+    (from) => {
+      setTime(from);
+      choose('America/Chicago');
+      for (const spread of spreads) {
+        const first = findNextRun(daily, new Date(from), spread) ?? new Date(0);
+        const second = findStartAfter(first, spread, 'America/Chicago');
+        judge(spread, findStarts(spread, first, second), [20, 28]);
+      }
+    },
+  );
+
+  it.each([
+    { days: 1, window: [360, 1320] },
+    { days: 1, window: [0, 0] },
+    { days: 1, window: [1320, 1290] },
+    { days: 7, window: [360, 1320] },
+    { days: 2, window: [120, 300] },
+  ])('is not needed for a run each $days days in a window of $window', ({ days, window: [windowStart, windowEnd] }) => {
+    const timing = {
+      ...daily,
+      intervalSeconds: (days * day) / 1000,
+      windowStart: windowStart ?? 0,
+      windowEnd: windowEnd ?? 0,
+    };
+    setTime(start);
+    choose('America/Chicago');
+    for (const spread of spreads) {
+      let last = findNextRun(timing, new Date(start), spread) ?? new Date(0);
+      // The first one can be late in its window, and the next one then comes at the machine's own time.
+      last = findNextRun(timing, last, spread) ?? last;
+      for (let count = 0; count < 4; count += 1) {
+        const next = findNextRun(timing, last, spread) ?? last;
+        expect({ spread, isOnTime: Math.abs(+next - +last - days * day) <= 12 * hour }).toEqual({
+          spread,
+          isOnTime: true,
+        });
+        expect(new Date(next).toISOString().slice(0, 10)).not.toBe(new Date(last).toISOString().slice(0, 10));
+        last = next;
+      }
+    }
+  });
+
+  it.each([1, 2, 7])('shows when a run each %i days that missed its window starts', (days) => {
+    setTime(start);
+    choose('America/Chicago');
+    const timing = { ...daily, intervalSeconds: (days * day) / 1000 };
+    for (const spread of spreads) {
+      const after = findNextRun(timing, new Date(start), spread) ?? new Date(0);
+      const missed = findNextRun(timing, after, spread) ?? after;
+      const now = new Date(+missed + 8 * hour);
+      const [first = now, second] = listNextRuns(timing, { after, now, spread }, 2);
+      expect(findDueRun(timing, after, first, spread)).toEqual(missed);
+      expect(findDueRun(timing, after, new Date(+first - 1000), spread)).toBeNull();
+      expect(+first - +now).toBeLessThan(day);
+      expect(second).toEqual(findNextRun(timing, first, spread));
+    }
   });
 
   it('back to the one before changes nothing', () => {

@@ -30,12 +30,38 @@ export const spreadOf = (taskKey: string, machineId: string): number =>
 /**
  * When a task runs next after this moment, or null for never. `spread` moves it within the interval or the window, for a task that runs once for
  * each machine. A cron expression without a window is exact. It follows the timezone that the owner chose: a time that is
- * left out when the clocks change runs at the next one that exists, and a time that comes twice runs once.
+ * left out when the clocks change runs at the next one that exists, and a time that comes twice runs once. `timezoneThen` is the one of Fleet at the
+ * moment `after`.
  */
-export function findNextRun(timing: Timing, after: Date, spread: number | null): Date | null {
+export function findNextRun(
+  timing: Timing,
+  after: Date,
+  spread: number | null,
+  timezoneThen = getTimezone(),
+): Date | null {
   const next = findNextStart(timing, after, spread);
-  return next && placeInWindow(timing, next, spread ?? 0);
+  if (!next || timing.windowStart === null) return next;
+  const interval = (timing.intervalSeconds ?? 0) * millisecondsPerSecond;
+  if (interval === 0 || !isInWindow(timing, after, spread, timezoneThen)) {
+    return placeInWindow(timing, next, spread ?? 0);
+  }
+  // After a run in the window the grid cannot say on which day the next one is. Its moment can be in the same window again, or just after the next one
+  // when a change of the clocks or of the timezone has moved it.
+  const isWholeDays = interval % millisecondsPerDay === 0;
+  const earliest = add(after, isWholeDays ? interval - findMargin(timing) : interval / 2);
+  return placeInWindow(timing, isWholeDays || earliest > next ? earliest : next, spread ?? 0);
 }
+
+/** How much earlier than after whole days a run in the window may come. Less for a long window, or it would come in the same one again. */
+function findMargin(timing: Timing): number {
+  const closed = millisecondsPerDay - findWindowMinutes(timing) * millisecondsPerMinute;
+  const clockChange = longestDayMilliseconds - millisecondsPerDay;
+  return Math.max(0, Math.min(millisecondsPerDay / 2, closed - clockChange));
+}
+
+/** A window that ends when it starts is open all day. */
+const findWindowMinutes = ({ windowStart, windowEnd }: Timing) =>
+  ((windowEnd ?? 0) - (windowStart ?? 0) + minutesPerDay) % minutesPerDay || minutesPerDay;
 
 function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date, spread: number | null): Date | null {
   if (cronExpression) return cronOf(cronExpression).nextRun(after);
@@ -48,10 +74,15 @@ function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date,
 }
 
 /** Null for a schedule without one. */
-function findWindow({ windowStart, windowEnd }: Timing, moment: Date): { start: Date; end: Date; next: Date } | null {
+function findWindow(
+  timing: Timing,
+  moment: Date,
+  timezone = getTimezone(),
+): { start: Date; end: Date; next: Date } | null {
+  const { windowStart, windowEnd } = timing;
   if (windowStart === null || windowEnd === null) return null;
   const everyDayAt = (minuteOfDay: number) =>
-    cronOf(`${minuteOfDay % minutesPerHour} ${Math.floor(minuteOfDay / minutesPerHour)} * * *`);
+    cronOf(`${minuteOfDay % minutesPerHour} ${Math.floor(minuteOfDay / minutesPerHour)} * * *`, timezone);
   const followingRun = (cron: Cron, after: Date) => cron.nextRun(after) ?? add(after, millisecondsPerDay);
   const starts = everyDayAt(windowStart);
   let start = followingRun(starts, add(moment, -longestDayMilliseconds - millisecondsPerMinute));
@@ -60,36 +91,41 @@ function findWindow({ windowStart, windowEnd }: Timing, moment: Date): { start: 
     start = next;
     next = followingRun(starts, start);
   }
-  const minutes = (windowEnd - windowStart + minutesPerDay) % minutesPerDay || minutesPerDay;
   // The clocks can change inside the window, and its end can be a time that this day does not have.
   const end = Math.min(
-    add(start, minutes * millisecondsPerMinute).getTime(),
+    add(start, findWindowMinutes(timing) * millisecondsPerMinute).getTime(),
     followingRun(everyDayAt(windowEnd), start).getTime(),
   );
   return { start, end: new Date(end), next };
 }
 
 /** The first moment from this one on that is in the window and not before the machine's own time in it. */
-function placeInWindow(timing: Timing, moment: Date, spread: number): Date {
-  const window = findWindow(timing, moment);
+function placeInWindow(timing: Timing, moment: Date, spread: number, timezone = getTimezone()): Date {
+  const window = findWindow(timing, moment, timezone);
   if (!window) return moment;
   const { start, end, next } = window;
   // Worked out again for the next day, whose window can be an hour shorter when the clocks change.
-  if (moment >= end) return placeInWindow(timing, next, spread);
+  if (moment >= end) return placeInWindow(timing, next, spread, timezone);
   return new Date(Math.max(moment.getTime(), start.getTime() + spread * (end.getTime() - start.getTime())));
 }
 
 /** Whether the machine's own time in the window has come and the window is still open. */
-export const isInWindow = (timing: Timing, now: Date, spread: number | null): boolean =>
-  placeInWindow(timing, now, spread ?? 0) <= now;
+export const isInWindow = (timing: Timing, now: Date, spread: number | null, timezone = getTimezone()): boolean =>
+  placeInWindow(timing, now, spread ?? 0, timezone) <= now;
 
 /**
  * When a run that should have started by now was due, or null. One that was missed waits for the next window, and for one of the right day:
  * a restart that was planned for Sunday must not come on Monday because Fleet was off.
  */
-export function findDueRun(timing: Timing, after: Date, now: Date, spread: number | null): Date | null {
+export function findDueRun(
+  timing: Timing,
+  after: Date,
+  now: Date,
+  spread: number | null,
+  timezoneThen = getTimezone(),
+): Date | null {
   if (!timing.cronExpression || timing.windowStart === null) {
-    const dueAt = findNextRun(timing, after, spread);
+    const dueAt = findNextRun(timing, after, spread, timezoneThen);
     return dueAt && dueAt <= now && isInWindow(timing, now, spread) ? dueAt : null;
   }
   // The runs before the given moment, which must count itself.
@@ -116,12 +152,7 @@ export function findOpenWindowEnd(timing: Timing, now: Date): Date | null {
  * Half of the pause after the run that was due last at this moment, in the timezone of then. A run that is due before it in another timezone is the same one
  * again. From when it was due and not from its start, because one that was late or started by hand does not stand for the next one.
  */
-export function findEndOfRepetition(
-  { cronExpression, intervalSeconds }: Timing,
-  lastStart: Date,
-  timezone: string,
-): Date {
-  if (!cronExpression) return add(lastStart, ((intervalSeconds ?? 0) * millisecondsPerSecond) / 2);
+export function findEndOfRepetition(cronExpression: string, lastStart: Date, timezone: string): Date {
   const cron = cronOf(cronExpression, timezone);
   const [due, before] = cron.previousRuns(2, add(lastStart, millisecondsPerSecond));
   const next = cron.nextRun(lastStart);
@@ -151,16 +182,29 @@ export function findLongestPause(timing: Timing, now: Date): number | null {
   return longest / millisecondsPerSecond;
 }
 
+interface NextRunsOptions {
+  after: Date;
+  now: Date;
+  spread: number | null;
+  timezoneThen?: string;
+}
+
 /** The next times at which a task starts, the first one now when it is due. Fewer when it never runs again. */
 export function listNextRuns(
   timing: Timing,
-  { after, now, spread }: { after: Date; now: Date; spread: number | null },
+  { after, now, spread, timezoneThen = getTimezone() }: NextRunsOptions,
   count: number,
 ): Date[] {
-  const isDue = findDueRun(timing, after, now, spread) !== null;
+  const isDue = findDueRun(timing, after, now, spread, timezoneThen) !== null;
   const runs = isDue ? [now] : [];
   let last = isDue ? now : add(now, -findLookBack(timing, spread));
   if (last < after) last = after;
+  if (!isDue && !timing.cronExpression && timing.windowStart !== null) {
+    const next = findNextRun(timing, after, spread, timezoneThen) ?? now;
+    // One that was missed waits for the next window.
+    last = next > now ? next : placeInWindow(timing, now, spread ?? 0);
+    runs.push(last);
+  }
   while (runs.length < count) {
     const next = findNextRun(timing, last, spread);
     if (!next) break;

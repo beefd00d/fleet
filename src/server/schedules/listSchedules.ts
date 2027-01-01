@@ -235,7 +235,7 @@ function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOp
     };
     const after = countFrom({ ...row, taskKey }, lastStart, timezoneHistory);
     const spread = place.machineId === null ? null : spreadOf(taskKey, place.machineId);
-    return listNextRuns(values, { after, now, spread }, runsShown);
+    return listNextRuns(values, { after, now, spread, timezoneThen: timezoneHistory.timezoneAt(after) }, runsShown);
   };
   const needsSeconds = values.intervalSeconds !== null && values.intervalSeconds < secondsShownBelow;
   const show = (moment: Date) => (moment <= now ? 'Now' : formatMoment(moment, needsSeconds ? 'medium' : 'short'));
