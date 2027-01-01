@@ -23,13 +23,22 @@ import { formatMoment } from '../formatMoment';
 import { interruptedNote } from '../jobs/claimJob';
 import { describeSpread } from './spread';
 
-const dayMilliseconds = 86_400_000;
+export const dayMilliseconds = 86_400_000;
 
 type State = DiagnosticsRow['lastState'];
-type Scope = Pick<DiagnosticsRequest, 'view' | 'period' | 'machine'> & { work: string | null; step?: string | null };
+export type Scope = Pick<DiagnosticsRequest, 'view' | 'period' | 'machine'> & {
+  work: string | null;
+  step?: string | null;
+};
+
+/**
+ * A job that looks again later leaves its place to others meanwhile, for seconds or for hours, and only its first start and its end are kept.
+ * So nobody can say how long it worked. Every benchmark has this mark, because it begins at a set time or after another one.
+ */
+export const hasJobPaused = sql<number>`(json_extract(${job.parameters}, '$.notBefore') is not null)`;
 
 /** The same columns for each view, so that one function counts them and one lists them. Moments are in milliseconds. */
-function describeView(database: Reader, { view, period, machine: machineFilter, work, step }: Scope) {
+export function describeView(database: Reader, { view, period, machine: machineFilter, work, step }: Scope) {
   const since = new Date(Date.now() - diagnosticPeriods[period] * dayMilliseconds);
   const isMachine = (column: typeof job.machineId | typeof scheduleRun.machineId) => {
     if (machineFilter === null) return undefined;
@@ -48,6 +57,7 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
       startedAt: scheduleRun.startedAt,
       finishedAt: scheduleRun.finishedAt,
       waited: sql<number | null>`json_extract(${scheduleRun.timings}, '$.waited')`,
+      hasPaused: sql<number>`0`,
       from: scheduleRun,
       where: and(
         gte(scheduleRun.startedAt, since),
@@ -91,6 +101,7 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
       startedAt: job.startedAt,
       finishedAt: job.finishedAt,
       waited: sql<number | null>`${job.startedAt} - ${job.queuedAt}`,
+      hasPaused: hasJobPaused,
       from: job,
       where: and(
         gte(job.startedAt, since),
@@ -109,12 +120,14 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
     finishedAt: jobStep.finishedAt,
     // The steps follow each other at once, so there is nothing to tell.
     waited: sql<number | null>`null`,
+    // The only step of such a job that never looks again.
+    hasPaused: sql<number>`(${hasJobPaused} and ${jobStep.key} <> ${'change_records' satisfies JobStepKey})`,
     from: jobStep,
     where: and(gte(jobStep.startedAt, since), step ? eq(jobStep.key, step) : undefined, jobsWhere),
   };
 }
 
-const titleOf = (view: Scope['view'], work: string, step: string | null) => {
+export const titleOf = (view: Scope['view'], work: string, step: string | null) => {
   if (view === 'tasks') return taskDefinitions[work as TaskKey].title;
   if (step === null) return jobTitles[work as JobType];
   return step in jobStepTitles ? jobStepTitles[step as JobStepKey] : step;
@@ -129,6 +142,7 @@ type Counted = [
   startedAt: number,
   finishedAt: number | null,
   waited: number | null,
+  hasPaused: number,
 ];
 
 interface Group {
@@ -138,13 +152,14 @@ interface Group {
   runs: number;
   failed: number;
   durations: number[];
+  totalTime: number | null;
   waits: number[];
   lastAt: number;
   lastState: State;
 }
 
 /** Only of what came to its own end. A skipped run did not do its work, and one that was cut off ended with Fleet. */
-const measuredStates: readonly State[] = ['succeeded', 'failed'];
+export const measuredStates: readonly State[] = ['succeeded', 'failed'];
 
 /** One row for each task, type of job or step, and for each machine when that is asked for. Slowest of all: 30 days of 100 machines. */
 export function readDiagnostics(database: Database, request: DiagnosticsRequest): DiagnosticsRow[] {
@@ -157,6 +172,7 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     startedAt: view.startedAt,
     finishedAt: view.finishedAt,
     waited: view.waited,
+    hasPaused: view.hasPaused,
   };
   const query =
     view.from === jobStep
@@ -169,17 +185,21 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     .prepare<unknown[], Counted>(text)
     .raw()
     .iterate(...params);
-  for (const [work, step, machineId, state, startedAt, finishedAt, waited] of rows) {
+  for (const [work, step, machineId, state, startedAt, finishedAt, waited, hasPaused] of rows) {
     const id = JSON.stringify([work, step, request.perMachine ? machineId : null]);
     let group = groups.get(id);
     if (!group) {
-      group = { work, step, machineId, runs: 0, failed: 0, durations: [], waits: [], lastAt: 0, lastState: state };
+      const empty = { runs: 0, failed: 0, durations: [], totalTime: null, waits: [] };
+      group = { work, step, machineId, ...empty, lastAt: 0, lastState: state };
       groups.set(id, group);
     }
     group.runs += 1;
     if (state === 'failed') group.failed += 1;
-    if (finishedAt !== null && measuredStates.includes(state))
-      group.durations.push(Math.max(0, finishedAt - startedAt));
+    if (finishedAt !== null && measuredStates.includes(state)) {
+      const duration = Math.max(0, finishedAt - startedAt);
+      group.durations.push(duration);
+      if (!hasPaused) group.totalTime = (group.totalTime ?? 0) + duration;
+    }
     if (waited !== null) group.waits.push(waited);
     if (startedAt >= group.lastAt) {
       group.lastAt = startedAt;
@@ -187,7 +207,7 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     }
   }
   const names = readMachineNames(database);
-  return [...groups].map(([id, { work, step, machineId, runs, failed, durations, waits, lastAt, lastState }]) => ({
+  return [...groups].map(([id, { work, step, machineId, durations, waits, ...group }]) => ({
     id,
     work,
     step,
@@ -196,20 +216,17 @@ export function readDiagnostics(database: Database, request: DiagnosticsRequest)
     machine: request.perMachine
       ? { id: machineId ?? fleetItself, name: machineId ? (names.get(machineId) ?? unnamed) : fleetName }
       : null,
-    runs,
-    failed,
+    ...group,
     duration: describeSpread(durations),
     waiting: describeSpread(waits),
-    lastAt,
-    lastText: formatMoment(new Date(lastAt)),
-    lastState,
+    lastText: formatMoment(new Date(group.lastAt)),
   }));
 }
 
 const fleetName = 'Fleet itself';
-const unnamed = 'No name';
+export const unnamed = 'No name';
 
-const readMachineNames = (database: Reader) =>
+export const readMachineNames = (database: Reader) =>
   new Map(
     database
       .select({ id: machine.id, name: machine.name })

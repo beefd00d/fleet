@@ -52,9 +52,10 @@ export interface RunTimings {
 export const diagnosticViews = ['tasks', 'jobs', 'steps'] as const;
 export type DiagnosticView = (typeof diagnosticViews)[number];
 
-export const diagnosticPeriods = { day: 1, week: 7, month: 30 } as const;
+/** In days. Runs of scheduled tasks are kept for 90, so a longer one would show less than it says. */
+export const diagnosticPeriods = { day: 1, week: 7, month: 30, quarter: 90 } as const;
 export type DiagnosticPeriod = keyof typeof diagnosticPeriods;
-const periodSchema = z.enum(['day', 'week', 'month']);
+const periodSchema = z.enum(['day', 'week', 'month', 'quarter']);
 
 /** In place of the ID of a machine, for work that belongs to none. */
 export const fleetItself = 'fleet';
@@ -102,6 +103,8 @@ export interface DiagnosticsRow {
   runs: number;
   failed: number;
   duration: Spread | null;
+  /** The sum of the durations, without jobs that paused. Null when there is no other. */
+  totalTime: number | null;
   waiting: Spread | null;
   /** In milliseconds since 1970, for sorting. */
   lastAt: number;

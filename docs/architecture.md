@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 17:16 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -215,7 +215,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
-| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
+| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, the graphs of `diagnostics/charts/`, and a table with how long tasks, jobs and steps took and waited. See "The graphs of Diagnostics". The filters are in the address of the page | `diagnostics.ts` |
 
 `/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -1144,6 +1144,47 @@ Of a job, `queued_at` was added for the wait. **Run again** uses the row of the 
 
 `readDiagnostics` (`src/server/diagnostics/`) counts all rows of the period in one pass. With 100 machines and 90 days (286,560 runs, 3,000 setups with 60 kB of output for each step) it took, on a workstation, about
 190 ms for 30 days of tasks, 120 ms for 30 days of steps and 20 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
+
+### The graphs of Diagnostics
+
+One choice of the period (24 hours, 7, 30 or 90 days) counts for the graphs and the table. 90 is as long as `schedule_run` is kept. The other filters are below the graphs and count only for the table, so the graphs
+are always about all machines. A press on a bar sets the view and the work of the table, and takes its machine away, so that both are about the same runs.
+
+| Graph | From | What it shows |
+|---|---|---|
+| **Where the time goes** | `readWorkTimes` | The sum of the durations of each task and type of job, failed runs apart, the first ten and the rest as one. The same numbers as the column Total time |
+| **Longest typical run** | `readWorkTimes`, in the same pass | The median and the 95% of the runs that succeeded, the first ten. The table also counts failed runs in its median. One with fewer than three runs is listed and dashed |
+| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits |
+| **Duration over time**, above the runs of a row | `readRunPoints` | Each run as a point, with its wait below |
+
+What the stored data cannot show, and the page says:
+
+- **Polls** (a task with `integration`) leave no rows, so they are in no graph, also those that run every 30 seconds.
+- **Jobs that pause** (`hasJobPaused`): one that looks again later leaves its place, and only its first start and its end are kept. So they have no total and no typical run, and do not count as running. That is every benchmark, each name that is pointed, each update of several
+  machines and some restarts. Their times in the columns under Took include the pauses.
+- **Interrupted runs** have the next start of the worker as their end, so they count as running only at their start, and in no time.
+- **Waiting of a task** is only the part of `timings.waits.limit`, because no other reason goes away with a higher limit. Only its sum is kept. The limit is the last thing that the worker asks, so it is drawn right before the start. What waits now is only in the memory of the worker.
+- **Waiting of a job** is all its time in the queue from 3 seconds on, because its reason is not kept.
+- **The line of a limit** is the limit of now. The page says when one was changed in the period.
+- **The time before the first record** is empty and not zero. So is the waiting before the first version that measured it.
+- Work goes away with its machine, and a job that was run again has only its last try.
+
+The period is cut into about 300 parts (5 minutes, 30 minutes, 2 hours or 6 hours: `partMilliseconds`), one for each pixel of a phone. Each has the **highest** number of its time, because an average would hide that a limit was reached for some seconds. `countAtOnce` goes through all starts
+and ends in order. What ends at the moment when something else starts does not count beside it. A row with more than 500 runs shows for each part only the slowest run, the slowest failed one and the longest wait, so that it still covers the whole period.
+
+The graphs are our own SVG and HTML: `TimeChart` and `chartScale.ts` in `src/components/common/` for values over time, `RankingChart` for bars. The drawing is stretched to its room, so text, points and marks are HTML over it. Each has its summary in words, and the arrow keys
+move through the values. The times of the axis come from `readTimeAxis`.
+
+**Hand over many rows as lists.** `listOf` lets SQLite make one JSON text of a column. To read a quarter of a million rows one by one took twice as long. With 50 machines, the first schedules, two SFTP storages and 90 days (331,275 runs and 3,000 jobs), on a busy workstation, the median of nine in ms:
+
+| | 24 hours | 7 days | 30 days | 90 days |
+|---|---|---|---|---|
+| Totals and typical runs | 3 | 16 | 71 | 212 |
+| Running at once | 54 | 61 | 94 | 171 |
+| The runs of `quick_check` on all machines | 4 | 16 | 61 | 183 |
+| The table of all tasks | 7 | 47 | 202 | 614 |
+
+An index with all columns was tried and made none of them faster, because the results and waits are in `timings`.
 
 ### The updates of a machine
 

@@ -1,7 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Segmented, Select, Switch, Typography } from 'antd';
-import { useState } from 'react';
-import { diagnosticsQuery, diagnosticsSetupQuery } from '../../functions/diagnostics';
+import { useRef, useState } from 'react';
+import {
+  diagnosticsQuery,
+  diagnosticsSetupQuery,
+  runningAtOnceQuery,
+  workTimesQuery,
+} from '../../functions/diagnostics';
 import {
   fleetItself,
   fleetTaskKeys,
@@ -12,6 +17,8 @@ import {
   type DiagnosticsRow,
   type DiagnosticView,
 } from '../../shared';
+import { RunningAtOnceCharts } from './charts/RunningAtOnceCharts';
+import { WorkTimesCharts } from './charts/WorkTimesCharts';
 import { DiagnosticsList } from './DiagnosticsList';
 import { toRequest, type DiagnosticsSearch } from './diagnosticsSearch';
 import { RunDrawer } from './RunList';
@@ -26,6 +33,7 @@ const periodLabels: { value: DiagnosticPeriod; label: string }[] = [
   { value: 'day', label: '24 hours' },
   { value: 'week', label: '7 days' },
   { value: 'month', label: '30 days' },
+  { value: 'quarter', label: '90 days' },
 ];
 
 // A poll leaves no runs, and neither does a task that is not built.
@@ -45,11 +53,35 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
   const { view, period, perMachine, machine, work } = request;
   const { data: setup } = useSuspenseQuery(diagnosticsSetupQuery());
   const { data: rows } = useSuspenseQuery(diagnosticsQuery(request));
+  const { data: times } = useSuspenseQuery(workTimesQuery(request));
+  const { data: running } = useSuspenseQuery(runningAtOnceQuery(request));
+  const table = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<DiagnosticsRow | null>(null);
   return (
     <div className="flex flex-col gap-4">
       <WorkLimitsCard limits={setup.limits} />
-      <div className="flex flex-wrap items-center gap-3">
+      <Segmented
+        className="self-start"
+        aria-label="Period"
+        value={period}
+        options={periodLabels}
+        onChange={(chosen) => onSearch({ period: chosen })}
+      />
+      <WorkTimesCharts
+        times={times}
+        chosen={request}
+        onChoose={(chosen) => {
+          if (chosen.view === view && chosen.work === work) {
+            onSearch({ work: undefined });
+            return;
+          }
+          // The bars are for all machines, and the table has to show the same runs.
+          onSearch({ view: chosen.view, work: chosen.work, machine: undefined });
+          table.current?.scrollIntoView();
+        }}
+      />
+      <RunningAtOnceCharts running={running} />
+      <div ref={table} className="flex scroll-mt-20 flex-wrap items-center gap-3">
         <Segmented
           aria-label="What to show"
           value={view}
@@ -58,12 +90,6 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
           onChange={(chosen) =>
             onSearch({ view: chosen, ...((chosen === 'tasks') !== (view === 'tasks') && { work: undefined }) })
           }
-        />
-        <Segmented
-          aria-label="Period"
-          value={period}
-          options={periodLabels}
-          onChange={(chosen) => onSearch({ period: chosen })}
         />
         <Select
           className="w-full md:w-64"
@@ -97,8 +123,8 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
       <Typography.Paragraph type="secondary">
         A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the value
         under 95%. Runs that were skipped, that still go on or that ended because Fleet was stopped count as runs, but
-        not in the times. A job that was run again counts once, with its last try. Runs of scheduled tasks are kept for
-        90 days.
+        not in the times. A job that was run again counts once, with its last try. The total time leaves out jobs that
+        pause, because Fleet does not record for how long. Runs of scheduled tasks are kept for 90 days.
       </Typography.Paragraph>
       <RunDrawer row={opened} request={request} onClose={() => setOpened(null)} />
     </div>

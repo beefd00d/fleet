@@ -1,0 +1,98 @@
+import type { z } from 'zod';
+import { diagnosticsRequestSchema, runsRequestSchema, type DiagnosticView } from './diagnostics';
+
+export const graphRequestSchema = diagnosticsRequestSchema.pick({ period: true });
+export type GraphRequest = z.infer<typeof graphRequestSchema>;
+
+/** One scheduled task or type of job. */
+interface KindOfWork {
+  view: Exclude<DiagnosticView, 'steps'>;
+  work: string;
+  title: string;
+}
+
+/** In milliseconds. Of runs that were skipped, interrupted or paused, and of those that still go on, nothing is in it. */
+export interface TimeSpent {
+  runs: number;
+  failedRuns: number;
+  succeededTime: number;
+  failedTime: number;
+}
+
+/** In milliseconds, only of runs that succeeded: one that failed after two seconds would make its work look fast. */
+export interface TypicalRun extends KindOfWork {
+  median: number;
+  percentile95: number;
+  runs: number;
+}
+
+export interface WorkTimes {
+  /** All runs of each kind together, the most first. */
+  totals: (KindOfWork & TimeSpent)[];
+  /** What has no place among `totals`. Null when nothing is left. */
+  rest: (TimeSpent & { kinds: number }) | null;
+  /** The slowest first. */
+  typical: TypicalRun[];
+  /** How many kinds have no place among `typical`. */
+  fasterKinds: number;
+  /** Jobs whose time is not known: see `hasJobPaused`. */
+  paused: { title: string; runs: number }[];
+}
+
+/** Moments are in milliseconds since 1970. Their texts come from the server, which knows the timezone. */
+export interface TimeAxis {
+  since: number;
+  until: number;
+  ticks: {
+    at: number;
+    label: string;
+    /** False for one that a phone has no room for. */
+    isMajor: boolean;
+  }[];
+}
+
+/** The work that shares one of the two limits. */
+export interface RunningGroup {
+  limit: number;
+  /** The most in each part of the period. Null before the first record. */
+  running: (number | null)[];
+  waiting: (number | null)[];
+  highestRunning: number;
+  highestWaiting: number;
+  /** In milliseconds: how long as many ran as the limit of now allows, or more. */
+  timeAtLimit: number;
+  /** The same as a part, from 0 to 1, of the time of which there are records. */
+  shareAtLimit: number;
+  /** The first wait that was measured, when it is within the period. Older versions of Fleet kept none. */
+  waitingKnownSince: string | null;
+}
+
+export interface RunningAtOnce {
+  axis: TimeAxis;
+  /** When each part begins. */
+  parts: { at: number; text: string }[];
+  partMilliseconds: number;
+  machines: RunningGroup;
+  jobs: RunningGroup;
+  /** The first record, when it is within the period. */
+  recordedSince: string | null;
+  /** When the owner last changed a limit, when that was within the period. */
+  limitsChanged: string | null;
+}
+
+export const runPointsRequestSchema = runsRequestSchema.omit({ order: true, page: true });
+export type RunPointsRequest = z.infer<typeof runPointsRequestSchema>;
+
+export interface RunPoints {
+  axis: TimeAxis;
+  /** The oldest first. */
+  points: { at: number; text: string; duration: number; hasFailed: boolean; machineName: string | null }[];
+  waits: { at: number; text: string; waited: number; machineName: string | null }[];
+  /** All runs with a duration, also those that are left out of `points`. */
+  measured: number;
+  failed: number;
+  /** Set when there are too many: then only the slowest run, the slowest failed one and the longest wait of each part of this length are here. */
+  partMilliseconds: number | null;
+  /** The durations include pauses: see `hasJobPaused`. */
+  hasPauses: boolean;
+}

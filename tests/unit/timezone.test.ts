@@ -241,6 +241,7 @@ describe('another timezone', () => {
     expect(readers.toSorted()).toEqual([
       'src/functions/schedules.ts',
       'src/functions/system.ts',
+      'src/server/diagnostics/timeAxis.ts',
       'src/server/formatMoment.ts',
       'src/server/integrations/heartbeatAccess.ts',
       'src/server/schedules/changeSchedules.ts',

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 17:16 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -555,3 +555,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 779 | The list of timezones has seven of the United States first, from east to west, then UTC, then all others by name, each except UTC with its offset now. The other timezones in states of the US, such as America/Detroit, are among all others | Owner, 2027-01-01: "Show USA timezones first. Make sure to also show the UTC offset." |
 | 793 | **Settings > Notifications** shows the saved addresses and lets the owner edit them. They stay in the locked file, and nothing else shows, logs or sends them. Replaces 294 for this page. Departs from "Secrets display only as set or not set" in the spec, for these addresses only | The owner does not like them treated like passwords: an address that cannot be seen cannot be checked or corrected. Whoever has one can still post to it, so it does not belong in a log or a message |
 | 794 | Saving an address sends no test message any more. **Send a test message** goes to the saved address and is disabled while the field differs from it. After a change the card says "Not tested" | It is saved like every other setting, also while the receiver is down. Testing what is typed would leave open which address the result on the card is about. The price: a wrong address can replace one that worked, until the owner tests it or a message fails |
+| 798 | The graphs of Settings > Diagnostics are our own SVG and HTML, without a library, with `TimeChart` and `chartScale.ts` for the next ones | The graphs of Benchmarks are made that way, and nothing else here needs a library. Bars, steps and points take little code, follow the theme and keep the page small |
+| 799 | Settings > Diagnostics has four graphs beside its table: the time of each kind of work in total, its typical run, what runs at once against the limits, and the runs of one row over time. The typical run is the median of the runs that succeeded, on a logarithmic axis, and with fewer than three runs it is marked. Jobs that pause are in none of the first three | Asked for by the owner, not in the spec: to see what is slow, what takes time, and whether a limit is too low. One stuck or quickly failed run must not decide the order. Runs go from under a second to an hour, and on an ordinary axis most bars could not be seen. Nobody knows how long a job with pauses worked, and as it stands the wait of a benchmark for the others would be longer than all other work |

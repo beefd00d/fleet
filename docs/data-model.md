@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:24 CST |
+| Last modified | 2027-01-01 17:16 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -553,7 +553,7 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 | `skip_reason` | Why it was skipped, for the owner. The reason of a failure is only in the log of `worker` |
 | `timings` | What it waited for, the parts of each login, and whether it was cut off: `RunTimings` in `src/shared/diagnostics.ts`. Null when there is nothing to tell, and for runs of older versions. Only numbers, reasons from a fixed list and IDs of machines. Removed with its row |
 
-`schedule_run_started_at_index` and `job_step_times_index` are for Settings > Diagnostics. The second has every column that is counted, because `output` comes before the times in a row and can be long.
+`schedule_run_started_at_index` and `job_step_times_index` are for Settings > Diagnostics. Its graphs need no other: see "The graphs of Diagnostics" in `docs/architecture.md`. The second has every column that is counted, because `output` comes before the times in a row and can be long.
 
 ## Checks and notifications
 

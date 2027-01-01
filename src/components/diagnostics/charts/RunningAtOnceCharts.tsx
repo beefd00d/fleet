@@ -1,0 +1,165 @@
+import { Card, Empty, Typography } from 'antd';
+import type { RunningAtOnce, RunningGroup, TimeAxis } from '../../../shared';
+import { makeScale } from '../../common/chartScale';
+import { drawingHeight, drawingWidth, placeTime, TimeChart } from '../../common/TimeChart';
+import { formatDuration } from '../diagnosticsText';
+
+const groups = [
+  {
+    key: 'machines',
+    title: 'Machines with a scheduled task',
+    nothingRan: 'No scheduled task ran on a machine',
+    waiting: 'Waiting for a free place',
+    nobodyWaited: 'None waited for a free place',
+    describeWaiting: (count: number) => `Up to ${count} waited for a free place`,
+  },
+  {
+    key: 'jobs',
+    title: 'Jobs',
+    nothingRan: 'No job ran',
+    waiting: 'Waiting in the queue, for any reason',
+    nobodyWaited: 'None waited in the queue',
+    describeWaiting: (count: number) => `Up to ${count} waited in the queue`,
+  },
+] as const;
+
+/** Whether the two limits hold work up. */
+export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
+  const { recordedSince, limitsChanged, partMilliseconds } = running;
+  const hasRecords = running.parts.some((_, index) => running.machines.running[index] !== null);
+  return (
+    <Card>
+      <div className="text-base font-semibold">Running at once</div>
+      {hasRecords ? (
+        <>
+          <div className="mb-4">
+            The most at the same moment within each {formatDuration(partMilliseconds)}, against the limits under
+            Settings &gt; General. When work often waits while the limit is reached, a higher limit helps.
+          </div>
+          <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
+            {groups.map((group) => (
+              <GroupChart key={group.key} group={group} numbers={running[group.key]} running={running} />
+            ))}
+          </div>
+          <Typography.Paragraph type="secondary" className="mt-6 mb-0">
+            {recordedSince && `There are no records from before ${recordedSince}. `}
+            {limitsChanged && `The limits were last changed on ${limitsChanged}. The lines show those of now. `}
+            Left out: tasks of Fleet itself, which count against no limit, jobs that pause, such as benchmarks and
+            pointing a name, because Fleet does not record when they had a place, and work that still waits for its
+            first start on a machine. A run that was interrupted counts only at its start.
+          </Typography.Paragraph>
+        </>
+      ) : (
+        <Empty description="No runs in this time" />
+      )}
+    </Card>
+  );
+}
+
+interface GroupChartProps {
+  group: (typeof groups)[number];
+  numbers: RunningGroup;
+  running: RunningAtOnce;
+}
+
+function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds } }: GroupChartProps) {
+  const { limit, highestRunning, highestWaiting, timeAtLimit, shareAtLimit, waitingKnownSince } = numbers;
+  const describeWaiting = () => {
+    if (!isWaitingKnown) return 'Waiting was not recorded in this time';
+    return highestWaiting > 0 ? group.describeWaiting(highestWaiting) : group.nobodyWaited;
+  };
+  const isWaitingKnown = numbers.waiting.some((count) => count !== null);
+  const summary =
+    highestRunning === 0 && highestWaiting === 0
+      ? group.nothingRan
+      : [
+          `At most ${highestRunning} at once, with a limit of ${limit}`,
+          timeAtLimit > 0
+            ? `The limit was reached for ${formatDuration(timeAtLimit)} in total, ${describeShare(shareAtLimit)} of the time`
+            : 'The limit was never reached',
+          describeWaiting(),
+        ].join('. ');
+  const endOfPart = (index: number) => parts[index + 1]?.at ?? axis.until;
+  const runningScale = makeScale(Math.max(limit, highestRunning), { isWhole: true });
+  const waitingScale = makeScale(Math.max(1, highestWaiting), { isWhole: true });
+  const limitPlace = limit / runningScale.top;
+  const draw = (values: (number | null)[], top: number) => stepsOf(values, { axis, top, endOfPart, parts });
+  return (
+    <TimeChart
+      title={group.title}
+      summary={summary}
+      axis={axis}
+      moments={parts.map(({ at }, index) => (at + endOfPart(index)) / 2)}
+      describe={(index) => {
+        const [ran, waited] = [numbers.running[index] ?? null, numbers.waiting[index] ?? null];
+        return {
+          title: `${formatDuration(partMilliseconds)} from ${parts[index]?.text}`,
+          lines: [
+            ran === null ? 'No records' : describeMost(ran, 'running'),
+            ...(ran === null ? [] : [waited === null ? 'Waiting not recorded' : describeMost(waited, 'waiting')]),
+            `Limit: ${limit}`,
+          ],
+        };
+      }}
+      panels={[
+        {
+          title: 'Running (number at once)',
+          scale: runningScale,
+          drawing: <Steps path={draw(numbers.running, runningScale.top)} color="var(--ant-color-primary)" />,
+          marks: (
+            <div
+              className="absolute inset-x-0 border-t-2 border-dashed border-text"
+              style={{ bottom: `${limitPlace * 100}%` }}
+            >
+              <span className="absolute right-0 bottom-0.5 bg-container px-1 text-xs">Limit {limit}</span>
+            </div>
+          ),
+        },
+        {
+          title: `${group.waiting} (number at once)`,
+          scale: waitingScale,
+          drawing: <Steps path={draw(numbers.waiting, waitingScale.top)} color="var(--ant-color-text-secondary)" />,
+          isLow: true,
+        },
+      ]}
+    >
+      {waitingKnownSince && <div className="text-text-secondary">Waiting is recorded since {waitingKnownSince}</div>}
+    </TimeChart>
+  );
+}
+
+const describeMost = (count: number, what: string) => (count === 0 ? `None ${what}` : `At most ${count} ${what}`);
+
+const describeShare = (share: number) => (share < 0.01 ? 'less than 1%' : `${Math.round(share * 100)}%`);
+
+interface StepsOptions {
+  axis: TimeAxis;
+  top: number;
+  parts: RunningAtOnce['parts'];
+  endOfPart: (index: number) => number;
+}
+
+/** A level line for each part. It ends where nothing is known. */
+function stepsOf(values: (number | null)[], { axis, top, parts, endOfPart }: StepsOptions) {
+  const placeX = (at: number) => (placeTime(axis, at) * drawingWidth).toFixed(1);
+  const first = values.findIndex((value) => value !== null);
+  if (first === -1) return { line: '', area: '' };
+  const steps = values.slice(first).map((value, offset) => {
+    const index = first + offset;
+    const y = ((1 - (value ?? 0) / top) * drawingHeight).toFixed(1);
+    return `${placeX(parts[index]?.at ?? axis.since)},${y} ${placeX(endOfPart(index))},${y}`;
+  });
+  const line = `M${steps.join(' L')}`;
+  const begin = placeX(parts[first]?.at ?? axis.since);
+  return { line, area: `${line} L${drawingWidth},${drawingHeight} L${begin},${drawingHeight} Z` };
+}
+
+function Steps({ path: { line, area }, color }: { path: { line: string; area: string }; color: string }) {
+  return (
+    <>
+      <path d={area} fill={color} fillOpacity="0.2" />
+      {/* Of the same width in every size, so that a part with a single run is seen on a phone too. */}
+      <path d={line} fill="none" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+    </>
+  );
+}

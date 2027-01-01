@@ -13,6 +13,7 @@ import {
 import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { describeFailure } from '../connection/connection';
 import { JobStateText } from '../jobs/jobText';
+import { RunsChart } from './charts/RunsChart';
 import { formatDuration, formatOptional, formatSize, waitReasonLabels } from './diagnosticsText';
 
 const drawerWidth = 640;
@@ -34,7 +35,20 @@ export function RunDrawer({ row, request, onClose }: RunDrawerProps) {
       title={row && [row.title, row.jobTitle, row.machine?.name].filter(Boolean).join(' - ')}
       destroyOnHidden
     >
-      {row && <RunList key={row.id} row={row} request={request} />}
+      {row && (
+        <div key={row.id} className="flex flex-col gap-4">
+          <RunsChart
+            request={{
+              view: request.view,
+              period: request.period,
+              machine: row.machine?.id ?? request.machine,
+              work: row.work,
+              step: row.step,
+            }}
+          />
+          <RunList row={row} request={request} />
+        </div>
+      )}
     </Drawer>
   );
 }

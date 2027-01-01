@@ -38,6 +38,7 @@ export * from './timezones';
 export * from './supportEnd';
 export * from './systemDetails';
 export * from './sftp';
+export * from './diagnosticGraphs';
 export * from './diagnostics';
 export * from './benchmarks';
 export * from './uptime';

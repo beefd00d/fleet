@@ -19,6 +19,7 @@ const byText =
 /** The ways to sort on a phone, which has no heads of columns. */
 const phoneOrders: readonly { value: string; label: string; compare: Compare }[] = [
   { value: 'name', label: 'By name', compare: byText(({ title }) => title) },
+  { value: 'total', label: 'Most total time first', compare: byNumber(({ totalTime }) => -(totalTime ?? -1)) },
   { value: 'slowest', label: 'Slowest first', compare: byNumber(({ duration }) => -(duration?.slowest ?? -1)) },
   { value: 'waited', label: 'Longest wait first', compare: byNumber(({ waiting }) => -(waiting?.slowest ?? -1)) },
   { value: 'failed', label: 'Most failures first', compare: byNumber(({ failed }) => -failed) },
@@ -71,6 +72,14 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       : []),
     { title: 'Runs', dataIndex: 'runs', align: 'right', width: 80, sorter: byNumber(({ runs }) => runs) },
     { title: 'Failed', dataIndex: 'failed', align: 'right', width: 85, sorter: byNumber(({ failed }) => failed) },
+    {
+      title: 'Total time',
+      key: 'total',
+      align: 'right',
+      width: 115,
+      sorter: byNumber(({ totalTime }) => totalTime ?? undefined),
+      render: (_, { totalTime }) => formatOptional(totalTime),
+    },
     { title: 'Took', children: spreadColumns('duration') },
     ...(hasWaiting ? [{ title: 'Waited before', children: spreadColumns('waiting') }] : []),
     {
@@ -134,6 +143,7 @@ function RowCards({ rows, hasWaiting, onOpen }: Pick<DiagnosticsListProps, 'rows
               <div>
                 Runs: {row.runs}, failed: {row.failed}
               </div>
+              <div>Total time {formatOptional(row.totalTime)}</div>
               <div>Took {describeSpread(row.duration)}</div>
               {hasWaiting && <div>Waited {describeSpread(row.waiting)}</div>}
               <div className="flex flex-wrap gap-x-3 text-text-secondary">

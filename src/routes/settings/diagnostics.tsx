@@ -2,7 +2,12 @@ import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
 import { DiagnosticsPage } from '../../components/diagnostics/DiagnosticsPage';
 import { diagnosticsSearchSchema, toRequest } from '../../components/diagnostics/diagnosticsSearch';
-import { diagnosticsQuery, diagnosticsSetupQuery } from '../../functions/diagnostics';
+import {
+  diagnosticsQuery,
+  diagnosticsSetupQuery,
+  runningAtOnceQuery,
+  workTimesQuery,
+} from '../../functions/diagnostics';
 
 export const Route = createFileRoute('/settings/diagnostics')({
   validateSearch: diagnosticsSearchSchema,
@@ -11,6 +16,8 @@ export const Route = createFileRoute('/settings/diagnostics')({
     Promise.all([
       queryClient.query({ ...diagnosticsSetupQuery(), staleTime: Infinity }),
       queryClient.query({ ...diagnosticsQuery(toRequest(deps)), staleTime: Infinity }),
+      queryClient.query({ ...workTimesQuery(toRequest(deps)), staleTime: Infinity }),
+      queryClient.query({ ...runningAtOnceQuery(toRequest(deps)), staleTime: Infinity }),
     ]),
   component: Diagnostics,
 });
