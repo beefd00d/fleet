@@ -8,11 +8,11 @@ import {
   planNetwork,
   type NetworkPlan,
 } from '../../server/benchmarks/findBenchmarkProblem';
-import { longestWaitMilliseconds, queueRepetition } from '../../server/benchmarks/queueBenchmark';
+import { longestWaitMilliseconds, queueNextNight, queueRepetition } from '../../server/benchmarks/queueBenchmark';
 import {
   beginRun,
   endRun,
-  isBenchmarkUnderWay,
+  findRunUnderWay,
   listComparedRuns,
   recordSkip,
   saveAnswer,
@@ -28,7 +28,13 @@ import { interruptedNote, stoppedNote, type Job } from '../../server/jobs/claimJ
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { readMainRoleCode } from '../../server/machines/mainRole';
 import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
-import { benchmarkCheckKey, isProxmoxNode, type BenchmarkAnswer } from '../../shared';
+import {
+  benchmarkCheckKey,
+  isProxmoxNode,
+  longestRunMinutes,
+  longestTurnMinutes,
+  type BenchmarkAnswer,
+} from '../../shared';
 import { runPlaybook } from '../ansible';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
@@ -36,14 +42,14 @@ import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
 import { runRoles } from '../setUpMachine/runRoles';
 import { readVariables } from '../setUpMachine/variables';
 import { askMachine } from '../updates/askMachine';
-import { checkScript, isGone, lookScript, readCheck, readLook, startScript, stopScript } from './onMachine';
+import { checkScript, isGone, lookScript, readBootId, readCheck, readLook, startScript, stopScript } from './onMachine';
 
 const benchmarkTag = 'benchmark';
 const waitMilliseconds = 30_000;
 const lookMilliseconds = 5000;
 /** The program ends by itself after 90 seconds without a look, so after this nothing of it runs any more. */
 const longestSilenceMilliseconds = 2 * 60_000;
-const longestRunMilliseconds = 16 * 60_000;
+const longestRunMilliseconds = longestRunMinutes * 60_000;
 const checkMilliseconds = 90_000;
 /** Shorter than the time that Docker gives the worker to stop. */
 const stopMilliseconds = 20_000;
@@ -56,6 +62,9 @@ const networkOfRepetition: NetworkPlan = {
   reason: 'This run only shows whether a slow result was chance',
   isOwnersChoice: false,
 };
+
+/** One that gives no result holds the place until its time is over. */
+const explainWaiting = `Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}`;
 
 type Beginning =
   | { state: 'started'; runId: string; network: NetworkPlan; isRepetition: boolean }
@@ -77,18 +86,23 @@ function begin({ database, settings, job, startedAt }: JobContext): Beginning {
       };
       const problem = findBenchmarkProblem(transaction, machineId, settings) ?? findDiskProblem(transaction, machineId);
       if (problem) return skip(problem);
-      const obstacle = isBenchmarkUnderWay(transaction)
-        ? 'another benchmark, because Fleet runs only one at a time'
+      const underWay = findRunUnderWay(transaction);
+      const obstacle = underWay
+        ? `the benchmark of ${underWay.machineName}${underWay.status ? ', which failed and may still be ending there' : ''}`
         : findMachineOfRun(transaction) === machineId
           ? 'the updates of this machine'
           : null;
       const until = benchmark?.until ?? startedAt.getTime() + longestWaitMilliseconds;
       if (Date.now() > until) {
+        if (trigger === 'schedule') {
+          queueNextNight(transaction, machineId, { settings, isRepetition: benchmark?.isRepetition ?? false });
+        }
         return skip(
           `Its time was over at ${formatMoment(new Date(until))}${obstacle ? `. It waited for ${obstacle}` : ''}`,
         );
       }
-      if (obstacle) return { state: 'waiting', note: `Waiting for ${obstacle}` };
+      if (obstacle)
+        return { state: 'waiting', note: `Waiting for ${obstacle}${underWay ? `. ${explainWaiting}` : ''}` };
       const runId = beginRun(transaction, target, trigger);
       saveJobParameters(transaction, job.id, { benchmark: { ...benchmark, trigger, until, runId } });
       const isRepetition = benchmark?.isRepetition ?? false;
@@ -128,7 +142,11 @@ async function prepare(context: JobContext, wayIn: WayIn): Promise<string | null
 }
 
 /** Shows the progress until there is a result. */
-async function follow(context: JobContext, wayIn: WayIn): Promise<{ answer: BenchmarkAnswer } | { skipped: string }> {
+async function follow(
+  context: JobContext,
+  wayIn: WayIn,
+  bootId: string | null,
+): Promise<{ answer: BenchmarkAnswer } | { skipped: string }> {
   const until = Date.now() + longestRunMilliseconds;
   let lastAnswer = Date.now();
   let linesShown = 0;
@@ -147,6 +165,9 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<{ answer: Benc
     if (look.state?.result) return { answer: look.state.result };
     if (look.state?.skipped) return { skipped: showText(look.state.skipped) };
     if (!look.isRunning) {
+      if (bootId && look.bootId && look.bootId !== bootId) {
+        throw new StepFailure('The machine restarted during the test. Nothing of the test is left there');
+      }
       throw new StepFailure(
         'The test ended on the machine without a result. Its journal has the reason, under fleet-benchmark',
       );
@@ -162,16 +183,21 @@ async function stop(context: JobContext, wayIn: WayIn) {
   context.log(isGone(output) ? 'The test has ended, and nothing of it is left on the machine' : endsByItself);
 }
 
-function save(
+/** Gives what has no result, or null. */
+async function save(
   context: JobContext,
   { runId, network, isRepetition }: Extract<Beginning, { state: 'started' }>,
   answer: BenchmarkAnswer,
-) {
+): Promise<string | null> {
   const { settings, job } = context;
   const machineId = job.machineId ?? '';
-  return saveFinding(context, (transaction) => {
+  let missing: string | null = null;
+  await saveFinding(context, (transaction) => {
     const networkNote = network.isOn ? null : network.reason;
-    saveAnswer(transaction, runId, answer, { networkNote, dailyStealPercent: readDailySteal(transaction, machineId) });
+    missing = saveAnswer(transaction, runId, answer, {
+      networkNote,
+      dailyStealPercent: readDailySteal(transaction, machineId),
+    });
     const current = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
     if (!current) return;
     const runs = listComparedRuns(transaction, machineId);
@@ -188,6 +214,7 @@ function save(
     context.log('Something was slower than usual for the first time. Fleet measures again the next day');
     queueRepetition(transaction, machineId, settings);
   });
+  return missing;
 }
 
 const measure: Step = async (context) => {
@@ -208,9 +235,10 @@ const measure: Step = async (context) => {
     const { output, problems } = await runAsRoot(context, wayIn, { script: startScript(context.settings, plan) });
     if (output.includes('state=busy')) return await skip('A benchmark of Fleet still runs on the machine');
     if (!output.includes('state=started')) throw new StepFailure(`The test could not be started. ${problems}`);
-    const outcome = await follow(context, wayIn);
+    const outcome = await follow(context, wayIn, readBootId(output));
     if ('skipped' in outcome) return await skip(outcome.skipped);
-    await save(context, beginning, outcome.answer);
+    const missing = await save(context, beginning, outcome.answer);
+    if (missing) throw new StepFailure(missing);
   } finally {
     await stop(context, wayIn);
   }

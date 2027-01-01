@@ -10,11 +10,11 @@ import { setupQuery } from '../../functions/setup';
 export const Route = createFileRoute('/settings/setup')({
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...setupQuery(), staleTime: 'static' }),
-      queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
-      queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
-      queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
+      queryClient.query({ ...setupQuery(), staleTime: Infinity }),
+      queryClient.query({ ...locationsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...tailscaleQuery(), staleTime: Infinity }),
+      queryClient.query({ ...porkbunQuery(), staleTime: Infinity }),
+      queryClient.query({ ...heartbeatQuery(), staleTime: Infinity }),
     ]),
   component: () => (
     <PageContainer

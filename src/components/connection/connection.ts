@@ -14,6 +14,9 @@ const answerUseMilliseconds = 1000;
 
 /** What Tailscale Serve answers while Fleet is away. */
 const gatewayStatuses: readonly number[] = [502, 503, 504];
+const refusedStatuses: readonly number[] = [401, 403];
+/** Fleet writes each refused request into its log, and a page can ask several times a second. */
+const refusalPauseMilliseconds = 60_000;
 
 const updatedProblem =
   'Fleet runs another version now. Reload this page, and look whether this was done before you try again.';
@@ -29,15 +32,17 @@ interface Connection {
   isAway: boolean;
   /** The build that answers, when it is not the one that made this page. */
   otherBuild: string | null;
+  /** Why Fleet does not let the owner in any more. */
+  refusal: string | null;
 }
 
-const connected: Connection = { isAway: false, otherBuild: null };
+const connected: Connection = { isAway: false, otherBuild: null, refusal: null };
 let connection = connected;
 const listeners = new Set<() => void>();
 
 function changeConnection(change: Partial<Connection>) {
   const next = { ...connection, ...change };
-  if (next.isAway === connection.isAway && next.otherBuild === connection.otherBuild) return;
+  if (Object.entries(connection).every(([key, value]) => next[key as keyof Connection] === value)) return;
   connection = next;
   listeners.forEach((listener) => listener());
 }
@@ -110,18 +115,33 @@ export const fetchFromFleet: typeof fetch = async (input, options) => {
   }
 };
 
+/** When Fleet last refused to let the owner read. */
+let refusedAt = 0;
+
 async function send(...[input, options, canRepeat]: [...Parameters<typeof fetch>, boolean]): Promise<Response> {
+  if (canRepeat && connection.refusal !== null && Date.now() - refusedAt < refusalPauseMilliseconds) {
+    throw new ConnectionProblem(connection.refusal);
+  }
   for (let attempt = 1; ; attempt += 1) {
     const response = await fetch(input, options).catch((error: unknown) => {
       if (options?.signal?.aborted) throw error;
       return null;
     });
     if (response && isFromFleet(response)) {
-      if (response.ok) return response;
+      if (response.ok) {
+        changeConnection({ refusal: null });
+        return response;
+      }
       if (connection.otherBuild !== null) throw new ConnectionProblem(updatedProblem);
       // A refusal, such as of the sign-in, says why.
       if (response.headers.get('content-type')?.startsWith('text/plain')) {
-        throw new ConnectionProblem(await response.text());
+        const refusal = await response.text();
+        // A change can also be refused for another reason, such as a wrong origin.
+        if (canRepeat && refusedStatuses.includes(response.status)) {
+          refusedAt = Date.now();
+          changeConnection({ refusal });
+        }
+        throw new ConnectionProblem(refusal);
       }
       return response;
     }

@@ -5,8 +5,8 @@ import type { ZodNumber } from 'zod';
 export const toTexts = <Name extends string>(numbers: Record<Name, number>) =>
   Object.fromEntries(Object.entries(numbers).map(([name, value]) => [name, String(value)])) as Record<Name, string>;
 
-/** An empty field is no zero. */
-export const toNumber = (text: string) => (text.trim() === '' ? NaN : Number(text));
+/** An empty field is no zero, and nobody means 100 with `1e2`. */
+export const toNumber = (text: string) => (/^-?\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN);
 
 export const numberRule = (schema: ZodNumber): FormRule => ({
   validator: (_, text: string) => {

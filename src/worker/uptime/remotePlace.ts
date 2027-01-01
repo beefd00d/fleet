@@ -45,6 +45,7 @@ function connectionFileOf({ id, host, port, username, hostKey }: Access): string
 }
 
 type Settle = {
+  isLookup: boolean;
   addresses: SeenAddress[];
   resolve: (answer: Lookup | ProbeAnswer) => void;
   reject: (reason: unknown) => void;
@@ -111,7 +112,8 @@ export function createRemotePlace(
   const readLine = (channel: Channel, line: string) => {
     const read = readAnswerLine(line);
     const settle = read && channel.open.get(read.number);
-    if (!settle) return;
+    // An answer to another question than the one with this number would be read as something that it is not.
+    if (!settle || settle.isLookup === 'answer' in read) return;
     if ('address' in read) {
       if (settle.addresses.length < mostAddresses) settle.addresses.push(read.address);
       return;
@@ -119,10 +121,15 @@ export function createRemotePlace(
     channel.open.delete(read.number);
     watch(channel);
     if ('answer' in read) settle.resolve(read.answer);
-    else if (read.lookup === 'silent') settle.reject(new PlaceProblem(cannotLookUp));
     else {
-      const { lookup, isWithoutIpv6 } = read;
-      settle.resolve({ addresses: settle.addresses, isAnswered: lookup !== 'broken', isWithoutIpv6 });
+      const { canLookUpOthers, ...found } = read.lookup;
+      const { addresses } = settle;
+      // The name server told of an address after it, or the machine contradicts itself.
+      const unanswered = found.unanswered.filter((family) => !addresses.some((entry) => entry.family === family));
+      const hasNothing = addresses.length === 0 && !found.hasHiddenIpv6;
+      if (hasNothing && unanswered.length > 0 && !canLookUpOthers) {
+        settle.reject(new PlaceProblem(cannotLookUp));
+      } else settle.resolve({ ...found, addresses, unanswered });
     }
   };
 
@@ -183,7 +190,12 @@ export function createRemotePlace(
         reject(new PlaceProblem(noAnswer));
         return;
       }
-      const settle: Settle = { addresses: [], resolve: (answer) => resolve(answer as Answer), reject };
+      const settle: Settle = {
+        isLookup: 'lookup' in question,
+        addresses: [],
+        resolve: (answer) => resolve(answer as Answer),
+        reject,
+      };
       waiting.push({ question: { number: nextNumber, ...question }, settle });
       nextNumber += 1;
       timer ??= setTimeout(() => sendWaiting(signal), gatherMilliseconds);

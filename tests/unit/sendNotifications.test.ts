@@ -36,7 +36,8 @@ import { createDatabase, createTemporaryDirectory, prepareMachines } from '../te
 vi.mock(import('../../src/server/formatMoment'), () => ({ formatMoment: (moment: Date) => moment.toISOString() }));
 
 const actor = 'owner@example.dev';
-const minute = 60_000;
+const second = 1000;
+const minute = 60 * second;
 const hour = 60 * minute;
 const { signal } = new AbortController();
 const secretPath = '/hook/secret-part-of-the-address';
@@ -303,6 +304,99 @@ describe('a message that cannot be sent', () => {
     addFinding({ title: 'fine' });
     await send();
     expect(receiver.received.map(({ content }) => content.title)).toEqual(['fine']);
+  });
+
+  describe.each([500, 403, 404])('on which the target fails with %i', (status) => {
+    /** Runs once a minute, as the schedule does, and gives what arrived. */
+    const sendFor = async (minutes: number, isBad: (title: unknown) => boolean) => {
+      const arrived: unknown[] = [];
+      receiver.answer = (response) => {
+        const title = receiver.received.at(-1)?.content.title;
+        if (!isBad(title)) arrived.push(title);
+        answerWith(isBad(title) ? status : 200)(response);
+      };
+      for (let passed = 0; passed < minutes; passed += 1) {
+        await send().catch(() => undefined);
+        passTime(minute);
+      }
+      return arrived;
+    };
+
+    it('holds up the others only until one of them has arrived', async () => {
+      await useTargets('webhook');
+      for (const title of ['bad', 'Shop is down', 'Shop works again']) {
+        addFinding({ title });
+        passTime(second);
+      }
+      expect(await sendFor(5, (title) => title === 'bad')).toEqual(['Shop is down', 'Shop works again']);
+      addFinding({ title: 'Blog is down' });
+      expect(await sendFor(1, (title) => title === 'bad')).toEqual(['Blog is down']);
+      // It is still tried, and arrives when the target takes it.
+      expect(await sendFor(20, () => false)).toEqual(['bad']);
+    });
+
+    it('does not hide a good one behind two bad ones', async () => {
+      await useTargets('webhook');
+      for (const title of ['bad 1', 'bad 2', 'bad 3', 'Shop is down']) {
+        addFinding({ title });
+        passTime(second);
+      }
+      expect(await sendFor(60, (title) => String(title).startsWith('bad'))).toEqual(['Shop is down']);
+      expect(listMessages(database).filter(({ state }) => state === 'waiting')).toHaveLength(3);
+    });
+  });
+
+  it('does not hold up a good one for hours behind 20 bad ones', async () => {
+    await useTargets('webhook');
+    for (let count = 0; count < 20; count += 1) {
+      addFinding({ title: 'bad' });
+      passTime(second);
+    }
+    addFinding({ title: 'Shop is down' });
+    receiver.answer = (response) => answerWith(receiver.received.at(-1)?.content.title === 'bad' ? 500 : 200)(response);
+    let minutes = 0;
+    while (!receiver.received.some(({ content }) => content.title === 'Shop is down')) {
+      await send().catch(() => undefined);
+      passTime(minute);
+      minutes += 1;
+      expect(minutes).toBeLessThan(45);
+    }
+    // The others stay in the outbox, and hold up nothing any more.
+    addFinding({ title: 'Blog is down' });
+    await send().catch(() => undefined);
+    expect(receiver.received.filter(({ content }) => content.title === 'Blog is down')).toHaveLength(1);
+  });
+
+  it('comes right after the other one when the target came back between the two', async () => {
+    await useTargets('webhook');
+    addFinding({ title: 'is down' });
+    passTime(second);
+    addFinding({ title: 'works again' });
+    receiver.answer = (response) => answerWith(receiver.received.length <= 3 ? 500 : 200)(response);
+    for (let count = 0; count < 3; count += 1) {
+      await send().catch(() => undefined);
+      passTime(5 * minute);
+    }
+    expect(receiver.received.slice(3).map(({ content }) => content.title)).toEqual(['works again', 'is down']);
+    expect(listMessages(database).map(({ state }) => state)).toEqual(['sent', 'sent']);
+  });
+
+  it('keeps the order when the target failed on all of them for hours', async () => {
+    await useTargets('webhook');
+    receiver.answer = answerWith(500);
+    const titles = ['is down', 'works again', 'another is down'];
+    for (const title of titles) {
+      addFinding({ title });
+      passTime(second);
+    }
+    for (let count = 0; count < 12; count += 1) {
+      await expect(send()).rejects.toThrow('HTTP 500');
+      passTime(16 * minute);
+    }
+    receiver.answer = answerWith(200);
+    receiver.received.length = 0;
+    await send();
+    expect(receiver.received.map(({ content }) => content.title)).toEqual(titles);
   });
 
   it('goes before a later one when the target was away', async () => {

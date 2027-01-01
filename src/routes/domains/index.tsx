@@ -7,8 +7,8 @@ export const Route = createFileRoute('/domains/')({
   validateSearch: domainSearchSchema,
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...domainsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...domainsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...outdatedRecordsQuery(), staleTime: Infinity }),
     ]),
   component: Domains,
 });

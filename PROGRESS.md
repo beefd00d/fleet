@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 20:48 CST |
+| Last modified | 2027-01-01 02:03 CST |
 
 ## Standing rules for everyone working on this
 
@@ -114,14 +114,28 @@ Open points:
 | Documentation test by a fresh agent | Done: it planned four changes from `AGENTS.md` and `docs/` alone. The gaps and false statements that it found are fixed |
 | The acceptance test of the phase | Done, on the merged state. What it found is fixed or in `KNOWN_ISSUES.md`. What it could not test is there too (412 to 415), above all Pulse on machines other than the central one |
 
+## Phase 3a to 3d: Hardware, uptime, SFTP storage, benchmarks (built and merged into `phase-3`; tests and fixes are running)
+
+| Part | State |
+|---|---|
+| Foundation | Merged: one migration (`0009_uptime_and_sftp`), shared types, settings and the places where each package adds its work |
+| 3a Hardware health | Merged, with four rounds of fixes after a test on a guest and four reviews. Shown on an Ubuntu 24.04 guest: a degraded array, a stopped filesystem, a flood of kernel messages and a damaged journal. Not shown: real failing disks, ZFS on a real node, and the Ansible role after the last change. What stays open is in `KNOWN_ISSUES.md` 485 to 489 |
+| 3b Uptime monitoring | Merged. The test on a full Fleet with three checking machines found that every "Done when" item holds, and four faults in alerts. Their fixes are merged and shown on guests. A review of those fixes found four more (a missing IPv6 answer of DNS ends an outage, one line of a checking machine can block the worker, and two others), which are being fixed. Not tested: a real public name, IPv6 of a provider, and a real certificate near its end |
+| 3c SFTP storage | Merged, with the fixes after a test on guests. The last fixes were reviewed by nobody but their writer |
+| 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are being written. Not tested: a real Proxmox node and ZFS |
+| The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
+
 ## Next
 
 1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
    data holds for the central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in the acceptance test.
-2. The firewall, after the third test: on a machine where somebody put a line that opens SSH into the files of UFW by hand without
-   loading it, a change in Fleet can load it (`KNOWN_ISSUES.md` 399, and the same on the central machine with a raw line). The fix is
-   being written, and a separate tester tries it again.
-3. Phase 4.
+2. The firewall, after the fourth test: the cases of the third test hold. Two ways are left in which a line that somebody wrote by hand
+   into the files of UFW is loaded by a change in Fleet, by `install.sh` or by the automatic undo, and opens SSH: a jump to a chain
+   that accepts, and spellings in files other than `user.rules` that Fleet does not read strictly. The fifth fix is being written: it
+   decides by what would be reachable and by whether the files are those that were last loaded, and not by single spellings.
+   0.3.0 is not released before a separate tester has tried it.
+3. The fixes of 3b and 3d, then one acceptance test of 3a to 3d on the merged state, and the documentation test by a fresh agent.
+4. Phase 4. Its plan is being written.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

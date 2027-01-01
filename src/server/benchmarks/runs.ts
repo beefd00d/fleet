@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   benchmarkResultsSchema,
   type BenchmarkMachine,
@@ -8,7 +8,7 @@ import {
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { benchmarkRun, location, machine, provider } from '../database/schema';
-import type { ComparedRun } from './compareRuns';
+import { listMissing, type ComparedRun } from './compareRuns';
 
 /**
  * A machine on which nobody asks any more ends its test within this time. Until then none begins anywhere, because the worker can have
@@ -19,24 +19,27 @@ const notEndedYet = 'unknown';
 
 type Machine = typeof machine.$inferSelect;
 
-/** Whether a benchmark runs on any machine, or can still run after its job ended badly. */
-export const isBenchmarkUnderWay = (database: Reader, now = new Date()) =>
-  Boolean(
-    database
-      .select({ id: benchmarkRun.id })
-      .from(benchmarkRun)
-      .where(
-        or(
-          isNull(benchmarkRun.status),
-          and(
-            eq(benchmarkRun.status, 'failed'),
-            gt(benchmarkRun.finishedAt, new Date(now.getTime() - quietMilliseconds)),
-          ),
+/**
+ * The run that holds the only place, on any machine. One that failed without an answer can still run there. One with
+ * results has ended, also when a part of them is missing.
+ */
+export const findRunUnderWay = (database: Reader, now = new Date()) =>
+  database
+    .select({ machineName: machine.name, status: benchmarkRun.status })
+    .from(benchmarkRun)
+    .innerJoin(machine, eq(machine.id, benchmarkRun.machineId))
+    .where(
+      or(
+        isNull(benchmarkRun.status),
+        and(
+          eq(benchmarkRun.status, 'failed'),
+          isNull(benchmarkRun.results),
+          gt(benchmarkRun.finishedAt, new Date(now.getTime() - quietMilliseconds)),
         ),
-      )
-      .limit(1)
-      .get(),
-  );
+      ),
+    )
+    .limit(1)
+    .get();
 
 /** The machine as it is now, because the results outlive it. */
 function describeMachine(database: Reader, target: Machine): BenchmarkMachine {
@@ -111,12 +114,16 @@ export function saveAnswer(
   runId: string,
   { testVersion, toolVersions, loadBefore, stealPercent, ...measured }: BenchmarkAnswer,
   added: Pick<BenchmarkResults, 'networkNote' | 'dailyStealPercent'>,
-) {
+): string | null {
   const results: BenchmarkResults = { ...measured, ...added };
+  const titles = listMissing(results);
+  const missing =
+    titles.length > 0 ? `No result for: ${titles.join('; ')}. Its test ended early or took too long` : null;
   transaction
     .update(benchmarkRun)
     .set({
-      status: 'ok',
+      status: missing ? 'failed' : 'ok',
+      skipReason: missing,
       finishedAt: new Date(),
       testVersion,
       toolVersions: Object.fromEntries(
@@ -129,14 +136,15 @@ export function saveAnswer(
     })
     .where(and(eq(benchmarkRun.id, runId), isNull(benchmarkRun.status)))
     .run();
+  return missing;
 }
 
-/** Every run of a machine that ended well, the oldest first. */
+/** Every run of a machine with results, the oldest first. One of which a part failed has the others. */
 export const listComparedRuns = (database: Reader, machineId: string): ComparedRun[] =>
   database
     .select()
     .from(benchmarkRun)
-    .where(and(eq(benchmarkRun.machineId, machineId), eq(benchmarkRun.status, 'ok')))
+    .where(and(eq(benchmarkRun.machineId, machineId), isNotNull(benchmarkRun.results)))
     .orderBy(asc(benchmarkRun.startedAt))
     .all()
     .flatMap(({ startedAt, testVersion, toolVersions, results }) => {

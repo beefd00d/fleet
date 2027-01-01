@@ -15,11 +15,11 @@ export const Route = createFileRoute('/machines/$machineId_/setup')({
   loader: async ({ context: { queryClient }, params: { machineId } }) => {
     if (!idSchema.safeParse(machineId).success) throw notFound();
     const [machine] = await Promise.all([
-      queryClient.query({ ...machineQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...setupPlanQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineJobsQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
+      queryClient.query({ ...machineQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineAccessQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...setupPlanQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineJobsQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...rolesQuery(), staleTime: Infinity }),
     ]);
     if (!machine) throw notFound();
   },

@@ -1,6 +1,8 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { Alert } from 'antd';
+import { useState } from 'react';
 import { z } from 'zod';
 import { PointName } from '../../components/domains/PointName';
 import { domainsQuery, pointTargetsQuery } from '../../functions/domains';
@@ -22,23 +24,32 @@ export const Route = createFileRoute('/domains/point')({
   validateSearch: searchSchema,
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...domainsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...pointTargetsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...domainsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...pointTargetsQuery(), staleTime: Infinity }),
     ]),
   component: Point,
 });
 
 function Point() {
+  const { record } = Route.useSearch();
+  return <PointPage key={record ?? ''} />;
+}
+
+function PointPage() {
   const { record, from, ...suggested } = Route.useSearch();
   const { data: list } = useSuspenseQuery(domainsQuery());
   const { data: targets } = useSuspenseQuery(pointTargetsQuery());
   const domains = list.domains.filter(({ managed }) => managed);
-  const [edited] = domains.flatMap((domain) =>
+  const [present] = domains.flatMap((domain) =>
     domain.names
       .filter(({ records }) => records.some(({ id }) => id === record))
       .map((entry) => ({ domainId: domain.id, entry })),
   );
-  const isGone = record !== undefined && (edited?.entry.owner !== 'fleet' || edited.entry.isMachineName);
+  const found = present?.entry.owner === 'fleet' && !present.entry.isMachineName ? present : undefined;
+  // A form that is open stays when its name goes away, so that what was entered is not lost.
+  const [opened] = useState(found);
+  const edited = found ?? opened;
+  const isGone = record !== undefined && !found;
   return (
     <PageContainer
       title={<span className="break-all">{edited ? `Edit ${edited.entry.name}` : 'Point a name at a machine'}</span>}
@@ -48,9 +59,18 @@ function Point() {
         </Link>
       }
     >
-      {isGone ? (
+      {isGone && edited && (
+        <Alert
+          className="mb-4"
+          type="warning"
+          showIcon
+          title="This name was deleted meanwhile, or cannot be edited here any more"
+          description="This form cannot be saved. What you have entered is still here, so that you can copy it."
+        />
+      )}
+      {isGone && !edited ? (
         <p>This name is not in Fleet any more, or cannot be edited here.</p>
-      ) : domains.length === 0 ? (
+      ) : domains.length === 0 && !edited ? (
         <p>
           Fleet manages no domain yet. Turn on <strong>Managed</strong> for one under{' '}
           <Link to="/domains" search={{ tab: 'domains' }}>
@@ -59,13 +79,7 @@ function Point() {
           .
         </p>
       ) : (
-        <PointName
-          key={record ?? ''}
-          domains={domains}
-          edited={edited ?? null}
-          targets={targets}
-          suggested={suggested}
-        />
+        <PointName domains={domains} edited={edited ?? null} targets={targets} suggested={suggested} />
       )}
     </PageContainer>
   );

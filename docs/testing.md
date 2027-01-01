@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.108.0 |
+| Version | 0.114.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:42 CST |
+| Last modified | 2027-01-01 03:43 CST |
 
 ## The web app
 
@@ -23,11 +23,13 @@
 - **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
 - `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
-- Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
+- Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error. A test that causes refused answers
+  on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
 - A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
   cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
+- A test that leaves the page of a job after its end waits for that end, not for a step that says Done. A step can say so a moment before.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
 - **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One
@@ -127,7 +129,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
-| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers for it and for the real script, which must agree |
+| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
@@ -152,7 +154,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
-| `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
+| `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |
+| `tests/unit/oldData.test.ts` | That what was read before the end of a job is read again, also an answer that was on its way, and is there for the open page until then. With the real `QueryClient`. Also that no route reads with `staleTime: 'static'` |
+| `tests/end-to-end/oldData.spec.ts` | With slow answers: no empty picture and no lost place when going to a page, back and forward, while no job waits, while one waits, and when one ends before the click or during it. What a page says when the sign-in was taken away, and that it asks no more |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/timing.test.ts` | When a schedule is next due: both changes of the clocks, windows, the spread over machines, what counts as old |
 | `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once when nothing is set, a busy machine, polls, the outbox |
@@ -576,7 +580,8 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
 
 - **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '/var/lib/#*'` finds nothing, and `df` says what it said before.
-- **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
+- **The traffic limit:** compare `/proc/net/dev` before and after with the limit. Use `iperf3` servers on a second VM and `tc qdisc replace dev eth0 root tbf rate 1gbit burst 1m latency 50ms` on both for other speeds. Without it and with a limit of 2 GB the link of two VMs is too fast: no speed, the reason, and about 150 MB used for that location. Also once with `tc qdisc replace dev eth0 root netem delay 230ms limit 100000` on one VM: it must give a speed.
+- **A part that fails:** `pkill -KILL -x fio` during one block size. The run is failed, names that size and keeps the others. After a restart during the test the reason is the restart.
 - **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
 - **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.
 - **Two machines at once:** the second waits until the first has ended.
@@ -623,6 +628,7 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
 - Stop a website behind a redirect that only the central machine checks. The message must come.
 - Take Fleet's key from a place and end its SSH sessions, then stop the service: one refused login in the log of the place, one event, and the message comes.
+- Give the VMs IPv6 addresses from `2001:db8::/64` and the name server an AAAA. Stop the website over IPv6, then let the name server give no answer for the AAAA only, then an error, then take the login from the place: one message, and the outage stays open. Let it say that there is no AAAA: it is over.
 - Drop port 53 on two places: both `unknown`, and no message. Let the name server of the target answer with an error: down.
 - Make a machine with two monitors and a port that should be closed vanish: one message.
 - 200 monitors that hang, from two places: all `down` after two rounds, none `partial`. Look at the memory of the worker and the places meanwhile.

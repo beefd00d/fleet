@@ -8,13 +8,18 @@ export interface SeenAddress {
   route: 'usable' | 'own' | 'no_route';
 }
 
-/** What a place found for a name. Without an answer the name server of the name is at fault, because this place can look up others. */
+/** What a place found for a name. */
 export interface Lookup {
-  /** Empty for a name without an address, and without an answer. */
   addresses: SeenAddress[];
-  isAnswered: boolean;
-  /** Then an IPv6 address may only be missing because this machine did not ask for it. */
+  /**
+   * The families for which no name server gave an answer, which is something else than the answer that there is no such address. With all of
+   * them here the name servers of the name are at fault, because this place can look up others.
+   */
+  unanswered: readonly AddressFamily[];
+  /** Then a missing IPv6 address says nothing about the name. */
   isWithoutIpv6?: boolean;
+  /** The name has an IPv6 address, which the system of a machine without IPv6 does not give out. */
+  hasHiddenIpv6?: boolean;
 }
 
 /**

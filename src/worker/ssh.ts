@@ -513,7 +513,7 @@ async function explainLoginFailure(
   }
   if (typeof loginWith === 'object' && 'password' in loginWith && isRefused) {
     await save('refused', { isCounted: true });
-    if (/Permission denied \((?!.*password)/.test(problems)) {
+    if (/Permission denied \((?![^)]{0,200}password)/.test(problems)) {
       return new StepFailure(
         `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`,
         'password_not_accepted',

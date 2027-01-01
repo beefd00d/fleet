@@ -2,9 +2,10 @@ import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
-import { machine } from '../../src/server/database/schema';
+import { openDatabase } from '../../src/server/database/connection';
+import { job, machine } from '../../src/server/database/schema';
 import { homePortsKey, networkKey, saveHomeSnapshot } from '../../src/server/home/homeSnapshots';
-import { parseWorkerSettings } from '../../src/server/settings';
+import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
 import { homePortsCheckKey } from '../../src/shared';
 import {
   expect,
@@ -168,6 +169,29 @@ test('edits a text where it is shown', async ({ page, startOwnFleet }) => {
   await expect(page.getByText('Purpose: Number 1 → Photo library')).toBeVisible();
   await expect(page.getByText('owner@example.dev').first()).toBeVisible();
   await takeScreenshot(page, 'machine-events');
+});
+
+test('stays as it is when a job ended elsewhere and the answers are slow', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  // The page asks every 10 seconds while it knows of no job.
+  const endWasNoticed = page.waitForResponse(
+    async (answer) => answer.url().includes('_serverFn') && (await answer.text()).includes('Number 1'),
+    { timeout: 15_000 },
+  );
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  database.insert(job).values({ type: 'read_domains', status: 'succeeded', finishedAt: new Date() }).run();
+  database.$client.close();
+  await endWasNoticed;
+  await page.route(/_serverFn/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue().catch(() => undefined);
+  });
+  await pencil(page, 'Purpose').click();
+  await expect(editorOf(page, 'Purpose').getByLabel('Purpose')).toBeFocused({ timeout: 1500 });
+  await expect(page.locator('.ant-page-header-heading')).toContainText('machine-01', { timeout: 100 });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
