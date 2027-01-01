@@ -1563,6 +1563,42 @@ class Updates(unittest.TestCase):
         self.assertEqual(audit.describe_automatic_run([], None), never)
 
 
+class LogDelivery(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = pathlib.Path(folder.name) / "state.json"
+
+    def read(self, state):
+        self.file.write_text(json.dumps(state))
+        return audit.run_check(lambda: audit.read_log_delivery(str(self.file)))
+
+    def test_a_machine_that_sends_its_logs_nowhere(self):
+        self.assertEqual(audit.run_check(lambda: audit.read_log_delivery(str(self.file)))["reason"], audit.NOT_INSTALLED)
+        self.assertEqual(self.read({"urls": []})["reason"], audit.NOT_INSTALLED)
+
+    def test_before_the_first_look(self):
+        self.assertEqual(self.read({"urls": ["http://192.0.2.10:9427/insert/native"]})["reason"], audit.NOT_RUNNING)
+
+    def test_what_was_lost(self):
+        answer = self.read({
+            "urls": ["http://192.0.2.10:9427/insert/native"],
+            "delivery": {
+                "servers": [{
+                    "url": "http://192.0.2.10:9427", "counters": {"started": 1.0}, "waiting_bytes": 5,
+                    "behind_since": "2027-01-01T08:00:00Z", "overflow_bytes": 7, "overflow_bytes_at": "2027-01-01T09:00:00Z",
+                }],
+                "buffer_bytes": 536871040, "looked_at": "2027-01-01T09:00:00Z", "suppressed_lines": 3,
+                "suppressed_from": "app --password=made-up-secret",
+            },
+        })
+        self.assertEqual(answer["status"], "known")
+        server = answer["value"]["servers"][0]
+        self.assertEqual((server["address"], server["waiting_bytes"], server["overflow_bytes"]), ("http://192.0.2.10:9427", 5, 7))
+        self.assertEqual((server["overflow_at"], server["refused_blocks"], server["bytes_per_day"]), ("2027-01-01T09:00:00Z", 0, None))
+        self.assertNotIn("made-up-secret", json.dumps(answer))
+
+
 class SystemFacts(unittest.TestCase):
     def test_last_start(self):
         self.assertEqual(audit.parse_last_start("cpu 1\nbtime 1798723758\n"), {"started_at": "2026-12-31T13:29:18Z"})

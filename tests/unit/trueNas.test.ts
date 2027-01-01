@@ -22,6 +22,7 @@ import {
   runJobAgain,
   startHostKeyReading,
   startLockdown,
+  startLogJob,
   startLoginTest,
   startMachineChange,
   startPulseInstallation,
@@ -648,7 +649,7 @@ describe('jobs', () => {
   ];
 
   /** Nothing starts these yet. The one that builds a job takes it out of here. */
-  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers', 'read_log_errors'];
+  const notBuilt = ['register_in_dokploy', 'read_log_errors'];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
@@ -675,6 +676,9 @@ describe('jobs', () => {
       fix_check: () => startMachineChange(database, 'fix_check', { machineId, options, parameters: {} }),
       run_benchmark: () => startBenchmark(database, machineId, options),
       change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
+      send_logs: () => startLogJob(database, 'send_logs', machineId, options),
+      deploy_log_server: () => startLogJob(database, 'deploy_log_server', machineId, options),
+      test_log_servers: () => startLogJob(database, 'test_log_servers', machineId, options),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
     // `startSetup` queues the setup of a Proxmox node too, nothing starts `update_machines`, and the look changes nothing.

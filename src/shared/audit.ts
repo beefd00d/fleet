@@ -9,6 +9,8 @@ const knownSchemaVersion = 1;
 /** The reason that `fleet-audit` gives for something that the machine does not have. */
 const absentReason = 'not installed';
 
+/** A machine that was taken over must not fill the page. */
+const mostServersInAudit = 10;
 const count = z.number().int().nonnegative();
 const text = z.string();
 const maybeText = text.nullable();
@@ -346,6 +348,41 @@ const kernelMessage = z.object({
 const laterChecks = {
   'system.timezone': z.object({ name: text }),
   'system.last_start': z.object({ started_at: moment }),
+  /** A copy of a virtual machine has the same one until somebody changes it. */
+  'system.machine_id': z.object({ id: z.string().regex(/^[0-9a-f]{32}$/) }),
+  /** What the role `logs` counted. The machine is without it while it sends its logs nowhere. */
+  'services.log_delivery': z.object({
+    servers: z
+      .array(
+        z.object({
+          /** Such as `http://192.0.2.10:9427`. */
+          address: text,
+          waiting_bytes: count,
+          waiting_since: moment.nullable(),
+          /** Null until vlagent has run for an hour. */
+          bytes_per_day: count.nullable(),
+          /** Lines that were thrown away because the buffer was full. */
+          overflow_bytes: count,
+          overflow_at: moment.nullable(),
+          /** Blocks of lines that the server refused for good. */
+          refused_blocks: count,
+          refused_at: moment.nullable(),
+        }),
+      )
+      .max(mostServersInAudit),
+    /** For each server. */
+    buffer_bytes: count.nullable(),
+    looked_at: moment.nullable(),
+    /** When vlagent last answered. */
+    answered_at: moment.nullable(),
+    uploaded_until: moment.nullable(),
+    /** When the journal had deleted lines that were not sent yet. */
+    journal_gap_at: moment.nullable(),
+    /** Lines that the journal refused, because one service wrote too many in a short time. */
+    suppressed_lines: count,
+    suppressed_at: moment.nullable(),
+    suppressed_from: maybeText,
+  }),
 
   /** Only on a physical machine. */
   'hardware.maker': z.object({ maker: maybeText, model: maybeText, serial: maybeText, bios_version: maybeText }),

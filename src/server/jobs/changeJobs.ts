@@ -33,6 +33,7 @@ import { pointsOneName } from '../dns/pointedName';
 import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
+import { findDeployProblem, findSendingProblem, findTestProblem } from '../logServers/findLogProblem';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
 import { describeError, writeLog } from '../log';
@@ -257,6 +258,28 @@ export function startPulseInstallation(
     findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 }
+
+const logProblemFinders = {
+  send_logs: findSendingProblem,
+  deploy_log_server: findDeployProblem,
+  test_log_servers: findTestProblem,
+} as const satisfies Partial<Record<JobType, unknown>>;
+type LogJobType = keyof typeof logProblemFinders;
+const isLogJob = (type: JobType): type is LogJobType => type in logProblemFinders;
+
+export const startLogJob = (
+  database: Database,
+  type: LogJobType,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings & PulseSettings },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => logProblemFinders[type](transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
 
 export interface JobOptions {
   actor: string;
@@ -685,6 +708,7 @@ function findRepetitionProblem(
     );
   }
   if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
+  if (isLogJob(type)) return logProblemFinders[type](database, machineId, settings);
   if (type === 'run_benchmark') return 'Start a new one with "Benchmark now" on the tab Benchmarks of the machine';
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);

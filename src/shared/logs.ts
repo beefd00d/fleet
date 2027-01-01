@@ -3,6 +3,9 @@ import { idSchema } from './formats';
 
 // What the packages about logs share. Lines of logs are never saved for long: VictoriaLogs keeps them.
 
+/** Only a machine with this role becomes a log server. */
+export const logRoleCode = 'log';
+
 /** The gateway in front of VictoriaLogs, on the tailnet address of a log machine. Also in `docs/security.md`. */
 export const logGatewayPort = 9427;
 /** Takes the lines of TrueNAS, which can send only syslog. */

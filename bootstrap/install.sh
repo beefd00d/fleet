@@ -17,6 +17,8 @@ Run the same command again to reconnect to a run, to continue after a failure, o
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
   --pulse                      Also install Pulse, which watches all machines. For a central machine that is set up. Asks
                                for an API key of the Dokploy panel, which is removed when the setup has succeeded
+  --logs                       Also send the logs of the central machine to the log servers that Fleet has. For a central
+                               machine that is set up. Later runs remember it. Run it again after you add a log server
   --build                      Build Fleet's images on the VPS instead of downloading a release
   --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
                                run stops before it changes anything. Read "Downgrading" in docs/operations.md first
@@ -65,9 +67,9 @@ readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
-# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, Fleet, and the sender of logs.
+# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, Fleet, the sender of logs, and a log server.
 # As in check-ports.yml of the base role.
-readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191 9429"
+readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191 9429 9427 5514"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
@@ -113,6 +115,7 @@ playbook_given=false
 build=false
 allow_downgrade=false
 pulse=false
+logs=false
 lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login="" given_ssh_port=""
@@ -135,6 +138,7 @@ while [ $# -gt 0 ]; do
     --central) playbook=central playbook_given=true ;;
     --build) build=true ;;
     --pulse) pulse=true ;;
+    --logs) logs=true ;;
     --allow-downgrade) allow_downgrade=true ;;
     --lockdown) lockdown=true ;;
     --yes) accept_suggestions=true ;;
@@ -186,6 +190,7 @@ is_port "$initial_port" || die "-p needs a port number"
 if [ "$playbook" = machine ]; then
   [ "$build" = false ] || die "--build has no use with --machine-only"
   [ "$pulse" = false ] || die "--pulse has no use with --machine-only"
+  [ "$logs" = false ] || die "--logs has no use with --machine-only. Fleet sets that up itself, or write fleet_log_servers and fleet_log_write_token_file in $ANSWERS_FILE"
 elif [ "$roles_given" = true ]; then
   die "--roles is only for --machine-only. The central machine always has the role mgt"
 fi
@@ -193,6 +198,7 @@ fi
 [ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
 
 [ "$lockdown" = false ] || [ "$pulse" = false ] || die "--pulse has no use with --lockdown. Run install.sh once without --lockdown"
+[ "$lockdown" = false ] || [ "$logs" = false ] || die "--logs has no use with --lockdown. Run install.sh once without --lockdown"
 [ -z "$dokploy_key_file" ] || [ "$pulse" = true ] || die "--dokploy-key-file is only for --pulse"
 
 # check_answer <option> <value> <pattern>: an empty value is fine here and is asked for later
@@ -1161,6 +1167,23 @@ use_pulse() {
     mv $ANSWERS_FILE.new $ANSWERS_FILE" < /dev/null
 }
 
+# Fleet cannot change the machine that it runs on, so this asks Fleet, shows the answer, and saves it on the machine. Needs the new scripts there.
+use_logs() {
+  [ "$logs" = true ] || return 0
+  [ "$playbook" = central ] || die "--logs has no use on a machine without Fleet"
+  step "Asking Fleet for its log servers"
+  local servers confirmed
+  servers=$(remote_root "bash $REMOTE_SCRIPTS/logs.sh ask" < /dev/null) || die "Fleet did not name a log server. Install one first, in Settings > Integrations"
+  say "The logs of this machine will go to:"
+  printf '%s\n' "$servers"
+  if [ "$accept_suggestions" = false ]; then
+    printf 'Are these your log machines? [y/N]: '
+    IFS= read -r confirmed || die "no answer. Use --yes"
+    matches "$confirmed" '^[yY]' || die "nothing was changed"
+  fi
+  remote_root "bash $REMOTE_SCRIPTS/logs.sh save" < /dev/null || die "the log servers could not be saved on the machine"
+}
+
 # warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.
 # --fleet-ssh-port has a warning of its own in learn_ports.
 warn_about_unused_options() {
@@ -1168,6 +1191,7 @@ warn_about_unused_options() {
   [ "$allow_downgrade" = false ] || unused="$unused --allow-downgrade"
   [ "$build" = false ] || unused="$unused --build"
   [ "$pulse" = false ] || unused="$unused --pulse"
+  [ "$logs" = false ] || unused="$unused --logs"
   [ -z "$auth_key" ] || unused="$unused --tailscale-auth-key"
   if [ "$playbook_given" = true ] && [ "$playbook" != "$1" ]; then
     if [ "$playbook" = central ]; then unused="$unused --central"; else unused="$unused --machine-only"; fi
@@ -1294,12 +1318,16 @@ main() {
     if [ "$machine_state" = new ] && [ "$pulse" = true ]; then
       die "--pulse is for a central machine that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
     fi
+    if [ "$machine_state" = new ] && [ "$logs" = true ]; then
+      die "--logs is for a central machine that is set up. Run this once without --logs, and install the log servers in Fleet first"
+    fi
     stop_before_downgrade
     ask_dokploy_key
     [ "$machine_state" = new ] || use_owner_login
     use_pulse
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
+    use_logs
     step "Checking the machine"
     remote_root "bash $REMOTE_SCRIPTS/preflight.sh $playbook" < /dev/null > "$work_dir/suggestions" || die "the machine did not pass the checks above"
     if [ "$machine_state" = new ]; then

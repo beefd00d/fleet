@@ -8,6 +8,7 @@ import { useChange } from '../common/useChange';
 import { HeartbeatForm } from '../integrations/HeartbeatForm';
 import { PorkbunForm } from '../integrations/PorkbunForm';
 import { TailscaleForm } from '../integrations/TailscaleForm';
+import { LogServers } from '../logServers/LogServers';
 import { CentralMachineForm } from './CentralMachineForm';
 import { ReservedNamesForm } from './ReservedNamesForm';
 
@@ -32,6 +33,7 @@ export function SetupChecklist() {
     { item: 'tailscale', title: 'Tailscale', content: <TailscaleForm /> },
     { item: 'porkbun', title: 'Porkbun', content: <PorkbunForm /> },
     { item: 'heartbeat', title: 'Heartbeat', content: <HeartbeatForm /> },
+    { item: 'log_servers', title: 'Log servers', content: <LogServers /> },
   ];
   return (
     <div className="flex flex-col gap-4">

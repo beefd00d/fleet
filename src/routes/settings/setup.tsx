@@ -5,6 +5,7 @@ import { guideLinks } from '../../components/guides/guideLinks';
 import { SetupChecklist } from '../../components/setup/SetupChecklist';
 import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 import { locationsQuery } from '../../functions/locationsQuery';
+import { logDeliveryQuery } from '../../functions/logServers';
 import { setupQuery } from '../../functions/setup';
 
 export const Route = createFileRoute('/settings/setup')({
@@ -15,6 +16,7 @@ export const Route = createFileRoute('/settings/setup')({
       queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
       queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
       queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
+      queryClient.query({ ...logDeliveryQuery(), staleTime: 'static' }),
     ]),
   component: () => (
     <PageContainer

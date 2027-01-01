@@ -28,7 +28,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.9.0"
+SCRIPT_VERSION = "1.10.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2771,6 +2771,47 @@ def read_journal_storage():
     return {"persistent": on_disk and not in_memory}
 
 
+# What the role logs leaves. Everything in it is of this machine, so nobody else can have written it.
+LOG_DELIVERY_FILE = "/var/lib/fleet/logs/state.json"
+
+
+def read_log_delivery(path=LOG_DELIVERY_FILE):
+    state = read_json_file(path)
+    if state is None or not state.get("urls"):
+        raise Unknown(NOT_INSTALLED)
+    delivery = state.get("delivery")
+    if not isinstance(delivery, dict):
+        raise Unknown(NOT_RUNNING, "nobody has looked at it yet")
+    return {
+        "servers": [
+            {
+                "address": server["url"],
+                "waiting_bytes": server.get("waiting_bytes", 0),
+                "waiting_since": server.get("behind_since"),
+                "bytes_per_day": server.get("bytes_per_day"),
+                "overflow_bytes": server.get("overflow_bytes", 0),
+                "overflow_at": server.get("overflow_bytes_at"),
+                "refused_blocks": server.get("refused_blocks", 0),
+                "refused_at": server.get("refused_blocks_at"),
+            }
+            for server in delivery.get("servers") or []
+        ],
+        "buffer_bytes": delivery.get("buffer_bytes"),
+        "looked_at": delivery.get("looked_at"),
+        "answered_at": delivery.get("answered_at"),
+        "uploaded_until": delivery.get("uploaded_until"),
+        "journal_gap_at": delivery.get("journal_gap_at"),
+        "suppressed_lines": delivery.get("suppressed_lines", 0),
+        "suppressed_at": delivery.get("suppressed_at"),
+        "suppressed_from": hide_secrets(delivery["suppressed_from"]) if delivery.get("suppressed_from") else None,
+    }
+
+
+def read_machine_id():
+    """A copy of a virtual machine has the same one until somebody changes it, and then nobody can tell the logs of both apart."""
+    return {"id": read_text("/etc/machine-id").strip()}
+
+
 # --- Software
 
 
@@ -4569,6 +4610,7 @@ SECTIONS = {
         "virtualization": read_virtualization,
         "timezone": read_timezone,
         "last_start": read_last_start,
+        "machine_id": read_machine_id,
     },
     "hardware": {
         "processor": read_processor,
@@ -4625,6 +4667,7 @@ SECTIONS = {
         "pulse_agent": functools.partial(read_unit, "pulse-agent.service"),
         "vlagent": functools.partial(read_unit, "vlagent.service"),
         "journal_upload": functools.partial(read_unit, "systemd-journal-upload.service"),
+        "log_delivery": read_log_delivery,
     },
     "software": {"packages": read_packages, "versions": read_versions},
     "schedules": {"boot_services": read_boot_services, "timers": read_timers, "cron_jobs": read_cron_jobs},

@@ -4,7 +4,9 @@ import { HeartbeatCard } from '../../components/integrations/HeartbeatForm';
 import { PorkbunCard } from '../../components/integrations/PorkbunForm';
 import { PulseCard } from '../../components/integrations/PulseForm';
 import { TailscaleCard } from '../../components/integrations/TailscaleForm';
+import { LogServersCard } from '../../components/logServers/LogServers';
 import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
+import { logDeliveryQuery } from '../../functions/logServers';
 import { serviceHealthQuery } from '../../functions/monitoring';
 import { pulseQuery } from '../../functions/pulse';
 
@@ -14,6 +16,7 @@ export const Route = createFileRoute('/settings/integrations')({
       queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
       queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
       queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
+      queryClient.query({ ...logDeliveryQuery(), staleTime: 'static' }),
       queryClient.query({ ...pulseQuery(), staleTime: 'static' }),
       queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
     ]),
@@ -24,6 +27,7 @@ export const Route = createFileRoute('/settings/integrations')({
         <PorkbunCard />
         <PulseCard />
         <HeartbeatCard />
+        <LogServersCard />
       </div>
     </PageContainer>
   ),

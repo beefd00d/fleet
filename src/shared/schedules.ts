@@ -280,7 +280,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read how much space the logs use',
     first: every(day),
     ...dailyMinimum,
-    isBuilt: false,
   },
   kernel_check: {
     title: 'Kernel errors and read-only disks',

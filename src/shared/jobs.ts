@@ -69,7 +69,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   register_in_dokploy: 'Prepare the machine for Dokploy',
   send_logs: 'Send logs to the log servers',
   deploy_log_server: 'Install the log server',
-  test_log_servers: 'Test the log servers',
+  test_log_servers: 'Test a log server',
   read_log_errors: 'Read the latest errors',
 };
 
@@ -205,7 +205,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   test_sftp_login: 'Log in and list the folder',
   run_benchmark: 'Measure, and delete the test file',
   deploy_log_server: 'Run VictoriaLogs through Dokploy',
-  test_log_servers: 'Stop each one for a while, and compare',
+  test_log_servers: 'Stop it for some minutes, and compare',
   read_log_errors: 'Ask a log server',
 };
 

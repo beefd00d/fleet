@@ -15,6 +15,12 @@
         "value": {
           "started_at": "2026-12-24T06:12:40Z"
         }
+      },
+      "machine_id": {
+        "status": "known",
+        "value": {
+          "id": "0123456789abcdef0123456789abcdef"
+        }
       }
     },
     "hardware": {
@@ -257,6 +263,43 @@
               "comment": "fleet"
             }
           ]
+        }
+      }
+    },
+    "services": {
+      "log_delivery": {
+        "status": "known",
+        "value": {
+          "servers": [
+            {
+              "address": "http://100.64.0.21:9427",
+              "waiting_bytes": 0,
+              "waiting_since": null,
+              "bytes_per_day": 41943040,
+              "overflow_bytes": 0,
+              "overflow_at": null,
+              "refused_blocks": 0,
+              "refused_at": null
+            },
+            {
+              "address": "http://100.64.0.22:9427",
+              "waiting_bytes": 1048576,
+              "waiting_since": "2026-12-31T09:30:00Z",
+              "bytes_per_day": 41943040,
+              "overflow_bytes": 0,
+              "overflow_at": null,
+              "refused_blocks": 0,
+              "refused_at": null
+            }
+          ],
+          "buffer_bytes": 1073741824,
+          "looked_at": "2026-12-31T10:00:00Z",
+          "answered_at": "2026-12-31T10:00:00Z",
+          "uploaded_until": "2026-12-31T09:59:58Z",
+          "journal_gap_at": null,
+          "suppressed_lines": 0,
+          "suppressed_at": null,
+          "suppressed_from": null
         }
       }
     }

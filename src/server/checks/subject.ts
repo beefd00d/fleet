@@ -7,6 +7,8 @@ import type { Reader } from '../database/connection';
 import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
 import { wholeName } from '../dns/planRecords';
+import { findSameMachineId } from '../detection/savedAudit';
+import { readLogServers } from '../logServers/logServers';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
@@ -97,6 +99,8 @@ export function readSubject(
         address: findWantedAddress(addresses, record),
       })),
     publicAddresses: listPublicAddresses(database, found.machine),
+    logServers: readLogServers(database),
+    sameMachineId: 'sections' in found.audit ? findSameMachineId(database, id, found.audit) : [],
     wasThere: (key) => checked.has(key),
   };
 }
