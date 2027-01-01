@@ -1,16 +1,18 @@
 import type { Reader } from '../database/connection';
 import { readLogServers } from '../logServers/logServers';
-import { silentMinutes } from '../../shared';
+import { errorCountHours, silentMinutes } from '../../shared';
 import { readOldestAcceptable } from '../schedules/schedules';
-import { readAllLogCounts, type LogCounts } from './logSnapshots';
+import { readAllLogCounts } from './logSnapshots';
 
-/** `not_collected` while there are no log servers, and null when nobody could count. */
-export type ShownErrorCount = { count: number; isOld: boolean } | 'not_collected' | null;
+/** `isPartial` when the server has no lines of the whole day. `not_collected` while there are no log servers, and null when nobody could count. */
+export type ShownErrorCount = { count: number; isOld: boolean; isPartial: boolean } | 'not_collected' | null;
 
-type Counts = NonNullable<LogCounts['counts']>;
-/** Whether lines had stopped arriving when they were counted. The newest errors are missing then. */
-export const isBehind = ({ countedAt, lastLineAt }: Counts) =>
-  Date.parse(countedAt) - Date.parse(lastLineAt) > silentMinutes * 60_000;
+/** Whether lines had stopped arriving when the server was asked. The newest errors are missing then. */
+export const isBehind = (askedAt: string, lastLineAt: string) =>
+  Date.parse(askedAt) - Date.parse(lastLineAt) > silentMinutes * 60_000;
+/** A machine writes at least one line every 5 minutes, so a later first line means that earlier ones are missing. */
+export const isShort = (askedAt: string, firstLineAt: string) =>
+  Date.parse(askedAt) - Date.parse(firstLineAt) < (errorCountHours * 60 - silentMinutes) * 60_000;
 
 /** Whether counts from this moment are older than the schedule explains. */
 export function isCountOld(database: Reader, now: Date): (countedAt: string) => boolean {
@@ -28,6 +30,11 @@ export function readErrorCounts(
   const isOld = isCountOld(database, now);
   return (id) => {
     const found = counts.get(id)?.counts;
-    return found ? { count: found.errors, isOld: isOld(found.countedAt) || isBehind(found) } : null;
+    if (!found) return null;
+    return {
+      count: found.errors,
+      isOld: isOld(found.countedAt) || isBehind(found.countedAt, found.lastLineAt),
+      isPartial: isShort(found.countedAt, found.firstLineAt),
+    };
   };
 }

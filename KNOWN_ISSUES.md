@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.133.0 |
+| Version | 0.134.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:27 CST |
+| Last modified | 2027-01-01 08:41 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 

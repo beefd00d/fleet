@@ -89,6 +89,9 @@ const readGroups: Step = ({ database }) => {
     ],
     isMore: true,
     serverId: ids.cobalt,
+    firstLineAt: new Date(Date.now() - 3_600_000).toISOString(),
+    lastLineAt: new Date().toISOString(),
+    askedAt: new Date().toISOString(),
   });
   return Promise.resolve(succeeded);
 };
@@ -113,6 +116,7 @@ test('the tab Errors counts, shows the latest when asked, and hides one', async 
   await askForErrors(tab);
   await work(fleet.dataDirectory, { read_log_errors: readGroups });
   const latest = tab.getByRole('region', { name: 'Latest errors' });
+  await expect(tab).toContainText('Errors can be missing in this list');
   await expect(latest).toContainText('1,000 times');
   await expect(latest).toContainText('There are more than 50 different errors');
   await expect(latest.getByRole('listitem').filter({ hasText: 'evil' })).toContainText(hostile);
@@ -153,7 +157,7 @@ test('the dashboard shows the errors of each machine', async ({ page, startOwnFl
   const fleet = await startOwnFleet({ prepare });
   await openPage(page, fleet.address);
   await expect(page.getByText('24h errors').locator('visible=true').first()).toBeVisible();
-  await expect(page.getByText('1,003').locator('visible=true').first()).toBeVisible();
+  await expect(page.getByText('1,003 (part of the day)').locator('visible=true').first()).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
 });

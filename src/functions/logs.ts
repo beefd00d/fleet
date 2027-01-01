@@ -8,7 +8,7 @@ import { hideErrorSchema, ignoreRuleIdSchema, machineIdSchema } from '../shared'
 import { machinesKey } from './machines';
 import { refreshMilliseconds } from './monitoring';
 
-const refreshWhileReadingMilliseconds = 1500;
+const refreshWhileWorkingMilliseconds = 1500;
 
 export const fetchLogErrors = createServerFn({ method: 'GET' })
   .validator(machineIdSchema)
@@ -18,7 +18,8 @@ export const logErrorsQuery = (machineId: string) =>
   queryOptions({
     queryKey: [...machinesKey, machineId, 'logErrors'],
     queryFn: () => fetchLogErrors({ data: { machineId } }),
-    refetchInterval: ({ state }) => (state.data?.isReading ? refreshWhileReadingMilliseconds : refreshMilliseconds),
+    refetchInterval: ({ state }) =>
+      state.data?.isReading || state.data?.isCounting ? refreshWhileWorkingMilliseconds : refreshMilliseconds,
   });
 
 export const readErrorsOfMachine = createServerFn({ method: 'POST' })

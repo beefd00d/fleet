@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.120.0 |
+| Version | 0.121.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:27 CST |
+| Last modified | 2027-01-01 08:41 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1554,12 +1554,12 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 **Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
 
-**A line that is stored twice counts once.** After a crash or a new address a machine sends lines again, and a log server keeps both. The questions count different `_time`, container and text (`countLines`), not lines: the journal gives each line a time of its own in microseconds. Never use `count()` for lines there.
+**A line that is stored twice counts once.** After a crash or a new address a machine sends lines again, and a log server keeps both. The questions count different `_time`, container, program and text (`countLines`), not lines. Two equal lines of one program in the same microsecond count once, which is rare and never makes a count 0. Never use `count()` for lines there.
 
 | Work | What it does |
 |---|---|
-| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the page says so |
-| `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell |
+| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
+| `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
 | `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine. Judges `logs_silent` |
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
@@ -1570,7 +1570,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
 - A server that does not answer for 15 minutes is one finding, on the machine that it runs on. Findings about other machines stay as they are meanwhile, and no new ones come. Nothing is judged there in its first 15 minutes after it is back, because it first gets what waited.
-- A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, or on which a job worked in the last 15 minutes, gives no new finding.
+- A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, that was away at a look in the last 15 minutes (`log_absence` in `snapshot`), or on which a job worked in the last 15 minutes, gives no new finding.
 
 **Hiding.** A rule in `log_ignore_rule` has the exact text of a group, for a service on a machine, a machine, or all. The server takes only a text that is in the saved reading, so nobody types a pattern. The page leaves out the group at once, and the counts are made again.
 

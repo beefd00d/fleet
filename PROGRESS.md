@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 08:41 CST |
 
 ## Standing rules for everyone working on this
 
@@ -133,7 +133,7 @@ Open points:
 | 4A, services | Built on the branch `p4-services`, with 4B in it: the page Services, the tab of a machine, the count on the dashboard, and the warning for an app in error. Proved on two Proxmox guests. |
 | 4B Dokploy in the setup | Built on the branch `p4-dokploy`. What was proved on real machines is in the report of the package |
 | 4C: log servers and the sending of logs | Built on the branch `p4-logs`. Each log server was away for 30 minutes on test machines, see `docs/testing.md`. Open: containers reach the syslog port 5514 (`KNOWN_ISSUES.md` 529). Not yet tried by a second agent |
-| 4D, errors from the logs | Built: the count on the dashboard, the tab Errors, hiding, and the check for logs that stop |
+| 4D, errors from the logs | Built: the count on the dashboard, the tab Errors, hiding, and the check for logs that stop. Proved with the role `logs` on three Proxmox guests and two log servers: counts on both, lines stored twice after a kill, one and both servers away, and silence on one server |
 
 ## Next
 

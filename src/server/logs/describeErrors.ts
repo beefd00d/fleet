@@ -1,12 +1,12 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database, Reader } from '../database/connection';
-import { integrationState, job, jobStep, machine } from '../database/schema';
+import { integrationState, job, jobStep, machine, scheduleRun, taskRequest } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { queueJob, type JobStarted } from '../jobs/changeJobs';
 import { readLogServers } from '../logServers/logServers';
 import { listCheckedMachines } from '../machines/checkedMachines';
-import { errorCountHours, silentMinutes, taskDefinitions } from '../../shared';
-import { isBehind, isCountOld } from './errorCounts';
+import { taskDefinitions } from '../../shared';
+import { isBehind, isCountOld, isShort } from './errorCounts';
 import { isHidden, listIgnoreRules } from './ignoreRules';
 import { readAllLogCounts, readLogErrors } from './logSnapshots';
 
@@ -26,9 +26,15 @@ const readLastJob = (database: Reader, machineId: string) =>
     .get();
 const isActive = (row: ReturnType<typeof readLastJob>) => row?.status === 'queued' || row?.status === 'running';
 
-/** A machine writes at least one line every 5 minutes, so a later first line means that earlier ones are missing. */
-const isShort = ({ countedAt, firstLineAt }: { countedAt: string; firstLineAt: string }) =>
-  Date.parse(countedAt) - Date.parse(firstLineAt) < (errorCountHours * 60 - silentMinutes) * 60_000;
+const isCounting = (database: Reader) =>
+  Boolean(
+    database.select({ id: taskRequest.id }).from(taskRequest).where(eq(taskRequest.taskKey, 'log_counts')).get() ??
+    database
+      .select({ id: scheduleRun.id })
+      .from(scheduleRun)
+      .where(and(eq(scheduleRun.taskKey, 'log_counts'), isNull(scheduleRun.finishedAt)))
+      .get(),
+  );
 
 /** Why the last counting failed for all machines at once, or null. */
 function readPollProblem(database: Reader): string | null {
@@ -56,15 +62,16 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
           unclassified: counts.unclassified,
           serverName: nameOf(counts.serverId),
           lastLineAt: formatIso(counts.lastLineAt),
-          isBehind: isBehind(counts),
+          isBehind: isBehind(counts.countedAt, counts.lastLineAt),
           /** When the server has no lines of the whole time. */
-          linesSince: isShort(counts) ? formatIso(counts.firstLineAt) : null,
+          linesSince: isShort(counts.countedAt, counts.firstLineAt) ? formatIso(counts.firstLineAt) : null,
           countedAt: formatIso(counts.countedAt),
           isOld: isCountOld(database, now)(counts.countedAt),
         }
       : null,
     /** Why the counts are missing or old. */
     problem: readPollProblem(database) ?? saved?.problem ?? null,
+    isCounting: isCounting(database),
     isReading: isActive(lastJob),
     readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It ended with an error') : null,
     reading: errors && {
@@ -74,6 +81,9 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
       isMore: errors.isMore,
       serverName: nameOf(errors.serverId),
       readAt: formatMoment(errors.savedAt),
+      /** Set when nothing newer had arrived on that server. It can be another one than that of the counts. */
+      noLinesAfter: isBehind(errors.askedAt, errors.lastLineAt) ? formatIso(errors.lastLineAt) : null,
+      linesSince: isShort(errors.askedAt, errors.firstLineAt) ? formatIso(errors.firstLineAt) : null,
     },
     rules: rules.map((rule) => ({
       id: rule.id,

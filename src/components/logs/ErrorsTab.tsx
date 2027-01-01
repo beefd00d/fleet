@@ -20,7 +20,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
   const { data: errors } = useSuspenseQuery(logErrorsQuery(machineId));
   const change = useChange();
   if (!errors) return null;
-  const { isCollected, counts, problem, isReading, readProblem, reading, rules } = errors;
+  const { isCollected, counts, isCounting, problem, isReading, readProblem, reading, rules } = errors;
   if (!isCollected) return <Empty description="Logs are not being collected, because there are no log servers yet" />;
   return (
     <div className="flex flex-col gap-4">
@@ -40,7 +40,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
           description={`The last one is from ${counts.lastLineAt}. Errors after that are missing here.`}
         />
       )}
-      {counts && <CountList counts={counts} />}
+      {counts && <CountList counts={counts} isCounting={isCounting} />}
       {!counts && !problem && <p className="m-0">Fleet has not counted the errors of this machine yet.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button
@@ -63,13 +63,27 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
       {readProblem && !isReading && (
         <Alert type="error" showIcon title="The errors could not be read" description={readProblem} />
       )}
+      {reading && (reading.noLinesAfter || reading.linesSince) && (
+        <Alert
+          type="warning"
+          showIcon
+          title={`${reading.serverName} does not have all lines of the last ${errorCountHours} hours`}
+          description={[
+            reading.linesSince && `It has lines only since ${reading.linesSince}.`,
+            reading.noLinesAfter && `Nothing has arrived there after ${reading.noLinesAfter}.`,
+            'Errors can be missing in this list.',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        />
+      )}
       {reading && <GroupList reading={reading} machineId={machineId} />}
       {rules.length > 0 && <RuleList rules={rules} />}
     </div>
   );
 }
 
-function CountList({ counts }: { counts: Counts }) {
+function CountList({ counts, isCounting }: { counts: Counts; isCounting: boolean }) {
   const rows = [
     ['Errors', counts.errors],
     ['Hidden by you', counts.hidden],
@@ -90,7 +104,7 @@ function CountList({ counts }: { counts: Counts }) {
         Counted {counts.countedAt} on {counts.serverName}
         {counts.isOld && ', which is old'}.{counts.linesSince && ` It has lines only since ${counts.linesSince}.`} The
         last line of any kind is from {counts.lastLineAt}. Fleet cannot tell whether a line without a level is an error,
-        so it never counts as one.
+        so it never counts as one.{isCounting && ' Fleet is counting again now.'}
       </p>
     </section>
   );
@@ -182,7 +196,10 @@ function RuleList({ rules }: { rules: MachineErrors['rules'] }) {
               <Button
                 size="small"
                 onClick={() =>
-                  void change(() => showErrorOfLogs({ data: { ruleId: id } }), 'The message counts as an error again')
+                  void change(
+                    () => showErrorOfLogs({ data: { ruleId: id } }),
+                    'The message counts as an error again. Read the errors again to see it',
+                  )
                 }
               >
                 Show again

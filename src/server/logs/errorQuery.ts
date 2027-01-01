@@ -199,10 +199,10 @@ const describeRule = ({ pattern, service }: IgnoreRule) =>
 const isHiddenBy = (rules: readonly IgnoreRule[]) => `(${rules.map(describeRule).join(' or ')})`;
 
 /**
- * After a crash a machine sends lines again, and a log server keeps both. The journal gives each line a time of its own in microseconds,
- * so a line with the same time and text is the same line.
+ * After a crash a machine sends lines again, and a log server keeps both. The journal gives each line its time in
+ * microseconds, so a line of one program with the same time and text is the same line.
  */
-const countLines = 'count_uniq_hash(_time, CONTAINER_ID, _msg)';
+const countLines = 'count_uniq_hash(_time, CONTAINER_ID, SYSLOG_IDENTIFIER, _msg)';
 
 const join = (...parts: string[]) => parts.join('\n| ');
 

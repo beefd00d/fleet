@@ -4,13 +4,15 @@ import { isSilenceId } from '../../server/checks/judges/logs';
 import type { LogLook } from '../../server/checks/observation';
 import { saveResults } from '../../server/checks/saveResults';
 import { readSubject } from '../../server/checks/subject';
-import type { Database, Reader } from '../../server/database/connection';
+import type { Database, Reader, Transaction } from '../../server/database/connection';
 import { checkResult, machine } from '../../server/database/schema';
 import { hasJobWorkedSince, readSavedAudit } from '../../server/detection/savedAudit';
 import { readJournalIds, type JournalId } from '../../server/logs/journalIds';
 import {
   hasMachine,
+  readLastAbsence,
   readLogServerState,
+  saveAbsence,
   saveLogServerState,
   type LogServerState,
 } from '../../server/logs/logSnapshots';
@@ -44,11 +46,15 @@ interface FoundServer {
   state: LogServerState;
 }
 
+/** Of two looks, when none was missed. */
+const findLongestPause = (database: Reader) =>
+  Math.max(silentMilliseconds, readOldestAcceptable(database, 'log_silence') ?? 0);
+
 /** Saves for each server whether it answered. */
 const noteAnswers = (database: Database, looks: readonly ServerLines[], now: Date): FoundServer[] =>
   database.transaction(
     (transaction) => {
-      const longestPause = Math.max(silentMilliseconds, readOldestAcceptable(transaction, 'log_silence') ?? 0);
+      const longestPause = findLongestPause(transaction);
       const names = new Map(
         transaction
           .select({ id: machine.id, name: machine.name })
@@ -89,17 +95,25 @@ interface Round {
 }
 
 /** Why the silence of this machine says nothing, or null. */
-function findExcuse(database: Reader, machineId: string, { ids, now }: Round): string | null {
+function findExcuse(transaction: Transaction, machineId: string, { ids, now }: Round): string | null {
   const id = ids.get(machineId);
   if (id && 'problem' in id) return id.problem;
-  const { isDown, status } = readMonitoring(database, { machineId, now }).get(machineId) ?? {};
-  if (isDown || status === 'offline') return 'The machine is away, so it sends nothing';
+  const { isDown, status } = readMonitoring(transaction, { machineId, now }).get(machineId) ?? {};
+  if (isDown || status === 'offline') {
+    saveAbsence(transaction, machineId, now);
+    return 'The machine is away, so it sends nothing';
+  }
+  // It sends first what waited, so the newest lines come last.
+  const awayAt = readLastAbsence(transaction, machineId);
+  if (awayAt && now.getTime() - Date.parse(awayAt) <= findLongestPause(transaction)) {
+    return 'The machine was away a short time ago';
+  }
   const since = new Date(now.getTime() - silentMilliseconds);
-  return hasJobWorkedSince(database, machineId, since) ? 'A job worked on the machine just now' : null;
+  return hasJobWorkedSince(transaction, machineId, since) ? 'A job worked on the machine just now' : null;
 }
 
 /** Null when the machine neither sends logs nor is a log server. */
-function lookAt(database: Reader, machineId: string, round: Round): LogLook | null {
+function lookAt(transaction: Transaction, machineId: string, round: Round): LogLook | null {
   const { servers, ids, silentBefore, now } = round;
   const id = ids.get(machineId);
   const journalId = id && 'id' in id ? id.id : undefined;
@@ -122,11 +136,11 @@ function lookAt(database: Reader, machineId: string, round: Round): LogLook | nu
   const ownServer = own ? { silentSince: own.answersSince === null ? own.lastAnswerAt : null } : null;
   const isSending =
     places.some(({ lastLineAt }) => lastLineAt !== null) ||
-    isSetToSend(database, machineId) ||
+    isSetToSend(transaction, machineId) ||
     // Also when the program is turned off: a finding ends with a line, or when the owner says that it is expected.
     silentBefore.has(machineId);
   if (!isSending) return ownServer && { servers: [], notChecked: null, ownServer };
-  return { servers: places, notChecked: findExcuse(database, machineId, round), ownServer };
+  return { servers: places, notChecked: findExcuse(transaction, machineId, round), ownServer };
 }
 
 const judge = (database: Database, settings: WorkerSettings, machineId: string, round: Round) =>

@@ -7,6 +7,7 @@ import { machine, snapshot } from '../database/schema';
 const countsKey = 'log_counts';
 const errorsKey = 'log_errors';
 const serverKey = 'log_server';
+const absenceKey = 'log_absence';
 const moment = z.iso.datetime();
 const count = z.number().int().nonnegative();
 
@@ -49,6 +50,10 @@ const errorsSchema = z.object({
   /** There are more groups than these. */
   isMore: z.boolean(),
   serverId: z.string(),
+  /** Of any line in the last day on that server. */
+  firstLineAt: moment,
+  lastLineAt: moment,
+  askedAt: moment,
 });
 export type LogErrors = z.infer<typeof errorsSchema>;
 
@@ -61,7 +66,15 @@ const serverStateSchema = z.object({
 });
 export type LogServerState = z.infer<typeof serverStateSchema>;
 
-const schemas = { [countsKey]: countsSchema, [errorsKey]: errorsSchema, [serverKey]: serverStateSchema };
+/** When a look at the logs last found the machine away. */
+const absenceSchema = z.object({ awayAt: moment });
+
+const schemas = {
+  [countsKey]: countsSchema,
+  [errorsKey]: errorsSchema,
+  [serverKey]: serverStateSchema,
+  [absenceKey]: absenceSchema,
+};
 type Key = keyof typeof schemas;
 type Payload<Of extends Key> = z.infer<(typeof schemas)[Of]>;
 
@@ -134,3 +147,8 @@ export const saveLogServerState = (
   machineId: string,
   state: LogServerState,
 ) => save(transaction, machineId, serverKey, state);
+
+export const readLastAbsence = (database: Reader, machineId: string): string | null =>
+  read(database, machineId, absenceKey)?.awayAt ?? null;
+export const saveAbsence = (transaction: Pick<Transaction, 'insert'>, machineId: string, now: Date) =>
+  save(transaction, machineId, absenceKey, { awayAt: now.toISOString() });

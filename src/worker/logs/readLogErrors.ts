@@ -83,10 +83,10 @@ async function readGroups(
 ): Promise<LogErrors> {
   const from = new Date(now.getTime() - errorCountHours * hour);
   const found = await readServerLines(access, { journalIds: [journalId], now, signal });
-  const servers = orderServers(found, journalId, now).map(({ server }) => server);
-  if (servers.length === 0) throw new VictoriaLogsError(describeNoLines(found));
+  const places = orderServers(found, journalId, now);
+  if (places.length === 0) throw new VictoriaLogsError(describeNoLines(found));
   const { value, server } = await askFirst(
-    { ...access, servers },
+    { ...access, servers: places.map((place) => place.server) },
     {
       query: groupQuery(journalId, rules, mostErrorGroups + 1),
       from,
@@ -96,12 +96,17 @@ async function readGroups(
     },
     (rows) => rows.map(readGroup),
   );
+  const times = places.find((place) => place.server === server)?.times;
+  if (!times) throw new Error('A log server answered that was not asked');
   const groups = value.slice(0, mostErrorGroups);
   const isNew = await findNew({ server, readToken: access.readToken, journalId, signal }, groups, from);
   return {
     groups: groups.map((group) => ({ ...group, isNew: isNew(group) })),
     isMore: value.length > mostErrorGroups,
     serverId: server.machineId,
+    firstLineAt: times.first,
+    lastLineAt: times.last,
+    askedAt: now.toISOString(),
   };
 }
 

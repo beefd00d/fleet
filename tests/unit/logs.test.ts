@@ -23,7 +23,7 @@ import { logServerAccess, logServersKey } from '../../src/server/logServers/logS
 import { describeErrors, startErrorReading } from '../../src/server/logs/describeErrors';
 import * as errorQuery from '../../src/server/logs/errorQuery';
 import { hideError, showError } from '../../src/server/logs/ignoreRules';
-import { forgetOldLogErrors, saveLogServerState } from '../../src/server/logs/logSnapshots';
+import { forgetOldLogErrors, saveAbsence, saveLogServerState } from '../../src/server/logs/logSnapshots';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { logSilenceCheckKey, type HideError } from '../../src/shared';
@@ -158,7 +158,7 @@ describe('counting', () => {
   it('never count lines themselves, because a line can be stored twice', () => {
     const counting = Object.entries(listQuestions(errorQuery)).filter(([name]) => name !== 'lineTimes');
     for (const [, query] of counting) {
-      expect(query).toContain('count_uniq_hash(_time, CONTAINER_ID, _msg)');
+      expect(query).toContain('count_uniq_hash(_time, CONTAINER_ID, SYSLOG_IDENTIFIER, _msg)');
       expect(query).not.toContain('count()');
     }
   });
@@ -173,7 +173,7 @@ describe('counting', () => {
       counts: { errors: 7, hidden: 5, unclassified: 7, serverName: 'atlas', isOld: false },
       problem: null,
     });
-    expect(shownOnDashboard(atlas)).toEqual({ count: 7, isOld: false });
+    expect(shownOnDashboard(atlas)).toEqual({ count: 7, isOld: false, isPartial: false });
   });
 
   it('reads the recorded answers', async () => {
@@ -219,6 +219,7 @@ describe('counting', () => {
     setServers({ machineId: atlas, port: young.port });
     await count();
     expect(describeOf(atlas).counts).toMatchObject({ errors: 0, linesSince: expect.any(String) as string });
+    expect(shownOnDashboard(atlas)).toEqual({ count: 0, isOld: false, isPartial: true });
   });
 
   it('shows no plain 0 when the lines stopped hours ago', async () => {
@@ -226,7 +227,7 @@ describe('counting', () => {
     const server = await startLogServer({ count: counted(0), lastLines: [lastLine(20 * hour)] });
     setServers({ machineId: atlas, port: server.port });
     await count();
-    expect(shownOnDashboard(atlas)).toEqual({ count: 0, isOld: true });
+    expect(shownOnDashboard(atlas)).toEqual({ count: 0, isOld: true, isPartial: false });
     expect(describeOf(atlas).counts?.isBehind).toBe(true);
   });
 
@@ -433,6 +434,20 @@ describe('reading the latest errors', () => {
     expect(describeOf(atlas).reading?.groups).toHaveLength(50);
   });
 
+  it('says when the server that it read lacks the newest lines or the start of the day', async () => {
+    const { atlas } = await prepare({ groups: [], lastLines: [lastLine(10 * hour)] });
+    await read(atlas);
+    expect(describeOf(atlas).reading).toMatchObject({
+      groups: [],
+      noLinesAfter: expect.any(String) as string,
+      linesSince: null,
+    });
+    const young = await startLogServer({ groups: [], lastLines: [lastLine(0, exampleJournalId, hour)] });
+    setServers({ machineId: atlas, port: young.port });
+    await read(atlas);
+    expect(describeOf(atlas).reading).toMatchObject({ noLinesAfter: null, linesSince: expect.any(String) as string });
+  });
+
   it('fails in words, and keeps what was read before', async () => {
     const { atlas } = await prepare();
     await read(atlas);
@@ -637,6 +652,30 @@ describe('machines whose logs stop', () => {
     addTailscaleReading(database, atlas, false);
     await look();
     expect(resultOf(atlas)?.status).not.toBe('changed');
+  });
+
+  it('makes none just after a machine is back, and one when it stays silent', async () => {
+    const { atlas } = await prepare(16 * minute);
+    const setOnline = (isOnline: boolean) => {
+      database.delete(snapshot).where(eq(snapshot.integration, 'tailscale')).run();
+      addTailscaleReading(database, atlas, isOnline);
+    };
+    setOnline(false);
+    await look();
+    setOnline(true);
+    await look();
+    expect(resultOf(atlas)?.status).not.toBe('changed');
+    database.transaction((transaction) => saveAbsence(transaction, atlas, new Date(Date.now() - 16 * minute)));
+    await look();
+    expect(resultOf(atlas)?.status).toBe('changed');
+  });
+
+  it('asks a question that has a form when it knows the ID of no machine', async () => {
+    const basalt = addMachine('basalt', null, false);
+    const server = await startLogServer();
+    setServers({ machineId: basalt, port: server.port });
+    await look();
+    expect(server.asked[0]?.query).toContain(`("${'0'.repeat(32)}")`);
   });
 
   it('finds it also when it looks only once an hour', async () => {

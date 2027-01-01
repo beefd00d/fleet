@@ -86,6 +86,9 @@ export interface LineTimes {
   first: string;
   last: string;
 }
+/** No machine can have it. A question about no machine at all has no form, and a server must be asked to know whether it answers. */
+const journalIdOfNone = '0'.repeat(32);
+
 /** What a server has of each machine, by journal ID. A problem when it did not answer. */
 export type ServerLines = { server: LogServer } & ({ lines: ReadonlyMap<string, LineTimes> } | { problem: string });
 
@@ -97,7 +100,7 @@ export const readServerLines = (
     servers.map(async (server): Promise<ServerLines> => {
       try {
         const rows = await askOne(server, readToken, {
-          query: lineTimesQuery(journalIds),
+          query: lineTimesQuery(journalIds.length > 0 ? journalIds : [journalIdOfNone]),
           from: new Date(now.getTime() - errorCountHours * hour),
           until: now,
           mostRows: journalIds.length + 1,

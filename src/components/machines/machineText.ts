@@ -93,5 +93,6 @@ export function logErrorsText({ kind, logErrors }: Pick<MachineSummary, 'kind' |
   if (!isServer(kind) || logErrors === 'not_collected') return notApplicableText;
   if (logErrors === null) return unknownText;
   const count = logErrors.count.toLocaleString('en-US');
-  return logErrors.isOld ? `${count} (old)` : count;
+  if (logErrors.isOld) return `${count} (old)`;
+  return logErrors.isPartial ? `${count} (part of the day)` : count;
 }
