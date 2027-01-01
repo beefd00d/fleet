@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:13 CST |
+| Last modified | 2027-01-01 01:25 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -499,5 +499,10 @@ Choices made where the spec left room, with the reason. Newest last.
 | 587 | When nobody can prove which thing is there, Fleet says that it cannot tell, and the check is unknown. Of two disks with one serial number the one that is gone counts as the failing one | A false "gone" makes the owner change a good disk, and a false "fine" hides a dead one |
 | 588 | Unread messages of the kernel are a finding after 6 hours, also when each look failed, and at once when the journal lost them or is damaged. What is lost counts from the last look and not from the last message | After a flood a few looks reach the end again. After that the owner has to know what nobody looks at. The last message of a quiet machine is deleted one day, and nothing is lost by it |
 | 589 | "Became read-only" has no limit of 7 days, and ends with a mount or a restart, but not with a remount | It stays read-only for longer too, and some versions of Linux show it nowhere but in that one message. Linux 6.8 lets a remount pass and still writes nothing |
+| 590 | A name whose name servers give no answer counts as a failure from a place whose own DNS works, and as `unknown` from any other. Whether it works is tried with a random name under `.com`, where "there is no such name" is also an answer. It is not a name that must exist | Visitors cannot open a website without DNS. A name that exists can come from the memory of a name server for hours after the connection to the outside is gone, and would prove nothing |
+| 591 | A login that a place refuses is saved as refused at the first refusal, with one event, although it was no job. Other scheduled reads still change nothing after a failed login | The place would hold back alerts, and a login every 30 seconds fills the log of the machine or gets Fleet banned there. Only a clear refusal counts, never silence. The owner tests the login after the repair, as for a job |
+| 592 | An error that no answer of the world explains is told to the owner once a day in a message of its own, and the schedule of the monitors shows as failed | Nobody would hear about an outage of these monitors. It showed as "could not check" before, like a fault of the place, and nobody looked |
+| 593 | A port that should be closed is left out when Fleet decides whether all monitors of a machine fail. Its messages say "is open, and it should be closed" and "is closed again" | On a machine that is gone the port is closed, so that monitor never fails, and "all" was never true |
+| 594 | Messages go out in the order in which they were made. Only one that the target itself refuses (HTTP 400, 413, 422) goes behind the others | "Works again" came before "is down" after the receiver was away. Any other failure is about the target, so the next message would fail too |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |

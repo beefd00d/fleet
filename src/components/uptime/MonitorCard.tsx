@@ -1,3 +1,4 @@
+import { WarningOutlined } from '@ant-design/icons';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, Card, Collapse, Dropdown, Popconfirm, Space, Tag } from 'antd';
 import { pauseMonitorAlerts, removeMonitor, turnMonitor } from '../../functions/uptime';
@@ -8,6 +9,7 @@ import {
   type ShownFamily,
   type ShownIncident,
   type ShownMonitor,
+  wordOutage,
 } from '../../shared';
 import { useChange } from '../common/useChange';
 import { dayLabels, pauseChoices, placeLooks, stateLooks } from './uptimeText';
@@ -28,7 +30,12 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
       hours === null ? 'The alerts are on again' : 'The alerts are paused',
     );
   return (
-    <Card size="small" title={<span className="whitespace-normal">{name}</span>} role="region" aria-label={name}>
+    <Card
+      size="small"
+      title={<span className="break-words whitespace-normal">{name}</span>}
+      role="region"
+      aria-label={name}
+    >
       <div className="flex flex-col gap-3">
         <div className="break-words text-text-secondary">
           {describeMonitorTarget(settings)}. {settings.reach === 'tailnet' ? 'In your tailnet' : 'On the internet'}.{' '}
@@ -48,7 +55,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
         {!enabled && <div>This monitor is off.</div>}
         {enabled && families.length === 0 && <div>Not checked yet.</div>}
         {families.map((family) => (
-          <Family key={family.family} family={family} />
+          <Family key={family.family} family={family} words={wordOutage(settings)} />
         ))}
         {incidents.length > 0 && (
           <Collapse
@@ -57,7 +64,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
               {
                 key: 'incidents',
                 label: `Past incidents (${incidents.length})`,
-                children: <Incidents incidents={incidents} />,
+                children: <Incidents incidents={incidents} lasted={wordOutage(settings).lasted} />,
               },
             ]}
           />
@@ -98,10 +105,12 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
 
 function Family({
   family: { family, state, since, checkedAt, isConfirming, places, uptime, certificate },
+  words,
 }: {
   family: ShownFamily;
+  words: ReturnType<typeof wordOutage>;
 }) {
-  const look = stateLooks[state ?? 'unknown'];
+  const look = state === 'down' ? { ...stateLooks.down, label: words.label } : stateLooks[state ?? 'unknown'];
   return (
     <section aria-label={addressFamilyLabels[family]} className="flex flex-col gap-2">
       <div>
@@ -110,7 +119,7 @@ function Family({
           since {since}, checked {checkedAt}
         </span>
       </div>
-      {isConfirming && <div>It failed just now. Fleet looks again before it says that it is down.</div>}
+      {isConfirming && <div>It failed just now. Fleet looks again before it says that it {words.is}.</div>}
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {places.map(({ name, state: placeState, text, responseMs, averageMs }) => (
           <li key={name} className="break-words">
@@ -133,8 +142,9 @@ function Family({
         ))}
       </dl>
       {certificate && (
-        <div className={certificate.isSoon ? 'text-warning' : 'text-text-secondary'}>
-          Certificate valid until {certificate.expiresAt}
+        <div className={certificate.isSoon ? undefined : 'text-text-secondary'}>
+          {certificate.isSoon && <WarningOutlined className="text-warning" aria-label="Warning" />} Certificate valid
+          until {certificate.expiresAt}
           {certificate.isSoon && '. Renew it soon'}
         </div>
       )}
@@ -142,11 +152,11 @@ function Family({
   );
 }
 
-const Incidents = ({ incidents }: { incidents: ShownIncident[] }) => (
+const Incidents = ({ incidents, lasted }: { incidents: ShownIncident[]; lasted: string }) => (
   <ul className="m-0 flex list-none flex-col gap-2 p-0">
     {incidents.map(({ id, family, startedAt, endedAt, duration, places, cause }) => (
       <li key={id} className="break-words">
-        {startedAt}, {endedAt ? `down for ${duration}` : `still down, for ${duration}`} over{' '}
+        {startedAt}, {endedAt ? `${lasted} for ${duration}` : `still ${lasted}, for ${duration}`} over{' '}
         {addressFamilyLabels[family]}
         <div className="text-text-secondary">
           {cause ?? 'No answer'}, from {places.join(', ')}

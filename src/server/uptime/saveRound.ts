@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import {
   addressFamilies,
   certificateWarningDays,
+  wordOutage,
   type AddressFamily,
   type MonitorState,
   type PlaceResult,
@@ -95,7 +96,7 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
   const endIncident = () => {
     if (!open) return;
     transaction.update(incident).set({ endedAt: checkedAt }).where(isOpen).run();
-    recordChange(transaction, target, 'works again');
+    recordChange(transaction, target, wordOutage(target).isOver);
   };
   if (isOtherFamilyOnly(results, family)) {
     // It may have had this family before. Nothing will ever say that it works again.
@@ -130,7 +131,7 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
       .insert(incident)
       .values({ monitorId: target.id, addressFamily: family, startedAt: checkedAt, locationsFailing: failing, cause })
       .run();
-    recordChange(transaction, target, `is down: ${cause ?? 'no answer'}`);
+    recordChange(transaction, target, `${wordOutage(target).is}: ${cause ?? 'no answer'}`);
   } else if (isOver.includes(state) && failuresInARow === 0) endIncident();
   if (seenExpiry) warnAboutCertificate(transaction, target, new Date(seenExpiry), checkedAt);
 }

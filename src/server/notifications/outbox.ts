@@ -3,6 +3,7 @@ import {
   notificationFormatLabels,
   type CheckSeverity,
   type Deliveries,
+  type Delivery,
   type MessageState,
   type NotificationFormat,
 } from '../../shared';
@@ -13,6 +14,8 @@ import type { SendOutcome } from './sendMessage';
 
 /** After this Fleet gives up. A finding that is still open is in the next daily summary. */
 export const longestWaitMilliseconds = 24 * 3_600_000;
+/** Short enough that a new critical finding does not wait for long once the target is back. */
+export const longestPauseMilliseconds = 15 * 60_000;
 const messagesShown = 20;
 
 type Notification = typeof notification.$inferSelect;
@@ -31,9 +34,19 @@ const listWaiting = (database: Reader, now: Date): Notification[] =>
     .all()
     .filter(isSentAlone);
 
-/** The fewest attempts first, so that a message which a target always refuses does not stand in the way of the others. */
-const compareTurns = (first: Notification, second: Notification) =>
-  first.attempts - second.attempts || first.createdAt.getTime() - second.createdAt.getTime();
+/**
+ * The oldest first, because "works again" means nothing before "is down". A message that the target refused goes after all others, so that it
+ * does not stand in their way.
+ */
+const compareTurns = (format: NotificationFormat) => (first: Notification, second: Notification) =>
+  Number(first.deliveries?.[format] === 'refused') - Number(second.deliveries?.[format] === 'refused') ||
+  first.createdAt.getTime() - second.createdAt.getTime();
+
+/** Only a refused message has a pause of its own. A longer one than any can be comes from a clock that was set back. */
+function isResting({ nextAttemptAt }: Notification, now: Date) {
+  const left = nextAttemptAt.getTime() - now.getTime();
+  return left > 0 && left <= longestPauseMilliseconds;
+}
 
 const inTransaction = <Result>(database: Database, work: (transaction: Transaction) => Result) =>
   database.transaction(work, { behavior: 'immediate' });
@@ -98,8 +111,8 @@ export function settleInterrupted(database: Database, formats: NotificationForma
 export function takeMessage(database: Database, format: NotificationFormat, now = new Date()) {
   return inTransaction(database, (transaction) => {
     const [next] = listWaiting(transaction, now)
-      .filter(({ deliveries }) => !deliveries?.[format])
-      .sort(compareTurns);
+      .filter((row) => !row.deliveries?.[format] || (row.deliveries[format] === 'refused' && !isResting(row, now)))
+      .sort(compareTurns(format));
     if (!next) return undefined;
     transaction
       .update(notification)
@@ -125,6 +138,11 @@ interface Attempt {
   retryAt: Date | null;
 }
 
+function readDelivery(outcome: SendOutcome): Delivery | undefined {
+  if (outcome.status === 'failed') return outcome.isMessageRefused ? 'refused' : undefined;
+  return outcome.status === 'delivered' ? 'sent' : 'unknown';
+}
+
 /** Saves how an attempt went. */
 export function settleMessage(transaction: Transaction, { id, format, formats, outcome, retryAt }: Attempt) {
   const row = transaction.select().from(notification).where(eq(notification.id, id)).get();
@@ -141,9 +159,8 @@ export function settleMessage(transaction: Transaction, { id, format, formats, o
       .run();
   }
   const { [format]: _attempt, ...others } = row.deliveries ?? {};
-  const deliveries: Deliveries =
-    outcome.status === 'failed' ? others : { ...others, [format]: outcome.status === 'delivered' ? 'sent' : 'unknown' };
-  saveDeliveries(transaction, id, deliveries, formats);
+  const delivery = readDelivery(outcome);
+  saveDeliveries(transaction, id, delivery ? { ...others, [format]: delivery } : others, formats);
 }
 
 function describeState(row: Notification, now: Date): MessageState {

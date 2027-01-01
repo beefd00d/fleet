@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:42 CST |
+| Last modified | 2027-01-01 01:04 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -202,6 +202,8 @@ A monitor makes Fleet and other machines send requests to an address that somebo
 - **Refused:** loopback, link-local with the metadata services of providers, networks of Docker on that machine, private networks, and multicast, also when they are written as IPv4 inside IPv6. An address of the tailnet needs a monitor that says so.
 - **The address is checked, not the name,** and the request goes to the address that was checked, so DNS cannot change in between. Every redirect goes through the same.
 - **Each place asks its own routes too:** an address that leads to the machine itself is left out, whatever it looks like. A container network is refused by its private range.
+- **A place looks up a random name under `.com`** when the name servers of a target give no answer, to know whether its own DNS works. It says nothing about Fleet or the target.
+- **A place that refuses the login is not asked again** until the owner has tested the login, so Fleet does not fill its log or get banned there.
 - Fleet reads the status code, the time, and where a redirect leads. It saves and shows nothing of the page.
 - Places are other machines that Fleet logs in to anyway. They get no key, no package and no new right.
 

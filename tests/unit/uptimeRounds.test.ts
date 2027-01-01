@@ -1,7 +1,8 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
   dnsRecord,
@@ -24,6 +25,7 @@ import { listWarnings } from '../../src/server/machines/warnings';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import type { Access } from '../../src/server/ssh/access';
+import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import {
   deleteMonitor,
   pauseAlerts,
@@ -32,9 +34,9 @@ import {
   switchMonitor,
 } from '../../src/server/uptime/changeMonitors';
 import { readMonitorChoices } from '../../src/server/uptime/readMonitorChoices';
-import { readUptime } from '../../src/server/uptime/readUptime';
+import { listUnsureMonitors, readUptime } from '../../src/server/uptime/readUptime';
 import { saveMonitorSchema, type MonitorSettings } from '../../src/shared';
-import { checkFrom } from '../../src/worker/uptime/checkFrom';
+import { checkFrom, faultOfFleet } from '../../src/worker/uptime/checkFrom';
 import { checkDueMonitors, checkMonitors } from '../../src/worker/uptime/checkMonitors';
 import { openPlaces } from '../../src/worker/uptime/openPlaces';
 import {
@@ -50,6 +52,7 @@ import { createDatabase, createTemporaryDirectory, prepareMachines } from '../te
 const actor = 'owner@example.dev';
 const { signal } = new AbortController();
 const second = 1000;
+const onFault = (error: unknown) => faults.push(error);
 const start = new Date('2026-12-30T12:00:00Z').getTime();
 const address = '192.0.2.10';
 const settings = { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: '/nowhere' } as WorkerSettings;
@@ -66,6 +69,9 @@ let machines: ReturnType<typeof prepareMachines>;
 let answers: Record<string, Answers>;
 let asked: { place: string; probe: Probe }[];
 let names: Record<string, SeenAddress[]>;
+/** Whose name servers say nothing. */
+let unanswered: Set<string>;
+let faults: unknown[];
 let now: number;
 
 const usable = (...addresses: string[]): SeenAddress[] =>
@@ -74,7 +80,11 @@ const createPlace = (machineId: string, name: string, own: string[] = []): Place
   machineId,
   name,
   ownAddresses: new Set(own),
-  resolve: (host) => Promise.resolve(names[host] ?? (/^[\d.]+$|:/.test(host) ? usable(host) : [])),
+  resolve: (host) =>
+    Promise.resolve({
+      addresses: names[host] ?? (/^[\d.]+$|:/.test(host) ? usable(host) : []),
+      isAnswered: !unanswered.has(host),
+    }),
   ask: (probe) => {
     asked.push({ place: name, probe });
     return Promise.resolve((answers[name] ?? (() => works))(probe));
@@ -89,6 +99,8 @@ beforeEach(async () => {
   answers = {};
   asked = [];
   names = { 'shop.example.dev': usable(address) };
+  unanswered = new Set();
+  faults = [];
   now = start;
 });
 
@@ -198,7 +210,7 @@ describe('one alert for an outage', () => {
     addMonitor();
     addMonitor({ name: 'Database', type: 'tcp', target: address, port: 5432, expect: 'closed', expectedStatus: [] });
     await look(3);
-    expect(messages().sort()).toEqual(['Database is down', 'Shop is down']);
+    expect(messages().sort()).toEqual(['Database is open, and it should be closed', 'Shop is down']);
     const bodies = database
       .select()
       .from(notification)
@@ -514,7 +526,11 @@ const target = {
 };
 const from = (values: Partial<typeof target> = {}, own: string[] = []) => {
   const place = createPlace('00000000-0000-4000-8000-000000000001', 'atlas', own);
-  return checkFrom(place, { ...target, ...values }, { signal, resolver: place, limit: AbortSignal.timeout(5000) });
+  return checkFrom(
+    place,
+    { ...target, ...values },
+    { signal, resolver: place, limit: AbortSignal.timeout(5000), onFault },
+  );
 };
 const leadTo = (redirectTo: string): ProbeAnswer => ({ ...works, statusCode: 302, redirectTo });
 
@@ -551,7 +567,12 @@ describe('a place', () => {
       ...createPlace(copper.id, 'copper'),
       resolve: () => Promise.reject(new PlaceProblem('Gone', true)),
     };
-    const [result] = await checkFrom(lasting, target, { signal, resolver: lasting, limit: AbortSignal.timeout(5000) });
+    const [result] = await checkFrom(lasting, target, {
+      signal,
+      resolver: lasting,
+      limit: AbortSignal.timeout(5000),
+      onFault,
+    });
     expect(result).toMatchObject({ ok: null, isExcluded: true });
   });
 
@@ -564,11 +585,10 @@ describe('a place', () => {
       status: 'working',
       route: { kind: 'direct' },
     } as unknown as Access;
-    const place = createRemotePlace(
-      { machineId: '1', name: 'copper', ownAddresses: new Set() },
-      access,
-      workerSettings(),
-    );
+    const place = createRemotePlace({ machineId: '1', name: 'copper', ownAddresses: new Set() }, access, {
+      database,
+      settings: workerSettings(),
+    });
     const early = findProblem(place);
     place.close();
     expect(await early).toBeInstanceOf(PlaceProblem);
@@ -581,10 +601,10 @@ describe('a place', () => {
     const resolver = createPlace('00000000-0000-4000-8000-000000000001', 'atlas');
     const place = {
       ...createPlace('00000000-0000-4000-8000-000000000002', 'copper'),
-      resolve: () => Promise.resolve(usable(tailnet)),
+      resolve: () => Promise.resolve({ addresses: usable(tailnet), isAnswered: true }),
     };
     const check = { ...target, target: 'http://inside.example.dev/', reach: 'tailnet' as const };
-    const [result] = await checkFrom(place, check, { signal, resolver, limit: AbortSignal.timeout(5000) });
+    const [result] = await checkFrom(place, check, { signal, resolver, limit: AbortSignal.timeout(5000), onFault });
     expect(result).toMatchObject({ ok: true });
   });
 });
@@ -744,4 +764,183 @@ it('checks nothing while Fleet runs for development', async () => {
 it('says why nothing can be checked before the central machine is registered', async () => {
   addMonitor();
   await expect(look()).rejects.toThrow('not registered');
+});
+
+describe('a fault of Fleet', () => {
+  it('never looks like a place that could not check, and the owner hears about it once a day', async () => {
+    addMachines();
+    addMonitor({ addressFamily: 'ipv4' });
+    addMonitor({ name: 'Blog', target: 'https://shop.example.dev/blog' });
+    answers = {
+      atlas: (probe) => {
+        if (probe.type === 'http' && probe.url.pathname === '/') throw new RangeError('The value is out of range');
+        return works;
+      },
+    };
+    const problem = 'Fleet itself failed while it checked Shop: The value is out of range';
+    await expect(look()).rejects.toThrow(problem);
+    now += 60 * second;
+    await expect(look()).rejects.toThrow(problem);
+    // The round is saved all the same.
+    expect(states().sort()).toEqual(['unknown', 'up']);
+    expect(database.select().from(monitorResult).all()).toContainEqual(
+      expect.objectContaining({ ok: null, error: faultOfFleet }),
+    );
+    expect(messages()).toEqual(['Fleet cannot check some of your monitors']);
+    expect(database.select().from(notification).get()?.body).toContain(problem);
+    now += 24 * 3600 * second;
+    await expect(look()).rejects.toThrow(problem);
+    expect(messages()).toHaveLength(2);
+  });
+});
+
+describe('a place that refuses the login', () => {
+  it.each([
+    ['root@192.0.2.77: Permission denied (publickey).', 255],
+    ['Password change required but no TTY available.', 1],
+    ['# Tailscale SSH requires an additional check.', 255],
+  ])('is remembered at once, asked no more, and does not hold back the alert: %s', async (text, code) => {
+    const { copper } = addMachines();
+    const own = parseWorkerSettings({
+      NODE_ENV: 'production',
+      FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+      FLEET_SECRET_KEY: 'a'.repeat(64),
+    });
+    await makeMissingFleetKeys(database, own);
+    const programs = createTemporaryDirectory();
+    const calls = join(programs, 'calls');
+    writeFileSync(
+      join(programs, 'ssh'),
+      `#!/bin/sh\ncase "$*" in *"-O exit"*) exit 0 ;; esac\necho 1 >>${calls}\necho '${text}' >&2\nexit ${code}\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${programs}:${process.env.PATH}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    database
+      .insert(sshAccess)
+      .values({
+        machineId: copper.id,
+        host: '192.0.2.77',
+        port: 22,
+        username: 'root',
+        hostKey: 'ssh-ed25519 AAAAexample',
+        method: 'fleet_key',
+        status: 'working',
+      })
+      .run();
+    addMonitor({ placeIds: [copper.id] });
+    answers = { atlas: () => silent };
+    for (let index = 0; index < 4; index += 1) {
+      await checkDueMonitors(database, own, {
+        signal,
+        now: new Date(now),
+        open: (...parameters) => {
+          const places = openPlaces(...parameters);
+          const central = createPlace(places?.central.machineId ?? '', 'atlas');
+          return places && { ...places, central, get: (id) => (id === central.machineId ? central : places.get(id)) };
+        },
+      });
+      now += 30 * second;
+    }
+    expect(readFileSync(calls, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(database.select().from(sshAccess).get()?.status).toBe('refused');
+    expect(database.select().from(event).where(eq(event.type, 'login_refused')).all()).toHaveLength(
+      text.includes('denied') ? 1 : 0,
+    );
+    expect(states()).toEqual(['down']);
+    expect(messages()).toEqual(['Shop is down']);
+  });
+});
+
+describe('a port that should be closed', () => {
+  const closed = {
+    type: 'tcp',
+    port: 5432,
+    expect: 'closed',
+    expectedStatus: [],
+    target: address,
+  } satisfies Partial<MonitorSettings>;
+
+  it('does not count when a whole machine is gone', async () => {
+    const { harbor } = addMachines();
+    addMonitor({ machineId: harbor.id });
+    addMonitor({ name: 'Blog', target: 'https://shop.example.dev/blog', machineId: harbor.id });
+    addMonitor({ ...closed, name: 'Database', machineId: harbor.id });
+    await look();
+    answers = { atlas: () => silent };
+    await look(6);
+    expect(messages()).toEqual(['All 2 monitors of harbor that expect an answer are down']);
+  });
+
+  it('is told as what happened, also when it is over', async () => {
+    const { harbor } = addMachines();
+    addMonitor({ ...closed, name: 'Database', machineId: harbor.id });
+    await look(4);
+    expect(messages()).toEqual(['Database is open, and it should be closed']);
+    expect(listWarnings(database).get(harbor.id)).toEqual(['Database is open, and it should be closed']);
+    answers = { atlas: () => silent };
+    await look(4);
+    expect(messages().at(-1)).toBe('Database is closed again');
+    expect(database.select().from(notification).all().at(-1)?.body).toMatch(/^Open for /);
+  });
+});
+
+describe('the name servers of a website', () => {
+  it('that give no answer to most places are an outage', async () => {
+    const { copper } = addMachines();
+    addMonitor({ placeIds: [copper.id] });
+    await look();
+    names = {};
+    unanswered.add('shop.example.dev');
+    await look(6);
+    expect(messages()).toEqual(['Shop is down']);
+    expect(database.select().from(notification).get()?.body).toContain(
+      'The name servers of shop.example.dev give no answer',
+    );
+  });
+});
+
+it('does not end an outage over IPv6 when the name has no address at all any more', async () => {
+  addMachines();
+  names['shop.example.dev'] = usable(address, '2001:db8::1');
+  addMonitor();
+  answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
+  await look(4);
+  expect(messages()).toEqual(['Shop is down']);
+  names = {};
+  unanswered.add('shop.example.dev');
+  await look(6);
+  expect(messages()).toEqual(['Shop is down']);
+});
+
+it('does not call a port open whose name has no address', async () => {
+  addMachines();
+  addMonitor({ type: 'tcp', port: 5432, expect: 'closed', expectedStatus: [], target: 'gone.example.dev' });
+  await look(6);
+  expect(messages()).toEqual([]);
+  expect(new Set(states())).toEqual(new Set(['unknown']));
+});
+
+it('leaves out a machine without IPv6, and does not say that the name has no such address', async () => {
+  const place = {
+    ...createPlace('00000000-0000-4000-8000-000000000001', 'atlas'),
+    resolve: () => Promise.resolve({ addresses: usable(address), isAnswered: true, isWithoutIpv6: true }),
+  };
+  const check = { ...target, addressFamily: 'ipv6' as const };
+  const [result] = await checkFrom(place, check, {
+    signal,
+    resolver: place,
+    limit: AbortSignal.timeout(5000),
+    onFault,
+  });
+  expect(result).toMatchObject({ isExcluded: true, error: 'This machine has no IPv6' });
+});
+
+it('counts a monitor that was never checked as unsure', async () => {
+  const { harbor } = addMachines();
+  addMonitor({ machineId: harbor.id });
+  expect(listUnsureMonitors(database, harbor.id, new Date(start))).toMatchObject([{ name: 'Shop' }]);
+  now += second;
+  await look();
+  expect(listUnsureMonitors(database, harbor.id, new Date(start))).toEqual([]);
 });
