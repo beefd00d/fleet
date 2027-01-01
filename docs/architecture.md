@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.102.0 |
+| Version | 0.103.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:58 CST |
+| Last modified | 2027-01-01 00:13 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1370,8 +1370,8 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 | Part | Where |
 |---|---|
 | The protocol | `sftpClient.ts`: version 3 of SFTP, as far as looking needs it. `sftpRequests` is everything that it can send. Names are bytes, never text |
-| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. It reads the messages of `ssh` line by line to learn why a login failed, and keeps none of them |
-| Looking through folders | `walkFolder.ts`, with limits for time, files, waiting folders and the length of a path |
+| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. `LocalCommand` makes a file after the login, which is the only proof that it worked. The log of `ssh` (`-E`) says why it did not, and is never shown or kept. What the server shows to people goes to standard error, where it is only counted |
+| Looking through folders | `walkFolder.ts`, with limits for time, files, bytes, waiting folders and the length of a path. It keeps the newest time, the sum and the folders that wait, and no list of files |
 | One look | `lookAtStorage.ts`: login, work, and then the status, the snapshot and the checks in one transaction. The three tasks and the job `test_sftp_login` all go through it |
 | The checks | `judges/sftp.ts`, from `Subject.sftp` |
 
@@ -1381,6 +1381,7 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 
 - **`mark` in the snapshot** is another one after each change of the login. A look that began before the change saves nothing.
 - **A folder that the owner changes during a look** keeps the change: the look gives a function that gets the row as it is when it is saved.
+- **No name from a storage or its owner is the key of an object.** A folder can be called `constructor`. Use a `Map` or a list.
 - **Only the login check lists the folder of the login,** so only it raises or ends a problem of the kind `folder`. What goes wrong after the login in another look makes only its own check unknown.
 - **A look that began before a refusal saves nothing,** and a test without an answer keeps `refused` and `host_key_changed`. So nothing but a test that worked, or another login, lifts the stop.
 - After a first good login, and when the login check finds a storage again that was away, the tasks for folders and space are asked for at once.
@@ -1416,7 +1417,7 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 
 1. `readMachine` has the audit, or the reason why there is none. `lookFromOutside` then tries the public addresses, also after a failed login, because everybody else may still reach the machine.
 2. The reader `readers/checks.ts` calls `saveResults` in the transaction of the audit. It asks one **judge** for each key of `checkDefinitions` (`judges/`), which gives an `Observation`: the items that are there, why something could not be read (`problem`), and
-   what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, by what the owner or Fleet decided, and its row goes away.
+   what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, and its row goes away. That is for what the owner or Fleet decided, never for what a machine does not say.
    One that misses what the check is about gives `notThere`.
 3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
 4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks. The history of the machine gets `check_changed`.
@@ -1428,8 +1429,8 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 
 **`ok` is said only when everything was read and nothing is open.** What follows from that:
 
-- **What was there before and is not there now is unknown, never fine.** Who breaks in could take away UFW, a program or a unit to end a finding. `settle` in `saveResults.ts` is the one place that decides what `notThere` means: without an earlier result nothing, and with one the check is unknown and its
-  open findings stay until the owner accepts them. Where nothing was open, the row goes after 90 days, or at once when another check says that the thing is gone (`saidBy`, such as `firewall_on` for the rules of UFW). `saidBy` does not count when `fleet-audit` does not look for the thing at all.
+- **What was there before and is not there now is unknown, never fine.** Who breaks in could take away UFW, a program or a unit to end a finding. `settle` in `saveResults.ts` is the one place that decides what `notThere` means, for a check whose whole subject is gone. For a part of it the judge says so with `problem` or `cannotTell`: without an earlier result nothing, and with one the check is unknown and its
+  open findings stay until the owner accepts them. Where nothing was open, the row goes after 90 days, or at once when another check says that the thing is gone (`saidBy`, such as `firewall_on` for the rules of UFW). `saidBy` does not count when `fleet-audit` does not look for the thing at all. **This is expected** on such a check (`isNotThere` in `check_result.actual`) ends it and adds nothing to `expected_state`, so the same fault is news when the thing comes back.
 - **Checks end only with `endChecks`.** It writes the event "Not checked any more" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
 - A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
   `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
@@ -1506,7 +1507,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
   2. Give `Subject` (`observation.ts`) a field for what the task found, which is null everywhere else, as `homeLook` is, and let `readSubject` (`subject.ts`) take it, with null as its default. The judge reads it.
   3. In one transaction of the task, make the subject with `readSubject` and call `saveResults(transaction, subject, { keys: [<the key>] })`. `saveLook` in `src/worker/home/checkHomePorts.ts` is the example.
      Judge only machines of `listCheckedMachines`, and one that left that list only while it still has a result.
-  4. No full check ends this result any more. When the check stops applying to a machine, save once more with a judge that gives null, or delete its rows in `check_result` and `expected_state`, as `leaveHome` (`src/server/home/homesWithoutGateway.ts`) does.
+  4. No full check ends this result any more. When the check stops applying to a machine, save once more with a judge that gives null, or call `endChecks` and delete its row in `expected_state`.
   5. Ask for the task in **Check now** (`checkNow`), when the owner expects that. For the schedule see "A scheduled task" below.
 
 ### The health of the hardware
@@ -1520,7 +1521,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 - **The `value` of a finding has no number that changes.** The value is part of its identity, so a count there would report it again each time. Counts are in `meaning`. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
 - **What disappears is a finding.** What fails completely is not in the answer at all. The snapshot has every array, every ZFS pool, and every disk **that once said something about its health** (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. A disk without SMART, such as one of a virtual machine, is not kept and never reported as gone.
 - **What makes a thing the same one:** the UUID of an array and the GUID of a pool, and the serial number of a disk. `assignReferences` takes each known disk once, the one with the same name first, so that two disks with the same serial number count as two. A disk that sleeps may also be found by its name. One without SMART may not, because a USB stick can take the name of a disk that died.
-- **What could be read before and cannot be read now is unknown, never fine.** `readAgain` in `judges/hardware.ts` makes a problem of an absent part that was there in the last 90 days (`readAt`), so that open findings stay. These checks have this rule of their own beside `notThere`, because their findings also come from what earlier looks saw.
+- **What could be read before and cannot be read now is unknown, never fine.** A check whose source is gone gives `notThere`. For a check with two sources, `readAgain` in `judges/hardware.ts` makes a problem of one that was there in the last 90 days (`readAt`). A place that is not mounted any more, and a value that a disk does not give any more, end nothing either.
 - **A command on a page has every name from a machine through `shellQuote`** (`src/shared/shellQuote.ts`), and is left out when `showText` would change the name.
 - **A machine with very many messages:** `fleet-audit` stops after 20 seconds and says from when on it read all of them (`kernel.messages_read`). `addMessages` keeps what each look saw, without overlap, and `completeMessages` adds it up. When a time of the last 7 days was left out, the answer stays `partial`, so nothing that is open ends.
 - **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.

@@ -207,7 +207,8 @@ export const watchFolder = (database: Database, { machineId, ...wanted }: Folder
     });
     const snapshot = readSftpSnapshot(transaction, machineId);
     if (!known && snapshot) {
-      const folderProblems = { ...snapshot.folderProblems, [folder.path]: notLookedAt };
+      const others = snapshot.folderProblems.filter(({ path }) => path !== folder.path);
+      const folderProblems = [...others, { path: folder.path, text: notLookedAt }];
       saveSftpSnapshot(transaction, machineId, { ...snapshot, folderProblems });
     }
     recordEvent(transaction, {

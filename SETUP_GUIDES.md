@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 3.9.0 |
+| Version | 3.10.0 |
 | Created | 2026-12-28 13:03 CST |
-| Last modified | 2026-12-29 04:53 CST |
+| Last modified | 2026-12-31 23:43 CST |
 
 This file is the starting content for the guides shown inside Fleet. Section 6 of `FLEET_SPEC.md` describes how Fleet displays them.
 
@@ -552,11 +552,12 @@ Changing where a name points moves your visitors, not your data. Move the servic
 For a storage box or backup account that offers only an SFTP login. Fleet watches it and never changes anything on it.
 
 1. **You:** if the provider allows extra logins, create a read-only one for Fleet. Then someone who got into Fleet could not delete your backups.
-2. **You:** in Fleet, choose **Add machine > SFTP storage**. Enter the host, port, username and folder.
-3. **You:** enter the password, or add Fleet's public key in the provider's panel.
-4. **Check:** Fleet logs in and shows the server's fingerprint. Compare it with the one the provider publishes, if there is one, then choose **Continue**.
-5. **You:** confirm the location, name and price. If Fleet cannot read the total size, enter it from your plan.
-6. **You:** pick the folders that receive backups and how often each should get something new. **Fleet:** warns you if a backup stops arriving.
+2. **You:** in Fleet, choose **Add a machine > SFTP storage**, and confirm the location, name and price.
+3. **You:** open its tab **Storage**. Enter the host, port, user and folder. Then enter the password, or add Fleet's public key in the provider's panel.
+4. **Fleet:** reads the server's fingerprint without logging in.
+5. **You:** compare it with the one the provider publishes, and choose **Confirm the fingerprint**.
+6. **Check:** Fleet logs in, lists the folder and shows the space. If the server does not say its size, enter it from your plan.
+7. **You:** pick the folders that receive backups and how often each should get something new. **Fleet:** warns you if a backup stops arriving.
 
 A recent file shows that a backup was saved, not that it works. Restore one from time to time to be sure.
 

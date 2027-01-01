@@ -15,6 +15,7 @@ import {
   saveSftpSnapshot,
   type SftpEndpoint,
 } from '../../server/sftp/sftpSnapshot';
+import { endChecks } from '../../server/checks/endChecks';
 import { openFleetKeys } from '../../server/ssh/fleetKeys';
 import { sftpCheckKeys, type CheckKey, type SftpProblem, type SftpSnapshot } from '../../shared';
 import type { MachineReading } from '../readMachine/auditAlone';
@@ -66,7 +67,7 @@ function openLogin({ settings }: MachineReading, endpoint: SftpEndpoint): SftpLo
 const isStopped = (status: SftpEndpoint['status']): status is 'refused' | 'host_key_changed' =>
   status === 'refused' || status === 'host_key_changed';
 
-/** A test that got no answer does not lift the stop: the login that was refused is still the same. */
+/** A test that did not get as far as the login does not lift the stop: the login that was refused is still the same. */
 function describeLoginProblem(problem: SftpProblem | null, status: SftpEndpoint['status']): SftpProblem | null {
   if (problem?.kind !== 'unreachable' || !isStopped(status)) return problem;
   return { ...problem, kind: status, text: `The last test said nothing about the login: ${problem.text}` };
@@ -92,6 +93,7 @@ export async function lookAtStorage(
 
   let problem: SftpProblem | null = null;
   let isAboutLogin = true;
+  let hasLoggedIn = false;
   let describeFinding: (current: SftpEndpoint) => StorageFinding = () => ({});
   try {
     describeFinding = await withSftp(
@@ -102,7 +104,8 @@ export async function lookAtStorage(
   } catch (error) {
     if (!(error instanceof SftpFailure)) throw error;
     // Only the login check lists the folder of the login. What goes wrong later in another look is no fault of the login.
-    isAboutLogin = look.checks.length === 0 || !error.hasLoggedIn;
+    hasLoggedIn = error.hasLoggedIn;
+    isAboutLogin = look.checks.length === 0 || !hasLoggedIn;
     problem = { kind: error.kind, text: error.message, at: new Date().toISOString() };
   }
 
@@ -115,7 +118,8 @@ export async function lookAtStorage(
     // Another login was refused while this one went on, so that it worked before says nothing any more.
     if (isStopped(current.status) && current.status !== endpoint.status) return false;
     const found = describeFinding(current);
-    const loginProblem = isAboutLogin ? describeLoginProblem(problem, current.status) : null;
+    const knownProblem = hasLoggedIn ? problem : describeLoginProblem(problem, current.status);
+    const loginProblem = isAboutLogin ? knownProblem : null;
     const status = loginProblem && loginProblem.kind !== 'folder' ? statusOf[loginProblem.kind] : 'working';
     transaction
       .update(sftpEndpoint)
@@ -145,6 +149,8 @@ export async function lookAtStorage(
       }),
       sftp,
     };
+    // It got in, so the finding that it could not is wrong. An unknown result alone would keep it.
+    if (hasLoggedIn && isStopped(current.status)) endChecks(transaction, machineId, ['sftp_host_key', 'sftp_login']);
     saveResults(transaction, subject, {
       keys: isStopped(status) ? sftpCheckKeys : ['sftp_host_key', 'sftp_login', ...look.checks],
     });

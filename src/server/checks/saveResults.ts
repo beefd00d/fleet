@@ -5,6 +5,7 @@ import {
   homePortsCheckKey,
   isCheckKey,
   ownTaskCheckKeys,
+  titleOfFinding,
   type CheckDifference,
   type CheckKey,
   type JsonValue,
@@ -222,7 +223,8 @@ function recordChange(
   const { title } = checkDefinitions[key];
   const record = (message: string) =>
     recordEvent(transaction, { machineId, type: 'check_changed', message, actor: 'fleet' });
-  if (news.length > 0) record(`Not as expected, ${title}: ${joinLines(news.map(describeDifference), '; ')}`);
+  if (news.length > 0)
+    record(`Not as expected, ${titleOfFinding(key)}: ${joinLines(news.map(describeDifference), '; ')}`);
   if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describeDifference), '; ')}`);
 }
 
@@ -248,7 +250,7 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
     title: `${showText(name)}: ${news.length === 1 ? 'a critical finding' : `${news.length} critical findings`}`,
     body: [
       joinLines(
-        news.map((entry) => `${checkDefinitions[entry.key].title}: ${describeDifference(entry)}`),
+        news.map((entry) => `${titleOfFinding(entry.key)}: ${describeDifference(entry)}`),
         '\n',
       ),
       ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),

@@ -1295,10 +1295,10 @@ describe('a machine that Fleet has set up', () => {
         if (!found || 'notThere' in found) throw new Error('The check does not apply');
         return found;
       };
-      const open = compare('dns_names', judge('192.0.2.8'), { expected: null, open: [], now }).differences;
-      expect(open).toHaveLength(1);
-      expect(compare('dns_names', judge(null), { expected: null, open, now }).differences).toEqual(open);
-      expect(compare('dns_names', judge('192.0.2.7'), { expected: null, open, now }).differences).toEqual([]);
+      const before = compare('dns_names', judge('192.0.2.8'), { expected: null, open: [], now }).differences;
+      expect(before).toHaveLength(1);
+      expect(compare('dns_names', judge(null), { expected: null, open: before, now }).differences).toEqual(before);
+      expect(compare('dns_names', judge('192.0.2.7'), { expected: null, open: before, now }).differences).toEqual([]);
     });
 
     it('takes a default that was loaded for right only when UFW is on again', () => {
