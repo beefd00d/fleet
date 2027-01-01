@@ -34,7 +34,6 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const method = Form.useWatch('authMethod', form);
-  const keyType = Form.useWatch('keyType', form);
   const save = async ({ password, keyType: chosen, authMethod, ...place }: Entered) => {
     setIsSaving(true);
     const isWithKey = authMethod === 'fleet_key';
@@ -115,30 +114,9 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
       )}
       {method === 'fleet_key' &&
         (publicKeys ? (
-          <>
-            <p className="mt-0 mb-2">Add this public key to the storage account at the provider first:</p>
-            <Form.Item name="keyType" noStyle>
-              <PublicKey keys={{ ed25519: publicKeys.ed25519.openSsh, rsa4096: publicKeys.rsa4096.openSsh }} />
-            </Form.Item>
-            <Collapse
-              className="mb-6"
-              size="small"
-              items={[
-                {
-                  key: 'rfc4716',
-                  label: 'The same key in the form RFC 4716, which a few providers want',
-                  children: (
-                    <Typography.Paragraph
-                      copyable={{ text: publicKeys[keyType].rfc4716 }}
-                      className="mb-0 max-h-60 overflow-y-auto font-mono break-all whitespace-pre-wrap"
-                    >
-                      {publicKeys[keyType].rfc4716}
-                    </Typography.Paragraph>
-                  ),
-                },
-              ]}
-            />
-          </>
+          <Form.Item name="keyType" noStyle>
+            <KeyToAdd keys={publicKeys} />
+          </Form.Item>
         ) : (
           <Alert
             className="mb-4"
@@ -167,5 +145,45 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
         )}
       </Space>
     </Form>
+  );
+}
+
+interface KeyToAddProps {
+  keys: NonNullable<SftpPage['publicKeys']>;
+  /** From the form around it. */
+  value?: FleetKeyType;
+  onChange?: (keyType: FleetKeyType) => void;
+}
+
+/** Fleet's public key in both forms that providers take. */
+function KeyToAdd({ keys, value: keyType = 'ed25519', onChange }: KeyToAddProps) {
+  const { rfc4716 } = keys[keyType];
+  return (
+    <>
+      <p className="mt-0 mb-2">Add this public key to the storage account at the provider first:</p>
+      <PublicKey
+        keys={{ ed25519: keys.ed25519.openSsh, rsa4096: keys.rsa4096.openSsh }}
+        value={keyType}
+        {...(onChange && { onChange })}
+      />
+      <Collapse
+        className="mb-6"
+        size="small"
+        items={[
+          {
+            key: 'rfc4716',
+            label: 'The same key in the form RFC 4716, which a few providers want',
+            children: (
+              <Typography.Paragraph
+                copyable={{ text: rfc4716 }}
+                className="mb-0 max-h-60 overflow-y-auto font-mono break-all whitespace-pre-wrap"
+              >
+                {rfc4716}
+              </Typography.Paragraph>
+            ),
+          },
+        ]}
+      />
+    </>
   );
 }

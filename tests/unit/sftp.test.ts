@@ -207,7 +207,7 @@ describe('entering a login', () => {
   it.each([
     { host: '-oProxyCommand=id' },
     { host: 'a b' },
-    { host: 'storage.example.dev\n' + 'x' },
+    { host: 'storage.example.dev\nx' },
     { host: 'user@storage.example.dev' },
     { username: '-l root' },
     { username: 'a\nb' },
@@ -514,7 +514,7 @@ describe('the space', () => {
     [10, 20, 5],
     [10, 5, 9],
   ])('is not believed when the numbers make no sense: %i, %i, %i', async (...space) => {
-    await look({ space: space as [number, number, number] });
+    await look({ space });
     expect(endpoint()?.capacityGb).toBeNull();
   });
 });

@@ -108,6 +108,12 @@ class LoginWatcher {
     if (seen.nothingInCommon) {
       return new SftpFailure('unreachable', `${host} offers only old encryption that Fleet does not use`);
     }
+    if (seen.closed) {
+      return new SftpFailure(
+        'unreachable',
+        `${host} ended the connection before the login. Some servers do so for a while after many connections`,
+      );
+    }
     return new SftpFailure('unreachable', `${host} does not answer on port ${port}`);
   }
 
