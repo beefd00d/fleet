@@ -254,7 +254,7 @@ function resolveRule({ audit, difference }: Finding): Resolution {
     const group = groupRules(rules).find(({ rules: members }) => members.includes(first));
     return { change: { type: 'firewall_rules', add: [], remove: group?.rules ?? extra } };
   }
-  if (actual === null && expected !== null) {
+  if (actual === null && expected !== null && !readLoadedText(expected)) {
     if (expected.endsWith(`(${fleetComment})`)) return runRole('firewall');
     const missing = expected.endsWith(`(${ownerComment})`) ? parseOwnerRule(expected) : null;
     if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };

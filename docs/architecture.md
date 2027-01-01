@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.95.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:19 CST |
+| Last modified | 2026-12-31 18:01 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1393,7 +1393,8 @@ The severity here is the one of the check. A judge gives each item its own, whic
    For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
    **No component makes a command that changes who gets in.** Adding, removing, the order of the rules, loading the files of UFW again and turning off a user of the first login: each comes from the server after the same judgement (`findRuleProblem`, `findOrderProblem`, `findReloadProblem`, `findFirstLoginProblem`), or as a refusal that names the rule in the way and has no command.
    `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the central machine judges a command again, so there is no command while the rules, the settings of UFW or of the SSH server are not known, or at home the network, and the text has the time of the answer that it goes by.
-   To delete a rule takes only that one out of what is loaded, which can be worse than the files: `findProblemOfDeleting` refuses when `fleet-audit` names an opening for SSH that is no rule of UFW, or when the rule for the tailnet is not loaded. To add one in front, to insert one and `ufw reload` load the files, which can also be worse, so nothing in them may open SSH (`findProblemOfLoading`), and for a reload no finding about another file of UFW may be open. UFW ignores a rule for which there is one with another action, so that is refused too (`findProblemOfReplacing`). `writeInsertCommand` names the address family, because `ufw` otherwise makes a rule for both.
+   **What is loaded can differ from the files.** To delete a rule takes only that one out of what is loaded. So for a rule about SSH that refuses, `findProblemOfDeleting` wants all rules about SSH loaded in the order of the files, and no opening for SSH that is no rule of UFW (`ssh_openings`). One that lets in can always be deleted, because that opens nothing, unless the rule for the tailnet or the home network is not loaded: then the answer has the command that loads that one.
+   To add one in front, to insert one and `ufw reload` load the files, so nothing in them may open SSH (`findProblemOfLoading`), and for a reload no finding about another file of UFW may be open. UFW does not put a rule in front when there is one for the same with another action, so that is refused too (`findProblemOfReplacing`). `writeInsertCommand` names the address family, because `ufw` otherwise makes a rule for both.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
    A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.

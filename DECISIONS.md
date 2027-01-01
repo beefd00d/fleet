@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.98.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:19 CST |
+| Last modified | 2026-12-31 18:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -421,3 +421,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 489 | Fleet does not start the audit of the central machine. **Check now** says when it ran, when it runs again, and the command | A third request file would let the web process start one more program as root, for an answer that comes within the hour |
 | 490 | At home, a missing `fleet-restore-ssh` is no finding while SSH is not closed | A machine at home may stay open to its network, and only a lockdown brings the program |
 | 491 | For the central machine Fleet gives no command about the firewall while a fact that the judgement needs is not known | Elsewhere the machine judges again, so a guess does no harm. Here nothing does |
+| 492 | On the central machine a rule that lets SSH in can be deleted in any state, and one that refuses only when what is loaded proves that SSH stays closed | `install.sh --lockdown` stops for a rule of the owner that lets SSH in and says to delete it, so a refusal would leave no way out |

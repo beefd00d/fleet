@@ -509,6 +509,26 @@ describe('the tab Firewall', () => {
       .onConflictDoUpdate({ target: firewallState.machineId, set: values })
       .run();
   };
+  /** What UFW loads of these rules over IPv4. */
+  const setLoaded = (rules: UfwRule[]) => {
+    const loaded = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
+    const lines = rules
+      .filter(({ family }) => family === 'ipv4')
+      .map((one) =>
+        [
+          '-A ufw-user-input',
+          ...(one.from_address === '0.0.0.0/0' ? [] : [`-s ${one.from_address}`]),
+          ...(one.interface_in ? [`-i ${one.interface_in}`] : []),
+          ...(one.to_port === 'any'
+            ? []
+            : [
+                `-p ${one.protocol} -m ${/[:,]/.test(one.to_port) ? 'multiport --dports' : `${one.protocol} --dport`} ${one.to_port}`,
+              ]),
+          `-j ${one.action === 'allow' ? 'ACCEPT' : 'DROP'}`,
+        ].join(' '),
+      );
+    loaded.rules = [...loaded.rules.filter((text) => !text.startsWith('-A ufw-user-input ')), ...lines];
+  };
   /** What `fleet-audit` says can let SSH in, behind which rule ever. */
   const setOpenings = (...rules: string[]) => {
     const openings = valueOf<object[]>(audit, 'firewall.ssh_openings');
@@ -628,6 +648,7 @@ describe('the tab Firewall', () => {
     ];
     const setOrder = (...rules: UfwRule[]) => {
       answer.rules = [...closed, ...rules];
+      setLoaded(answer.rules);
       check();
       saveRules(...answer.rules);
     };
@@ -723,6 +744,7 @@ describe('the tab Firewall', () => {
     const setRules = (...rules: UfwRule[]) => {
       const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
       answer.rules = [...fromSetup, ...rules];
+      setLoaded(answer.rules);
     };
     const shield = ruleOnMachine({ action: 'deny', to_port: '5822', comment: '' });
     const wide = ruleOnMachine({ to_port: '5000:6000', comment: '' });
@@ -831,15 +853,75 @@ describe('the tab Firewall', () => {
         check();
         expect(remove(shield)).toMatchObject(refuses(opening));
       }
-      const own = ruleOnMachine({ to_port: '5822', from_address: '100.64.0.0/10', comment: '' });
       setOpenings();
+      const own = ruleOnMachine({ to_port: '5822', from_address: '203.0.113.9', comment: '' });
       setRules(own);
       check();
       expect(remove(own).ok).toBe(true);
-      const loaded = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
-      loaded.rules = loaded.rules.filter((text) => !text.includes('tailscale0'));
+      setLoaded([own]);
       check();
-      expect(remove(own)).toMatchObject(refuses('your tailnet in is not loaded'));
+      expect(remove(own)).toMatchObject(
+        refuses('Load it first with: sudo iptables -I ufw-user-input -i tailscale0 -j ACCEPT'),
+      );
+    });
+
+    it('gives no command to delete a rule while another one that protects is only in the files', () => {
+      const second = ruleOnMachine({ action: 'deny', to_port: '5800:5900', comment: '' });
+      setRules(shield, second, wide);
+      setOpenings('-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT');
+      check();
+      expect(remove(shield).ok).toBe(true);
+      for (const loaded of [
+        [shield, wide],
+        [shield, wide, second],
+      ]) {
+        setLoaded([...fromSetup, ...loaded]);
+        check();
+        expect(remove(shield)).toMatchObject(refuses('has not loaded its rules about SSH'));
+        // The way out of it.
+        expect(remove(wide).ok).toBe(true);
+      }
+    });
+
+    it('lets the files be loaded again when only the rule for the home network is missing', () => {
+      database.update(machine).set({ hosting: 'home' }).run();
+      database
+        .insert(machineAddress)
+        .values({
+          machineId,
+          address: '192.168.1.5',
+          prefix: 24,
+          family: 'ipv4',
+          scope: 'lan',
+          source: 'detected',
+          firstSeenAt: new Date(),
+        })
+        .run();
+      const home = ['22', '5822'].map((to_port) =>
+        ruleOnMachine({ to_port, from_address: '192.168.1.0/24', comment: 'fleet' }),
+      );
+      setRules(...home);
+      setLoaded(fromSetup);
+      valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.push(line);
+      valueOf<object[]>(audit, 'firewall.ssh_openings').push({
+        family: 'ipv4',
+        rule: '-A ufw-user-input -s 192.168.1.0/24 --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)',
+        source: '192.168.1.0/24',
+        ports: [5822],
+      });
+      check();
+      expect(fix('firewall_rules', '9999')).toMatchObject({
+        start: { commands: ['sudo ufw show raw', 'sudo ufw reload'] },
+      });
+    });
+
+    it('offers to load a rule of UFW again that is only in the files', () => {
+      const allowed = ruleOnMachine({ to_port: '9000', comment: '' });
+      setRules(allowed);
+      check(true);
+      setLoaded(fromSetup);
+      check();
+      expect(fix('firewall_rules', 'Loaded over IPv4')).toMatchObject({ start: { commands: ['sudo ufw reload'] } });
     });
 
     it('gives no command to load files that open SSH, also when they were accepted', () => {
