@@ -11,7 +11,8 @@ export function MachineCheckList({ machineId, isTrueNas }: { machineId: string; 
   const { data } = useSuspenseQuery(machineChecksQuery(machineId));
   const change = useChange();
   const { isChecked, checks, isFirewallSkipped, isChecking } = data;
-  if (!isChecked)
+  // The look at the address of a home can find something on a gateway that is not set up yet.
+  if (!isChecked && checks.length === 0)
     return (
       <Empty
         description={
@@ -28,7 +29,7 @@ export function MachineCheckList({ machineId, isTrueNas }: { machineId: string; 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <CheckNowButton machineId={machineId} isChecking={isChecking} />
+        {isChecked && <CheckNowButton machineId={machineId} isChecking={isChecking} />}
         {last && <span className="text-text-secondary">Last checked {last.checkedAt}</span>}
       </div>
       {isFirewallSkipped && (

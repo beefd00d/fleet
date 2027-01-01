@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.95.0 |
+| Version | 0.96.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:13 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -957,6 +957,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 | `offline` | Not in the spec's table. A machine with `always_on` false that is off: grey, no reasons besides that, and in none of the counts. Also with a critical finding, because nobody can reach it or repair it then |
 
 - **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Old data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
+- **Pulse and Tailscale are no alert before they have an access** (`isSetUp` in `serviceHealth.ts`). Saving one clears the old problem and asks for a poll at once (`readSoon`), so the dashboard never says "not set up" about one that is.
 - **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
 - **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
@@ -1102,6 +1103,7 @@ throws loses only its own changes, and the log names it. The run still counts as
 `fleet-audit` is too old). Never take the last three for "nothing found". The checks that came with 1.7.0 are `laterChecks` there.
 
 A job that worked on a machine asks for `full_check` when it ends, also when it failed (`src/worker/checkAfterJob.ts`), except those in `harmlessTypes` there, which change nothing on the machine.
+So after a fix the other findings that the same change put right go too. That takes a login, about half a minute, and the check waits while another job works on the machine, also a preview. Until then such a finding is still listed, and its preview shows nothing to change and says so.
 
 ### Limits and measured times
 
@@ -1399,6 +1401,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
    prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
    For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
+   **At home a missing `fleet-restore-ssh` is no finding before SSH was closed once** (`judgeRestoreProgram`), because the setup leaves SSH open there on purpose. SSH that answers from the internet is found by `ssh_public_ports` and `exposure_home_ports` all the same.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
    A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.
 4. The answer is saved with a hash in the parameters of the job. `applyChange` looks again and stops when the hash is another one, so what is made is what was seen.

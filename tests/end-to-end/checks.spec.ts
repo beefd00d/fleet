@@ -111,6 +111,22 @@ test('the tab of a machine shows its checks and asks for a new one', async ({ pa
   await expect(page.getByText('Fleet checks now')).toBeVisible();
 });
 
+test('the tab shows a finding of a machine that is not set up, without a button to check it', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      prepare(database);
+      database.update(machine).set({ lifecycle: 'draft' }).where(eq(machine.name, 'atlas')).run();
+    },
+  });
+  await openPage(page, `${address}/checks`);
+  await page.getByRole('link', { name: 'atlas' }).first().click();
+  await expect(page.getByRole('list', { name: 'Not as expected' })).toContainText('mallory');
+  await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
+});
+
 test('a list that nobody has looked at is accepted as a whole', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     prepare: (database) => {

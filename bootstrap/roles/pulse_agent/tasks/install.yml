@@ -29,7 +29,18 @@
     fail_msg: "fleet_pulse_token_file must be a file on the machine with the token of the agent"
     quiet: true
 
-# Before anything is installed, with the reason that is the likeliest.
+# A policy of the tailnet that shuts this machine out drops every packet, so each question would wait for its whole time.
+- name: Connect to Pulse from this machine
+  ansible.builtin.wait_for:
+    host: "{{ pulse_agent_url | urlsplit('hostname') }}"
+    port: "{{ pulse_agent_url | urlsplit('port') or (443 if pulse_agent_url is match('https:') else 80) }}"
+    connect_timeout: 10
+    timeout: 25
+  register: pulse_agent_connection
+  failed_when: false
+  check_mode: false
+
+# Before anything is installed, with the reason that is the likeliest. Tailscale can need long to make a certificate at the first request.
 - name: Ask Pulse from this machine
   ansible.builtin.uri:
     url: "{{ pulse_agent_url }}/api/health"
@@ -40,6 +51,7 @@
   delay: 5
   failed_when: false
   check_mode: false
+  when: pulse_agent_connection.state is defined
 
 # Without this, a stopped Pulse would also end the setup of the central machine, where the agent is there already.
 - name: Say that the agent is left as it is
@@ -53,7 +65,7 @@
 
 - name: Stop when Pulse cannot be reached
   ansible.builtin.assert:
-    that: pulse_agent_answer.status == 200
+    that: pulse_agent_is_reached
     fail_msg: >-
       This machine cannot reach Pulse at {{ pulse_agent_url }}. The Tailscale policy must let tag:server reach it: see "Pulse" in
       docs/security.md. Nothing was installed

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -878,7 +878,7 @@ machine and record `tests/recorded/pulse.json` again. An older agent goes on wor
 Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
 
 - `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
-- **It first asks Pulse from the machine,** and stops before it installs anything when the tailnet does not let it through. On the central machine, where the agent is there already, it leaves it as it is and goes on.
+- **It first connects to Pulse from the machine,** for at most 25 seconds, and stops before it installs anything when the tailnet does not let it through. Only when that works it asks a question, with 60 seconds for each answer, because Tailscale can need long for its first certificate. Without the first look a setup waited 4 minutes here for nothing. On the central machine, where the agent is there already, it leaves it as it is and goes on.
 - One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
 - The token is copied to `/etc/pulse-agent/token`, readable by root and the agent. Fleet puts the source into `/run`, so it is gone after a restart, and a run without it keeps the copy.
 - With Docker on the machine, the unit gives the agent the group `docker`. Its user is not a member in `/etc/group`. When Docker is installed later, run the role again.

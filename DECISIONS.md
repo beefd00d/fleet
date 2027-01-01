@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:13 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -414,3 +414,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 465 | A mark that cannot be read during the update is dropped, and the message is sent again. The log says so | A critical message that comes twice is better than one that never comes, and better than an update that fails |
 | 474 | The check before a move says the health of the new machine with the worst reason, and with "Only old data" when that is so, and warns for `offline` too. A healthy machine alone does not count as a check of the service | The dashboard has the other reasons. A machine that may be switched off is no fault there, but a name that points at it reaches nothing. Otherwise the button would say **Move** where Fleet could not ask for the service, such as on its own machine |
 | 494 | Each unit test has exactly the variables of the container `web`, and code called by `src/worker/` those of `worker`. Both are read from `compose.yaml` and the images. The builds are searched for what belongs to the other process | The worker read a setting that only `web` has, and the tests hid it because they set it. A list of variables kept by hand would get old. One test file often queues a job as `web` and then runs it as the worker, so a choice for each file does not work |
+| 504 | A machine at home without `fleet-restore-ssh` is no finding until its SSH was closed once. On a rented machine it stays one | Setup leaves SSH open at home on purpose, and the lockdown is what installs the program. A warning that only an unwanted change can clear teaches the owner to ignore warnings. On a rented machine open SSH is a fault itself, and closing it clears both |
+| 505 | The role `pulse_agent` first tries a connection for 25 seconds, and only then asks Pulse with its long waits | A policy that shuts the machine out drops packets, and four questions of 60 seconds each waited for nothing in every setup. Shorter questions would fail a Pulse whose first certificate takes long |
+| 506 | Pulse and Tailscale without an access are no alert on the dashboard. The page Discovered still says it | Nothing is broken, and the first run already asks for Tailscale. An alert about what the owner has not chosen hides the real ones |

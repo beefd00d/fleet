@@ -121,6 +121,8 @@ export interface MachineUpdates {
     restartNeeded: boolean | null;
     restartNeededSince: string | null;
     restartReasons: string[];
+    /** Fleet restarts it in its restart window. */
+    hasRestartWindow: boolean;
     lastAutoRunAt: string | null;
     lastAutoSuccessAt: string | null;
     hasAutoRunFailed: boolean;

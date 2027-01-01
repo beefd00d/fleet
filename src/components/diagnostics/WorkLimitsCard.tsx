@@ -1,7 +1,8 @@
-import { Button, Card, Form, InputNumber } from 'antd';
+import { Button, Card, Form, Input } from 'antd';
 import { useState } from 'react';
 import { changeWorkLimits } from '../../functions/diagnostics';
-import { workLimitBounds, type WorkLimits } from '../../shared';
+import { workLimitBounds, workLimitsSchema, type WorkLimits } from '../../shared';
+import { numberRule, toNumber, toTexts } from '../common/numberFields';
 import { useChange } from '../common/useChange';
 
 const { machinesAtOnce, jobsAtOnce } = workLimitBounds;
@@ -23,22 +24,28 @@ const fields = [
   },
 ] as const;
 
+type Typed = Record<keyof WorkLimits, string>;
+
 /** How much Fleet does at once. */
 export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
   const runChange = useChange();
   const [isBusy, setIsBusy] = useState(false);
-  const save = async (values: WorkLimits) => {
+  const save = async (typed: Typed) => {
+    const data = workLimitsSchema.parse({
+      machinesAtOnce: toNumber(typed.machinesAtOnce),
+      jobsAtOnce: toNumber(typed.jobsAtOnce),
+    });
     setIsBusy(true);
-    await runChange(() => changeWorkLimits({ data: values }), 'Saved. It holds from now on, without a restart');
+    await runChange(() => changeWorkLimits({ data }), 'Saved. It holds from now on, without a restart');
     setIsBusy(false);
   };
   return (
     <Card title="Work at the same time" size="small">
-      <Form<WorkLimits>
+      <Form<Typed>
         name="work-limits"
         layout="vertical"
-        initialValues={limits}
-        onFinish={(values) => void save(values)}
+        initialValues={toTexts(limits)}
+        onFinish={(typed) => void save(typed)}
       >
         <div className="grid gap-x-8 md:grid-cols-2">
           {fields.map(({ name, label, bounds, meaning }) => (
@@ -47,9 +54,9 @@ export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
               name={name}
               label={label}
               extra={`${meaning} From ${bounds.lowest} to ${bounds.highest}, at first ${bounds.first}.`}
-              rules={[{ required: true, message: 'Enter a number' }]}
+              rules={[numberRule(workLimitsSchema.shape[name])]}
             >
-              <InputNumber min={bounds.lowest} max={bounds.highest} precision={0} />
+              <Input inputMode="numeric" autoComplete="off" className="max-w-40" />
             </Form.Item>
           ))}
         </div>

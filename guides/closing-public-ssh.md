@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.8.0
+version: 1.9.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 07:06 CST
+modified: 2026-12-31 18:50 CST
 tested:
 tested_versions:
 ---
@@ -27,7 +27,7 @@ Afterwards SSH answers only over Tailscale. The machine undoes the change by its
 
 The setup of a new machine does this at its end. You need it only when public SSH is still open, as it stays on a machine at home. There, SSH in your home network is a way back in. It stays open after closing, on port 5822 and only over IPv4.
 
-**When it was skipped because there was no Tailscale:** the button is not there. Enter the client in **Settings > Integrations**, then open the last setup under **Jobs** and press **Run again**. That closes public SSH too.
+**When it was skipped because there was no Tailscale:** the button is not there. Enter the client in **Settings > Integrations**, then open the last setup on the tab **Jobs** of the machine and press **Run again**. That closes public SSH too.
 
 1. **You:** press **Close public SSH** on the page of the machine, and read what happens. For a machine at home it shows your home network. If that is not the right one, go back and press **Make primary** at the address in the right one.
 2. **You:** tick **Restart the machine once** when nothing important runs there. Only a restart shows that Tailscale comes back by itself. Services stop for about a minute.
@@ -68,12 +68,12 @@ Fleet cannot do this for its own machine. Your workstation does it.
 - **Another rule of the firewall lets the internet in:** Fleet does not remove rules that are not its own. The message names it. Remove it, and try again.
 - **A rule or an SSH server only shows after the next restart:** Fleet also reads what the machine would load then. The message says so, and names the file or the unit. Remove the rule, or turn that server off, and try again.
 - **SSH listens on another port:** Fleet turns off the ports that are set in the files of the SSH server. The message names one that comes from somewhere else, such as a second SSH server. Turn that off, and try again.
-- **The page says that nobody looked at IPv6 from outside:** SSH is closed as far as the machine itself can tell. Fleet's own machine has no way to IPv6. To be sure, try `ssh -6 -p 5822 alex@<IPv6 address>` from a computer that has IPv6 and is not in your tailnet. It must not answer.
+- **The page says that nobody looked at IPv6 from outside:** SSH is closed as far as the machine itself can tell. Fleet's own machine has no way to IPv6. Choose a rented machine with IPv6 under **The machine that looks from outside** in **Settings > Checks**. Fleet then tries IPv6 from there every hour, and the tab **Checks** says when SSH answers. To be sure at once, try `ssh -6 -p 5822 alex@<IPv6 address>` from a computer that has IPv6 and is not in your tailnet. It must not answer.
 - **The page says that Fleet's connections get no answer, and that there is no earlier one:** Fleet cannot tell a closed port from a network that does not work. That can be the network of Fleet's machine, or SSH was closed there before Fleet first looked. The page says so until SSH was open once and is closed again. You do not have to do that. To be sure, try `ssh -p 5822 alex@<address>` from a computer that is not in your tailnet. It must not answer.
 
 ## What "closed" means
 
-The page says when Fleet last checked the machine. Somebody with root on it can open SSH again afterwards. Once a day Fleet asks the public IPv4 address without logging in, and the page then says that SSH is open. It cannot ask over IPv6. Every 6 hours it also logs in and reads the settings again, which finds an opening over IPv6 too. After a change to the firewall or to SSH on the machine, press **Check it now**.
+The page says when Fleet last checked the machine. Somebody with root on it can open SSH again afterwards. Every hour Fleet logs in, reads whether the firewall lets SSH in over IPv4 or IPv6, and tries SSH from outside. Over IPv4 it does that itself. Over IPv6 it needs the machine that you choose in **Settings > Checks**. When something is open, the tab **Checks** says so and you get a message. After a change to the firewall or to SSH on the machine, press **Check it now**.
 
 ## Turn off the first login
 

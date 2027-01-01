@@ -5,6 +5,7 @@ import { machine, updateState } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
 import { formatMoment } from '../formatMoment';
 import { readMainRoleCode } from '../machines/mainRole';
+import { readSchedule } from '../schedules/schedules';
 import type { AccessSettings } from '../ssh/access';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
@@ -18,7 +19,7 @@ type State = typeof updateState.$inferSelect;
 
 const formatOptional = (moment: Date | null) => moment && formatMoment(moment);
 
-const describeFound = (state: State, now: Date): NonNullable<MachineUpdates['found']> => ({
+const describeFound = (state: State, now: Date, hasRestartWindow: boolean): NonNullable<MachineUpdates['found']> => ({
   checkedAt: formatMoment(state.checkedAt),
   securityCount: state.securityCount,
   otherCount: state.otherCount,
@@ -33,6 +34,7 @@ const describeFound = (state: State, now: Date): NonNullable<MachineUpdates['fou
   restartNeeded: state.restartNeeded,
   restartNeededSince: formatOptional(state.restartNeededSince),
   restartReasons: state.restartReasons,
+  hasRestartWindow,
   lastAutoRunAt: formatOptional(state.lastAutoRunAt),
   lastAutoSuccessAt: formatOptional(state.lastAutoSuccessAt),
   hasAutoRunFailed: state.lastAutoResult === 'failed',
@@ -79,8 +81,9 @@ export function readMachineUpdates(
   const isAuditNewer = seenAt && (!appliedAt || seenAt > appliedAt);
   const turnedOn = audit && isAuditNewer && readAuditCheck(audit, 'services.automatic_updates');
   const { isOn, time } = readWantedUpdates(database, machineId);
+  const hasRestartWindow = problem === null && readSchedule(database, 'restart_window', machineId).enabled;
   return {
-    found: state ? describeFound(state, now) : null,
+    found: state ? describeFound(state, now, hasRestartWindow) : null,
     support: describeSupport(audit, now),
     automatic: problem
       ? null

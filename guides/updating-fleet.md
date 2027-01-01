@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 15:09 CST
+modified: 2026-12-31 18:50 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -120,6 +120,6 @@ An agent that you installed after that backup must be installed again: open the 
 
 ## After a restore
 
-A machine whose setup ran while the backup was made now shows **Setup failed**. The restore changed nothing on the machine itself. **You:** open its last setup under **Jobs** and press **Run again**. It repeats only what the backup does not know as done.
+A machine whose setup ran while the backup was made now shows **Setup failed**. The restore changed nothing on the machine itself. **You:** open its last setup on the tab **Jobs** of its page and press **Run again**. It repeats only what the backup does not know as done.
 
 When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Choose **With Fleet's key**, enter your own user and the port 5822, and go on as in a first setup. When public SSH is closed too, press **Use another address** first and enter the Tailscale address of the machine.

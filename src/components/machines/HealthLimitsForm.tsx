@@ -3,6 +3,7 @@ import { Button, Card, Form, Input, Space } from 'antd';
 import { useState } from 'react';
 import { healthLimitsQuery, saveLimits } from '../../functions/monitoring';
 import { firstHealthLimits, healthLimitsSchema, type HealthLimits } from '../../shared';
+import { numberRule, toNumber, toTexts } from '../common/numberFields';
 import { useChange } from '../common/useChange';
 
 const fields: { name: keyof HealthLimits; label: string; unit: string }[] = [
@@ -13,10 +14,6 @@ const fields: { name: keyof HealthLimits; label: string; unit: string }[] = [
 ];
 
 type Typed = Record<keyof HealthLimits, string>;
-const toText = (limits: HealthLimits) =>
-  Object.fromEntries(Object.entries(limits).map(([name, value]) => [name, String(value)])) as Typed;
-/** An empty field is no zero. */
-const toNumber = (text: string) => (text.trim() === '' ? NaN : Number(text));
 
 export function HealthLimitsForm() {
   const { data: limits } = useSuspenseQuery(healthLimitsQuery());
@@ -37,23 +34,11 @@ export function HealthLimitsForm() {
         form={form}
         name="health-limits"
         layout="vertical"
-        initialValues={toText(limits)}
+        initialValues={toTexts(limits)}
         onFinish={(typed) => void save(typed)}
       >
         {fields.map(({ name, label, unit }) => (
-          <Form.Item
-            key={name}
-            name={name}
-            label={label}
-            rules={[
-              {
-                validator: (_, text: string) => {
-                  const { error } = healthLimitsSchema.shape[name].safeParse(toNumber(text));
-                  return error ? Promise.reject(new Error(error.issues[0]?.message)) : Promise.resolve();
-                },
-              },
-            ]}
-          >
+          <Form.Item key={name} name={name} label={label} rules={[numberRule(healthLimitsSchema.shape[name])]}>
             <Input inputMode="numeric" autoComplete="off" suffix={unit} className="max-w-40" />
           </Form.Item>
         ))}
@@ -61,7 +46,7 @@ export function HealthLimitsForm() {
           <Button type="primary" htmlType="submit" loading={isSaving}>
             Save
           </Button>
-          <Button onClick={() => form.setFieldsValue(toText(firstHealthLimits))}>Fill in the first values</Button>
+          <Button onClick={() => form.setFieldsValue(toTexts(firstHealthLimits))}>Fill in the first values</Button>
         </Space>
       </Form>
     </Card>

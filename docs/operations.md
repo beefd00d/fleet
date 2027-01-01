@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:35 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -225,8 +225,14 @@ and also after a power failure in the middle, the data from before is put back.
 - When the present data is too large to be packed, or cannot be read, it is kept as a folder `_fleet-kept-<time>` in `/var/lib/docker/volumes/fleet-pulse-data`, and the message names it. Delete it when you do not need it.
 - After an undone restore, a folder `_fleet-restored-<time>` can be left there when it could not be deleted. The message names it. Nothing needs it, so delete it: it holds the secrets of Pulse.
 
-**On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
-again, because backups do not have them. The spec's
+**On a new machine:** install Fleet there first, then do the same. A backup of Fleet is only its database, so these have to come from elsewhere:
+
+- **Your copy of `data/keys/` and of the secret.** Without them Fleet cannot log in to the machines: see `guides/without-fleet.md`.
+- **Everything in `data/integrations/`, which is entered again:** the client of Tailscale, the keys of Porkbun, the addresses for notifications (until then Fleet sends nothing, also not about a critical finding), an access to Pulse
+  that was entered by hand, and the keys of TrueNAS systems. The token of a Proxmox node is made by its setup: run that again. Without it only the step that adds the node to Pulse fails.
+- **Logins that waited for a job** (`data/queued-logins/`) are gone on purpose. Start such a setup again.
+
+The spec's
 `install.sh --restore` does not exist yet.
 
 ## Schedules and notifications
@@ -531,7 +537,7 @@ sudo fleet-restore-ssh
 It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet notices it by itself within a day, over IPv4. **Close public SSH** on the page of the machine closes it again.
+Fleet tries SSH from outside every hour and then says that it is open, over IPv6 only through the machine chosen in **Settings > Checks**. **Close public SSH** on the page of the machine closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

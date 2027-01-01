@@ -1,8 +1,8 @@
 ---
 title: Locked out
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 15:23 CST
+modified: 2026-12-31 18:50 CST
 tested:
 tested_versions:
 ---
@@ -96,8 +96,8 @@ sudo du -xh --max-depth=3 / | sort -h | tail -20
 ## Afterwards
 
 1. **You:** repair Tailscale.
-2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. When you did not open public SSH again, choose the new Tailscale address there instead: **SSH does not work on this machine**, then **Find it on the tailnet**. In the form choose **With Fleet's key** and enter your own user. The port becomes 5822 by itself. A machine at home shows **Find it on the tailnet** at once. For the central machine, run this in the folder from which you installed Fleet:
+2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup on the tab **Jobs** of its page and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. When you did not open public SSH again, choose the new Tailscale address there instead: **SSH does not work on this machine**, then **Find it on the tailnet**. In the form choose **With Fleet's key** and enter your own user. The port becomes 5822 by itself. A machine at home shows **Find it on the tailnet** at once. For the central machine, run this in the folder from which you installed Fleet:
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```
-3. **You:** close public SSH again. Fleet can need a day to notice that it is open, and the page of the machine says "closed" until then. Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).
+3. **You:** close public SSH again. Fleet tries SSH from outside every hour, so the page of the machine can say "closed" until then. It tries IPv6 only when you have chosen a machine for that in **Settings > Checks**. Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).

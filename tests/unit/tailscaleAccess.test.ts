@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, setting } from '../../src/server/database/schema';
+import { event, integrationState, setting, taskRequest } from '../../src/server/database/schema';
+import { readServiceHealth } from '../../src/server/integrations/serviceHealth';
 import {
   isTailscaleReady,
   readTailscaleAccess,
@@ -66,6 +67,16 @@ describe('the client of Tailscale', () => {
       expect(saved).not.toContain(hidden);
     }
     expect(JSON.stringify(read())).not.toContain(exampleClient.clientSecret);
+  });
+
+  it('is read soon after it was saved, and nothing is called wrong before', async () => {
+    const health = () => readServiceHealth(database, settings).find(({ key }) => key === 'tailscale');
+    const problem = 'Tailscale is not set up. Enter its client in Settings > Integrations';
+    database.insert(integrationState).values({ integration: 'tailscale', problem }).run();
+    expect(health()).toMatchObject({ isSetUp: false, problem });
+    await save();
+    expect(health()).toMatchObject({ isSetUp: true, problem: null, lastSuccessAt: null });
+    expect(database.select().from(taskRequest).all()).toMatchObject([{ taskKey: 'tailscale_read', actor }]);
   });
 
   it('is tested with a key that can do almost nothing and is deleted', async () => {

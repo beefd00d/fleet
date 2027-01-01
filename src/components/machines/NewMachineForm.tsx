@@ -152,7 +152,7 @@ function HomeServerFields() {
         type="info"
         showIcon
         className="mb-6"
-        title="Fleet runs outside your home. It reaches the first machine there over Tailscale, and the setup shows the command that joins it to your tailnet. It reaches the others through that one, once it is your home gateway. None needs a public address, and Fleet never sets up TrueNAS."
+        title="Fleet runs outside your home. It reaches the first machine there over Tailscale, and the setup shows the command that joins it to your tailnet. It reaches the others through that one, once it is your home gateway. None needs a public address. TrueNAS has a setup of its own on its page, which only lets Fleet and Pulse read it."
       />
       <AddressField
         placeholder="192.168.1.20"
@@ -176,7 +176,7 @@ function NetworkDeviceFields({ hosting }: { hosting: HostingKind }) {
         type="info"
         showIcon
         className="mb-6"
-        title="Fleet never changes a network device and never sets it up, because a mistake could cut off the whole network. It is only a record for now."
+        title="Fleet never changes a network device and never sets it up, because a mistake could cut off the whole network. It only looks whether the device answers."
       />
       <AddressField
         placeholder={hosting === 'home' ? '192.168.1.1' : '192.0.2.1'}

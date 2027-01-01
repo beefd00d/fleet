@@ -1,15 +1,19 @@
 ---
 title: First-run setup
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 08:45 CST
+modified: 2026-12-31 18:50 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** check one form, and enter two keys. About 10 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
 
-Dokploy, alerts and a place for backups are not part of this yet. Fleet has no screens for them. Pulse is installed afterwards: **Settings > Integrations** shows the command.
+Dokploy is not part of Fleet yet. These come afterwards, each on a page of its own:
+
+- Messages to you: enter an address in **Settings > Notifications**. Until then Fleet sends nothing, also not about a critical finding.
+- Backups: Fleet makes one each night, on its own machine only. They are in **Settings > Backups**. Keep a copy elsewhere: [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).
+- Pulse: **Settings > Integrations** shows the command that installs it.
 
 ## This machine
 
@@ -56,6 +60,12 @@ With this, Fleet adds new machines to your tailnet. Without it, a setup does not
    },
    ```
    The other rules must let you reach `tag:fleet` and `tag:server`, and let `tag:fleet` reach `tag:server`. The policy of a new tailnet lets everything through.
+
+   When yours does not, and you want Pulse, add this to the list `grants`. Without it no machine but the central one can report to Pulse, and a setup skips that step:
+   ```json In Tailscale's Access controls
+   {"src": ["tag:server"], "dst": ["tag:fleet"], "ip": ["tcp:8445"]},
+   ```
+   Nobody has tried this rule yet, because the tests could not change a policy.
 3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the central machine, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
 4. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
    - **Auth Keys: Write**, with the tag `tag:server`

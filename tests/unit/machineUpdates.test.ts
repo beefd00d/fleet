@@ -213,6 +213,18 @@ describe('the updates in an audit', () => {
   });
 });
 
+it('says whether Fleet restarts the machine by itself', () => {
+  readAudit(makeAudit());
+  expect(page().found?.hasRestartWindow).toBe(false);
+  const timing = { cronExpression: '0 3 * * 0', intervalSeconds: null, windowStart: 180, windowEnd: 300 } as const;
+  expect(saveSchedule(database, { taskKey: 'restart_window', machineId, enabled: true, timing }, actor)).toEqual({
+    ok: true,
+  });
+  expect(page().found?.hasRestartWindow).toBe(true);
+  database.update(machine).set({ manageLevel: 'monitor' }).where(eq(machine.id, machineId)).run();
+  expect(page().found?.hasRestartWindow).toBe(false);
+});
+
 describe('the support of a system', () => {
   it('ends after its last day, with a warning from 90 days before', () => {
     expect(judgeSupport('2026-12-31', new Date('2026-12-31T23:59:59Z'))).toBe('ends_soon');

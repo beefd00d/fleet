@@ -198,6 +198,15 @@ describe('a run that somebody asked for', () => {
     end('lock_down_machine', 'failed');
     expect(database.select().from(taskRequest).all()).toMatchObject([{ machineId: id, taskKey: 'full_check' }]);
   });
+
+  it('comes after a fix, which can have put other findings right too', () => {
+    const id = addManaged('atlas');
+    database.transaction((transaction) => {
+      const row = transaction.insert(job).values({ type: 'fix_check', machineId: id, status: 'succeeded' }).returning();
+      checkAfterJob(transaction, row.get());
+    });
+    expect(database.select().from(taskRequest).all()).toMatchObject([{ machineId: id, taskKey: 'full_check' }]);
+  });
 });
 
 describe('runDueTasks', () => {

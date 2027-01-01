@@ -4,9 +4,9 @@ import { pulseAccessSchema, type ChangeResult, type PulseAccess } from '../../sh
 import type { Database } from '../database/connection';
 import { recordEvent } from '../events/events';
 import { writeLog } from '../log';
-import { requestTask } from '../schedules/schedules';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { readSoon } from './integrationHealth';
 
 export const unreadablePulseProblem =
   'The access to Pulse cannot be opened. Enter it again in Settings > Integrations, or run install.sh again';
@@ -21,16 +21,25 @@ type SavedAccess =
 const enteredFileIn = (settings: PulseSettings) =>
   join(integrationKeysDirectoryIn(settings.FLEET_DATA_DIRECTORY), 'pulse');
 
+const installedFileIn = ({ FLEET_HOST_DIRECTORY: directory }: PulseSettings) =>
+  directory && join(directory, 'status', 'pulse.json');
+
+export function isPulseSetUp(settings: PulseSettings): boolean {
+  const installed = installedFileIn(settings);
+  return existsSync(enteredFileIn(settings)) || Boolean(installed && existsSync(installed));
+}
+
 /** What was entered in Fleet, else what the role `tailnet_services` left. Read each time, so that a change works at once. */
 export function readPulseAccess(settings: PulseSettings): SavedAccess {
-  const { FLEET_SECRET_KEY: secretKey, FLEET_HOST_DIRECTORY: hostDirectory } = settings;
+  if (!isPulseSetUp(settings)) return { state: 'missing' };
+  const { FLEET_SECRET_KEY: secretKey } = settings;
   const entered = enteredFileIn(settings);
   const isEntered = existsSync(entered);
-  const installed = hostDirectory && join(hostDirectory, 'status', 'pulse.json');
-  if (!isEntered && !(installed && existsSync(installed))) return { state: 'missing' };
   if (isEntered && !secretKey) return { state: 'unreadable' };
   try {
-    const text = isEntered ? readSealedFile(entered, secretKey ?? '') : readFileSync(installed ?? '', 'utf8');
+    const text = isEntered
+      ? readSealedFile(entered, secretKey ?? '')
+      : readFileSync(installedFileIn(settings) ?? '', 'utf8');
     return {
       state: 'set',
       access: pulseAccessSchema.parse(JSON.parse(text)),
@@ -74,7 +83,7 @@ export function savePulseAccess(
         message: 'Saved the access to Pulse',
         actor,
       });
-      requestTask(transaction, { taskKey: 'pulse_read', machineId: null, actor });
+      readSoon(transaction, 'pulse', actor);
     }),
   );
   return { ok: true };
