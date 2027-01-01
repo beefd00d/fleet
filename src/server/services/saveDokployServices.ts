@@ -1,7 +1,7 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ServiceType } from '../../shared';
-import type { Reader, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { integrationLink, integrationState, machine, service } from '../database/schema';
 import type { DokployService, DokployServiceKind, DokployServicePlace, ListedServer } from '../integrations/dokploy';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
@@ -34,26 +34,6 @@ export const readDokployReading = (database: Reader) => readSavedSetting(databas
 
 const isOfDokploy = eq(service.source, 'dokploy');
 
-/**
- * The services in Dokploy that run on a machine of Fleet as far as it knows. Use this in place of a question to the table, which also has
- * those that moved to a server without a machine, and all of them after the keys were removed.
- */
-export function listDokployServices(database: Reader): (typeof service.$inferSelect)[] {
-  const state = database
-    .select({ problem: integrationState.problem })
-    .from(integrationState)
-    .where(eq(integrationState.integration, dokployKey))
-    .get();
-  if (state?.problem === notConnectedProblem) return [];
-  const elsewhere = new Set(readDokployReading(database)?.elsewhere.map(({ id }) => id));
-  return database
-    .select()
-    .from(service)
-    .where(isOfDokploy)
-    .orderBy(asc(service.name))
-    .all()
-    .filter(({ externalId }) => !elsewhere.has(externalId));
-}
 const typeOf = (kind: DokployServiceKind): ServiceType =>
   kind === 'application' || kind === 'compose' ? kind : 'database';
 
@@ -70,6 +50,60 @@ function readMachinesOfServers(database: Reader): Map<string | null, string> {
     ...(central ? [[null, central.id] as const] : []),
   ]);
 }
+
+type ServiceRow = typeof service.$inferSelect;
+type HiddenService = Pick<DokployReading['elsewhere'][number], 'id' | 'serverId' | 'serverName'>;
+
+/**
+ * The services in Dokploy on no machine that Fleet knows, which no page lists. Besides those of the last reading also each whose server was
+ * unlinked or linked to another machine since.
+ */
+export function listHiddenServices(database: Reader): HiddenService[] {
+  const found = readDokployReading(database)?.elsewhere ?? [];
+  const known = new Set(found.map(({ id }) => id));
+  const machines = readMachinesOfServers(database);
+  const moved = database
+    .select()
+    .from(service)
+    .where(and(isOfDokploy, isNotNull(service.placedAt)))
+    .all()
+    .filter((row) => !known.has(row.externalId) && machines.get(row.dokployServerId) !== row.machineId)
+    .map((row) => ({
+      id: row.externalId,
+      serverId: row.dokployServerId,
+      serverName: 'a server whose link was changed',
+    }));
+  return [...found, ...moved];
+}
+
+/**
+ * The services in Dokploy that run on a machine of Fleet as far as it knows. Use this in place of a question to the table, which also has
+ * the hidden ones, and all of them after the keys were removed.
+ */
+export function listDokployServices(database: Reader): ServiceRow[] {
+  const state = database
+    .select({ problem: integrationState.problem })
+    .from(integrationState)
+    .where(eq(integrationState.integration, dokployKey))
+    .get();
+  if (state?.problem === notConnectedProblem) return [];
+  const hidden = new Set(listHiddenServices(database).map(({ id }) => id));
+  return database
+    .select()
+    .from(service)
+    .where(isOfDokploy)
+    .orderBy(asc(service.name))
+    .all()
+    .filter(({ externalId }) => !hidden.has(externalId));
+}
+
+/** So that nothing uses the saved services from the moment the keys are removed, also when the poll is switched off. */
+export const saveNotConnected = (database: Pick<Database, 'update'>) =>
+  database
+    .update(integrationState)
+    .set({ problem: notConnectedProblem })
+    .where(eq(integrationState.integration, dokployKey))
+    .run();
 
 const describeListed = (listed: DokployService, panelAddress: string | null, seenAt: Date) => ({
   name: listed.name,
@@ -103,7 +137,7 @@ export function saveDokployList(
   const before = readDokployReading(transaction);
   const elsewhere = new Map(
     (before?.elsewhere ?? [])
-      // Once its server is a machine in Fleet, the service is asked for as a new one.
+      // Once its server is a machine in Fleet, one without a row is asked for as a new one.
       .filter(({ id, serverId }) => (listed.has(id) || unreadable > 0) && !machines.has(serverId))
       .map((one) => [one.id, one]),
   );
@@ -173,16 +207,8 @@ export function saveDokployPlace(transaction: Transaction, { listed, place, pane
   const wasUnknown = !known && others.length === reading.elsewhere.length;
   const waiting = Math.max(0, reading.waiting - Number(wasUnknown));
   const machineId = readMachinesOfServers(transaction).get(place.serverId);
-  if (!machineId) {
-    transaction.update(service).set({ dokployServerId: place.serverId, placedAt: askedAt }).where(isThis).run();
-    const serverName = servers.find(({ serverId }) => serverId === place.serverId)?.name ?? null;
-    const entry = { id: listed.id, serverId: place.serverId, serverName, askedAt: askedAt.toISOString() };
-    writeSavedSetting(transaction, readingKey, { ...reading, waiting, elsewhere: [...others, entry] });
-    return;
-  }
   const values = {
     ...describeListed(listed, panelAddress, askedAt),
-    machineId,
     appName: place.appName,
     dokployServerId: place.serverId,
     placedAt: askedAt,
@@ -190,11 +216,24 @@ export function saveDokployPlace(transaction: Transaction, { listed, place, pane
     domainsReadAt: askedAt,
     lastDeployedAt: place.lastDeployedAt ? new Date(place.lastDeployedAt) : null,
   };
-  if (known) transaction.update(service).set(values).where(isThis).run();
+  if (!machineId) {
+    // All of it, because after a new link the row counts as read at this time.
+    transaction.update(service).set(values).where(isThis).run();
+    const serverName = servers.find(({ serverId }) => serverId === place.serverId)?.name ?? null;
+    const entry = { id: listed.id, serverId: place.serverId, serverName, askedAt: askedAt.toISOString() };
+    writeSavedSetting(transaction, readingKey, { ...reading, waiting, elsewhere: [...others, entry] });
+    return;
+  }
+  if (known)
+    transaction
+      .update(service)
+      .set({ ...values, machineId })
+      .where(isThis)
+      .run();
   else
     transaction
       .insert(service)
-      .values({ ...values, source: 'dokploy', externalId: listed.id })
+      .values({ ...values, machineId, source: 'dokploy', externalId: listed.id })
       .run();
   if (wasUnknown || others.length !== reading.elsewhere.length) {
     writeSavedSetting(transaction, readingKey, { ...reading, waiting, elsewhere: others });

@@ -14,6 +14,7 @@ import {
   systemDetails,
 } from '../../src/server/database/schema';
 import { dokployReadAccess } from '../../src/server/dokploy/dokployAccess';
+import { removeKeys } from '../../src/server/dokploy/dokployKeys';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import type { SeenContainer } from '../../src/server/integrations/pulseContainers';
 import { listMachines } from '../../src/server/machines/listMachines';
@@ -241,7 +242,7 @@ describe('reading Dokploy', () => {
     wait(10 * minute);
     await expect(readAll()).rejects.toThrow('cannot be reached');
     expect(rows()).toEqual(before);
-    expect(list().notes.join()).toContain('Dokploy has not answered since');
+    expect(list().notes.join()).toMatch(/has not been able to read Dokploy since .*: Dokploy/);
     // It can be new in Dokploy.
     see(copperId, [ofSwarm(webApp), container({ name: 'by-hand' })]);
     expect(find('by-hand')?.keeper).toBe('unknown');
@@ -295,6 +296,35 @@ describe('reading Dokploy', () => {
     await readAll();
     expect(find('web')?.id).toBe(before?.id);
     expect(list().notes).toEqual([]);
+  });
+
+  it('hides the services of an unlinked server at once, also while Dokploy is away or after its keys were removed', async () => {
+    await readAll();
+    database.delete(integrationLink).run();
+    expect(list().services.map(({ name }) => name)).toEqual(['store']);
+    expect(listDokployServices(database).map(({ name }) => name)).toEqual(['store']);
+    expect(list().notes.join()).toContain('2 services are not listed');
+    see(copperId, [ofSwarm(webApp)]);
+    expect(find(webApp)?.keeper).toBe('unknown');
+    removeKeys(database, settings, actor);
+    await readAll();
+    expect(list().services.map(({ name }) => name)).not.toContain('web');
+  });
+
+  it('asks again for the names of a service while its server is not linked', async () => {
+    await readAll();
+    const [link] = database.select().from(integrationLink).all();
+    const [server] = dokployAnswers.readKey['server.withSSHKey'];
+    dokploy.answerWith('server.withSSHKey', [{ ...server, name: 'iron' }]);
+    database.delete(integrationLink).run();
+    const answer = JSON.stringify(dokployAnswers.readKey['application.one']);
+    dokploy.answerWith('application.one', answer.replaceAll('shop.example.dev', 'new.example.dev'));
+    wait(2 * hour);
+    await readAll();
+    dokploy.answerWith('server.withSSHKey', [server]);
+    if (link) database.insert(integrationLink).values(link).run();
+    await readAll();
+    expect(find('web')?.domains.join()).toContain('new.example.dev');
   });
 
   it('moves a service with its server to another machine', async () => {
@@ -466,6 +496,17 @@ describe('what runs', () => {
     expect(list(copperId).services).toHaveLength(2);
   });
 
+  it('finds the containers of a stack by their names when nothing says of which stack they are', async () => {
+    await readAll();
+    database.update(service).set({ appName: 'my_shop' }).where(eq(service.name, 'tools')).run();
+    audit(copperId, [
+      { name: 'my_shop_web', isSwarmService: true, state: 'running' },
+      { name: 'my_shopping_web', isSwarmService: true, state: 'running' },
+    ]);
+    expect(find('tools')).toMatchObject({ state: 'running', containers: { running: 1, total: 1 } });
+    expect(find('my_shopping_web')?.keeper).toBe('nobody');
+  });
+
   it('says that containers can be missing', async () => {
     await readAll();
     see(copperId, [ofProject(toolsApp, 'web')], false);
@@ -513,8 +554,7 @@ describe('warnings and the dashboard', () => {
     database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'dokploy_read')).run();
     expect(listWarnings(database).get(copperId)).toBeUndefined();
     database.update(schedule).set({ enabled: true }).where(eq(schedule.taskKey, 'dokploy_read')).run();
-    dokployReadAccess.remove(settings);
-    await readAll();
+    removeKeys(database, settings, actor);
     expect(listWarnings(database).get(copperId)).toBeUndefined();
     expect(list().notes.join()).toContain('does not read Dokploy now');
     expect(listDokployServices(database)).toEqual([]);
@@ -572,6 +612,18 @@ describe('the containers of Pulse', () => {
       isUsageIncomplete: false,
     });
     expect(list(atlasId).own[0]?.names).toEqual(['dokploy', 'dokploy-traefik', 'fleet-web-1']);
+  });
+
+  it('do not hold up the use of the machines', async () => {
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    timeout.mockImplementation((milliseconds) =>
+      milliseconds === 20_000 ? AbortSignal.abort() : original(milliseconds),
+    );
+    onTestFinished(() => timeout.mockRestore());
+    await poll();
+    expect(saved()).toBeUndefined();
+    expect(listMachines(database).find(({ id }) => id === atlasId)?.usage).not.toBeNull();
   });
 
   it('keep nothing else of their labels', async () => {

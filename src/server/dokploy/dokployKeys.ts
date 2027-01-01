@@ -13,6 +13,7 @@ import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import type { AccessSettings } from '../integrations/sealedAccess';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
+import { saveNotConnected } from '../services/saveDokployServices';
 import type { WorkerSettings } from '../settings';
 import { dokployReadAccess, dokploySetupAccess, readDokployPlace } from './dokployAccess';
 
@@ -107,5 +108,6 @@ export function removeKeys(database: Database, settings: AccessSettings, actor: 
   // Last, because it also works on a full disk, where the event does not.
   dokploySetupAccess.remove(settings);
   dokployReadAccess.remove(settings);
+  saveNotConnected(database);
   return { ok: true };
 }

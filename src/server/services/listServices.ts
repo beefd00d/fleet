@@ -11,7 +11,13 @@ import { readOldestAcceptable } from '../schedules/schedules';
 import { readTrueNasAccess, type KeySettings } from '../trueNas/trueNasAccess';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { readContainerReadings, type ContainerReading } from './containerReadings';
-import { dokployKey, notConnectedProblem, readDokployReading, type DokployReading } from './saveDokployServices';
+import {
+  dokployKey,
+  listHiddenServices,
+  notConnectedProblem,
+  readDokployReading,
+  type DokployReading,
+} from './saveDokployServices';
 
 /** Of the containers of one machine that nothing manages. */
 const mostContainers = 500;
@@ -218,6 +224,9 @@ interface DokployState {
   isCurrent: boolean;
   isOff: boolean;
   hasKey: boolean;
+  /** Why the last reading failed. */
+  problem: string | null;
+  hidden: ReturnType<typeof listHiddenServices>;
 }
 
 function readDokployState(database: Reader, now: Date): DokployState {
@@ -230,13 +239,23 @@ function readDokployState(database: Reader, now: Date): DokployState {
     isCurrent: longest !== null && lastSuccessAt !== null && now.getTime() - lastSuccessAt.getTime() <= longest,
     isOff: longest === null,
     hasKey: state?.problem !== notConnectedProblem,
+    problem: state?.problem ?? null,
+    hidden: listHiddenServices(database),
   };
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** What the owner must know to read the list right. */
-function describeDokploy({ reading, lastSuccessAt, isCurrent, isOff, hasKey }: DokployState): string[] {
+function describeDokploy({
+  reading,
+  lastSuccessAt,
+  isCurrent,
+  isOff,
+  hasKey,
+  problem,
+  hidden,
+}: DokployState): string[] {
   if (!reading || !lastSuccessAt) {
     return ['Fleet has not read Dokploy yet, so it cannot tell which containers Dokploy manages'];
   }
@@ -246,7 +265,7 @@ function describeDokploy({ reading, lastSuccessAt, isCurrent, isOff, hasKey }: D
     notes.push(
       isOff || !hasKey
         ? `Fleet does not read Dokploy now. What Dokploy says here is from ${when}`
-        : `Dokploy has not answered since ${when}. What it said then is still shown`,
+        : `Fleet has not been able to read Dokploy since ${when}${problem ? `: ${problem}` : ''}. What it said then is still shown`,
     );
   }
   if (reading.unreadable > 0) {
@@ -255,12 +274,12 @@ function describeDokploy({ reading, lastSuccessAt, isCurrent, isOff, hasKey }: D
   if (reading.waiting > 0) {
     notes.push(`Fleet does not know yet where ${plural(reading.waiting, 'service runs', 'services run')}`);
   }
-  const ofDokployItself = reading.elsewhere.filter(({ serverId }) => serverId === null).length;
+  const ofDokployItself = hidden.filter(({ serverId }) => serverId === null).length;
   if (ofDokployItself > 0) {
     const count = plural(ofDokployItself, 'service', 'services');
     notes.push(`${count} beside Dokploy itself: not listed until the central machine is set up in Settings > Setup`);
   }
-  const ofOthers = reading.elsewhere.filter(({ serverId }) => serverId !== null);
+  const ofOthers = hidden.filter(({ serverId }) => serverId !== null);
   if (ofOthers.length > 0) {
     const names = new Set(
       ofOthers.map(({ serverName }) => serverName ?? 'a server that Dokploy does not show to Fleet'),
@@ -289,14 +308,14 @@ function describeMachines(
 ) {
   const dokploy = readDokployState(database, now);
   const machines = readMachines(database, machineId);
-  const elsewhere = new Set(dokploy.reading?.elsewhere.map((one) => one.id));
+  const hidden = new Set(dokploy.hidden.map(({ id }) => id));
   const rows = groupByMachine(
     database
       .select()
       .from(service)
       .where(machineId ? eq(service.machineId, machineId) : undefined)
       .all()
-      .filter(({ source, externalId }) => source !== 'dokploy' || !elsewhere.has(externalId)),
+      .filter(({ source, externalId }) => source !== 'dokploy' || !hidden.has(externalId)),
   );
   const readings = readContainerReadings(database, machineId, now);
   const linked = new Set(
@@ -320,7 +339,7 @@ function describeMachines(
   const described = machines.map((one) => {
     const own = rows.get(one.id) ?? [];
     // One of the servers that Fleet does not know can be this machine.
-    const isKnownServer = one.isCentral || linked.has(one.id) || reading?.elsewhere.length === 0;
+    const isKnownServer = one.isCentral || linked.has(one.id) || dokploy.hidden.length === 0;
     return {
       id: one.id,
       name: one.name,

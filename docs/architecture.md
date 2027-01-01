@@ -997,7 +997,7 @@ What else the app can show now is in other places:
 
 No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
 
-#### What runs on the machines
+### What runs on the machines
 
 `src/server/services/` and the page `/services`, which the tab Services of a machine shows for one machine.
 
@@ -1017,7 +1017,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 - An app that Dokploy calls `error` is a warning of its machine (`serviceWarnings.ts`). One that does not run while Dokploy says `done` is shown and is no warning, because the owner can have stopped it.
 - **Look now** is the full check of the machine, and is there only while Pulse does not show its containers.
 
-## Finding the machine of a device
+### Finding the machine of a device
 
 `readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online, also as another device, or that the owner has just linked. When
 Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.

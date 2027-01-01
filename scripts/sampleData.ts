@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../src/server/database/connection';
 import {
+  integrationLink,
   checkResult,
   event,
   expectedState,
@@ -101,7 +102,18 @@ function addSampleMonitors(transaction: Transaction, machineId: string, now: Dat
 
 /** One that runs, one that runs in part, and a container that nobody manages. */
 function addSampleServices(transaction: Transaction, machineId: string, now: Date) {
-  const common = { machineId, source: 'dokploy' as const, project: 'Family', environment: 'production' };
+  const dokployServerId = 'sample-server';
+  transaction
+    .insert(integrationLink)
+    .values({ machineId, integration: 'dokploy', externalId: dokployServerId, matchMethod: 'manual' })
+    .run();
+  const common = {
+    machineId,
+    source: 'dokploy' as const,
+    dokployServerId,
+    project: 'Family',
+    environment: 'production',
+  };
   const seen = { placedAt: now, domainsReadAt: now, lastSeenAt: now, lastDeployedAt: now, lastDeployStatus: 'done' };
   transaction
     .insert(service)
