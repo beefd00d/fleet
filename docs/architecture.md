@@ -1878,7 +1878,7 @@ schema of the server. It makes the card, the form and the button:
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
 - **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
-- **The width of all cards on these pages is `max-w-settings`,** set once in `styles.css`.
+- **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
 - **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
