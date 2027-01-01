@@ -91,8 +91,10 @@ test('switching a check off warns first and leaves a notice', async ({ page, sta
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Something important is switched off')).toBeVisible();
   const check = page.getByTestId('schedule-full_check');
-  await expect(check.getByText('Off', { exact: true })).toBeVisible();
-  await expect(check.getByText('Every 6 hours')).toBeVisible();
+  await expect(check.getByText('Off', { exact: true })).toHaveClass(/ant-tag-warning/);
+  const withoutWarning = page.getByTestId('schedule-restart_window').getByText('Off', { exact: true });
+  await expect(withoutWarning).not.toHaveClass(/ant-tag-warning/);
+  await expect(check.getByText('Every 6 hours')).toHaveClass('text-text-secondary');
   await expect(check.getByText('None, because it is off')).toBeVisible();
   await expectReadableText(page);
   await takeScreenshot(page, 'schedules-one-off');
@@ -186,7 +188,7 @@ test('each card says whether its task is on, and opens what the guide says about
       const { first } = taskDefinitions.quick_check;
       database
         .insert(schedule)
-        .values({ ...first, taskKey: 'quick_check', machineId, enabled: false })
+        .values({ ...first, taskKey: 'quick_check', machineId, intervalSeconds: 7200, enabled: false })
         .run();
     },
   });
@@ -219,7 +221,7 @@ test('each card says whether its task is on, and opens what the guide says about
 
   await openPage(page, `${address}/machines/${machineId}?tab=schedules`);
   await expectStates(page, ofMachine);
-  await expect(page.getByTestId('schedule-quick_check').getByText('Every hour')).toBeVisible();
+  await expect(page.getByTestId('schedule-quick_check').getByText('Every 2 hours')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectReadableText(page);
   await expectDocumentation(page, 'quick_check');

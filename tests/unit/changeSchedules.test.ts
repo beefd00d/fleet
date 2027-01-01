@@ -248,14 +248,15 @@ it('keeps a notice while something important is off', () => {
   save('fleet_release_check', every(86_400), { enabled: false });
   expect(listOffTasks(database)).toEqual([]);
   save('fleet_backup', cron('30 2 * * *'), { enabled: false });
-  save('full_check', every(21_600), { enabled: false, machineId });
+  save('full_check', every(7200), { machineId });
+  save('full_check', every(7200), { enabled: false, machineId });
   expect(listOffTasks(database)).toMatchObject([
     { taskKey: 'fleet_backup', machine: null, warning: taskDefinitions.fleet_backup.offWarning },
     { taskKey: 'full_check', machine: { name: 'atlas' } },
   ]);
   expect(listMachineSchedules(database, machineId)[0]).toMatchObject({
     enabled: false,
-    description: 'Every 6 hours',
+    description: 'Every 2 hours',
     nextRuns: [],
   });
   resetSchedule(database, { taskKey: 'full_check', machineId }, actor);

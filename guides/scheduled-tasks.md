@@ -2,14 +2,14 @@
 title: Scheduled tasks
 version: 1.0.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 14:33 CST
+modified: 2027-01-01 14:46 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** nothing. Every task has a schedule that works from the start. Change it in **Settings > Schedules**, or for one machine on its tab **Schedules**.
+**Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its tab **Schedules**.
 
-All times are in the timezone of Fleet, which is at the top of **Settings > Schedules**. A machine without a schedule of its own follows the default. "Fleet's own machine" is the one that Fleet runs on.
+All times are in the timezone of Fleet, which is at the top of **Settings > Schedules**. A machine without a schedule of its own follows the default. "Fleet's own machine" is the one that Fleet runs on. Fleet does not log in to it. Where a check below reads a machine over SSH, Fleet takes a file that its own machine writes about itself every hour.
 
 ## Fleet's own backup
 
@@ -51,7 +51,7 @@ Related: [Closing public SSH](closing-public-ssh.md).
 
 Fleet logs in to every Proxmox node that is set up, over SSH, and reads its version, its storage and the list of its guests. It changes nothing on the node and never touches a guest.
 
-The tab **Guests** of the node shows the result. A guest is no machine in Fleet.
+The tab **Guests** of the node shows the guests, and **Overview** the rest. A guest is no machine in Fleet.
 
 **While it is off:** the list of guests stays as it was, with the time when it was read. The full setup check still brings it up to date, but much less often.
 
@@ -83,7 +83,7 @@ Fleet uses it to suggest the location of a machine. You always confirm it yourse
 
 ## Daily summary of findings
 
-Fleet writes one message about everything that is open: the findings of the checks, machines whose checks have not worked for a day, and warnings that wait. It reads only its own database. The task "Send notifications" then sends the message.
+Fleet writes one message about what is open: the findings of the checks, without a critical one that you were told about in the last day, machines whose checks have not worked for a day, and warnings that wait. It reads only its own database. The task "Send notifications" then sends the message.
 
 When nothing is open, no message comes. Without an address in **Settings > Notifications** nothing is written.
 
@@ -109,7 +109,7 @@ Fleet asks the Pulse that you connected which machines it sees, whether each is 
 
 The status on the dashboard, the tab **Usage**, the traffic and the page **Discovered** come from it.
 
-**While it is off:** the last numbers stay and are marked as old. The status then depends on Tailscale and the network check. Traffic is added later, but what a machine counted before a restart is lost.
+**While it is off:** the last numbers stay and are marked as old. The status then depends on what else watches the machine, such as Tailscale. Traffic is added later, but what a machine counted before a restart is lost.
 
 **At first:** Every 30 seconds.
 
@@ -131,7 +131,7 @@ Fleet asks each router or other network device, and each machine at home that is
 
 Its page shows the answer under **Network check**, and its status depends on it.
 
-**While it is off:** the last answer stays, and the status of these devices becomes unknown.
+**While it is off:** the last answer stays, and nobody knows whether these devices are on, unless Pulse or TrueNAS says it.
 
 **At first:** Every 5 minutes.
 
@@ -141,7 +141,7 @@ Related: [A router or another network device](network-devices.md).
 
 Fleet asks each home gateway over SSH for the public address of the home. Then it connects to more than 100 usual ports of that address from its own machine, and logs in nowhere. It does not save the address. It cannot do this for the home that Fleet itself is in.
 
-Each port that answers is a finding of the gateway, under **Checks** and **Open ports at home**. A new one is critical.
+Each port that answers is under **Open ports at home**, and is a finding of the gateway until you accept it. One that was open at the first look is a warning, and a later one is critical.
 
 **While it is off:** you do not hear of a port that a router opens. Findings from before stay.
 
@@ -191,7 +191,7 @@ Fleet logs in to the machine over SSH and reads its whole state with a program t
 
 Most findings on the tab **Checks**, and the tabs **Firewall**, **Updates** and **System**, come from it.
 
-**While it is off:** changes on the machine are not noticed. A check still runs after each job of Fleet that changes the machine, and with **Check now**.
+**While it is off:** changes on the machine are not noticed. A check still runs after each job of Fleet that changes the machine, when it is back on your tailnet, and with **Check now**.
 
 **At first:** Every 6 hours.
 
@@ -199,7 +199,7 @@ Related: [Fixing findings](fixing-findings-and-the-firewall.md).
 
 ## Quick check of public SSH and UFW
 
-Between two full checks, Fleet looks only at the two things that matter most: whether SSH can be reached from the internet, and whether the firewall is on. It reads these parts of the machine over SSH and tries its public addresses from outside. It changes nothing.
+Between two full checks, Fleet looks only at the two things that matter most: whether SSH can be reached from the internet, and whether the firewall is on. It reads these parts of the machine over SSH and tries its public addresses from outside. It changes nothing. The firewall of a machine that Fleet only watches is left out, unless you asked for it.
 
 The same two findings on the tab **Checks** are brought up to date. A new one is critical and is sent at once.
 
@@ -213,17 +213,17 @@ Related: [Closing public SSH](closing-public-ssh.md).
 
 The machine installs security updates by itself once a day, also while Fleet is stopped. Docker and Tailscale are left out, and the machine does not restart. Fleet only writes the time and whether it is on, with a job over SSH after each change. Without a time of day, the system of the machine chooses it.
 
-Fleet does this on machines that it manages, but not on its own machine or on Proxmox nodes. The tab **Updates** shows what waits.
+Fleet sets this on machines that it manages, but not on Proxmox nodes. On Fleet's own machine the installer turned the updates on, and this schedule changes nothing there.
 
-**While it is off:** security updates wait until you install them, for example on the page **Updates**.
+**While it is off:** security updates wait until you install them on the page **Updates**.
 
 **At first:** Daily.
 
 ## Restart window
 
-Some updates work only after a restart. In this window Fleet restarts a machine that needs one, with a job over SSH. The window needs a day, a beginning and an end.
+In this window Fleet restarts a machine when an update needs it, with a job over SSH. The window needs a day, a beginning and an end.
 
-Fleet does not restart a machine that might not come back: after a full check that failed, or with an open finding about the way in. Of two machines with the same main role, one waits for the other. Fleet's own machine and Proxmox nodes are left out. When a machine is not back after 15 minutes, you get a critical message.
+Fleet does not restart a machine that might not come back: after a full check that failed, or with an open finding about the way in. Of two machines with the same main role, one waits for the other. Fleet's own machine, Proxmox nodes and machines that Fleet only watches are left out. When one is not back after 15 minutes, you get a critical message.
 
 **While it is off:** no machine restarts by itself. You restart it on its tab **Updates**.
 
@@ -235,7 +235,7 @@ Fleet reads over SSH what the kernel of the machine has reported since the last 
 
 The tab **Hardware** and the findings on the tab **Checks** show it. A new critical finding is sent at once.
 
-**While it is off:** Fleet does not notice that a disk fails or cannot be written to. **Check now** on the tab **Hardware** still looks at once.
+**While it is off:** Fleet does not notice errors that the kernel reports, or a disk that cannot be written to any more. The daily check of the hardware still finds a disk that says itself that it fails. **Check now** on the tab **Hardware** works.
 
 **At first:** Every hour.
 
@@ -247,7 +247,7 @@ Fleet reads over SSH what every disk says about itself (SMART), the result of it
 
 The tab **Hardware** and the findings on the tab **Checks** show it. A virtual machine has little to read, because its provider manages the disks.
 
-**While it is off:** a disk that wears out or an array that lost a disk is not noticed. **Check now** on the tab **Hardware** still looks at once.
+**While it is off:** a disk that wears out or an array that lost a disk is not noticed. **Check now** on the tab **Hardware** works.
 
 **At first:** Daily.
 
@@ -331,6 +331,6 @@ On a rented virtual machine, the host can give CPU time to other customers while
 
 The tab **Benchmarks** shows it beside each run, so that you see whether a slow result comes from the neighbours.
 
-**While it is off:** new benchmarks show this value as unknown. Everything else works.
+**While it is off:** benchmarks show this value as unknown after two days. Everything else works.
 
 **At first:** Daily.

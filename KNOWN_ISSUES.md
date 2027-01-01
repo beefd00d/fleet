@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.133.0 |
+| Version | 0.134.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:23 CST |
+| Last modified | 2027-01-01 14:46 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -349,3 +349,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 487 | A machine that keeps its journal only in memory loses up to an hour of messages at each restart, and Fleet says so for 7 days | A warning after each restart | Keep the journal on the disk: create `/var/log/journal` |
 | 488 | When more than 500 programs were stopped for lack of memory within 7 days, the event about them can say "As expected again" for some that only had no room | Nothing about disks is affected | None needed |
 | 489 | The errors that a pool or filesystem counts are told again only when the number gains a digit, such as from 9 to 10 or from 10 to 100. This also holds after **This is expected** | Up to ten times as many errors stay without a message. An accepted finding also covers new errors after you cleared the counter between two looks, and as many errors of another ext4 or Btrfs disk that is mounted at the same place. The tab Hardware shows the number | Look at the tab Hardware after you accepted such a finding, or clear the counter after the repair |
+| 563 | On the tab Schedules, tasks that Fleet always skips there are shown as On: benchmark, both self-tests of disks and CPU time on the machine that Fleet runs on, benchmark and self-tests on a machine that Fleet only watches, and the benchmark on a Proxmox node until it is turned on there | The tag says that the schedule is on, and not that the task does something on this machine. The reason is under **Last run** after the first turn | Read the guide behind the icon, which says which machines are left out |
