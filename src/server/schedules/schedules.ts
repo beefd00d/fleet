@@ -11,7 +11,7 @@ import {
   type TaskKey,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { integrationState, machine, schedule, scheduleRun, taskRequest } from '../database/schema';
+import { integrationState, machine, pollHour, schedule, scheduleRun, taskRequest } from '../database/schema';
 import { describeError, writeLog } from '../log';
 import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
 import { readTaskMachines } from '../machines/checkedMachines';
@@ -276,6 +276,7 @@ export function failInterruptedRuns(database: Database) {
 
 /** Keeps the last run of each task, however old: without it a task that is rarely due would be due at once. */
 export function removeOldRuns(database: Database, now = Date.now()) {
+  const oldest = new Date(now - runRetentionMilliseconds);
   const newerRun = alias(scheduleRun, 'newer_run');
   const newerRuns = database
     .select({ id: newerRun.id })
@@ -289,8 +290,9 @@ export function removeOldRuns(database: Database, now = Date.now()) {
     );
   database
     .delete(scheduleRun)
-    .where(and(lt(scheduleRun.startedAt, new Date(now - runRetentionMilliseconds)), exists(newerRuns)))
+    .where(and(lt(scheduleRun.startedAt, oldest), exists(newerRuns)))
     .run();
+  database.delete(pollHour).where(lt(pollHour.hour, oldest)).run();
 }
 
 type LastRun = NonNullable<ReturnType<typeof findLastRun>>;

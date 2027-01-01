@@ -125,8 +125,8 @@ describe('the total times', () => {
     expect(times.totals).toMatchObject([{ work: 'restart_machine', runs: 1, succeededTime: minute }]);
     expect(times.typical).toMatchObject([{ work: 'restart_machine', runs: 1, median: minute }]);
     expect(times.paused).toEqual([
-      { title: jobTitles.run_benchmark, runs: 1 },
       { title: jobTitles.restart_machine, runs: 1 },
+      { title: jobTitles.run_benchmark, runs: 1 },
     ]);
   });
 
@@ -177,6 +177,7 @@ describe('the total times', () => {
       typical: [],
       fasterKinds: 0,
       paused: [],
+      pollsCountedSince: expect.any(String) as string,
     });
   });
 
@@ -191,8 +192,8 @@ describe('the total times', () => {
       work: null,
     });
     expect(rows.map(({ work, totalTime }) => [work, totalTime])).toEqual([
-      ['run_benchmark', null],
       ['fix_check', minute],
+      ['run_benchmark', null],
     ]);
   });
 });

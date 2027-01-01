@@ -47,10 +47,10 @@ export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
           <Typography.Paragraph type="secondary" className="mt-6 mb-0">
             {recordedSince && `There are no records from before ${recordedSince}. `}
             {limitsChanged && `The limits were last changed on ${limitsChanged}. The lines show the current ones. `}
-            Left out: tasks of Fleet itself, which count against no limit, jobs that pause, such as benchmarks and
-            pointing a name, because Fleet does not record when they had a place, and tasks that are waiting now. Fleet
-            records how long a task waited for a place but not when, so the wait is drawn right before the start, and
-            can have been earlier. A run that was interrupted counts only at its start.
+            Left out: tasks of Fleet itself, such as Read Pulse, which count against no limit, jobs that pause, such as
+            benchmarks and pointing a name, because Fleet does not record when they had a place, and tasks that are
+            waiting now. Fleet records how long a task waited for a place but not when, so the wait is drawn right
+            before the start, and can have been earlier. A run that was interrupted counts only at its start.
           </Typography.Paragraph>
         </>
       ) : (

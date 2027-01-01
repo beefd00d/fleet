@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Segmented, Select, Switch, Typography } from 'antd';
+import { Segmented, Select, Spin, Switch, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import {
   diagnosticsQuery,
@@ -36,21 +36,26 @@ const periodLabels: { value: DiagnosticPeriod; label: string }[] = [
   { value: 'quarter', label: '90 days' },
 ];
 
-// A poll leaves no runs, and neither does a task that is not built.
-const taskOptions = [...fleetTaskKeys, ...machineTaskKeys]
-  .filter((key) => !taskDefinitions[key].integration)
-  .map((key) => ({ value: key as string, label: taskDefinitions[key].title }));
+const taskOptions = [...fleetTaskKeys, ...machineTaskKeys].map((key) => ({
+  value: key as string,
+  label: taskDefinitions[key].title,
+}));
 const jobOptions = Object.entries(jobTitles).map(([value, label]) => ({ value, label }));
+
+/** Most answers come before it, and a spinner for a moment only flickers. */
+const spinnerDelayMilliseconds = 150;
 
 interface DiagnosticsPageProps {
   search: DiagnosticsSearch;
+  /** What the owner chose while its numbers are still read. Those of `search` are shown until then. */
+  next: DiagnosticsSearch | null;
   onSearch: (changed: DiagnosticsSearch) => void;
 }
 
 /** How long the work of Fleet takes and waits. */
-export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
+export function DiagnosticsPage({ search, next, onSearch }: DiagnosticsPageProps) {
   const request = toRequest(search);
-  const { view, period, perMachine, machine, work } = request;
+  const { view, perMachine, machine, work } = request;
   const { data: setup } = useSuspenseQuery(diagnosticsSetupQuery());
   const { data: rows } = useSuspenseQuery(diagnosticsQuery(request));
   const { data: times } = useSuspenseQuery(workTimesQuery(request));
@@ -66,69 +71,76 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
       <Segmented
         className="self-start"
         aria-label="Period"
-        value={period}
+        value={toRequest(next ?? search).period}
         options={periodLabels}
         onChange={(chosen) => onSearch({ period: chosen })}
       />
-      <WorkTimesCharts
-        times={times}
-        chosen={request}
-        onChoose={(chosen) => {
-          if (machine === null && chosen.view === view && chosen.work === work) {
-            onSearch({ work: undefined });
-            return;
-          }
-          // The bars are for all machines, and the table has to show the same runs.
-          onSearch({ view: chosen.view, work: chosen.work, machine: undefined });
-          table.current?.scrollIntoView();
-        }}
-      />
-      <RunningAtOnceCharts running={running} />
-      <div ref={table} className="flex scroll-mt-20 flex-wrap items-center gap-3">
-        <Segmented
-          aria-label="What to show"
-          value={view}
-          options={viewLabels}
-          // The keys of tasks and of jobs are different lists.
-          onChange={(chosen) =>
-            onSearch({ view: chosen, ...((chosen === 'tasks') !== (view === 'tasks') && { work: undefined }) })
-          }
-        />
-        <Select
-          className="w-full md:w-64"
-          aria-label="Machine"
-          placeholder="All machines"
-          allowClear
-          showSearch={{ optionFilterProp: 'label' }}
-          value={machine}
-          onChange={(chosen?: string) => onSearch({ machine: chosen })}
-          options={[
-            { value: fleetItself, label: 'Fleet itself' },
-            ...setup.machines.map(({ id, name }) => ({ value: id, label: name })),
-          ]}
-        />
-        <Select
-          className="w-full md:w-72"
-          aria-label={view === 'tasks' ? 'Task' : 'Job'}
-          placeholder={view === 'tasks' ? 'All tasks' : 'All jobs'}
-          allowClear
-          showSearch={{ optionFilterProp: 'label' }}
-          value={work}
-          onChange={(chosen?: string) => onSearch({ work: chosen })}
-          options={view === 'tasks' ? taskOptions : jobOptions}
-        />
-        <label className="flex items-center gap-2">
-          <Switch checked={perMachine} onChange={(chosen) => onSearch({ perMachine: chosen || undefined })} />
-          One row for each machine
-        </label>
-      </div>
-      <DiagnosticsList rows={rows} perMachine={perMachine} hasWaiting={view !== 'steps'} onOpen={setOpened} />
-      <Typography.Paragraph type="secondary">
-        A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the value
-        under 95%. Runs that were skipped or cancelled, that still go on or that ended because Fleet was stopped count
-        as runs, but not in the times. A job that was run again counts once, with its last try. The total time leaves
-        out jobs that pause, because Fleet does not record for how long. Runs of scheduled tasks are kept for 90 days.
-      </Typography.Paragraph>
+      <Spin spinning={next !== null} delay={spinnerDelayMilliseconds}>
+        <div className="flex flex-col gap-4">
+          <WorkTimesCharts
+            times={times}
+            chosen={request}
+            onChoose={(chosen) => {
+              if (machine === null && chosen.view === view && chosen.work === work) {
+                onSearch({ work: undefined });
+                return;
+              }
+              // The bars are for all machines, and the table has to show the same runs.
+              onSearch({ view: chosen.view, work: chosen.work, machine: undefined });
+              table.current?.scrollIntoView();
+            }}
+          />
+          <RunningAtOnceCharts running={running} />
+          <div ref={table} className="flex scroll-mt-20 flex-wrap items-center gap-3">
+            <Segmented
+              aria-label="What to show"
+              value={view}
+              options={viewLabels}
+              // The keys of tasks and of jobs are different lists.
+              onChange={(chosen) =>
+                onSearch({ view: chosen, ...((chosen === 'tasks') !== (view === 'tasks') && { work: undefined }) })
+              }
+            />
+            <Select
+              className="w-full md:w-64"
+              aria-label="Machine"
+              placeholder="All machines"
+              allowClear
+              showSearch={{ optionFilterProp: 'label' }}
+              value={machine}
+              onChange={(chosen?: string) => onSearch({ machine: chosen })}
+              options={[
+                { value: fleetItself, label: 'Fleet itself' },
+                ...setup.machines.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
+            />
+            <Select
+              className="w-full md:w-72"
+              aria-label={view === 'tasks' ? 'Task' : 'Job'}
+              placeholder={view === 'tasks' ? 'All tasks' : 'All jobs'}
+              allowClear
+              showSearch={{ optionFilterProp: 'label' }}
+              value={work}
+              onChange={(chosen?: string) => onSearch({ work: chosen })}
+              options={view === 'tasks' ? taskOptions : jobOptions}
+            />
+            <label className="flex items-center gap-2">
+              <Switch checked={perMachine} onChange={(chosen) => onSearch({ perMachine: chosen || undefined })} />
+              One row for each machine
+            </label>
+          </div>
+          <DiagnosticsList rows={rows} perMachine={perMachine} hasWaiting={view !== 'steps'} onOpen={setOpened} />
+          <Typography.Paragraph type="secondary">
+            A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the
+            value under 95%. Runs that were skipped or cancelled, that still go on or that ended because Fleet was
+            stopped count as runs, but not in the times. A job that was run again counts once, with its last try, and
+            the runs of a deleted machine are gone with it. The total time leaves out jobs that pause, because Fleet
+            does not record for how long. Of the tasks that run most often, Fleet keeps only the sums of each hour:
+            values with ≈ are at most 9% off, and how long they waited is not known. Runs of scheduled tasks are kept
+            for 90 days.
+          </Typography.Paragraph>
+        </div>
+      </Spin>
       <RunDrawer row={opened} request={request} onClose={() => setOpened(null)} />
     </div>
   );

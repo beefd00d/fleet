@@ -47,7 +47,7 @@
   an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
 - **A schedule can be on the last day of the month.**
 - **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
-- **Graphs on Settings > Diagnostics** for the last 24 hours, 7, 30 or 90 days: which tasks and jobs take the most time in total, which take long each time, and how much runs and waits at once against your limits. Press a bar to see its work in the table, and a row to see since when it is slower.
+- **Graphs on Settings > Diagnostics** for the last 24 hours, 7, 30 or 90 days: which tasks and jobs take the most time in total, which take long each time, and how much runs and waits at once against your limits. Press a bar to see its work in the table, and a row to see since when it is slower. The tasks that run every 30 seconds to 5 minutes, such as reading Pulse, are counted from this update on, as sums for each hour.
 
 ## To do by hand
 

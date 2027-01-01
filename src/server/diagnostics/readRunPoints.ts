@@ -3,8 +3,9 @@ import type { RunPoints, RunPointsRequest } from '../../shared';
 import type { Database } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { listOf, parseList } from './lists';
 import { describeView, readMachineNames, unnamed } from './readDiagnostics';
-import { listOf, measuredDuration, parseList } from './readWorkTimes';
+import { measuredDuration } from './readWorkTimes';
 import { partMilliseconds, readTimeAxis } from './timeAxis';
 
 /** More points than this cannot be told apart. */

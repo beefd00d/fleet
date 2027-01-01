@@ -6,11 +6,7 @@ import { makeDurationScale } from '../../common/chartScale';
 import { drawingHeight, drawingWidth, placeTime, TimeChart } from '../../common/TimeChart';
 import { describeFailure } from '../../connection/connection';
 import { formatDuration } from '../diagnosticsText';
-import { countOf, LegendEntry } from './chartParts';
-
-const succeededMark = 'inline-block size-2 rounded-full bg-primary';
-/** A hollow square on its corner, so that the color is not the only sign. */
-const failedMark = 'inline-block size-2.5 rotate-45 border-2 border-error bg-container';
+import { countOf, failedMark, LegendEntry, succeededMark } from './chartParts';
 
 /** Since when the work of one row takes longer. */
 export function RunsChart({ request }: { request: RunPointsRequest }) {

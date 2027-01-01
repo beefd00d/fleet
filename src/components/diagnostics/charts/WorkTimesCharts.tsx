@@ -1,16 +1,12 @@
 import { Card, Typography } from 'antd';
-import { taskDefinitions, type DiagnosticView, type WorkTimes } from '../../../shared';
+import { type DiagnosticView, type TypicalRun, type WorkTimes } from '../../../shared';
 import { makeDurationScale, makeLogarithmicScale } from '../../common/chartScale';
-import { formatDuration } from '../diagnosticsText';
+import { approximately, formatDuration } from '../diagnosticsText';
 import { countOf, failedFill, kindLabels, LegendEntry } from './chartParts';
 import { RankingChart } from './RankingChart';
 
 /** With fewer, the median is little more than a single run. */
 const fewRuns = 3;
-
-const polls = Object.values(taskDefinitions)
-  .filter(({ integration, isBuilt }) => integration && isBuilt !== false)
-  .map(({ title }) => title);
 
 interface Chosen {
   /** A table of one machine has other numbers than the bars. */
@@ -27,7 +23,7 @@ interface WorkTimesChartsProps {
 
 /** What takes much time in total, beside what takes long each time. */
 export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProps) {
-  const { paused } = times;
+  const { paused, pollsCountedSince } = times;
   return (
     <Card>
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
@@ -40,8 +36,9 @@ export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProp
         {paused.length > 0 &&
           ` Left out, because they pause and Fleet does not record for how long: ${paused
             .map(({ title, runs }) => `${title} (${countOf(runs, 'run')})`)
-            .join(', ')}.`}{' '}
-        Fleet keeps no record of the runs of its frequent polls, so they are in no graph: {polls.join(', ')}.
+            .join(', ')}.`}
+        {pollsCountedSince &&
+          ` Tasks that run as often as every 30 seconds, such as Read Pulse, are counted since ${pollsCountedSince}.`}
       </Typography.Paragraph>
     </Card>
   );
@@ -128,6 +125,9 @@ function TotalTimes({ times: { totals, rest }, chosen, onChoose }: WorkTimesChar
   );
 }
 
+const medianText = ({ median, isApproximate }: TypicalRun) =>
+  isApproximate ? approximately(formatDuration(median)) : formatDuration(median);
+
 function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: WorkTimesChartsProps) {
   const first = typical[0];
   const { ticks, place } = makeLogarithmicScale(
@@ -139,7 +139,7 @@ function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: Work
       title="Longest typical run"
       summary={
         first
-          ? `Longest: ${first.title}, ${formatDuration(first.median)}, the median of ${first.runs < fewRuns ? 'only ' : ''}${countOf(first.runs, 'successful run')}`
+          ? `Longest: ${first.title}, ${medianText(first)}, the median of ${first.runs < fewRuns ? 'only ' : ''}${countOf(first.runs, 'successful run')}`
           : ''
       }
       nothing="No successful runs in this time"
@@ -156,26 +156,30 @@ function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: Work
           </LegendEntry>
           <span>
             Only runs that succeeded. The table also counts failed ones.
+            {typical.some(({ isApproximate }) => isApproximate) && ' Values with ≈ are at most 9% off.'}
             {fasterKinds > 0 && ` ${countOf(fasterKinds, 'faster kind of work', 'faster kinds of work')} not shown.`}
           </span>
         </>
       }
       rows={typical.map((kind) => {
-        const { median, percentile95, runs } = kind;
+        const { median, percentile95, runs, isApproximate } = kind;
+        const percentileText = isApproximate
+          ? approximately(formatDuration(percentile95))
+          : formatDuration(percentile95);
         const [start, end] = [place(median), place(percentile95)];
         return {
           id: `${kind.view} ${kind.work}`,
           title: kind.title,
-          value: formatDuration(median),
+          value: medianText(kind),
           details: [
             kindLabels[kind.view],
             `${runs < fewRuns ? 'only ' : ''}${countOf(runs, 'run')}`,
-            `95% within ${formatDuration(percentile95)}`,
+            `95% within ${percentileText}`,
           ].join(' · '),
           tooltip: (
             <>
-              <div>Median: {formatDuration(median)}</div>
-              <div>95%: {formatDuration(percentile95)}</div>
+              <div>Median: {medianText(kind)}</div>
+              <div>95%: {percentileText}</div>
               <div>{countOf(runs, 'successful run')}</div>
             </>
           ),

@@ -1,11 +1,11 @@
-import { and, asc, count, desc, gte, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
-import type { GraphRequest, RunningAtOnce, RunningGroup, TimeAxis } from '../../shared';
+import { and, asc, count, desc, gt, gte, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { machineTaskKeys, type GraphRequest, type RunningAtOnce, type RunningGroup, type TimeAxis } from '../../shared';
 import type { Database } from '../database/connection';
 import { event, job, scheduleRun } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { limitsChangedMessage, readWorkLimits } from '../workLimits';
+import { listOf, parseList } from './lists';
 import { describeView, hasJobPaused } from './readDiagnostics';
-import { listOf, parseList } from './readWorkTimes';
 import { partMilliseconds, readTimeAxis } from './timeAxis';
 
 /** The worker looks every second, so less is no wait. It does not keep a shorter one of a task either: see `waits.ts` there. */
@@ -144,12 +144,12 @@ const endOf = (isCutOff: ReturnType<typeof sql>, columns: typeof scheduleRun | t
 /** Includes what began before the period and still ran in it. `waitingSince` is zero unless an older version left runs without their wait. */
 function readTasksOnMachines(database: Database, since: number, now: number) {
   const { timings } = scheduleRun;
-  const waitedForPlace = sql`json_extract(${timings}, '$.waits.limit')`;
+  const waitedForPlace = sql`${timings} ->> '$.waits.limit'`;
   // Most runs started on time, and to compare two columns takes much less time than to parse.
   const hasWaited = sql`${scheduleRun.startedAt} - ${scheduleRun.dueAt} >= ${shortestWaitMilliseconds} and ${waitedForPlace} > 0`;
   // Only the sum is kept and not when it was. With other reasons too, the wait for a place can have been earlier. The page says so.
   const waitBegin = sql`${scheduleRun.startedAt} - ${waitedForPlace}`;
-  const isCutOff = sql`${scheduleRun.result} = 'failed' and json_extract(${timings}, '$.isCutOff') is not null`;
+  const isCutOff = sql`${scheduleRun.result} = 'failed' and ${timings} ->> '$.isCutOff' is not null`;
   const lists = database
     .select({
       begins: listOf(scheduleRun.startedAt),
@@ -158,18 +158,25 @@ function readTasksOnMachines(database: Database, since: number, now: number) {
       waitEnds: sql<string>`${listOf(scheduleRun.startedAt)} filter (where ${hasWaited})`,
     })
     .from(scheduleRun)
-    .where(and(isNotNull(scheduleRun.machineId), sql`coalesce(${scheduleRun.finishedAt}, ${now}) > ${since}`))
+    .where(
+      and(
+        // Also so that SQLite finds all of it in `schedule_run_times_index`.
+        inArray(scheduleRun.taskKey, machineTaskKeys),
+        gt(scheduleRun.startedAt, new Date(0)),
+        sql`coalesce(${scheduleRun.finishedAt}, ${now}) > ${since}`,
+      ),
+    )
     .get();
   const readFirst = (where: SQL | undefined) =>
     database
-      .select({ at: scheduleRun.startedAt, hasWait: sql<number>`json_extract(${timings}, '$.waited') is not null` })
+      .select({ at: scheduleRun.startedAt, hasWait: sql<number>`${timings} ->> '$.waited' is not null` })
       .from(scheduleRun)
       .where(and(isNotNull(scheduleRun.startedAt), where))
       .orderBy(asc(scheduleRun.startedAt))
       .limit(1)
       .get();
   const isKnownForAll = readFirst(undefined)?.hasWait !== 0;
-  const firstWait = isKnownForAll ? undefined : readFirst(sql`json_extract(${timings}, '$.waited') is not null`);
+  const firstWait = isKnownForAll ? undefined : readFirst(sql`${timings} ->> '$.waited' is not null`);
   return {
     running: { begins: parseList<number>(lists?.begins), ends: parseList<number>(lists?.ends) },
     waiting: { begins: parseList<number>(lists?.waitBegins), ends: parseList<number>(lists?.waitEnds) },

@@ -1,10 +1,10 @@
 import { diagnosticPeriods, type DiagnosticPeriod, type TimeAxis } from '../../shared';
 import { addDays, dayOf, startOfDay } from '../systemDetails/dayBounds';
 import { getTimezone } from '../timezone';
-import { dayMilliseconds } from './readDiagnostics';
 
 const minute = 60_000;
 const hour = 60 * minute;
+export const dayMilliseconds = 24 * hour;
 
 /** How long the parts are of which a graph shows only the highest value: about 300 for each period, one for each pixel of a phone. */
 export const partMilliseconds: Readonly<Record<DiagnosticPeriod, number>> = {

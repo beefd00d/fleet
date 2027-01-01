@@ -2,7 +2,7 @@ import { Button, Card, Empty, Pagination, Select, Table, type TableColumnsType }
 import { useState } from 'react';
 import type { DiagnosticsRow } from '../../shared';
 import { JobStateText } from '../jobs/jobText';
-import { describeSpread, formatOptional } from './diagnosticsText';
+import { approximately, describeSpread, formatOptional } from './diagnosticsText';
 
 const rowsOnPage = 25;
 
@@ -49,7 +49,10 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       align: 'right',
       width: 110,
       sorter: byNumber((row) => row[key]?.[part]),
-      render: (_, row) => formatOptional(row[key]?.[part]),
+      render: (_, row) => {
+        const text = formatOptional(row[key]?.[part]);
+        return row.isPoll && row[key] && part !== 'slowest' ? approximately(text) : text;
+      },
     }));
   const columns: TableColumnsType<DiagnosticsRow> = [
     {
@@ -144,7 +147,7 @@ function RowCards({ rows, hasWaiting, onOpen }: Pick<DiagnosticsListProps, 'rows
                 Runs: {row.runs}, failed: {row.failed}
               </div>
               <div>Total time {formatOptional(row.totalTime)}</div>
-              <div>Took {describeSpread(row.duration)}</div>
+              <div>Took {describeSpread(row.duration, row.isPoll)}</div>
               {hasWaiting && <div>Waited {describeSpread(row.waiting)}</div>}
               <div className="flex flex-wrap gap-x-3 text-text-secondary">
                 Last {row.lastText} <JobStateText state={row.lastState} />

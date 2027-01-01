@@ -49,6 +49,9 @@ export interface RunTimings {
   isCutOff?: true;
 }
 
+/** How many runs took about as long: the number of the bucket and the count. See `durationBuckets.ts`. */
+export type DurationBuckets = { [bucket: string]: number };
+
 export const diagnosticViews = ['tasks', 'jobs', 'steps'] as const;
 export type DiagnosticView = (typeof diagnosticViews)[number];
 
@@ -110,6 +113,8 @@ export interface DiagnosticsRow {
   lastAt: number;
   lastText: string;
   lastState: JobState | 'skipped';
+  /** A poll, of which Fleet keeps only the sums of each hour. Its median and 95% are approximate, and its waits are not known. */
+  isPoll: boolean;
 }
 
 export interface DiagnosticsRun {

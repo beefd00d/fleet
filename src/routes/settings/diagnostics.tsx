@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useRouterState } from '@tanstack/react-router';
 import { DiagnosticsPage } from '../../components/diagnostics/DiagnosticsPage';
 import { diagnosticsSearchSchema, toRequest } from '../../components/diagnostics/diagnosticsSearch';
 import {
@@ -25,10 +25,19 @@ export const Route = createFileRoute('/settings/diagnostics')({
 function Diagnostics() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  // While the router reads, it is at the new address and shows the old page.
+  const next = useRouterState({
+    select: ({ status, location, resolvedLocation }) =>
+      status === 'pending' && location.pathname === resolvedLocation?.pathname
+        ? diagnosticsSearchSchema.parse(location.search)
+        : null,
+    structuralSharing: true,
+  });
   return (
     <PageContainer title="Diagnostics">
       <DiagnosticsPage
         search={search}
+        next={next}
         onSearch={(changed) =>
           void navigate({ search: (present) => ({ ...present, ...changed }), replace: true, resetScroll: false })
         }

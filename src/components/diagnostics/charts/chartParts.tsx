@@ -6,6 +6,10 @@ export const failedFill = {
   border: '1px solid var(--ant-color-error)',
 };
 
+export const succeededMark = 'inline-block size-2 rounded-full bg-primary';
+/** A hollow square on its corner, so that the color is not the only sign. */
+export const failedMark = 'inline-block size-2.5 rotate-45 border-2 border-error bg-container';
+
 export function LegendEntry({ sign, children }: { sign: ReactNode; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">

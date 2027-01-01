@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
 import { job, location, machine, role, scheduleRun } from '../../src/server/database/schema';
+import { addPollHours, describePollRun, savePollHours, type PollHour } from '../../src/server/schedules/pollHours';
 import type { RunTimings } from '../../src/shared';
 import {
   expect,
@@ -139,6 +140,20 @@ function addHistory(database: Database) {
       .values(runs.slice(start, start + 500))
       .run();
   }
+  // Three days of a poll every 30 seconds, slower since half a day.
+  const pollHours = new Map<number, PollHour>();
+  for (let at = now - 72 * hour; at < now; at += minute / 2) {
+    const count = Math.round((now - at) / (minute / 2));
+    const run = describePollRun({
+      taskKey: 'pulse_read',
+      startedAt: new Date(at),
+      duration: (at > now - 12 * hour ? 900 : 300) + (count % 11) * 20,
+      state: count % 500 === 7 ? 'failed' : 'succeeded',
+    });
+    const present = pollHours.get(run.hour.getTime());
+    pollHours.set(run.hour.getTime(), present ? addPollHours(present, run) : run);
+  }
+  savePollHours(database, [...pollHours.values()]);
   for (const [index, type] of ['set_up_machine', 'install_updates', 'install_updates', 'fix_check'].entries()) {
     const startedAt = new Date(now - (6 + index / 20) * hour);
     database
@@ -221,6 +236,56 @@ test('draws which work takes time, how much runs at once and when one became slo
   await expectReadableText(page);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'diagnostics-runs-graph');
+});
+
+test('shows the hours of a poll, and the old numbers while it reads another period', async ({ page, startOwnFleet }, {
+  project,
+}) => {
+  const { address } = await startOwnFleet({ prepare: addHistory });
+  await openPage(page, `${address}/settings/diagnostics`);
+  const totals = page.getByRole('figure', { name: 'Where the time goes' });
+  const typical = page.getByRole('figure', { name: 'Longest typical run' });
+  await expect(totals.getByRole('button', { name: 'Read Pulse' })).toContainText('8,640 runs');
+  await expect(typical.getByRole('button', { name: 'Read Pulse' })).toContainText('≈');
+  await expect(
+    page.getByText(/Tasks that run as often as every 30 seconds, such as Read Pulse, are counted since/),
+  ).toBeVisible();
+
+  let letThrough = () => undefined as void;
+  const gate = new Promise<void>((resolve) => (letThrough = resolve));
+  await page.route('**/_serverFn/**', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.getByRole('radiogroup', { name: 'Period' }).getByText('24 hours').click();
+  await expect(page.locator('.ant-spin-spinning').first()).toBeVisible();
+  await expect(page.getByRole('radio', { name: '24 hours' })).toBeChecked();
+  await expect(totals).toContainText('in 835 runs');
+  letThrough();
+  await expect(totals).toContainText('in 115 runs');
+  await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+
+  await page.getByRole('radiogroup', { name: 'Period' }).getByText('7 days').click();
+  await totals.getByRole('button', { name: 'Read Pulse' }).click();
+  const rows = isPhone(project.name)
+    ? page.getByRole('list', { name: 'Diagnostics' }).getByRole('listitem')
+    : page.locator('tbody tr.ant-table-row');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('≈');
+  await rows.getByRole('button', { name: 'Read Pulse' }).click();
+  const drawer = page.getByRole('dialog');
+  const hours = drawer.getByRole('figure', { name: 'Duration over time' });
+  await expect(hours.getByRole('img')).toHaveAccessibleName(
+    /8,640 runs, 1\d failed\. Slowest: 1\.1 s within 1 h from /,
+  );
+  await expect(hours).toContainText('no list of single runs');
+  await expect(drawer.getByRole('list', { name: 'Runs' })).toHaveCount(0);
+  await hours.getByRole('slider').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(hours.getByRole('slider')).toContainText(/Median ≈ /);
+  await expectReadableText(page);
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'diagnostics-poll-graph');
 });
 
 test('says so when there is nothing to draw', async ({ page, startOwnFleet }) => {

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { RunTimings } from '../../../shared/diagnostics';
+import type { DurationBuckets, RunTimings } from '../../../shared/diagnostics';
 import type { JsonValue } from '../../../shared/documents';
 import type { Deliveries } from '../../../shared/notifications';
 import {
@@ -8,6 +8,7 @@ import {
   jobStatuses,
   jobStepStatuses,
   notificationKinds,
+  pollStates,
   scheduleRunResults,
 } from '../../../shared/values';
 import { allowedValues, baseColumns, flag, json, timestamp } from './columns';
@@ -134,6 +135,46 @@ export const scheduleRun = sqliteTable(
     index('schedule_run_task_index').on(table.taskKey, table.machineId, table.dueAt),
     index('schedule_run_due_at_index').on(table.dueAt),
     index('schedule_run_started_at_index').on(table.startedAt),
+    // Has all that the diagnostics count, in the same spelling as `describeView`, so that they read no row. See "The graphs of Diagnostics".
+    index('schedule_run_times_index').on(
+      table.taskKey,
+      table.startedAt,
+      table.machineId,
+      table.result,
+      table.finishedAt,
+      table.dueAt,
+      sql`${table.timings} ->> '$.waited'`,
+      sql`${table.timings} ->> '$.waits.limit'`,
+      sql`${table.timings} ->> '$.isCutOff'`,
+    ),
+  ],
+);
+
+/** What the polls that started within an hour took, in milliseconds. One row for each, because they run up to 120 times in it. Kept for 90 days. */
+export const pollHour = sqliteTable(
+  'poll_hour',
+  {
+    ...baseColumns(),
+    taskKey: text().notNull(),
+    /** When it begins, in UTC. */
+    hour: timestamp().notNull(),
+    /** All of them, also those that were skipped or interrupted, which count in no other column but the last two. */
+    runs: integer().notNull(),
+    succeededRuns: integer().notNull(),
+    failedRuns: integer().notNull(),
+    succeededTime: integer().notNull(),
+    failedTime: integer().notNull(),
+    /** Zero without a run. */
+    slowestSucceeded: integer().notNull(),
+    slowestFailed: integer().notNull(),
+    succeededBuckets: json<DurationBuckets>().notNull(),
+    failedBuckets: json<DurationBuckets>().notNull(),
+    lastAt: timestamp().notNull(),
+    lastState: text({ enum: pollStates }).notNull(),
+  },
+  (table) => [
+    allowedValues('poll_hour_last_state_allowed', table.lastState, pollStates),
+    uniqueIndex('poll_hour_unique').on(table.taskKey, table.hour),
   ],
 );
 

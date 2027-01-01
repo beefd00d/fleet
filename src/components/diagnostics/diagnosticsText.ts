@@ -25,10 +25,13 @@ export function formatDuration(milliseconds: number): string {
 export const formatOptional = (milliseconds: number | null | undefined) =>
   milliseconds === null || milliseconds === undefined ? '-' : formatDuration(milliseconds);
 
+/** For the median and 95% of a poll: see `durationBuckets.ts`. */
+export const approximately = (text: string) => `≈ ${text}`;
+
 /** For a phone, where the three have no columns. */
-export const describeSpread = (spread: Spread | null) =>
+export const describeSpread = (spread: Spread | null, isApproximate = false) =>
   spread
-    ? `${formatDuration(spread.median)}, 95% within ${formatDuration(spread.percentile95)}, slowest ${formatDuration(spread.slowest)}`
+    ? `${isApproximate ? approximately('') : ''}${formatDuration(spread.median)}, 95% within ${isApproximate ? approximately('') : ''}${formatDuration(spread.percentile95)}, slowest ${formatDuration(spread.slowest)}`
     : '-';
 
 export const formatSize = (bytes: number) => `${(bytes / kilobyte).toFixed(1)} kB`;

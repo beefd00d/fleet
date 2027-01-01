@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:33 CST |
+| Last modified | 2027-01-01 17:48 CST |
 
 ## The web app
 
@@ -179,7 +179,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/unit/diagnosticGraphs.test.ts` | The graphs of that page: the sums and their order, medians with a stuck run and with equal values, what runs at once at the edges of a part and of the period, jobs that pause, what is not known, and the axes. Their speed was measured by hand too |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and the graphs with the period, a press on a bar and the keys |
+| `tests/unit/pollRecord.test.ts` | How long polls take: savings in between, the edge of an hour, a saving that fails halfway, a stop of the worker, how far the buckets are off, 90 days, and what the page makes of it. What it costs was measured by hand: see "The times of polls" in `docs/architecture.md` |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, the graphs with the period, a press on a bar and the keys, the hours of a poll, and the old numbers while another period is read |
 | `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
 | `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |

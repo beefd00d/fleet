@@ -16,7 +16,7 @@ import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
 import {
-  taskDefinitions,
+  isPoll,
   type FleetTaskKey,
   type MachineRead,
   type MachineTaskKey,
@@ -31,6 +31,7 @@ import { testDisksLong, testDisksShort } from './hardware/testDisks';
 import { checkHomePorts } from './home/checkHomePorts';
 import { readNetwork } from './home/readNetwork';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
+import { measurePoll } from './pollRecord';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
 import { sendNotifications } from './sendNotifications';
@@ -172,7 +173,6 @@ const pollProblems = new Map<TaskKey, string>();
 /** Never throws. */
 async function runTask(database: Database, settings: WorkerSettings, due: DueTask, signal: AbortSignal) {
   const { taskKey, machineId } = due;
-  const isPoll = taskDefinitions[taskKey].integration !== undefined;
   const details = { task: taskKey, ...(machineId && { machineId }) };
   const reads: MachineRead[] = [];
   const timings: RunTimings = takeWaits(due);
@@ -186,14 +186,20 @@ async function runTask(database: Database, settings: WorkerSettings, due: DueTas
     }
   };
   try {
-    const outcome = await runScheduledTask(database, due, task, signal, timings);
+    const outcome = await runScheduledTask(
+      database,
+      due,
+      isPoll(taskKey) ? () => measurePoll(taskKey, task, signal) : task,
+      signal,
+      timings,
+    );
     pollProblems.delete(taskKey);
-    if (!isPoll)
+    if (!isPoll(taskKey))
       writeLog('info', 'A scheduled task finished', { ...details, ...(outcome && { skipped: outcome.skipped }) });
   } catch (error) {
     const problem = describeError(error);
-    if (isPoll && pollProblems.get(taskKey) === problem) return;
-    if (isPoll) pollProblems.set(taskKey, problem);
+    if (isPoll(taskKey) && pollProblems.get(taskKey) === problem) return;
+    if (isPoll(taskKey)) pollProblems.set(taskKey, problem);
     writeLog('error', 'A scheduled task failed', { ...details, error: problem });
   }
 }

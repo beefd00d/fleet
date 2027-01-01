@@ -24,6 +24,8 @@ export interface TypicalRun extends KindOfWork {
   median: number;
   percentile95: number;
   runs: number;
+  /** Of a poll: see `durationBuckets.ts`. */
+  isApproximate: boolean;
 }
 
 export interface WorkTimes {
@@ -37,6 +39,8 @@ export interface WorkTimes {
   fasterKinds: number;
   /** Jobs whose time is not known: see `hasJobPaused`. */
   paused: { title: string; runs: number }[];
+  /** Since when polls are counted, when that is within the period. */
+  pollsCountedSince: string | null;
 }
 
 /** Moments are in milliseconds since 1970. Their texts come from the server, which knows the timezone. */
@@ -100,4 +104,28 @@ export interface RunPoints {
   partMilliseconds: number | null;
   /** The durations include pauses: see `hasJobPaused`. */
   hasPauses: boolean;
+}
+
+export const pollPointsRequestSchema = graphRequestSchema.extend({
+  work: diagnosticsRequestSchema.shape.work.unwrap(),
+});
+export type PollPointsRequest = z.infer<typeof pollPointsRequestSchema>;
+
+/** The runs of a poll over time, as the sums of each part of the period. */
+export interface PollPoints {
+  axis: TimeAxis;
+  /** Without the parts in which it did not run. The oldest first. */
+  parts: {
+    /** The middle of the part. */
+    at: number;
+    /** When the part begins. */
+    text: string;
+    runs: number;
+    failed: number;
+    /** Of the runs that succeeded, and approximate. Null without any. */
+    median: number | null;
+    slowestSucceeded: number | null;
+    slowestFailed: number | null;
+  }[];
+  partMilliseconds: number;
 }

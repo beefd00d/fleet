@@ -76,8 +76,8 @@ export interface TaskDefinition {
   /** The longest time that is allowed, for a task that does not work with a longer one, and why. */
   maximum?: { seconds: number; reason: string };
   /**
-   * The key in `integration_state` for a poll. Its runs are only in that table, because a row in `schedule_run` for each of them
-   * would fill the database.
+   * The key in `integration_state` for a poll. How the last one went is only in that table, and the time of all in the sums of `poll_hour`, because a row in
+   * `schedule_run` for each of them would fill the database.
    */
   integration?: string;
   /** True when the machine keeps the time itself. The worker then never runs the task and only brings the time to the machine. */
@@ -89,6 +89,9 @@ export interface TaskDefinition {
   /** What the owner reads before turning the task off, and as long as it is off. */
   offWarning?: string;
 }
+
+/** One that runs so often that Fleet keeps only the sums of each hour. */
+export const isPoll = (key: TaskKey) => taskDefinitions[key].integration !== undefined;
 
 /** Once a day is all that a machine which keeps the time itself can do. The groups are the minute and the hour. */
 export const dailyExpression = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;

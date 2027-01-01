@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:33 CST |
+| Last modified | 2027-01-01 17:48 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -41,7 +41,7 @@ The mounts are the same, so `web` could read the sealed SSH keys and logins, but
 browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader or server function -> SQLite
 worker  -> claims a queued job in SQLite -> runs its steps -> writes output and result back
 browser -> asks every second for new output while the job runs
-worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
+worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run, or for a poll adds to poll_hour
 worker  -> asks Pulse every 30 seconds -> snapshot, traffic_period, discovered_item. web never asks Pulse
 worker  -> full_check is due for a machine -> fleet-audit over SSH -> readers -> their tables, all in one transaction
 ```
@@ -1101,7 +1101,7 @@ once. The arithmetic is in `timing.ts` beside it.
   during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
 - **After Fleet was off,** each machine is read at once and then at its own place on the grid, which can be soon after.
 - **`isKeptByMachine`** is for a schedule that the machine follows by itself (`automatic_updates`): the worker never runs it. **`needsWindow`** is for one that only works inside its window: it has no **Run now**, and cannot be saved without a beginning and an end.
-- **A task with `integration` is a poll.** Its runs are only in `integration_state`, never in `schedule_run`, which would grow by 2,880 rows a day. `enabled` there switches it off too, also for `requestTask`. When the clock was set back, it runs at once. The log has a failure only when its text changes.
+- **A task with `integration` is a poll.** How the last one went is in `integration_state`, and how long they took in `poll_hour`, one row for each hour. Never in `schedule_run`, which would grow by 2,880 rows a day. See "The times of polls". `enabled` there switches it off too, also for `requestTask`. When the clock was set back, it runs at once. The log has a failure only when its text changes.
 
 **Never write a limit for "old data" yourself.** `readOldestAcceptable(database, taskKey, machineId)` gives it from the schedule that counts, as three times the longest pause, and null when it is off.
 `oldestAcceptable(seconds)` in `src/shared/schedules.ts` is for what has no row in `schedule`.
@@ -1157,10 +1157,11 @@ are always about all machines. A press on a bar sets the view and the work of th
 | **Longest typical run** | `readWorkTimes`, in the same pass | The median and the 95% of the runs that succeeded, the first ten. The table also counts failed runs in its median. One with fewer than three runs is listed and dashed |
 | **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits |
 | **Duration over time**, above the runs of a row | `readRunPoints` | Each run as a point, with its wait below |
+| **Duration over time** of a poll, in place of its runs | `readPollPoints` | The median, the slowest run and the slowest failed one of each hour, or of 2 or 6 hours in the two longer periods |
 
 What the stored data cannot show, and the page says:
 
-- **Polls** (a task with `integration`) leave no rows, so they are in no graph, also those that run every 30 seconds.
+- **Polls** have only the sums of each hour. So there is no list of their runs, their waits are not known, and their median and 95% are at most 9% off, marked with ≈. They count from the first hour that began in the period, and the page says since when they are counted at all. They are tasks of Fleet itself and take no place under a limit, so they are not in **Running at once**.
 - **Jobs that pause** (`hasJobPaused`): one that looks again later leaves its place, and only its first start and its end are kept. So they have no total and no typical run, and do not count as running. That is every benchmark, each name that is pointed, each update of several
   machines and some restarts. Their times in the columns under Took include the pauses.
 - **Interrupted runs** have the next start of the worker as their end when it was killed, and nothing tells that from a stop in good order. So they count as running only at their start, and in no time.
@@ -1168,7 +1169,7 @@ What the stored data cannot show, and the page says:
 - **Waiting of a job** is all its time in the queue from 3 seconds on, because its reason is not kept.
 - **The line of a limit** is the limit of now. After a change in the period, how long it was reached counts from that change.
 - **The time before the first record** is empty and not zero. So is the waiting before the first version that measured it.
-- Work goes away with its machine, and a job that was run again has only its last try.
+- Runs go away with their machine, and a job that was run again has only its last try.
 
 The period is cut into about 300 parts (5 minutes, 30 minutes, 2 hours or 6 hours: `partMilliseconds`), one for each pixel of a phone. Each has the **highest** number of its time, because an average would hide that a limit was reached for some seconds. The average is drawn in it in full color, because with work in every part the highest alone looks as if the limit were always reached. `countAtOnce` goes through all starts
 and ends in order. What ends at the moment when something else starts does not count beside it. A row with more than 500 runs shows for each part only the slowest run, the slowest failed one and the longest wait, so that it still covers the whole period.
@@ -1176,15 +1177,37 @@ and ends in order. What ends at the moment when something else starts does not c
 The graphs are our own SVG and HTML: `TimeChart` and `chartScale.ts` in `src/components/common/` for values over time, `RankingChart` for bars. The drawing is stretched to its room, so text, points and marks are HTML over it. Each has its summary in words, and the arrow keys
 move through the values. The times of the axis come from `readTimeAxis`.
 
-**Hand over many rows as lists.** `listOf` lets SQLite make one JSON text of a column. To read a quarter of a million rows one by one took twice as long. With 50 machines, the first schedules, two SFTP storages and 90 days (331,275 runs and 3,000 jobs), on a busy workstation, the median of nine in ms:
+**Hand over many rows as lists, and only from the index.** `listOf` lets SQLite make one JSON text of a column, grouped by the task. To read a quarter of a million rows one by one took twice as long.
+`schedule_run_times_index` has every column that is counted and the three values in `timings`, so no row is read. Two things keep it that way: write the values as in the index (`timings ->> '$.waited'`), and never with `json_extract`, which
+`json_group_array` does not take from an index. `EXPLAIN QUERY PLAN` does not show the difference, only a measurement does. `drizzle-kit` breaks an expression with a comma in an index. The table reads one kind of work after the other, because `web` has 512 MB:
+90 days of 100 machines with a row for each (575,706 runs) needed about 145 MB more with a heap of 256 MB.
+
+With 50 machines, the first schedules, two SFTP storages and 90 days (331,275 runs, 3,000 jobs, 15,127 hours of polls), on a workstation with a load of 4 to 6 on 32 cores, the median of nine in ms:
 
 | | 24 hours | 7 days | 30 days | 90 days |
 |---|---|---|---|---|
-| Totals and typical runs | 3 | 16 | 72 | 212 |
-| Running at once | 49 | 60 | 96 | 186 |
-| The runs of `quick_check` on all machines | 4 | 16 | 58 | 185 |
-| The table of all tasks | 7 | 46 | 207 | 620 |
-An index with all columns was tried and made none of them faster, because the results and waits are in `timings`.
+| Totals and typical runs | 4 | 13 | 45 | 130 |
+| Running at once | 28 | 37 | 68 | 133 |
+| The runs of `quick_check` on all machines | 3 | 9 | 29 | 67 |
+| The hours of `pulse_read` | 1 | 4 | 7 | 12 |
+| The table of all tasks | 3 | 16 | 64 | 195 |
+| The same with a row for each machine | 4 | 20 | 80 | 232 |
+
+Before that index, the same table took 620 ms for 90 days. While another period is read, the page keeps the old numbers under a spinner.
+
+### The times of polls
+
+`measurePoll` (`src/worker/pollRecord.ts`) goes around each poll and adds its time to a sum in memory. Once a minute, and when the worker stops, `savePollRecord` adds these sums to `poll_hour` in one transaction
+(`savePollHours`), and then forgets them. So:
+
+- **A poll waits for no write of its own.** Measured with a poll that does nothing: 0.19 ms before and 0.20 ms with the record, of which the record itself is 0.002 ms. One saving for all seven polls takes 1.4 ms, once a minute.
+- **A crash loses at most the last minute,** and a stop in good order nothing. What could not be saved, such as on a full disk, stays in memory for the next minute.
+- **Nothing counts twice.** All seven rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
+- A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
+
+**The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), four for each doubling, so each is 19% wide. Its middle stands for all in it, so a median or 95% is at most 9% off, for any duration. The sums, the numbers of runs and the slowest run are exact.
+
+Seven polls make at most 7 x 24 x 90 = 15,120 rows in 90 days, about 4 MB with the indexes. All are tasks of Fleet itself, so the number of machines does not matter. `removeOldRuns` removes older ones.
 
 ### The updates of a machine
 
@@ -1849,7 +1872,7 @@ type that the worker does not know stays queued.
 | `heartbeat_send` | Every 60 seconds | Beside the loop. A poll. Does nothing without an address |
 | `daily_summary` | `0 8 * * *` | Beside the loop. Only writes the message |
 | `truenas_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a TrueNAS system whose key the owner entered in Fleet |
-| `network_read` | Every 300 seconds | Beside the loop. A poll: its runs are only in `integration_state` |
+| `network_read` | Every 300 seconds | Beside the loop. A poll: see `integration_state` |
 | `home_ports_check` | Every 86,400 seconds | Beside the loop |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (and `proxmox` of a node), and the look from outside |

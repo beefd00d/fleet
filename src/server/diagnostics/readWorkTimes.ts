@@ -1,17 +1,13 @@
-import { sql, type SQLWrapper } from 'drizzle-orm';
-import type { GraphRequest, TimeSpent, WorkTimes } from '../../shared';
+import { sql } from 'drizzle-orm';
+import type { GraphRequest, Spread, TimeSpent, WorkTimes } from '../../shared';
 import type { Database } from '../database/connection';
+import { describeBuckets } from './durationBuckets';
+import { listOf, nothingListed, parseList } from './lists';
 import { describeView, measuredStates, titleOf } from './readDiagnostics';
+import { findPollsCountedSince, readPollSums } from './readPolls';
 import { describeSpread } from './spread';
 
 const mostKinds = 10;
-
-/**
- * All values of a column as one text. To hand over a quarter of a million rows one by one takes twice as long as to count them.
- * The lists of one query have the same order.
- */
-export const listOf = (value: SQLWrapper) => sql<string>`json_group_array(${value})`;
-export const parseList = <Value>(text: string | undefined) => JSON.parse(text ?? '[]') as Value[];
 
 /** Null for a run that did not come to its own end. */
 export const measuredDuration = ({ state, startedAt, finishedAt }: ReturnType<typeof describeView>) =>
@@ -22,22 +18,28 @@ interface Kind {
   work: string;
   title: string;
   spent: TimeSpent;
-  succeeded: number[];
+  /** Of the runs that succeeded. Null without any. */
+  spread: Spread | null;
+  isApproximate: boolean;
   pausedRuns: number;
 }
 
 /** Which kinds of work take the most time, and which take long each time, for all machines together. */
 export function readWorkTimes(database: Database, { period }: GraphRequest): WorkTimes {
-  const kinds = (['tasks', 'jobs'] as const).flatMap((view) => readKinds(database, view, period));
+  const kinds = [
+    ...readKinds(database, 'tasks', period),
+    ...readPollKinds(database, period),
+    ...readKinds(database, 'jobs', period),
+  ];
   const totals = kinds
     .filter(({ spent }) => spent.runs > 0)
     .map(({ view, work, title, spent }) => ({ view, work, title, ...spent }))
     .toSorted((first, second) => totalOf(second) - totalOf(first) || first.title.localeCompare(second.title));
   const typical = kinds
-    .flatMap(({ view, work, title, succeeded }) => {
-      const spread = describeSpread(succeeded);
+    .flatMap(({ view, work, title, spread, isApproximate, spent: { runs, failedRuns } }) => {
       if (!spread) return [];
-      return [{ view, work, title, median: spread.median, percentile95: spread.percentile95, runs: succeeded.length }];
+      const { median, percentile95 } = spread;
+      return [{ view, work, title, median, percentile95, runs: runs - failedRuns, isApproximate }];
     })
     .toSorted(
       (first, second) =>
@@ -54,6 +56,7 @@ export function readWorkTimes(database: Database, { period }: GraphRequest): Wor
     paused: kinds
       .filter(({ pausedRuns }) => pausedRuns > 0)
       .map(({ title, pausedRuns }) => ({ title, runs: pausedRuns })),
+    pollsCountedSince: findPollsCountedSince(database, period),
   };
 }
 
@@ -72,41 +75,52 @@ const addUp = (kinds: readonly TimeSpent[]): TimeSpent => {
 /** Counts the same runs as the table of the page. */
 function readKinds(database: Database, name: Kind['view'], period: GraphRequest['period']): Kind[] {
   const view = describeView(database, { view: name, period, machine: null, work: null });
-  const lists = database
+  return database
     .select({
-      works: listOf(view.work),
+      work: view.work,
       durations: listOf(measuredDuration(view)),
       failures: listOf(sql`${view.state} = 'failed'`),
-      pauses: listOf(view.hasPaused),
+      pauses: name === 'tasks' ? nothingListed : listOf(view.hasPaused),
     })
     .from(view.from)
     .where(view.where)
-    .get();
-  const durations = parseList<number | null>(lists?.durations);
-  const failures = parseList<number>(lists?.failures);
-  const pauses = parseList<number>(lists?.pauses);
-  const kinds = new Map<string, Kind>();
-  for (const [index, work] of parseList<string>(lists?.works).entries()) {
-    let kind = kinds.get(work);
-    if (!kind) {
-      const spent = { runs: 0, failedRuns: 0, succeededTime: 0, failedTime: 0 };
-      kind = { view: name, work, title: titleOf(name, work, null), spent, succeeded: [], pausedRuns: 0 };
-      kinds.set(work, kind);
-    }
-    if (pauses[index]) {
-      kind.pausedRuns += 1;
-      continue;
-    }
-    const duration = durations[index] ?? null;
-    if (duration === null) continue;
-    kind.spent.runs += 1;
-    if (failures[index]) {
-      kind.spent.failedRuns += 1;
-      kind.spent.failedTime += duration;
-    } else {
-      kind.spent.succeededTime += duration;
-      kind.succeeded.push(duration);
-    }
-  }
-  return [...kinds.values()];
+    .groupBy(view.work)
+    .all()
+    .map(({ work, ...lists }) => {
+      const failures = parseList<number>(lists.failures);
+      const pauses = parseList<number>(lists.pauses);
+      const spent: TimeSpent = { runs: 0, failedRuns: 0, succeededTime: 0, failedTime: 0 };
+      const succeeded: number[] = [];
+      let pausedRuns = 0;
+      for (const [index, duration] of parseList<number | null>(lists.durations).entries()) {
+        if (pauses[index]) {
+          pausedRuns += 1;
+          continue;
+        }
+        if (duration === null) continue;
+        spent.runs += 1;
+        if (failures[index]) {
+          spent.failedRuns += 1;
+          spent.failedTime += duration;
+        } else {
+          spent.succeededTime += duration;
+          succeeded.push(duration);
+        }
+      }
+      const title = titleOf(name, work, null);
+      return { view: name, work, title, spent, pausedRuns, spread: describeSpread(succeeded), isApproximate: false };
+    });
 }
+
+const readPollKinds = (database: Database, period: GraphRequest['period']): Kind[] =>
+  readPollSums(database, { period, work: null }).map(
+    ({ work, succeededRuns, failedRuns, succeededTime, failedTime, succeededBuckets, slowestSucceeded }) => ({
+      view: 'tasks',
+      work,
+      title: titleOf('tasks', work, null),
+      spent: { runs: succeededRuns + failedRuns, failedRuns, succeededTime, failedTime },
+      spread: describeBuckets(succeededBuckets, slowestSucceeded),
+      isApproximate: true,
+      pausedRuns: 0,
+    }),
+  );
