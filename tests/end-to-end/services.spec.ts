@@ -75,11 +75,22 @@ test('lists what runs on all machines, and finds it by its name and state', asyn
 test('opens the apps of a machine from the dashboard', async ({ page, startOwnFleet }, { project }) => {
   const { address } = await startOwnFleet({ prepare });
   await openPage(page, address);
-  await page
+  const button = page
     .getByRole('button', { name: '4 of 5 running. Show the apps of machine-01' })
-    .locator('visible=true')
-    .click();
+    .locator('visible=true');
   const list = page.getByRole('list', { name: 'Apps of this machine' });
+  // The list is made with the first use, which must work with the keyboard too and not lose the place on the page.
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(list.getByRole('listitem')).toHaveCount(5);
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await button.click();
+  await expect(list.getByRole('listitem')).toHaveCount(5);
+  await page.mouse.click(1, 1);
+  await expect(list).toBeHidden();
+  await button.click();
   await expect(list.getByRole('listitem')).toHaveCount(5);
   await expect(list).toContainText('Stopped');
   await takeScreenshot(page, 'dashboard-apps');

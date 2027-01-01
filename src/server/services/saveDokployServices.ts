@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ServiceType } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -61,40 +61,54 @@ type HiddenService = Pick<DokployReading['elsewhere'][number], 'id' | 'serverId'
 export function listHiddenServices(database: Reader): HiddenService[] {
   const found = readDokployReading(database)?.elsewhere ?? [];
   const known = new Set(found.map(({ id }) => id));
-  const machines = readMachinesOfServers(database);
+  // Asked as one question, because the dashboard needs it with each load and there are nearly never any. See `readMachinesOfServers`.
   const moved = database
-    .select()
+    .select({ id: service.externalId, serverId: service.dokployServerId })
     .from(service)
-    .where(and(isOfDokploy, isNotNull(service.placedAt)))
+    .innerJoin(machine, eq(machine.id, service.machineId))
+    .leftJoin(
+      integrationLink,
+      and(eq(integrationLink.integration, dokployKey), eq(integrationLink.externalId, service.dokployServerId)),
+    )
+    .where(
+      and(
+        isOfDokploy,
+        isNotNull(service.placedAt),
+        or(
+          and(isNull(service.dokployServerId), eq(machine.isCentral, false)),
+          and(
+            isNotNull(service.dokployServerId),
+            or(isNull(integrationLink.machineId), ne(integrationLink.machineId, service.machineId)),
+          ),
+        ),
+      ),
+    )
     .all()
-    .filter((row) => !known.has(row.externalId) && machines.get(row.dokployServerId) !== row.machineId)
-    .map((row) => ({
-      id: row.externalId,
-      serverId: row.dokployServerId,
-      serverName: 'a server whose link was changed',
-    }));
+    .filter(({ id }) => !known.has(id))
+    .map((row) => ({ ...row, serverName: 'a server whose link was changed' }));
   return [...found, ...moved];
 }
 
 /**
  * The services in Dokploy that run on a machine of Fleet as far as it knows. Use this in place of a question to the table, which also has
- * the hidden ones, and all of them after the keys were removed.
+ * the hidden ones, and all of them after the keys were removed. With `deployStatus` only those whose last deployment ended so.
  */
-export function listDokployServices(database: Reader): ServiceRow[] {
+export function listDokployServices(database: Reader, deployStatus?: string): ServiceRow[] {
   const state = database
     .select({ problem: integrationState.problem })
     .from(integrationState)
     .where(eq(integrationState.integration, dokployKey))
     .get();
   if (state?.problem === notConnectedProblem) return [];
-  const hidden = new Set(listHiddenServices(database).map(({ id }) => id));
-  return database
+  const rows = database
     .select()
     .from(service)
-    .where(isOfDokploy)
+    .where(and(isOfDokploy, deployStatus === undefined ? undefined : eq(service.lastDeployStatus, deployStatus)))
     .orderBy(asc(service.name))
-    .all()
-    .filter(({ externalId }) => !hidden.has(externalId));
+    .all();
+  if (rows.length === 0) return [];
+  const hidden = new Set(listHiddenServices(database).map(({ id }) => id));
+  return rows.filter(({ externalId }) => !hidden.has(externalId));
 }
 
 /** So that nothing uses the saved services from the moment the keys are removed, also when the poll is switched off. */

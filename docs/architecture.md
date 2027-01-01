@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.123.0 |
+| Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:33 CST |
+| Last modified | 2027-01-01 10:03 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -990,7 +990,8 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
 - **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
-- **100 monitored machines** take about 130 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
+- **100 monitored machines with 1000 services** take about 170 ms for the whole page from the production build, of which the database takes about 20. `dashboard.spec.ts` fails above 500 ms, and the computers of GitHub are more than twice as slow.
+- **Nearly all of that time is React writing the page,** and everything in a row is written twice for each machine, in the table and in the cards. So nothing that opens, such as a `Popover`, belongs in a row before it is used. `AppsText` makes its list with the first click.
 - The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
 
 `listWarnings` in `warnings.ts` finds what is wrong without any service:
@@ -1020,7 +1021,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 |---|---|
 | Services of Dokploy | The poll `dokploy_read` (`src/worker/services/readDokploy.ts`) writes rows of `service`. The list comes each minute. Where a service runs, its names and its last deployment are asked once for a new one and then once an hour, at most 20 or a thirtieth of all in one run. One that gives no usable answer waits 10 minutes |
 | Containers now | `readPulse` keeps them in `snapshot` under the key `containers`. Without them, or when they are older, the last check of the machine (`system_details`, section `containers`) counts |
-| The two together | `listServices.ts`, when a page is read. Nothing about the live state is saved with the service, so it cannot be out of date by itself |
+| The two together | `listServices.ts`, when a page is read. Nothing about the live state is saved with the service, so it cannot be out of date by itself. Moments are written out only for the page Services: the dashboard only counts (`countApps`) |
 
 - **Only whole names count.** Dokploy gives an application or a database as service of Swarm its `app_name`, and a Compose service as project. A container `shop-2` is never the app `shop`.
 - **Without an answer the state is "Cannot tell", and never "Stopped".** A service without containers is stopped only when the list is complete and was made after the last deployment that Fleet knows of.

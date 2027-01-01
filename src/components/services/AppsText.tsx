@@ -17,30 +17,48 @@ function countText({ total, running, unknown }: AppCount) {
   return `${running} of ${total} running${unknown > 0 ? `, ${unknown} unknown` : ''}`;
 }
 
-/** How many apps a machine has. A click lists them, and only then are they asked for. */
+/**
+ * How many apps a machine has. A click lists them, and only then are they asked for. The list is also made only then: one for each machine,
+ * in the table and in the cards, took an eighth of the time of the whole dashboard.
+ */
 export function AppsText({ machine: { id, kind, name, apps } }: { machine: MachineSummary }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [wasOpened, setWasOpened] = useState(false);
   if (!isServer(kind)) return notApplicableText;
   if (!apps) return unknownText;
   if (apps.total === 0) return countText(apps);
+  const open = () => {
+    setWasOpened(true);
+    setIsOpen(true);
+  };
+  const button = (
+    <Button
+      type="link"
+      size="small"
+      className="h-auto p-0 text-start whitespace-normal"
+      aria-label={`${countText(apps)}. Show the apps of ${name ?? 'this machine'}`}
+      // The button is made again inside the list, and would lose the focus.
+      autoFocus={wasOpened}
+      onClick={wasOpened ? undefined : open}
+    >
+      {countText(apps)}
+    </Button>
+  );
   return (
     <>
-      <Popover
-        trigger="click"
-        title="Apps"
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        content={isOpen && <QuickList machineId={id} />}
-      >
-        <Button
-          type="link"
-          size="small"
-          className="h-auto p-0 text-start whitespace-normal"
-          aria-label={`${countText(apps)}. Show the apps of ${name ?? 'this machine'}`}
+      {wasOpened ? (
+        <Popover
+          trigger="click"
+          title="Apps"
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          content={isOpen && <QuickList machineId={id} />}
         >
-          {countText(apps)}
-        </Button>
-      </Popover>
+          {button}
+        </Popover>
+      ) : (
+        button
+      )}
       {apps.seenAt && <div className="text-xs text-text-secondary">Seen {apps.seenAt}</div>}
     </>
   );

@@ -53,7 +53,21 @@ function addUsage(
   };
 }
 
-const nothingKnown: Live = {
+type Judged = Omit<Live, 'seenAt'> & { seenAt: Date | null };
+
+/** The dashboard only counts the states of all services. Writing out the rest, such as a thousand moments, takes longer than finding them. */
+interface FoundService {
+  live: Judged;
+  describe: () => Omit<ShownService, keyof Live>;
+}
+
+const showService = ({ live, describe }: FoundService): ShownService => ({
+  ...describe(),
+  ...live,
+  seenAt: live.seenAt && formatMoment(live.seenAt),
+});
+
+const nothingKnown: Judged = {
   state: 'unknown',
   seenAt: null,
   containers: null,
@@ -63,9 +77,9 @@ const nothingKnown: Live = {
 };
 
 /** `since` is when the service was last started, as far as Fleet knows. Containers that were looked at before say nothing about it. */
-function judge(containers: SeenContainer[], reading: ContainerReading | undefined, since: Date): Live {
+function judge(containers: SeenContainer[], reading: ContainerReading | undefined, since: Date): Judged {
   if (!reading) return nothingKnown;
-  const seenAt = reading.isLive ? null : formatMoment(reading.seenAt);
+  const seenAt = reading.isLive ? null : reading.seenAt;
   const isMissing = containers.length === 0 && (!reading.isComplete || since > reading.seenAt);
   if (reading.isOld || isMissing) return { ...nothingKnown, seenAt };
   const replaced = new Set(
@@ -123,10 +137,10 @@ const describeRow = (row: ServiceRow, machineName: string | null) => ({
 });
 
 interface Found {
-  services: ShownService[];
+  services: FoundService[];
   own: OwnContainers | null;
   /** More containers than a page can list. Only their number is given. */
-  notShown: ShownService[];
+  notShown: FoundService[];
 }
 
 interface Known {
@@ -153,22 +167,32 @@ function describeMachine(
       : [];
   const ofDokploy = rows
     .filter(({ source }) => source === 'dokploy')
-    .map((row): ShownService => {
+    .map((row): FoundService => {
       const key = row.type === 'compose' ? projectKey : swarmKey;
       const containers = row.appName ? (groups.get(key(row.appName)) ?? findStack(row)) : [];
       for (const container of containers) taken.add(container);
       const since = row.lastDeployedAt ?? row.createdAt;
-      return { ...describeRow(row, machineName), keeper: 'dokploy', ...judge(containers, reading, since) };
+      return {
+        live: judge(containers, reading, since),
+        describe: () => ({ ...describeRow(row, machineName), keeper: 'dokploy' }),
+      };
     });
   const ofTrueNas = rows
     .filter(({ source }) => source === 'truenas')
-    .map((row): ShownService => {
+    .map((row): FoundService => {
       const readAt = trueNas?.readAt ?? row.lastSeenAt;
       const live = trueNas?.isCurrent
         ? { ...nothingKnown, state: trueNasStates[row.runningState ?? ''] ?? 'unknown' }
-        : { ...nothingKnown, seenAt: formatMoment(readAt) };
-      const described = { ...describeRow(row, machineName), deployStatus: row.runningState?.toLowerCase() ?? null };
-      return { ...described, link: trueNas?.link ?? null, keeper: 'truenas', ...live };
+        : { ...nothingKnown, seenAt: readAt };
+      return {
+        live,
+        describe: () => ({
+          ...describeRow(row, machineName),
+          deployStatus: row.runningState?.toLowerCase() ?? null,
+          link: trueNas?.link ?? null,
+          keeper: 'truenas',
+        }),
+      };
     });
 
   const others = (reading?.containers ?? []).filter((container) => !taken.has(container));
@@ -183,32 +207,32 @@ function describeMachine(
     else unmanaged.set(key, [container]);
   }
   const keeper: ServiceKeeper = knowsDokploy ? 'nobody' : 'unknown';
-  const byHand = [...unmanaged].flatMap(([key, containers]): ShownService[] => {
+  const byHand = [...unmanaged].flatMap(([key, containers]): FoundService[] => {
     const [first] = containers;
     if (!first) return [];
     return [
       {
-        id: `${machineId} ${key}`,
-        machineId,
-        machineName,
-        name: first.swarmService ?? first.name,
-        type: 'container',
-        project: first.project,
-        environment: null,
-        keeper,
-        domains: [],
-        deployStatus: null,
-        deployedAt: null,
-        link: null,
-        ...judge(containers, reading, new Date(0)),
+        live: judge(containers, reading, new Date(0)),
+        describe: () => ({
+          id: `${machineId} ${key}`,
+          machineId,
+          machineName,
+          name: first.swarmService ?? first.name,
+          type: 'container',
+          project: first.project,
+          environment: null,
+          keeper,
+          domains: [],
+          deployStatus: null,
+          deployedAt: null,
+          link: null,
+        }),
       },
     ];
   });
   const names = [...new Set(own.map(({ name, swarmService }) => swarmService ?? name))].toSorted();
   return {
-    services: [...ofDokploy, ...ofTrueNas, ...byHand.slice(0, mostContainers)].toSorted((first, second) =>
-      first.name.localeCompare(second.name),
-    ),
+    services: [...ofDokploy, ...ofTrueNas, ...byHand.slice(0, mostContainers)],
     own:
       own.length === 0
         ? null
@@ -369,7 +393,9 @@ export function listServices(
   const reading = machineId === null ? undefined : described[0]?.reading;
   const isChecked = machineId !== null && listCheckedMachines(database).some(({ id }) => id === machineId);
   return {
-    services: described.flatMap(({ services }) => services),
+    services: described.flatMap(({ services }) =>
+      services.map(showService).toSorted((first, second) => first.name.localeCompare(second.name)),
+    ),
     own: described.flatMap(({ own }) => own ?? []),
     notes: [
       ...describeDokploy(dokploy),
@@ -392,7 +418,8 @@ export function countApps(database: Reader, now = new Date()): Map<string, AppCo
   const { described } = describeMachines(database, { machineId: null, settings: null, now });
   return new Map(
     described.flatMap(({ id, services: shown, reading, notShown }) => {
-      const services = [...shown, ...notShown];
+      const services = [...shown, ...notShown].map(({ live }) => live);
+      const seenAt = services.find((one) => one.seenAt !== null)?.seenAt ?? null;
       const unknown = services.filter(({ state }) => state === 'unknown');
       const running = services.filter(({ state }) => state === 'running' || state === 'partly').length;
       // Nothing is known about the machine, which is not the same as nothing running there.
@@ -404,7 +431,7 @@ export function countApps(database: Reader, now = new Date()): Map<string, AppCo
             total: services.length,
             running: services.length > 0 && unknown.length === services.length ? null : running,
             unknown: unknown.length,
-            seenAt: services.find(({ seenAt }) => seenAt !== null)?.seenAt ?? null,
+            seenAt: seenAt && formatMoment(seenAt),
           },
         ] as const,
       ];

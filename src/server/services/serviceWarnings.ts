@@ -19,7 +19,7 @@ export function listServiceWarnings(database: Reader): { machineId: string; text
     .where(eq(integrationState.integration, dokployKey))
     .get();
   if (state?.enabled === false || !readSchedule(database, 'dokploy_read').enabled) return [];
-  const failed = listDokployServices(database).filter(({ lastDeployStatus }) => lastDeployStatus === failedStatus);
+  const failed = listDokployServices(database, failedStatus);
   const names = new Map<string, string[]>();
   for (const { machineId, name } of failed) names.set(machineId, [...(names.get(machineId) ?? []), name]);
   return [...names].map(([machineId, all]) => {

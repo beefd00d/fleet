@@ -362,8 +362,24 @@ export function readSchedules(database: Reader, taskKey: TaskKey) {
  * From which age on the data of a task counts as old, in milliseconds. Null when the task is off or never runs again: the page then says
  * that, instead of calling the data old.
  */
-export function readOldestAcceptable(database: Reader, taskKey: TaskKey, machineId: string | null = null) {
-  const row = readSchedule(database, taskKey, machineId);
+export const readOldestAcceptable = (database: Reader, taskKey: TaskKey, machineId: string | null = null) =>
+  findOldestAcceptable(readSchedule(database, taskKey, machineId));
+
+function findOldestAcceptable(row: ReturnType<typeof readSchedule>) {
   const pauseSeconds = row.enabled ? findLongestPause(row, new Date()) : null;
   return pauseSeconds === null ? null : oldestAcceptable(pauseSeconds);
+}
+
+/** `readOldestAcceptable` for many machines, with one query for all of them. Most have the same schedule, which is looked at once. */
+export function readAllOldestAcceptable(database: Reader, taskKey: TaskKey) {
+  const scheduleOf = readSchedules(database, taskKey);
+  const known = new Map<ReturnType<typeof scheduleOf>, number | null>();
+  return (machineId: string) => {
+    const row = scheduleOf(machineId);
+    const longest = known.get(row);
+    if (longest !== undefined) return longest;
+    const found = findOldestAcceptable(row);
+    known.set(row, found);
+    return found;
+  };
 }
