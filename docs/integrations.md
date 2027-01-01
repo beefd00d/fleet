@@ -544,6 +544,7 @@ when working on it:
 | Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it begins. `compose.one?composeId=` has `deployments[]` with `deploymentId` and `status` (`running`, `done`, `error`) |
 | Compose files that exist | `project.all`, in `environments[].compose[]` with `composeId`, `name` and `composeStatus` |
 
+- The page of a service in the panel is `/project/<projectId>?environmentId=<id>&service=<id>`. The address of older versions, `/dashboard/project/…/services/…`, leads there with 307.
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
   step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:
   Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.

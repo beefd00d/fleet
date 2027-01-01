@@ -36,9 +36,9 @@ const isOfDokploy = eq(service.source, 'dokploy');
 const typeOf = (kind: DokployServiceKind): ServiceType =>
   kind === 'application' || kind === 'compose' ? kind : 'database';
 
-const panelLink = (panelAddress: string | null, { kind, id, project, environment }: DokployService) =>
-  panelAddress &&
-  `${panelAddress}/dashboard/project/${project.id}/environment/${environment.id}/services/${kind}/${id}`;
+/** The page of the service in Dokploy 0.32. */
+const panelLink = (panelAddress: string | null, { id, project, environment }: DokployService) =>
+  panelAddress && `${panelAddress}/project/${project.id}?environmentId=${environment.id}&service=${id}`;
 
 /** The machine of each server of Dokploy. Null is Dokploy's own server, which is the central machine. */
 function readMachinesOfServers(database: Reader): Map<string | null, string> {

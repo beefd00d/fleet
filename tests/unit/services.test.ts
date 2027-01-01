@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
@@ -163,6 +164,18 @@ describe('reading Dokploy', () => {
       },
     ]);
     expect(readDokployReading(database)).toEqual({ unreadable: 0, waiting: 0, elsewhere: [] });
+  });
+
+  it('links to the page of a service in the panel', async () => {
+    const directory = createTemporaryDirectory();
+    mkdirSync(join(directory, 'status'));
+    const place = { address: dokploy.address, panelAddress: 'https://atlas.example.ts.net:8444' };
+    writeFileSync(join(directory, 'status', 'dokploy.json'), JSON.stringify(place));
+    settings = { ...settings, FLEET_HOST_DIRECTORY: directory };
+    await readAll();
+    expect(find('web')?.link).toBe(
+      'https://atlas.example.ts.net:8444/project/MYDy6oeNUTvOHZlpzGtVM?environmentId=zF8P666gGCEGg7R6nBkrg&service=4abtu63dRCJBpXwLcOeYP',
+    );
   });
 
   it('asks where a service runs once an hour, and for the list each time', async () => {
