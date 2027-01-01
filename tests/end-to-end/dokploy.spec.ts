@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { dnsRecord, domain, job, location, machine, role, service, sshAccess } from '../../src/server/database/schema';
+import { dokployReadAccess, dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
 import { saveRegistration } from '../../src/server/dokploy/registration';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import { databaseFileIn } from '../../src/server/settings';
@@ -170,10 +171,12 @@ test('a machine is prepared for Dokploy from its page, and again after it got an
 test('a setup that ended without Dokploy says so on its page and on that of the machine', async ({
   page,
   startOwnFleet,
-}) => {
+}, testInfo) => {
+  const environment = prepareEnvironment(testInfo.outputPath('host'));
   let copper = '';
   let jobId = '';
-  const { address } = await startOwnFleet({
+  const { address, dataDirectory } = await startOwnFleet({
+    environment,
     prepare: (database) => {
       [copper = ''] = addMachines(database);
       const parameters = { optionalStepProblems: { dokploy: 'Dokploy cannot be reached' } };
@@ -184,6 +187,9 @@ test('a setup that ended without Dokploy says so on its page and on that of the 
         .get().id;
     },
   });
+  const settings = { ...environment, FLEET_DATA_DIRECTORY: dataDirectory };
+  dokployReadAccess.save(settings, { address: dokploy.address, key: readOnlyKey });
+  dokploySetupAccess.save(settings, { address: dokploy.address, key: setupKey });
   await openPage(page, `${address}/jobs/${jobId}`);
   const note = page
     .getByRole('alert')
@@ -193,7 +199,7 @@ test('a setup that ended without Dokploy says so on its page and on that of the 
   await note.getByRole('link').click();
   const warning = page.getByRole('alert').filter({ hasText: 'The setup could not prepare this machine for Dokploy' });
   await expect(warning).toContainText('Dokploy cannot be reached');
-  await expect(warning.getByRole('link', { name: 'Open Integrations' })).toBeVisible();
+  await expect(warning.getByRole('button', { name: 'Prepare for Dokploy' })).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectReadableText(page);
 });
