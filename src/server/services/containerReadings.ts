@@ -5,7 +5,7 @@ import type { Reader, Transaction } from '../database/connection';
 import { snapshot, systemDetails } from '../database/schema';
 import { readPollState } from '../integrations/integrationHealth';
 import type { PulseContainers, SeenContainer } from '../integrations/pulseContainers';
-import { readOldestAcceptable } from '../schedules/schedules';
+import { readAllOldestAcceptable } from '../schedules/schedules';
 import { idOf } from '../systemDetails/parts';
 
 /** The containers that Pulse saw have a row of their own in `snapshot`, because they are many and the dashboard reads the others. */
@@ -109,7 +109,7 @@ export function readContainerReadings(
     .from(snapshot)
     .where(and(eq(snapshot.integration, containersKey), machineId ? eq(snapshot.machineId, machineId) : undefined))
     .all();
-  const limitOf = (id: string) => readOldestAcceptable(database, 'full_check', id);
+  const limitOf = readAllOldestAcceptable(database, 'full_check');
   for (const row of rows) {
     const found = pulseSchema.safeParse(row.payload).data;
     if (!found) continue;

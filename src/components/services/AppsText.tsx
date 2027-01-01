@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, Popover, Spin } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { servicesQuery } from '../../functions/services';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { isServer, type AppCount } from '../../shared';
@@ -17,30 +17,53 @@ function countText({ total, running, unknown }: AppCount) {
   return `${running} of ${total} running${unknown > 0 ? `, ${unknown} unknown` : ''}`;
 }
 
-/** How many apps a machine has. A click lists them, and only then are they asked for. */
+/**
+ * How many apps a machine has. A click lists them, and only then are they asked for. The list is also made only then: one for each machine,
+ * in the table and in the cards, took an eighth of the time of the whole dashboard.
+ */
 export function AppsText({ machine: { id, kind, name, apps } }: { machine: MachineSummary }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [wasOpened, setWasOpened] = useState(false);
+  const buttonElement = useRef<HTMLButtonElement>(null);
+  // The button is made again for the list, and would lose the focus. Only then, and not with `autoFocus`: a button that comes back later,
+  // after a moment without apps, must not take the focus from somewhere else.
+  useEffect(() => {
+    if (wasOpened) buttonElement.current?.focus({ preventScroll: true });
+  }, [wasOpened]);
   if (!isServer(kind)) return notApplicableText;
   if (!apps) return unknownText;
   if (apps.total === 0) return countText(apps);
+  const open = () => {
+    setWasOpened(true);
+    setIsOpen(true);
+  };
+  const button = (
+    <Button
+      type="link"
+      size="small"
+      className="h-auto p-0 text-start whitespace-normal"
+      aria-label={`${countText(apps)}. Show the apps of ${name ?? 'this machine'}`}
+      ref={buttonElement}
+      onClick={wasOpened ? undefined : open}
+    >
+      {countText(apps)}
+    </Button>
+  );
   return (
     <>
-      <Popover
-        trigger="click"
-        title="Apps"
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        content={isOpen && <QuickList machineId={id} />}
-      >
-        <Button
-          type="link"
-          size="small"
-          className="h-auto p-0 text-start whitespace-normal"
-          aria-label={`${countText(apps)}. Show the apps of ${name ?? 'this machine'}`}
+      {wasOpened ? (
+        <Popover
+          trigger="click"
+          title="Apps"
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          content={isOpen && <QuickList machineId={id} />}
         >
-          {countText(apps)}
-        </Button>
-      </Popover>
+          {button}
+        </Popover>
+      ) : (
+        button
+      )}
       {apps.seenAt && <div className="text-xs text-text-secondary">Seen {apps.seenAt}</div>}
     </>
   );
