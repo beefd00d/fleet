@@ -16,6 +16,8 @@ function prepare(database: Database) {
 }
 
 interface SettingForm {
+  /** For a form in a window. */
+  open?: () => Promise<void>;
   save: Locator;
   enter: () => Promise<void>;
   /** Back to what is saved. */
@@ -62,10 +64,25 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
       },
     ];
   },
-  // The form opens in a window, which the test opens first.
   schedules: (page) => {
-    const dialog = page.getByRole('dialog');
-    return [textForm(dialog, 'Save', 'At', '09:30', '08:00')];
+    const card = page.getByTestId('timezone');
+    const choose = async (entry: string) => {
+      const field = card.getByRole('combobox', { name: 'Timezone' });
+      await field.click();
+      await field.fill(entry);
+      await pick(page, entry);
+    };
+    return [
+      {
+        save: card.getByRole('button', { name: 'Save', exact: true }),
+        enter: () => choose('Europe/Berlin'),
+        takeBack: () => choose('America/Chicago'),
+      },
+      {
+        ...textForm(page.getByRole('dialog'), 'Save', 'At', '09:30', '08:00'),
+        open: () => page.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click(),
+      },
+    ];
   },
   notifications: (page) =>
     [
@@ -97,14 +114,12 @@ for (const [name, listForms] of Object.entries(pages)) {
     await group.click();
     await expect(page).toHaveURL(`${address}/settings/${name}`);
 
-    if (name === 'schedules') {
-      await page.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click();
-    }
     const forms = listForms(page);
     if (forms.length === 0) {
       await expect(page.locator('main').locator('input, textarea, select, [role="switch"]')).toHaveCount(0);
     }
-    for (const { save, enter, takeBack } of forms) {
+    for (const { open, save, enter, takeBack } of forms) {
+      await open?.();
       await expect(save).toBeDisabled();
       await enter();
       await expect(save).toBeEnabled();
@@ -215,6 +230,7 @@ test('a choice and a schedule are refused when they were changed on another page
     await openPage(on, `${address}/settings/schedules`);
     await on.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click();
   };
+  const saveSchedule = (on: Page) => on.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   const at = (on: Page) => on.getByRole('dialog').getByLabel('At', { exact: true });
 
   await openPage(page, `${address}/settings/checks`);
@@ -231,10 +247,10 @@ test('a choice and a schedule are refused when they were changed on another page
   await openSchedule(page);
   await openSchedule(other);
   await at(page).fill('09:00');
-  await saveOn(page);
+  await saveSchedule(page);
   await expect(page.getByText('Saved. It works from now on')).toBeVisible();
   await at(other).fill('10:00');
-  await saveOn(other);
+  await saveSchedule(other);
   await expect(other.getByText(refusal)).toBeVisible();
   await expect(at(other)).toHaveValue('10:00');
   await expect(page.getByTestId('schedule-daily_summary').getByText('Daily, at 09:00')).toBeVisible();
@@ -244,7 +260,7 @@ test('a choice and a schedule are refused when they were changed on another page
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
-  for (const name of ['checks', 'health', 'benchmarks', 'diagnostics']) {
+  for (const name of ['checks', 'schedules', 'health', 'benchmarks', 'diagnostics']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
       await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
