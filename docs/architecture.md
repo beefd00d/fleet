@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:59 CST |
+| Last modified | 2026-12-31 22:13 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -554,6 +554,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
+| `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
+| `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -888,6 +890,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 |---|---|---|
 | Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Public SSH, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | TrueNAS | `trueNas/TrueNasTab.tsx` | Only for a TrueNAS system. See "TrueNAS" |
+| Storage | `sftp/StorageTab.tsx` | Only for SFTP storage in use. See "SFTP storage" |
 | Checks | `checks/MachineCheckList` | Every check of the machine, also what is right. See "Checks" |
 | Updates | `machineUpdates/MachineUpdates.tsx` | What waits, the end of support, the schedule. Only for an active server. See "The updates of a machine" |
 | Usage | `MachineUsage` | CPU, RAM, disk, alerts and traffic from Pulse. Only for a server. See "Pulse and traffic" |
@@ -897,6 +900,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
 | System | `system/SystemTab.tsx` | A search in all machines, what changed between two days, and the sections, each loaded when it is opened. All of it comes from `src/server/systemDetails/` and is made of the same names and facts |
 | Firewall | `firewall/FirewallTab.tsx` | UFW, the rules and the listening ports, and the form for a rule. Only for an active server. See "Fixes" |
+| Hardware | `hardware/HardwareTab.tsx` | Only for an active server. See "The health of the hardware" |
 | Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Schedules | `schedules/ScheduleList` | The tasks of this machine. Hidden when it has none. See "The pages of schedules" |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
@@ -1201,12 +1205,11 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
   warning says it twice there, and a daily repeat of a critical one too. What is in no `check_result`, such as traffic, calls it for a warning as well.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has the titles and steps of all jobs. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
-- **The phases 3a to 3d** have their places already. Uptime (3b) is built: see "Uptime". The others are stand-ins that do nothing and that no page shows:
+- **The phase 3d** has its places already, all of them stand-ins that do nothing and that no page shows. Uptime (3b) is built: see "Uptime".
 
 | Phase | Files to replace | Keys and types that exist |
 |---|---|---|
-| 3a, hardware | `hardware/` in `src/worker/`, `judges/hardware.ts` | Tasks `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`; `hardwareCheckKeys`; tab `hardware` |
-| 3c, SFTP storage | `sftp/` in `src/worker/`, `judges/sftp.ts` | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
+| 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
 | 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
 
   To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
@@ -1332,6 +1335,28 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
 
+## SFTP storage
+
+A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/` keeps the login, `src/worker/sftp/` looks, `src/components/sftp/` is the tab Storage.
+
+| Part | Where |
+|---|---|
+| The protocol | `sftpClient.ts`: version 3 of SFTP, as far as looking needs it. `sftpRequests` is everything that it can send. Names are bytes, never text |
+| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. It reads the messages of `ssh` line by line to learn why a login failed, and keeps none of them |
+| Looking through folders | `walkFolder.ts`, with limits for time, files, waiting folders and the length of a path |
+| One look | `lookAtStorage.ts`: login, work, and then the status, the snapshot and the checks in one transaction. The three tasks and the job `test_sftp_login` all go through it |
+| The checks | `judges/sftp.ts`, from `Subject.sftp` |
+
+1. Saving a login sets `status` to `untested` and queues `read_sftp_host_key`, which asks for the key without a login.
+2. The owner confirms the fingerprint. Only then `test_sftp_login` is queued, and `ssh` knows no other key.
+3. The tasks run while the status is `working` or `unreachable`. With `untested`, `refused` and `host_key_changed` they are skipped with a reason (`findSftpStop`), until a job that the owner started has worked.
+
+- **`mark` in the snapshot** is another one after each change of the login. A look that began before the change saves nothing.
+- **A folder that the owner changes during a look** keeps the change: the look gives a function that gets the row as it is when it is saved.
+- **Only the login check lists the folder of the login,** so only it raises or ends a problem of the kind `folder`. What goes wrong after the login in another look makes only its own check unknown.
+- **A look that began before a refusal saves nothing,** and a test without an answer keeps `refused` and `host_key_changed`. So nothing but a test that worked, or another login, lifts the stop.
+- After a first good login, and when the login check finds a storage again that was away, the tasks for folders and space are asked for at once.
+
 ### The pages of schedules
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
@@ -1433,6 +1458,8 @@ targets that were asked count. A target that it left out is a problem, never "cl
 | Hostname, DNS | warning | `hostname` (`set_hostname`), `dns_names` (`update_names`) |
 | Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`) |
 | Storage | critical | `truenas_pools` (nothing) |
+| Hardware and filesystems | critical | `hardware_disks`, `hardware_disk_tests`, `hardware_raid`, `hardware_filesystems`, `hardware_read_only`, `hardware_disk_errors` and `hardware_memory` (nothing) |
+| Hardware and filesystems | warning | `hardware_temperature`, `hardware_crashes` and `hardware_scrubs` (nothing) |
 | Storage, TrueNAS | warning | `truenas_disks`, `truenas_replication`, `truenas_alerts` and `truenas_access` (nothing) |
 
 The severity here is the one of the check. A judge gives each item its own, which can be another one, such as a warning for a pool that is only degraded. The action is the usual one: `resolveFinding` can choose another for a single finding, or say that Fleet cannot do it.
@@ -1448,6 +1475,24 @@ The severity here is the one of the check. A judge gives each item its own, whic
      Judge only machines of `listCheckedMachines`, and one that left that list only while it still has a result.
   4. No full check ends this result any more. When the check stops applying to a machine, save once more with a judge that gives null, or delete its rows in `check_result` and `expected_state`, as `leaveHome` (`src/server/home/homesWithoutGateway.ts`) does.
   5. Ask for the task in **Check now** (`checkNow`), when the owner expects that. For the schedule see "A scheduled task" below.
+
+### The health of the hardware
+
+Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array. Each critical finding says to check the backup first.
+
+1. `kernel_check` and `hardware_check` read one section of `fleet-audit` each (`src/worker/hardware/readHardware.ts`). For the central machine they read `latest.json`, and are skipped while the program there is too old to have the section.
+2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran. The first look only sets the start. A machine that may be switched off has no finding for a restart.
+3. `judges/hardware.ts` judges the ten checks from the section and that history.
+
+- **The `value` of a finding has no number that changes.** The value is part of its identity, so a count there would report it again each time. Counts are in `meaning`. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
+- **What disappears is a finding.** A disk or array that fails completely is not in the answer at all. The snapshot has every disk, array and pool that was seen (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. An array with a new number and the same level is the same one.
+- **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
+- **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "Hardware is managed by the provider", and what nobody can see there.
+- **Read-only** counts when `/etc/fstab` wants the place writable, or when the filesystem stopped itself. Findings from messages of the kernel end 7 days after the last one.
+- **The message for the provider** is made by `describeHardware`, only for a machine at a provider. It has the serial numbers on purpose. Fleet does not send it.
+
+**Self-tests** (`src/worker/hardware/testDisks.ts`): the worker reads the disks, and then starts the transient unit `fleet-disk-test` on the machine and logs out. The unit tests one disk after the other, and looks before each whether another test runs or an array or ZFS pool is at work. `hardware_check` reads the result from the disks.
+None is started on a disk that sleeps or says it is failing, on a machine that Fleet only watches, or on the central machine, whose tab has the commands instead. A restart of the machine ends the unit, and the disks that were left wait for the next time.
 
 ## Fixes
 
@@ -1628,6 +1673,10 @@ type that the worker does not know stays queued.
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (and `proxmox` of a node), and the look from outside |
 | `automatic_updates` | Every 86,400 seconds, for each machine | Never in the worker: the machine keeps it. See "The updates of a machine" |
 | `restart_window` | `0 3 * * 0` between 03:00 and 05:00, for each machine, off at first | As `full_check`. Only queues a job. See "The restart window" |
+| `kernel_check` | Every 3,600 seconds, for each machine | As `full_check`. Section `kernel` |
+| `hardware_check` | Every 86,400 seconds, for each machine | As `full_check`. Section `health` |
+| `disk_test_short` | Every 604,800 seconds, for each machine | As `full_check`. Only starts the tests |
+| `disk_test_long` | `0 1 15 * *` between 01:00 and 05:00, for each machine | The same |
 
 So those with an interval have no fixed time of day: it depends on when Fleet was installed and when they last ran, and for a task of a machine on its place on the grid.
 

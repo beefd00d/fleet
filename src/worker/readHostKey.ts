@@ -20,7 +20,10 @@ export function readJobAccess({ database, job }: JobContext) {
 }
 
 /** The keys that the SSH server has, asked directly. */
-async function scanHostKeys(context: JobContext, { host, port }: Access): Promise<string | undefined> {
+export async function scanHostKeys(
+  context: Pick<JobContext, 'directory' | 'signal'>,
+  { host, port }: Pick<Access, 'host' | 'port'>,
+): Promise<string | undefined> {
   const { output } = await runCommand('ssh-keyscan', ['-T', String(scanSeconds), '-p', String(port), host], {
     environment: commandEnvironment(context),
     signal: context.signal,

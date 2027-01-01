@@ -322,7 +322,11 @@ it('keeps the tasks of SFTP storage and those of other machines apart', () => {
   const judged = listJudgedMachines(database).map(({ id }) => id);
   expect(judged).toEqual([serverId, storageId]);
   expect(judged).not.toContain(withoutLogin);
-  expect(listMachineSchedules(database, storageId)).toEqual([]);
+  expect(listMachineSchedules(database, storageId).map(({ taskKey }) => taskKey)).toEqual([
+    'sftp_login_check',
+    'sftp_folders_check',
+    'sftp_space_check',
+  ]);
   expect(findDueTasks(database).some(({ machineId }) => machineId === storageId)).toBe(false);
   expect(save('full_check', every(day / 1000), { machineId: storageId })).toMatchObject({ ok: false });
 });

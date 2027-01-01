@@ -8,8 +8,10 @@ import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
 import { FirewallTab } from '../firewall/FirewallTab';
+import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
+import { StorageTab } from '../sftp/StorageTab';
 import { SystemTab } from '../system/SystemTab';
 import { ScheduleList } from '../schedules/ScheduleList';
 import { UptimeView } from '../uptime/UptimeView';
@@ -41,6 +43,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
   const { kind } = machine.details;
   const server = isServer(kind);
   const isWatchedTrueNas = machine.isTrueNas && machine.lifecycle === 'active';
+  const isActiveStorage = kind === 'sftp' && machine.lifecycle === 'active';
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
     { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
@@ -53,8 +56,19 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     {
       key: 'checks',
       label: 'Checks',
-      children: <MachineCheckList machineId={machine.id} isTrueNas={machine.isTrueNas} />,
-      isHidden: !server || (machine.setupExclusion !== null && !isWatchedTrueNas),
+      children: (
+        <MachineCheckList
+          machineId={machine.id}
+          emptyText={
+            isActiveStorage
+              ? 'Fleet checks this storage once you entered its login on the tab Storage'
+              : machine.isTrueNas
+                ? 'Fleet checks TrueNAS once Pulse reads it. The tab TrueNAS says how'
+                : 'Fleet checks this machine once it is set up'
+          }
+        />
+      ),
+      isHidden: !isActiveStorage && (!server || (machine.setupExclusion !== null && !isWatchedTrueNas)),
     },
     {
       key: 'firewall',
@@ -78,14 +92,14 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     {
       key: 'hardware',
       label: 'Hardware',
-      children: null,
-      isHidden: true,
+      children: <HardwareTab key={machine.id} machineId={machine.id} />,
+      isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
     },
     {
       key: 'storage',
       label: 'Storage',
-      children: null,
-      isHidden: true,
+      children: <StorageTab key={machine.id} machineId={machine.id} />,
+      isHidden: !isActiveStorage,
     },
     {
       key: 'uptime',

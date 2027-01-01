@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:59 CST |
+| Last modified | 2026-12-31 22:13 CST |
 
 ## The web app
 
@@ -132,6 +132,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
 | `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
+| `tests/unit/sftpClient.test.ts` | The SFTP client against hostile answers: names, lengths, lists and folders without an end, and the list of what it can send |
+| `tests/unit/sftp.test.ts` | SFTP storage from the login to the alert, with the code of the worker. `tests/fakeSftp.ts` stands in for `ssh` and the server behind it, and writes down each request |
+| `tests/end-to-end/sftpStorage.spec.ts` | The same in the browser, with the code of the worker, and the price in the total of the dashboard |
 | `tests/end-to-end/trueNasSetup.spec.ts` | The same in the browser, up to the job that says what is true about the key |
 | `tests/end-to-end/trueNas.spec.ts` | Adding a system, its key, its certificate, a failed disk and a refused key in the browser, and a system that only Pulse reads. The test plays the worker |
 | `tests/unit/pulseSetup.test.ts` | The tokens of agents, and Proxmox nodes in Pulse |
@@ -168,6 +171,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
+| `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
+| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
@@ -317,6 +322,11 @@ and units, and `proxmox.firewall` from a virtual machine with Proxmox VE 9.3. `r
 each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
 `fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
 one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
+
+`hardware-damaged.json` has the sections `kernel` and `health`, recorded on 2026-12-31 on a virtual machine with Ubuntu 26.04 and damage made on purpose: an ext4 image with errors, a RAID 5 without one disk, a place mounted read-only, and ZFS and Btrfs with damaged data. `is_broken` was added to it later.
+`made-up-failing-hardware.json` is **made up**: failing SATA and NVMe disks, a worn SSD, ECC errors and heat. In `bootstrap/roles/audit/tests/smart/`, the files `recorded-*` come from disks of QEMU and `made-up-*` were written by hand from the source of smartmontools. **No real disk was read.** On the first physical machine, compare the tab Hardware with `smartctl -x` of each disk.
+
+**To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.
 
 ## Location lookups in tests
 
@@ -592,6 +602,16 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - Open the port of a monitor that expects it closed.
 - Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
 - Stop both containers and ask the API of healthchecks.io for the state of the check.
+
+### SFTP storage
+
+On a test machine, a second `sshd` on another port with `ChrootDirectory` and `internal-sftp -l DEBUG3`: one user with `-R`, one without, one with Fleet's key. The storage is a small disk in a file, mounted with `-o loop`. The log of a locked-in login comes only when `/dev/log` is there: mount `/run/systemd/journal/dev-log` onto `dev/log` in the folder.
+
+- List all files with sizes, times and SHA-256 before and after, also for the login that can write. Both lists must be the same, and the log must have only `opendir`, `readdir`, `close` and `statvfs`.
+- Put names with line breaks, quotes, `$(...)`, a dash at the start and bytes that are no text there.
+- Another password: one line "Failed password", and no second one from any task. New host keys: the log must end before a login was tried.
+- `fallocate` until it is over 85% full, and `touch -d` for an old file.
+- A server without `statvfs`: a few lines with Paramiko.
 
 ### A Proxmox node
 

@@ -95,8 +95,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function addManaged(name: string, host = '100.64.0.9') {
-  const { id } = machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage' });
+function addManaged(name: string, host = '100.64.0.9', fixedId?: string) {
+  const { id } = machines.addMachine({ id: fixedId, name, lifecycle: 'active', manageLevel: 'manage' });
   database
     .insert(sshAccess)
     .values({
@@ -424,10 +424,12 @@ describe('the schedule of automatic updates on the pages of schedules', () => {
   });
 
   it('keeps a time that is the one of the default, until a reset', () => {
+    // The ID decides how many minutes after the default a machine starts. For one of 60 random IDs that is none.
+    machineId = addManaged('cobalt', '100.64.0.10', 'cobalt');
     database.insert(schedule).values({ taskKey: 'automatic_updates', cronExpression: '40 3 * * *' }).run();
     const shown = () =>
       listMachineSchedules(database, machineId).find(({ taskKey }) => taskKey === 'automatic_updates');
-    expect(readWantedUpdates(database, machineId).time).not.toBe('03:40');
+    expect(readWantedUpdates(database, machineId).time).toBe('03:56');
     saveSchedule(database, { ...target(), timing, enabled: true }, actor);
     expect(readWantedUpdates(database, machineId)).toMatchObject({ time: '03:40', hasOwnSchedule: true });
     expect(shown()?.usual).not.toBeNull();

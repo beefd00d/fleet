@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.110.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:59 CST |
+| Last modified | 2026-12-31 22:13 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -264,6 +264,15 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
+| 430 | No real failing disk, self-test of an NVMe disk, ECC memory, overheating or sleeping disk was there to test the tab Hardware. Their answers were written by hand from the source of smartmontools and the kernel | A disk of another maker may say something in a form that Fleet does not know, and its value is then missing | On the first physical machine, compare the tab with `smartctl -x` |
+| 431 | The central machine has the new checks only after its `fleet-audit` was updated. An update of Fleet does not do that | Its tab Hardware stays empty, and the two tasks say that the program is too old | Run `install.sh` there again |
+| 432 | Linux does not say when an md array was last checked, so Fleet does not either | An array that nobody checks has no finding | Debian and Ubuntu check arrays each month by themselves: `systemctl list-timers mdcheck_start.timer` |
+| 433 | A restart of the machine ends its self-tests, and the disks after the one under test are left out | They are tested with the next run, up to a month later | Press **Run now** in the tab Schedules |
+| 434 | Linux can give disks other names after a start. A disk without a serial number is then taken for another one | Its counters start again, or a jump is reported that is none | Compare the model on the tab Hardware |
+| 435 | A disk that already had unreadable or replaced sectors when Fleet first saw it is no finding, as long as the disk says that it is healthy and the numbers do not grow | The spec says to watch the change and not only the number, so a large old damage is only on the tab Hardware | Look at the numbers of each disk there once |
+| 436 | The findings of a disk begin with its name in Linux. When the name changes at a start, they are reported once more, and one that was accepted comes back | One more message, and one more press | Press **This is expected** again |
+| 437 | Messages such as "Power-on or device reset occurred" are not counted, because SAS disks say it at every start | A disk that is reset and says nothing else is not noticed | None |
+| 438 | A replacement or balance of a Btrfs filesystem does not hold back a self-test. Those of md and ZFS do | The replacement takes longer | Switch the self-tests off in the tab Schedules before it |
 | 440 | With only the central machine as a place, a fault of its own connection looks like an outage of every target | False messages. The page and the guide say so | Choose a second place |
 | 441 | Certificates are read only from the central machine | The end of a certificate that only an IPv6 address shows, or a target that the central machine cannot reach, is not known | Look at it by hand |
 | 442 | IPv6 is not checked from the central machine, because its containers have none | A monitor without another place says nothing about IPv6 | Choose a place with IPv6 |
@@ -273,3 +282,12 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
 | 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |
 | 448 | While a chosen place cannot be reached, an outage that the only other place sees shows as `partial` and sends no message. It is on the dashboard as a warning | One place alone cannot tell its own fault from one of the target | Choose two places beside the central machine, or remove one that stays away |
+| 450 | SFTP storage: Fleet logs in only with the method `password` or a key. A server that offers only "keyboard-interactive" refuses the password | The storage shows a refused login although the password is right | Use Fleet's key |
+| 451 | SFTP storage: some servers report the whole disk of the provider and not the share of the account, and the size cannot be entered by hand then | The storage looks emptier than it is, so the alert for a full one does not come | Look at the provider's panel |
+| 452 | SFTP storage: programs that keep the time of a file, such as `rsync -a`, make new backups look old | Fleet says that no new files come | Watch a folder in which each backup writes something new, such as its logs |
+| 453 | SFTP storage that is only reachable inside a home is not asked through the home gateway | Fleet says that it does not answer | None |
+| 454 | SFTP storage with only an IPv6 address is not reached where Docker has no IPv6 | Fleet says that it does not answer | None |
+| 455 | No storage box of a provider was tested, only OpenSSH 10.0 and a server made with Paramiko, both on a test machine | Another port, another way to add a key, or another server program can have surprises | Compare the fingerprint, the space and the folders by hand the first time |
+| 456 | SFTP storage: in a login that is locked into a folder, OpenSSH shows numbers in place of names of users. Fleet then cannot tell whether it can delete files there | The page says that Fleet cannot tell | Ask the provider for a login that can only read |
+| 457 | SFTP storage: at most 200,000 files and 5 minutes for each look, shared by all watched folders. Above that Fleet sees only a part | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |
+| 458 | SFTP storage: "Fleet can only read here" goes by what the server offers. One that only leaves out renaming, such as `internal-sftp -P posix-rename`, looks the same and still lets this login delete | The page can say that Fleet can only read where it could delete. Fleet does neither | Ask the provider what the login may do |

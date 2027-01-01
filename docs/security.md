@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:59 CST |
+| Last modified | 2026-12-31 22:13 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -151,6 +151,17 @@ The setup of a TrueNAS system is the only time that Fleet changes one, and the o
 - **While a job waits or runs, the role and location of the machine cannot change and its addresses cannot be removed,** because Fleet could then not take its keys back.
 - **The Tailscale key for the app works once and for 15 minutes.** TrueNAS keeps it readable in the settings of the app, where it is of no use after that.
 
+## SFTP storage
+
+It often has the only backups, so somebody who gets into Fleet must find as little there as possible, and Fleet itself must not be able to break them.
+
+- **Fleet cannot write there.** Its client has five kinds of request: begin, open a folder, read it, close it, and ask for the space. Nothing in the code can send another. A test asks for that list, and not for what is missing from it.
+- **That protects from faults of Fleet, not from a thief.** Who has the password or key can do everything that the login may. So the page and the guide ask for a login that can only read.
+- **The password** is in a sealed file, together with its host, port and user, and goes to no other. `sshpass` gets it on a descriptor, so it is in no list of processes, job, event or log.
+- **Another fingerprint gets nothing.** `ssh` runs with `StrictHostKeyChecking=yes` and only the key that the owner confirmed.
+- **One try.** After a refused login or another fingerprint nothing logs in by itself until a **Test again** has worked. A login without a clear yes counts as refused. Fleet offers only the one key that was chosen.
+- **The server is not trusted.** Each length in an answer is checked, a name with a slash ends the session, links are not followed, and there are limits for time, files and bytes. No text of the server is stored or shown, except names of folders without control characters.
+
 ## Who can change DNS
 
 - **Only `worker` changes or reads records for the page Domains.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
@@ -176,6 +187,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 | Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, after lockdown too | A way back in without the tailnet. Fleet accepts only a network inside a private IPv4 range, and closes public SSH at home only when it knows that network and the owner has confirmed it |
 | Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there; the port of TrueNAS that you entered | See "The home gateway" |
+| Fleet's `worker` | The host and port of each SFTP storage that the owner entered, on the internet | See "SFTP storage" |
 | Containers | The internet and each other as Docker allows | |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 
