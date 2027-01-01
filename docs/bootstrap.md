@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.86.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:36 CST |
+| Last modified | 2027-01-01 08:46 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -604,10 +604,10 @@ that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says wh
   `fleet_app` compares the one of `firewall` with that file, and one of `audit` compares the one of `fleet-audit`.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
   `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
-- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
-  without that option.
+- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes both rules away, until the next run
+  without that option. Fleet then reaches neither Tailscale SSH nor the log servers.
 - **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
-  Until then only the login through Tailscale SSH fails, and Fleet says why.
+  Until then only the login through Tailscale SSH fails, and Fleet says why. A machine without the rules for 5514 and 9427 is not reported anywhere: `fleet-audit` compares the file with what is loaded, and not with the newest template.
 
 ### Called by the lockdown role
 
