@@ -648,14 +648,14 @@ describe('jobs', () => {
       'set_up_proxmox_node',
       'update_machines',
       'look_at_truenas',
+      // Only for the login of SFTP storage. A test in `sftp.test.ts` shows that every other machine is refused.
+      'read_sftp_host_key',
+      'test_sftp_login',
     ];
     // Nothing queues these yet. What does gets a place in `starts`, or a reason above why it needs none.
     const notBuilt = [
       // Uptime
       'try_monitor',
-      // SFTP storage
-      'read_sftp_host_key',
-      'test_sftp_login',
       // Benchmarks
       'run_benchmark',
     ];

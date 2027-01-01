@@ -282,14 +282,12 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'SFTP login check',
     first: every(5 * minute),
     ...sftpTask,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when the login to the storage stops working',
   },
   sftp_folders_check: {
     title: 'SFTP folder ages',
     first: every(hour),
     ...sftpTask,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when backups stop arriving',
   },
   sftp_space_check: {
@@ -298,7 +296,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumSeconds: hour,
     minimumReason: 'Where the server does not say it, Fleet adds up the size of every file',
     runsOn: 'sftp',
-    isBuilt: false,
   },
   benchmark: {
     title: 'Benchmark',

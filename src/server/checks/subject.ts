@@ -60,6 +60,7 @@ export function readSubject(
   );
   return {
     homeLook: null,
+    sftp: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,

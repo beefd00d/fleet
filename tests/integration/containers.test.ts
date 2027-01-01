@@ -12,10 +12,12 @@ import {
   machine,
   role,
   scheduleRun,
+  sftpEndpoint,
   sshAccess,
   taskRequest,
 } from '../../src/server/database/schema';
 import type { JobParameters } from '../../src/server/jobs/jobParameters';
+import { emptySftpSnapshot, saveSftpSnapshot } from '../../src/server/sftp/sftpSnapshot';
 import { saveWorkLimits } from '../../src/server/workLimits';
 import { fingerprintOf } from '../../src/server/ssh/fingerprint';
 import { webSettingsSchema, workerSettingsSchema } from '../../src/server/settings';
@@ -138,12 +140,30 @@ function addMachine(database: Database, name: string) {
   return { machineId, accessId, fingerprint: fingerprintOf(hostKey) };
 }
 
+/** Storage whose login is refused a connection too. */
+function addStorage(database: Database) {
+  const { id: machineId } = database
+    .insert(machine)
+    .values({ kind: 'sftp', name: 'vault', lifecycle: 'active' })
+    .returning()
+    .get();
+  const login = { host: '127.0.0.1', port: 1, username: 'backup', hostKey: 'ssh-ed25519 AAAAexample', basePath: '.' };
+  database
+    .insert(sftpEndpoint)
+    .values({ machineId, authMethod: 'fleet_key', keyType: 'ed25519', status: 'working', ...login })
+    .run();
+  saveSftpSnapshot(database, machineId, emptySftpSnapshot());
+  return machineId;
+}
+
 /** Asks for each scheduled task, and queues a job of each type. Each has a machine of its own, so that none waits for another. */
 function fillQueue(database: Database) {
   const { machineId: watched } = addMachine(database, 'silver');
+  const storageId = addStorage(database);
   const request = { requestedAt: new Date(), actor: 'owner@example.dev' };
   for (const taskKey of requestedTasks) {
-    const machineId = isMachineTask(taskKey) ? watched : null;
+    const isForStorage = taskDefinitions[taskKey].runsOn === 'sftp';
+    const machineId = isMachineTask(taskKey) ? (isForStorage ? storageId : watched) : null;
     database
       .insert(taskRequest)
       .values({ taskKey, machineId, ...request })
