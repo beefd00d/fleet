@@ -256,7 +256,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read Dokploy',
     first: every(minute),
     ...serviceMinimum,
-    isBuilt: false,
     integration: 'dokploy',
   },
   log_counts: {

@@ -1,0 +1,380 @@
+{
+  "agents": [
+    {
+      "id": "agent-00000000000000a1",
+      "type": "agent",
+      "name": "atlas",
+      "status": "online",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sources": ["agent", "docker"],
+      "sourceStatus": {
+        "agent": {
+          "status": "online",
+          "lastSeen": "2027-01-01T09:24:19.822023319Z",
+          "expectedUpdateIntervalSeconds": 30
+        },
+        "docker": {
+          "status": "online",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "docker": {
+        "runtime": "docker",
+        "dockerVersion": "29.10.2",
+        "containerCount": 16,
+        "swarm": {
+          "localState": "active",
+          "nodeRole": "manager"
+        }
+      }
+    }
+  ],
+  "containers": [
+    {
+      "id": "app-container-c7da62e16d67f221",
+      "type": "app-container",
+      "name": "dokploy-traefik",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0.03516750418760469,
+          "percent": 0.03516750418760469,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 30965760,
+          "total": 6212988928,
+          "percent": 0.4984035921977423,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
+        "containerState": "running",
+        "uptimeSeconds": 668,
+        "cpuRawPercent": 0.14067001675041876,
+        "cpuCapacityPercent": 0.03516750418760469
+      }
+    },
+    {
+      "id": "app-container-1b9caa0c3ec9680d",
+      "type": "app-container",
+      "name": "dokploy.1.o83cvq1ic2wsz8zxr7pznjot7",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0.09033578964997488,
+          "percent": 0.09033578964997488,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 139214848,
+          "total": 6212988928,
+          "percent": 2.240706520055141,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "dokploy/dokploy:v0.32.1@sha256:3e16e49fa2abc8419c4cf1892df2ee730c642b2e02cff6a85cc42b60fbfd5a44",
+        "containerState": "running",
+        "uptimeSeconds": 679,
+        "cpuRawPercent": 0.3613431585998995,
+        "cpuCapacityPercent": 0.09033578964997488,
+        "labels": {
+          "com.docker.swarm.service.name": "dokploy",
+          "com.docker.swarm.task.name": "dokploy.1.o83cvq1ic2wsz8zxr7pznjot7"
+        }
+      }
+    },
+    {
+      "id": "app-container-e33875785930313c",
+      "type": "app-container",
+      "name": "fleet-web-1",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0.08626245708064652,
+          "percent": 0.08626245708064652,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 70160384,
+          "total": 536870912,
+          "percent": 13.068389892578125,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "fleet-build:web-666ff32e381e",
+        "containerState": "running",
+        "composeProject": "fleet",
+        "composeService": "web",
+        "uptimeSeconds": 545,
+        "cpuRawPercent": 0.34504982832258607,
+        "cpuCapacityPercent": 0.08626245708064652,
+        "labels": {
+          "com.docker.compose.project": "fleet",
+          "com.docker.compose.service": "web"
+        }
+      }
+    },
+    {
+      "id": "app-container-a78dbf51c8dacc6c",
+      "type": "app-container",
+      "name": "loops",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "redis:8-alpine",
+        "containerState": "restarting",
+        "exitCode": 3,
+        "restartCount": 9,
+        "uptimeSeconds": 13
+      }
+    },
+    {
+      "id": "app-container-4765be2edd5ad9de",
+      "type": "app-container",
+      "name": "pair-local-yipn4j-cache-1",
+      "status": "offline",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "redis:8-alpine",
+        "containerState": "exited",
+        "composeProject": "pair-local-yipn4j",
+        "composeService": "cache",
+        "labels": {
+          "com.docker.compose.project": "pair-local-yipn4j",
+          "com.docker.compose.service": "cache"
+        }
+      }
+    },
+    {
+      "id": "app-container-5ae471d050bcfbf6",
+      "type": "app-container",
+      "name": "pair-local-yipn4j-web-1",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 4894720,
+          "total": 6212988928,
+          "percent": 0.07878204929580715,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "nginx:1.29-alpine",
+        "containerState": "running",
+        "composeProject": "pair-local-yipn4j",
+        "composeService": "web",
+        "uptimeSeconds": 235,
+        "labels": {
+          "com.docker.compose.project": "pair-local-yipn4j",
+          "com.docker.compose.service": "web"
+        }
+      }
+    },
+    {
+      "id": "app-container-4e8e2446e0cd33f9",
+      "type": "app-container",
+      "name": "shop-local-faf59i-2",
+      "status": "offline",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 5734400,
+          "total": 6212988928,
+          "percent": 0.09229696151810043,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "redis:8-alpine",
+        "containerState": "paused",
+        "uptimeSeconds": 203
+      }
+    },
+    {
+      "id": "app-container-9037011f8663caa6",
+      "type": "app-container",
+      "name": "shop-local-faf59i.1.9dmk8ynq4rrs4fleogtzyqay7",
+      "status": "offline",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "nginx:1.29-alpine",
+        "containerState": "exited",
+        "labels": {
+          "com.docker.swarm.service.name": "shop-local-faf59i",
+          "com.docker.swarm.task.name": "shop-local-faf59i.1.9dmk8ynq4rrs4fleogtzyqay7"
+        }
+      }
+    },
+    {
+      "id": "app-container-c7780bc969cb113b",
+      "type": "app-container",
+      "name": "shop-local-faf59i.1.ueobtaggy03bct6ouinsgsi0p",
+      "status": "warning",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        },
+        "memory": {
+          "value": 0,
+          "used": 5103616,
+          "total": 6212988928,
+          "percent": 0.08214429575110938,
+          "unit": "bytes"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "nginx:1.29-alpine",
+        "containerState": "running",
+        "uptimeSeconds": 35,
+        "labels": {
+          "com.docker.swarm.service.name": "shop-local-faf59i",
+          "com.docker.swarm.task.name": "shop-local-faf59i.1.ueobtaggy03bct6ouinsgsi0p"
+        }
+      }
+    },
+    {
+      "id": "app-container-d3359dfb2408c93b",
+      "type": "app-container",
+      "name": "solo-local-3qhnf0-web-1",
+      "status": "offline",
+      "lastSeen": "2027-01-01T09:24:20.029978837Z",
+      "sourceStatus": {
+        "docker": {
+          "status": "stale",
+          "lastSeen": "2027-01-01T09:24:20.029978837Z"
+        }
+      },
+      "metrics": {
+        "cpu": {
+          "value": 0,
+          "unit": "percent"
+        }
+      },
+      "parentId": "agent-00000000000000a1",
+      "parentName": "atlas",
+      "docker": {
+        "image": "nginx:1.29-alpine",
+        "containerState": "exited",
+        "composeProject": "solo-local-3qhnf0",
+        "composeService": "web",
+        "labels": {
+          "com.docker.compose.project": "solo-local-3qhnf0",
+          "com.docker.compose.service": "web"
+        }
+      }
+    }
+  ]
+}

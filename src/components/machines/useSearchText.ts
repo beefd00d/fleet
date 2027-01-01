@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { MachineSearch } from './machineFilters';
 
 const pauseMilliseconds = 250;
 
@@ -7,7 +6,10 @@ const pauseMilliseconds = 250;
  * Keeps the search while it is typed, and puts it into the address of the page after a short pause. The address changes
  * too late to be the value of the field itself: the cursor would jump to the end.
  */
-export function useSearchText(search: MachineSearch, onSearch: (search: MachineSearch) => void) {
+export function useSearchText<Search extends { text?: string | undefined }>(
+  search: Search,
+  onSearch: (search: Search) => void,
+) {
   const inAddress = search.text ?? '';
   const [text, setText] = useState(inAddress);
   const [sent, setSent] = useState(inAddress);

@@ -9,9 +9,11 @@ import {
   type PulseSnapshot,
 } from '../../server/integrations/pulse';
 import { readPulseAccess, unreadablePulseProblem } from '../../server/integrations/pulseAccess';
+import { readContainersOfPulse, type PulseContainers } from '../../server/integrations/pulseContainers';
 import { readTrueNasOfPulse } from '../../server/integrations/pulseTrueNas';
 import { describeError, writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
+import { saveContainers } from '../../server/services/containerReadings';
 import { addTraffic } from '../../server/traffic/addTraffic';
 import { judgeTrueNasOfPulse } from '../../server/trueNas/trueNasReading';
 import { listTrueNasMachines } from '../../server/trueNas/trueNasSnapshot';
@@ -65,6 +67,25 @@ async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promi
   }
 }
 
+let lastContainersProblem: string | null = null;
+
+/** As with the parts of TrueNAS: what was read before stays and gets old. A lasting problem is in the log once and not with every poll. */
+async function readContainers(access: PulseAccess, signal: AbortSignal): Promise<Map<string, PulseContainers>> {
+  try {
+    const containers = await readContainersOfPulse(access, signal);
+    lastContainersProblem = null;
+    return containers;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof PulseError)) throw error;
+    const problem = describeError(error);
+    if (problem !== lastContainersProblem)
+      writeLog('error', 'Pulse did not say which containers run', { error: problem });
+    lastContainersProblem = problem;
+    return new Map();
+  }
+}
+
 const readMachines: FleetTask = async (database, settings, signal) => {
   const saved = readPulseAccess(settings);
   if (saved.state === 'missing') return { skipped: 'Pulse is not set up. See Settings > Integrations' };
@@ -81,6 +102,7 @@ const readMachines: FleetTask = async (database, settings, signal) => {
   );
   const trueNasSystems = new Set(listTrueNasMachines(database).map(({ id }) => id));
   const trueNasParts = trueNasSystems.size > 0 ? await readTrueNasParts(saved.access, signal) : new Map();
+  const containers = await readContainers(saved.access, signal);
   const fetchedAt = new Date();
   database.transaction(
     (transaction) => {
@@ -92,6 +114,9 @@ const readMachines: FleetTask = async (database, settings, signal) => {
         const isTrueNas = trueNasSystems.has(machineId);
         const trueNas = isTrueNas ? (trueNasParts.get(externalId) ?? readPulseTrueNas(before?.payload)) : null;
         saveSnapshot(transaction, machineId, { ...(current ?? unknownToPulse), trueNas }, fetchedAt);
+        // The old ones were of another item, or Pulse knows nothing of Docker there any more.
+        const found = containers.get(externalId);
+        if (found || !before) saveContainers(transaction, machineId, found ?? null);
         if (!current) continue;
         fillMissingSpecs(transaction, machineId, current);
         addTraffic(transaction, { machineId, snapshot: current, isSameSource: before !== undefined });

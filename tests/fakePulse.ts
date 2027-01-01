@@ -39,6 +39,8 @@ const notFoundStatus = 404;
 export interface FakePulse {
   access: PulseAccess;
   items: object[];
+  /** Of all its machines, each with the ID of its machine as `parentId`. */
+  containers: object[];
   alerts: unknown;
   /** The TrueNAS systems that Pulse reads by itself. */
   trueNas: PulseTrueNasAnswer;
@@ -77,6 +79,7 @@ export async function startFakePulse(): Promise<FakePulse> {
       setupToken: 's'.repeat(64),
     },
     items: recorded.page.data,
+    containers: [],
     alerts: [],
     trueNas: { resources: [], runs: [] },
     isWorking: true,
@@ -161,7 +164,8 @@ export async function startFakePulse(): Promise<FakePulse> {
       const parts = fake.trueNas.resources.filter(
         ({ type, tags }) => types.includes(type) && (tag === null || tags?.includes(tag)),
       );
-      const found = searchParams.get('source') === 'truenas' ? parts : [...fake.items, ...parts];
+      const listed = types.includes('app-container') ? fake.containers : fake.items;
+      const found = searchParams.get('source') === 'truenas' ? parts : [...listed, ...parts];
       const data = found.slice((page - 1) * itemsPerPage, page * itemsPerPage);
       return { status: okStatus, body: { data, meta: { totalPages: Math.ceil(found.length / itemsPerPage) } } };
     }

@@ -54,7 +54,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       key: 'services',
       label: 'Services',
       children: <ServicesTab key={machine.id} machineId={machine.id} />,
-      isHidden: true,
+      isHidden: !server || machine.lifecycle !== 'active',
     },
     {
       key: 'errors',
