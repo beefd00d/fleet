@@ -31,9 +31,24 @@ repair_packages() {
   if [ -z "$(ls /var/lib/dpkg/updates)" ] && [ -z "$(dpkg --audit)" ]; then return; fi
   echo "Repairing packages that were left half installed"
   export DEBIAN_FRONTEND=noninteractive
+  # A package can make UFW load its files. See docs/bootstrap.md, "What loads the files".
+  local guard
+  guard=$(mktemp -d)
+  ln -s "$SOURCE_DIR/roles/firewall/files/package-guard" "$guard/ufw"
   # Fails for a package that was cut off while unpacking. apt then unpacks that one again.
-  dpkg --force-confdef --force-confold --configure -a || true
-  apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -f install -y
+  PATH="$guard:$PATH" dpkg --force-confdef --force-confold --configure -a || true
+  apt-get -qq -o DPkg::Path="$guard:$PATH" -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -f install -y
+  rm -r "$guard"
+}
+
+# UFW loads its files when the machine starts.
+refuse_restart_that_opens_ssh() {
+  local answer
+  grep -qs '"locked_down": *true' /etc/ansible/facts.d/fleet_lockdown.fact || return 0
+  answer=$(python3 -I "$SOURCE_DIR/roles/audit/files/fleet-audit" --ssh-after-start) || answer="unknown fleet-audit gave no answer"
+  [ "$answer" != closed ] || return 0
+  echo "The machine needs a restart, and was not restarted, because nobody knows that SSH stays closed to the internet then: $answer"
+  exit 1
 }
 
 install_ansible() {
@@ -87,6 +102,7 @@ cd "$SOURCE_DIR"
 
 if [ -e "$RESTART_FILE" ]; then
   rm -f "$RESTART_FILE"
+  refuse_restart_that_opens_ssh
   if [ "$run" = lockdown ]; then printf '%s\n' "$LOCKDOWN_RESTARTED" > "$PENDING_FILE"; fi
   echo "=== $(date -u +%FT%TZ) Restarting the machine. The setup continues by itself afterwards"
   systemctl reboot

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.115.0 |
+| Version | 0.116.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:27 CST |
+| Last modified | 2027-01-01 08:38 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1166,7 +1166,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
   same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
-- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
+- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). On a machine whose public SSH is closed the machine itself looks once more in the moment before the restart (`readOpening` in `src/worker/updates/askAboutSsh.ts`), and does not restart when that would open SSH or nobody can tell. In the window the job is then skipped with the reason. It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
 

@@ -1,12 +1,20 @@
 ---
 # UFW loads its files when the machine starts.
-- name: Stop when the restart would open SSH
-  ansible.builtin.include_role:
-    name: firewall
-    tasks_from: judge-loading
-  vars:
-    firewall_only_undo_loads: true # noqa: var-naming[no-role-prefix]
+- name: Look whether the restart would open SSH
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../audit/files/fleet-audit --ssh-after-start"
+    executable: /usr/bin/python3 -I
+  register: base_ssh_after_start
+  changed_when: false
+  check_mode: false
   when: fleet_is_locked_down | bool
+
+- name: Stop when it would
+  ansible.builtin.fail:
+    msg: >-
+      The machine needs a restart, and was not restarted, because nobody knows that SSH stays closed to the internet then:
+      {{ base_ssh_after_start.stdout_lines | first }}. Put that right and run this again
+  when: fleet_is_locked_down | bool and base_ssh_after_start.stdout_lines | first != 'closed'
 
 - name: Restart the machine and wait for it
   ansible.builtin.reboot:

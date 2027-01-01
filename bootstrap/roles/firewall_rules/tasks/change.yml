@@ -6,6 +6,11 @@
   vars:
     fleet_firewall_keeps_undo_ports: true # noqa: var-naming[no-role-prefix]
 
+- name: Keep the installation of packages from opening SSH
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: package-guard
+
 # Under a name of its own, so that no run of another role confirms a change of this one that was cut off.
 - name: Arm the automatic undo
   ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall_rules

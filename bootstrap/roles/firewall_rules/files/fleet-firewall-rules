@@ -526,7 +526,7 @@ def ask_audit(commands):
     )
     if result.returncode != 0:
         raise Refusal(f"It could not be read what can let SSH in on this machine: {show(result.stderr or result.stdout)}")
-    return json.loads(result.stdout)["sections"]["firewall"]["ssh_openings"]
+    return json.loads(result.stdout)
 
 
 def read_marks():
@@ -727,18 +727,27 @@ def list_commands(removed, added, is_own):
 def apply(commands, request, answer):
     """
     In one program, so that what was judged is what UFW loads. Between the last look at the files and the moment at which UFW has read them
-    there are some hundredths of a second for each command.
+    there are some hundredths of a second for each command. After each one the files have to be what the same command made of their copies.
     """
     marks = read_marks()
+    commands = [*commands, *([["ufw", "--force", "enable"], ["ufw", "reload"]] if "own" in request else [])]
+    expected = [{}] * len(commands)
     if request["is_locked"]:
-        refuse_openings(ask_audit([command[1:] for command in commands]), request)
-    loading = [["ufw", "--force", "enable"], ["ufw", "reload"]] if "own" in request else []
-    for command in [*commands, *loading]:
+        report = ask_audit([command[1:] for command in commands])
+        require_same(marks)
+        refuse_openings(report["sections"]["firewall"]["ssh_openings"], request)
+        # While UFW is off, the copies differ from its files, and nothing keeps SSH closed.
+        expected = report["files_after_commands"] if commands and is_turned_on() else expected
+    for command, hashes in zip(commands, expected, strict=True):
         require_same(marks)
         answer["has_run_ufw"] = True
         run_ufw(command)
         written = read_marks()
-        marks = {path: written.get(path) if path in UFW_WRITES else mark for path, mark in marks.items()}
+        for path in UFW_WRITES:
+            if path in hashes:
+                marks[path] = (written.get(path, (None,))[0], hashes[path])
+            else:
+                marks[path] = written.get(path)
         require_same(marks)
 
 

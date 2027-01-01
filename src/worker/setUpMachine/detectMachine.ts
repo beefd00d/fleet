@@ -14,22 +14,23 @@ const endOfProgram = 'END_OF_FLEET_AUDIT';
 const sectionsOfOwnTasks = ['kernel', 'health'] as const;
 export type AuditSection = 'proxmox' | 'ssh' | 'firewall' | (typeof sectionsOfOwnTasks)[number];
 
+/** A shell command that runs fleet-audit with these fixed parameters. The program is its input. */
+export function auditCommand({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, parameters: string) {
+  const program = readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
+  return `python3 -IB -${parameters} <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`;
+}
+
 /**
  * The shell script that runs fleet-audit, or one section of it. The program goes in through the connection, so this also
  * works before anything is installed, and always with the version that this Fleet knows. `-IB` as in its first line: nothing
  * in the folder of the user is loaded or written.
  */
-export function auditScript(
-  { FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings,
-  section?: AuditSection,
-  kernelCursor: string | null = null,
-) {
-  const program = readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
+export function auditScript(settings: WorkerSettings, section?: AuditSection, kernelCursor: string | null = null) {
   const goOn = kernelCursor === null ? '' : ` --kernel-after ${shellQuote(kernelCursor)}`;
   const parameters = section
     ? ` --section ${section}${goOn}`
     : sectionsOfOwnTasks.map((name) => ` --skip ${name}`).join('');
-  return `python3 -IB -${parameters} <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`;
+  return auditCommand(settings, parameters);
 }
 
 /** Undefined when it gave no answer. */
