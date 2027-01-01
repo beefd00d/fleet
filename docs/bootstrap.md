@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.87.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:51 CST |
+| Last modified | 2027-01-01 09:23 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -101,7 +101,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked, and not for the worker of Fleet on the central machine |
+| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | 22, 5514 and 9427 through `tailscale0` are blocked. 22 and 9427 are not for the worker of Fleet on the central machine. On a log machine 5514 and 9427 of its own tailnet address are blocked too |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
@@ -597,7 +597,7 @@ fail, although it is safe. Use `ufw deny` instead.
 
 ### The exception for Fleet's worker
 
-Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
+Containers cannot reach the ports 22, 5514 and 9427 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts a rule for 22 and one for 9427 before
 that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
 
 - **The name of the bridge is in more places:** `FLEET_BRIDGE` in `fleet-audit`, `dockerInterface` in
@@ -606,10 +606,10 @@ that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says wh
   `fleet_app` compares the one of `firewall` with that file, and one of `audit` compares the one of `fleet-audit`.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
   `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
-- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
-  without that option.
+- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes both rules away, until the next run
+  without that option. Fleet then reaches neither Tailscale SSH nor the log servers.
 - **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
-  Until then only the login through Tailscale SSH fails, and Fleet says why.
+  Until then only the login through Tailscale SSH fails, and Fleet says why. A machine without the rules for 5514 and 9427 is not reported anywhere: `fleet-audit` compares the file with what is loaded, and not with the newest template.
 
 ### Called by the lockdown role
 

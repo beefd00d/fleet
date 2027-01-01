@@ -55,3 +55,5 @@
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.
 - **For the logs of the machine that Fleet runs on,** run `install.sh --logs` from your workstation once both log servers are installed. Settings > Integrations shows the command.
+- **Run the setup of each machine with containers again before you install log servers,** so that containers cannot reach them. For a machine that Fleet set up, open its last setup on the tab **Jobs** and press **Run again**.
+  When that setup had not ended well, this repeats only what was missing: press **Run again** once more after it ended. For the machine that Fleet runs on, and for one that you set up with `install.sh`, run `install.sh` again.
