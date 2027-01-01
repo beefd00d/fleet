@@ -20,6 +20,7 @@ export function PublicKey({ keys, value: keyType = 'ed25519', onChange }: Public
         <Radio.Group
           name="key-type"
           optionType="button"
+          buttonStyle="solid"
           size="small"
           value={keyType}
           onChange={(event) => onChange?.(event.target.value as FleetKeyType)}
