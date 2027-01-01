@@ -142,12 +142,17 @@ describe('the key of iplocate.io', () => {
   });
 
   it('is removed with everything that was learned with it', async () => {
+    const machineId = addAddress(google, { detectedLocation: 'Somewhere', detectedLocationSource: 'iplocate' });
     await saveQuietly();
     await lookUp(google);
     expect(lookups()).toHaveLength(1);
     expect(removeIplocateKey(database, settings, actor)).toEqual({ ok: true });
     expect(readIplocateAccess(database, settings)).toEqual({ state: 'missing', check: null });
     expect(lookups()).toEqual([]);
+    expect(database.select().from(machine).where(eq(machine.id, machineId)).get()).toMatchObject({
+      detectedLocation: 'New York, New York, US',
+      detectedLocationSource: 'db-ip',
+    });
     expect(await lookUp(google)).toMatchObject({ source: 'db-ip', hostingProvider: null });
     expect(iplocate.asked).toEqual([google]);
   });
@@ -180,7 +185,7 @@ describe('a lookup', () => {
     ]);
     // Half a day later it is asked for again, and replaces the row.
     iplocate.places[google] = recorded.withRegion;
-    const later = await findAddressFacts(database, settings, google, Date.now() + 13 * hour);
+    const later = await findAddressFacts(database, settings, google, { now: Date.now() + 13 * hour });
     expect(later).toMatchObject({
       hostingProvider: 'Example Cloud',
       hostingRegion: 'us-east-1',
@@ -227,7 +232,9 @@ describe('a lookup', () => {
     expect(iplocate.asked).toEqual([google]);
 
     iplocate.failure = null;
-    expect(await findAddressFacts(database, settings, google, Date.now() + hour)).toMatchObject({ country: 'US' });
+    expect(await findAddressFacts(database, settings, google, { now: Date.now() + hour })).toMatchObject({
+      country: 'US',
+    });
     expect(problems()).toEqual([]);
   });
 
@@ -332,6 +339,23 @@ describe('what is sent', () => {
     for (let host = 1; host <= 25; host += 1) addAddress(`8.8.4.${host}`);
     await refreshAddressFacts(database, settings, signal);
     expect(iplocate.asked).toHaveLength(10);
+  });
+
+  it('goes on after one address that fails, and only the saved answer is used when a page is opened', async () => {
+    await saveQuietly();
+    iplocate.places['8.8.4.1'] = 'not an answer';
+    for (let host = 1; host <= 12; host += 1) addAddress(`8.8.4.${host}`);
+    await refreshAddressFacts(database, settings, signal);
+    expect(iplocate.asked).toHaveLength(12);
+    expect(problems()).toEqual([]);
+
+    iplocate.asked = [];
+    const question = { address: google, savedOnly: true };
+    expect(await lookUpLocation(database, settings, question)).toMatchObject({ source: 'db-ip' });
+    expect(iplocate.asked).toEqual([]);
+    await lookUp(google);
+    expect(await lookUpLocation(database, settings, question)).toMatchObject({ source: 'iplocate' });
+    expect(iplocate.asked).toEqual([google]);
   });
 
   it('is forgotten a day after the last machine with the address is gone', async () => {

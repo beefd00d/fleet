@@ -18,14 +18,16 @@ export const describeMaxmindKeys = (access: MaxmindAccess): IntegrationStatus =>
 
 /** Why GeoLite2 does not work as the owner wants, or null. */
 export const findGeoLiteProblem = ({ state, check, fallback }: MaxmindAccess): string | null =>
-  state === 'unreadable'
-    ? 'The licence key of MaxMind cannot be opened. Enter it again'
-    : (check?.problems[0] ?? fallback.geoLiteProblem);
+  state === 'set'
+    ? (check?.problems[0] ?? fallback.downloadProblem ?? fallback.geoLiteProblem)
+    : state === 'missing'
+      ? 'The keys of MaxMind are missing. Enter them again'
+      : 'The licence key of MaxMind cannot be opened. Enter it again';
 
 /** About the database that the owner chose. */
 export function describeFallback(access: MaxmindAccess): IntegrationStatus {
-  const { chosen, isDbIpReady, geoLiteFrom } = access.fallback;
-  if (chosen === 'db-ip') return isDbIpReady ? working : downloading;
+  const { chosen, isDbIpReady, geoLiteFrom, downloadProblem } = access.fallback;
+  if (chosen === 'db-ip') return isDbIpReady ? working : downloadProblem === null ? downloading : notWorking;
   if (findGeoLiteProblem(access) !== null) return notWorking;
   return geoLiteFrom === null ? downloading : working;
 }

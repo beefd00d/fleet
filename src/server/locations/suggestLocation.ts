@@ -21,7 +21,7 @@ export async function lookUpLocation(
   settings: IplocateSettings,
   question: LocationQuestion,
 ): Promise<LocationSuggestion> {
-  const facts = await findAddressFacts(database, settings, question.address);
+  const facts = await findAddressFacts(database, settings, question.address, { savedOnly: question.savedOnly });
   return suggestLocation(database, (address) => findPlaceLocally(database, settings, address), question, facts);
 }
 

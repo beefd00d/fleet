@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -140,7 +140,7 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 ## Backups
 
 Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, `backups/`, and
-`dbip-city-lite.mmdb`, or `geolite2-city.mmdb` and `geolite2-asn.mmdb` when GeoLite2 is chosen. These are not in the backups. The worker downloads them again when they are missing or damaged at its start.
+`dbip-city-lite.mmdb`, or `geolite2-city.mmdb` and `geolite2-asn.mmdb` when GeoLite2 is chosen. These are not in the backups. The worker downloads them again when they are missing or damaged: DB-IP within an hour, GeoLite2 at its start or the next day.
 
 | File name starts with | Made |
 |---|---|

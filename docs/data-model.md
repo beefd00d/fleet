@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -56,7 +56,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
-| `iplocate_check`, `maxmind_check` | How the last test of the key went, or the last lookup or download with it. Never the key |
+| `iplocate_check`, `maxmind_check` | How the last test of the key went. For iplocate.io also the last lookup, and for MaxMind a download that it refused because of the keys. Never the key |
+| `geolite_download`, `db_ip_download` | Why the last download of that database failed. No row when it went well |
 | `fallback_database` | `geolite2` or `db-ip`. Without the row it is `db-ip` |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `homes_without_gateway` | By the ID of the location: the open ports of a home, their findings and what was accepted, from when its gateway left until the next one takes over, at most 24 hours. Never the address. The shape is in `src/server/home/homesWithoutGateway.ts` |
@@ -302,7 +303,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
-- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again with each `geolite_refresh`, because of its licence. The others stay.
+- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again every hour on Fleet's own machine, because of its licence, and one from iplocate.io when its key is removed. The others stay. A source without a place means that no database could be read, and that the worker looks again within an hour.
 - **An answer of iplocate.io is kept** as long as a machine has the address, and a day longer. Removing the key deletes them. It replaces a row of GeoLite2, never the other way round.
 - The provider that iplocate.io names is only suggested in the form for a new machine. Nothing copies it to `machine.provider_id`.
 

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -187,7 +187,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 
 | Who | Gets | When |
 |---|---|---|
-| iplocate.io, only with its key | The key, and one public IPv4 or IPv6 address in each request. No name, role or anything else of the machine. From the address of Fleet's own machine, which it sees as the sender | When you type the address of a new machine, once after an address was added, and once a day for each |
+| iplocate.io, only with its key | The key, and one public IPv4 or IPv6 address in each request. No name, role or anything else of the machine. From the address of Fleet's own machine, which it sees as the sender | When you enter an address in a form, once after it was added, and once a day for each. Never because a page was opened |
 | iplocate.io, when you test the key | `8.8.8.8`, a public DNS server | **Test and save**, and **Test the saved key** |
 | MaxMind, only with its keys | The account ID and licence key, and which database Fleet wants. **No address of a machine** | Once a day while GeoLite2 is chosen, and when you test the keys |
 | The storage of MaxMind at Cloudflare | That somebody at this address downloads GeoLite2. Not the keys | When there is a new version |

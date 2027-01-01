@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.131.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -627,7 +627,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
 | 785 | Fleet asks iplocate.io first when the owner entered its key, and a database on its own machine otherwise. The owner asked for both. Departs from section 5 of the spec, which has only DB-IP City Lite. That stays the default and needs no key | The API also knows the network and the hosting provider. Without a key nothing leaves the machine, as the spec wants |
 | 786 | The public addresses of machines at home are never sent to iplocate.io | The page for a new machine promises that Fleet does not look up the home of the owner, and the answer would only name the internet provider |
-| 787 | An answer is used for 12 hours and asked for again once a day. After a failure Fleet waits 10 minutes, and the daily run stops at the first group that fails | Far below the free limit of 1,000 requests a day. A form does not wait 3 seconds at each step while the service is down |
+| 787 | An answer is used for 12 hours and asked for again once a day. After a failure Fleet waits 10 minutes, and the daily run stops when a whole group of 10 fails | Far below the free limit of 1,000 requests a day. A form does not wait 3 seconds at each step while the service is down |
 | 788 | The provider that iplocate.io names is a suggestion in the form for a new machine, beside the location. Fleet never fills it in later | The owner can rent from somebody who rents from that provider. Only the owner knows |
 | 789 | The answers are in a table of their own by address, and not in `machine_address` | An address is looked up before its machine is added. Removing the key can then delete everything that was learned with it |
 | 790 | The owner chooses the fallback database: DB-IP City Lite or GeoLite2 of MaxMind. GeoLite2 can be chosen only with keys that work, and when it cannot be used DB-IP answers. Only the chosen one is downloaded, and DB-IP also when it has to step in and is missing | Words of the owner: "MaxMind should be optional. Allow user to configure the db to use as fallback" |

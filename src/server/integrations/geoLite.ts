@@ -25,6 +25,7 @@ const dayMilliseconds = 24 * 60 * 60_000;
 const answerLimitMilliseconds = 10_000;
 const downloadLimitMilliseconds = 10 * 60_000;
 const mostBytes = 64 * 1024;
+const success = 200;
 const unauthorized = 401;
 const forbidden = 403;
 const tooManyRequests = 429;
@@ -48,6 +49,8 @@ const networkSchema = z.object({
 
 /** The message is a sentence for the owner, without the keys. */
 export class MaxmindError extends Error {}
+/** MaxMind does not let these keys download. */
+export class RefusedKeysError extends MaxmindError {}
 
 export const geoLiteFileIn = (dataDirectory: string, edition: GeoLiteEdition) =>
   join(dataDirectory, `${edition.toLowerCase()}.mmdb`);
@@ -139,8 +142,7 @@ export async function findNewestGeoLite({ service, keys, edition, signal }: Ques
     { signal, limitMilliseconds: answerLimitMilliseconds },
     async (response) => ({ status: response.status, text: await readLimitedText(response, mostBytes) }),
   );
-  const refusal = describeRefusal(status);
-  if (refusal) throw new MaxmindError(refusal);
+  throwRefusal(status);
   try {
     const [newest] = newestSchema.parse(JSON.parse(text)).databases;
     if (newest?.edition_id !== edition) throw new Error('Another database');
@@ -175,8 +177,7 @@ export async function downloadGeoLite({
       { headers: describeCaller(keys) },
       { signal, limitMilliseconds },
       async (response, limited) => {
-        const refusal = describeRefusal(response.status);
-        if (refusal) throw new MaxmindError(refusal);
+        throwRefusal(response.status);
         if (!response.body) throw new Error('The answer is empty');
         await pipeline(
           response.body,
@@ -230,11 +231,13 @@ const describeCaller = ({ accountId, licenseKey }: MaxmindKeys) => ({
   'User-Agent': 'Fleet',
 });
 
-function describeRefusal(status: number): string | null {
-  if (status === unauthorized) return 'MaxMind does not accept this account ID and licence key';
-  if (status === forbidden) return 'MaxMind accepts the keys, but this account may not download GeoLite2';
-  if (status === tooManyRequests) {
-    return 'The download limit of this MaxMind account is reached. GeoLite2 has 30 downloads a day';
+function throwRefusal(status: number) {
+  if (status === unauthorized) throw new RefusedKeysError('MaxMind does not accept this account ID and licence key');
+  if (status === forbidden) {
+    throw new RefusedKeysError('MaxMind accepts the keys, but this account may not download GeoLite2');
   }
-  return status >= 200 && status < 300 ? null : `MaxMind answered with HTTP ${status}`;
+  if (status === tooManyRequests) {
+    throw new MaxmindError('The download limit of this MaxMind account is reached. GeoLite2 has 30 downloads a day');
+  }
+  if (status !== success) throw new MaxmindError(`MaxMind answered with HTTP ${status}`);
 }

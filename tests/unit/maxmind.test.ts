@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
@@ -28,7 +28,7 @@ import { readFallbackDatabase } from '../../src/server/locations/fallbackDatabas
 import { lookUpLocation } from '../../src/server/locations/suggestLocation';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { maxmindKeysSchema, type FallbackDatabase } from '../../src/shared';
-import { fetchMissingLocationDatabase } from '../../src/worker/locationDatabase';
+import { checkLocationDatabases } from '../../src/worker/locationDatabase';
 import { refreshGeoLite } from '../../src/worker/tasks/refreshGeoLite';
 import { refreshLocationDatabase } from '../../src/worker/tasks/refreshLocationDatabase';
 import { askedAddresses, exampleIplocateKey, startFakeIplocate } from '../fakeIplocate';
@@ -77,7 +77,8 @@ const useGeoLite = async () => {
 };
 const lookUp = (address = google) => lookUpLocation(database, settings, { address });
 const files = () => readdirSync(directory).filter((name) => name.startsWith('geolite2'));
-const problems = () => readMaxmindAccess(database, settings).check?.problems;
+const downloadProblem = () => readMaxmindAccess(database, settings).fallback.downloadProblem;
+const keyProblems = () => readMaxmindAccess(database, settings).check?.problems;
 const requested = () =>
   database
     .select()
@@ -145,7 +146,7 @@ describe('the choice of the fallback database', () => {
     expect(await refreshLocationDatabase(database, settings, signal, [])).toMatchObject({
       skipped: expect.stringContaining('GeoLite2') as string,
     });
-    await fetchMissingLocationDatabase(database, settings, signal);
+    await checkLocationDatabases(database, settings, signal);
     expect(readFileSync(locationDatabaseFileIn(directory))).toHaveLength(0);
 
     // When GeoLite2 cannot be used any more, DB-IP is fetched to take its place.
@@ -226,7 +227,27 @@ describe('the keys of MaxMind', () => {
     maxmind.beforeDownload = () => void removeMaxmindKeys(database, settings, actor);
     expect(await refresh()).toMatchObject({ skipped: expect.any(String) as string });
     expect(files()).toEqual([]);
-    expect(problems()).toBeUndefined();
+    expect(keyProblems()).toBeUndefined();
+  });
+
+  it('stay good when the owner goes back to DB-IP during a download', async () => {
+    await save();
+    choose('geolite2');
+    maxmind.beforeDownload = () => void choose('db-ip');
+    expect(await refresh()).toMatchObject({ skipped: expect.any(String) as string });
+    expect(files()).toEqual([]);
+    expect(keyProblems()).toEqual([]);
+    expect(choose('geolite2')).toEqual({ ok: true });
+  });
+
+  it('are missed after a restore, and GeoLite2 is not chosen without a test', async () => {
+    await useGeoLite();
+    rmSync(join(directory, 'integrations'), { recursive: true });
+    await expect(refresh()).rejects.toThrow('The keys of MaxMind are missing');
+    await save();
+    choose('db-ip');
+    database.delete(setting).where(eq(setting.key, 'maxmind_check')).run();
+    expect(choose('geolite2')).toMatchObject({ problem: expect.stringMatching(/not tested yet/) as string });
   });
 
   it('have no character that could change the request', () => {
@@ -270,14 +291,16 @@ describe('the download of GeoLite2', () => {
     const before = readFileSync(geoLiteFileIn(directory, 'GeoLite2-City'));
     maxmind.failure = failure;
     await expect(refresh()).rejects.toThrow(problem);
-    expect(problems()).toEqual([expect.stringMatching(problem)]);
+    expect(downloadProblem()).toMatch(problem);
+    // Only these say something about the keys, and keep GeoLite2 from being chosen.
+    expect(keyProblems()).toHaveLength(failure === 'keys' || failure === 'forbidden' ? 1 : 0);
     expect(readFileSync(geoLiteFileIn(directory, 'GeoLite2-City'))).toEqual(before);
     expect(files()).toHaveLength(2);
     expect(await lookUp()).toMatchObject({ source: 'geolite2' });
 
     maxmind.failure = null;
     await refresh();
-    expect(problems()).toEqual([]);
+    expect(downloadProblem()).toBeNull();
   });
 
   it('gives up when MaxMind does not answer', async () => {
@@ -373,6 +396,27 @@ describe('what Fleet keeps of GeoLite2', () => {
     await expect(refresh()).rejects.toThrow();
     expect(readPlace(id)).toEqual({ place: 'New York, New York, US', source: 'db-ip' });
     expect(networks()).toEqual([]);
+  });
+
+  it('is deleted when it is too old, also while the daily task is off', async () => {
+    const { id } = addMachine(google);
+    await useGeoLite();
+    makeOld(31);
+    await checkLocationDatabases(database, settings, signal);
+    expect(files()).toEqual([]);
+    expect(networks()).toEqual([]);
+    expect(readPlace(id)).toEqual({ place: 'New York, New York, US', source: 'db-ip' });
+  });
+
+  it('is looked up again as soon as DB-IP is there, when it was missing', async () => {
+    const { id } = addMachine(google);
+    await useGeoLite();
+    rmSync(locationDatabaseFileIn(directory));
+    choose('db-ip');
+    expect(readPlace(id)?.place).toBeNull();
+    writeFileSync(locationDatabaseFileIn(directory), dbIpContent);
+    await checkLocationDatabases(database, settings, signal);
+    expect(readPlace(id)).toEqual({ place: 'New York, New York, US', source: 'db-ip' });
   });
 
   it('has the network of a new address, and of none at home', async () => {

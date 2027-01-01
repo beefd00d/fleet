@@ -44,7 +44,7 @@ export async function findAddressFacts(
   database: Database,
   settings: IplocateSettings,
   address: string,
-  now = Date.now(),
+  { now = Date.now(), savedOnly = false }: { now?: number; savedOnly?: boolean | undefined } = {},
 ): Promise<AddressFacts | null> {
   if (!isOnInternet(address) || readIplocateKey(settings).state !== 'set') return null;
   const saved = database
@@ -56,24 +56,29 @@ export async function findAddressFacts(
     const { lookedUpAt: _lookedUpAt, ...facts } = saved;
     return facts;
   }
+  if (savedOnly) return null;
   const check = readIplocateCheck(database);
   const hasJustFailed =
     check !== null && check.problems.length > 0 && now - Date.parse(check.checkedAt) < pauseAfterFailureMilliseconds;
-  return hasJustFailed ? null : askAndSave(database, settings, address);
+  if (hasJustFailed) return null;
+  const answer = await askAndSave(database, settings, address);
+  if (answer) saveOutcome(database, answer.problem);
+  return answer?.facts ?? null;
 }
 
-/** The only place from which an address of a machine is sent. */
+type Answer = { facts: AddressFacts; problem: null } | { facts: null; problem: string };
+
+/** The only place from which an address of a machine is sent. Null when nothing was asked, or when the key was replaced or removed meanwhile. */
 async function askAndSave(
   database: Database,
   settings: IplocateSettings,
   text: string,
   signal?: AbortSignal,
-): Promise<AddressFacts | null> {
+): Promise<Answer | null> {
   const saved = readIplocateKey(settings);
   if (!isOnInternet(text) || saved.state !== 'set') return null;
   const address = normalizeAddress(text);
-  let facts: AddressFacts | null = null;
-  let problem: string | null = null;
+  let facts: AddressFacts;
   try {
     facts = await askIplocate({
       service: settings.FLEET_IPLOCATE_ADDRESS,
@@ -83,25 +88,30 @@ async function askAndSave(
     });
   } catch (error) {
     if (!(error instanceof IplocateError)) throw error;
-    problem = error.message;
-    writeLog('warning', 'iplocate.io could not be asked', { error: problem });
+    writeLog('warning', 'iplocate.io could not be asked', { error: error.message });
+    return isStillInUse(settings, saved.access) ? { facts: null, problem: error.message } : null;
   }
   if (!isStillInUse(settings, saved.access)) return null;
   try {
-    saveLookupOutcome(database, problem);
-    if (facts) {
-      const values = { ...facts, source: 'iplocate' as const, lookedUpAt: new Date() };
-      database
-        .insert(addressLookup)
-        .values({ address, ...values })
-        .onConflictDoUpdate({ target: addressLookup.address, set: { ...values, updatedAt: new Date() } })
-        .run();
-    }
+    const values = { ...facts, source: 'iplocate' as const, lookedUpAt: new Date() };
+    database
+      .insert(addressLookup)
+      .values({ address, ...values })
+      .onConflictDoUpdate({ target: addressLookup.address, set: { ...values, updatedAt: new Date() } })
+      .run();
   } catch (error) {
     // The answer is good all the same, for example on a full disk.
     writeLog('warning', 'What iplocate.io said could not be saved', { error: describeError(error) });
   }
-  return facts;
+  return { facts, problem: null };
+}
+
+function saveOutcome(database: Database, problem: string | null) {
+  try {
+    saveLookupOutcome(database, problem);
+  } catch (error) {
+    writeLog('warning', 'How a lookup at iplocate.io went could not be saved', { error: describeError(error) });
+  }
 }
 
 /**
@@ -119,13 +129,17 @@ const listLookedUpAddresses = (database: Database) =>
     )
     .where(and(eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active'), ne(machine.hosting, 'home')));
 
-/** Stops at the first failure, because the next requests would most likely fail too. */
+/** Stops when a whole group fails, because the next requests would most likely fail too. One address that fails does not stop the others. */
 async function askForAll(database: Database, settings: IplocateSettings, addresses: string[], signal: AbortSignal) {
   for (let start = 0; start < addresses.length; start += requestsAtOnce) {
     const answers = await Promise.all(
       addresses.slice(start, start + requestsAtOnce).map((address) => askAndSave(database, settings, address, signal)),
     );
-    if (answers.includes(null)) return;
+    const asked = answers.filter((answer) => answer !== null);
+    if (asked.length === 0) return;
+    const hasWorked = asked.some(({ facts }) => facts !== null);
+    saveOutcome(database, hasWorked ? null : (asked[0]?.problem ?? null));
+    if (!hasWorked) return;
   }
 }
 

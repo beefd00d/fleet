@@ -8,9 +8,9 @@ import {
   type SavedKeysState,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { addressLookup } from '../database/schema';
+import { addressLookup, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { readFallbackDatabase } from '../locations/fallbackDatabase';
+import { readFallbackDatabase, renewPlaces } from '../locations/fallbackDatabase';
 import { writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { requestTask } from '../schedules/schedules';
@@ -90,8 +90,17 @@ export async function testIplocateKey(database: Database, settings: IplocateSett
 
 /** Removes the key with everything that Fleet learned with it. */
 export function removeIplocateKey(database: Database, settings: IplocateSettings, actor: string): ChangeResult {
+  const forgetAnswers = () =>
+    database.transaction((transaction) => {
+      transaction.delete(addressLookup).where(eq(addressLookup.source, 'iplocate')).run();
+      transaction
+        .update(machine)
+        .set({ detectedLocation: null })
+        .where(eq(machine.detectedLocationSource, 'iplocate'))
+        .run();
+    });
+  forgetAnswers();
   database.transaction((transaction) => {
-    transaction.delete(addressLookup).where(eq(addressLookup.source, 'iplocate')).run();
     recordKeyEvent(transaction, 'Removed', actor);
     // It fills in the networks again from GeoLite2, when that is in use.
     if (readFallbackDatabase(transaction) === 'geolite2') {
@@ -100,6 +109,9 @@ export function removeIplocateKey(database: Database, settings: IplocateSettings
   });
   // Last, as with the other keys.
   iplocateKey.remove(settings);
+  // The worker can have saved one more answer until then.
+  forgetAnswers();
+  renewPlaces(database, settings);
   return { ok: true };
 }
 

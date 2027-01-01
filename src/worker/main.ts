@@ -19,7 +19,7 @@ import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
 import { cleanUp, eraseLeftLogins } from './cleanUp';
 import { jobDefinitions } from './jobDefinitions';
-import { fetchMissingLocationDatabase } from './locationDatabase';
+import { keepLocationDatabases } from './locationDatabase';
 import { runJob } from './runJob';
 import { saveUntilItWorks } from './saveUntilItWorks';
 import { mayLookUpNames, runDueTasks, type RunningTasks } from './scheduledTasks';
@@ -121,7 +121,7 @@ async function work() {
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
     requestMissingGeoLite(database, settings);
-    void fetchMissingLocationDatabase(database, settings, stopping.signal);
+    void keepLocationDatabases(database, settings, stopping.signal);
     keys = makeFleetKeys(database, settings);
 
     await workUntilStopped(database, settings, { runningJobs, besideLoop });

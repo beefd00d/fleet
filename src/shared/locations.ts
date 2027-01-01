@@ -53,6 +53,8 @@ export const suggestLocationSchema = z.strictObject({
   address: addressSchema,
   productName: z.string().max(longestProductName).optional(),
   chosenLocationId: idSchema.optional(),
+  /** For a page that is only opened: sends the address to nobody, and uses what iplocate.io said before. */
+  savedOnly: z.boolean().optional(),
 });
 export type LocationQuestion = z.infer<typeof suggestLocationSchema>;
 

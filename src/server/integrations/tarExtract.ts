@@ -4,6 +4,9 @@ const blockBytes = 512;
 const nameBytes = 100;
 const sizeStart = 124;
 const sizeEnd = 136;
+const typeAt = 156;
+/** Of a plain file, in the present form of the format and the old one. Others can have the same name, such as its extra header. */
+const fileTypes = ['0', '\0'];
 const octal = 8;
 
 /** Gives only the content of the first file in a tar archive whose name ends with `suffix`. Its path is never used, so it can point nowhere. */
@@ -34,10 +37,11 @@ export function extractFromTar(suffix: string): Transform {
           if (header.length < blockBytes) break;
           const name = header.toString('latin1', 0, nameBytes).replace(/\0.*$/s, '');
           const size = parseInt(header.toString('latin1', sizeStart, sizeEnd), octal) || 0;
+          const isFile = fileTypes.includes(header.toString('latin1', typeAt, typeAt + 1));
           header = Buffer.alloc(0);
           contentLeft = size;
           paddingLeft = (blockBytes - (size % blockBytes)) % blockBytes;
-          if (size > 0 && name.endsWith(suffix)) state = 'wanted';
+          if (isFile && size > 0 && name.endsWith(suffix)) state = 'wanted';
         }
       }
       done();

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.129.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 ## The web app
 
@@ -194,7 +194,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/iplocate.test.ts` | The key of iplocate.io, what is sent and what never is, the fallback after each failure, and that no lookup changes a provider |
 | `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its licence: age, deleting, and what is kept of it |
 | `tests/end-to-end/iplocate.spec.ts`, `maxmind.spec.ts` | The card Location lookup, the suggested provider, and the source beside each value |
-| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
+| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also in the hourly look of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 | Service | Client |
 |---|---|
@@ -76,6 +76,7 @@ Says where an address is, which network has it and who hosts it. Optional. Read 
 | Request | `GET https://iplocate.io/api/lookup/<address>`, one address each. Asking for several at once needs a paid plan |
 | Key | In the header `X-API-Key`. It also works as `?apikey=`, which would end up in logs. It has no permissions to choose. One that is limited to a website does not work for Fleet |
 | Limit | 1,000 requests a day with the free key, 50 without one. The answer has `x-ratelimit-limit`, `-remaining` and `-reset` |
+| Failures | The daily run goes on after one address that fails, and stops when a whole group of 10 does |
 | Time for an answer | 3 seconds. After a failure Fleet waits 10 minutes before it asks again |
 | Terms | The data may be received, stored, processed and shown. No public API may be built from it |
 
@@ -93,7 +94,7 @@ An answer, with made-up names and without what Fleet does not read:
 }
 ```
 
-- **What is sent** is in `docs/security.md`. An answer is kept in `address_lookup` and used for 12 hours. The task `specs_refresh` asks again once a day for each public address, and the worker within seconds for a new one. Opening a page sends nothing. Only the form for a new machine asks for the address that was typed.
+- **What is sent** is in `docs/security.md`. An answer is kept in `address_lookup` and used for 12 hours. The task `specs_refresh` asks again once a day for each public address, and the worker within seconds for a new one. Opening a page sends nothing: the tab Storage uses only an answer that is saved already (`savedOnly`). Forms ask for the address that was typed.
 - `hosting.region` and `hosting.service` come only for providers that publish which of their networks is what, such as the large clouds. **None of the three answers had them**, and the names here are from the documentation.
 - `hosting` is missing when the provider is not known, also when `privacy.is_hosting` is true. Fleet then shows "a datacenter of an unknown provider". There is no name of a datacenter in any field: "Datacenter detection" on its website is this yes or no.
 - The city of a hosting provider can be that of its office. Public DNS servers have one place, although they are in many.
@@ -113,10 +114,10 @@ The fallback database that needs no key. Finds the city of an IP address. Client
 | Kept as | `dbip-city-lite.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
 | Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
-**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
-when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
+**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker looks at its start and then every hour (`keepLocationDatabases`), and makes it
+when the file is missing or damaged. Damaged
 means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
-the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. Both do nothing while GeoLite2 is in use, and the old file stays until then. When that fails, the old file stays, and the next try is a month later or **Run now**.
+the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. Both do nothing while GeoLite2 is in use, and the old file stays until then. When that fails, the old file stays, and the next try is a month later or **Run now**. Settings > Integrations shows a failure only while there is no file.
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -167,10 +168,10 @@ documentation does not describe the first of the two requests.
 | 3 | Name MaxMind as the source, for example with "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com" | This sentence in Settings > Integrations while GeoLite2 is chosen. "GeoLite Data created by MaxMind", with the link, beside each value |
 | 5 | Do not use it to find a household, a person or a street | Fleet looks up servers, never machines at home, and shows no more than a city |
 | 6.1, 6.2 | Do not give it to others, and protect it | The files can be read only by Fleet's user. No backup, release or test has a part of them |
-| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used, and is deleted, when it was made more than 30 days ago.** That is earlier than the licence asks, because Fleet cannot know of a new version while its downloads fail |
+| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used when it was made more than 30 days ago.** The worker deletes it within an hour after that, also while the daily task is turned off. That is earlier than the licence asks, because Fleet cannot know of a new version while its downloads fail |
 | 6.3 | Destroy everything when the licence ends | Going back to DB-IP, and removing the keys, deletes the files at once. **When you end the licence at MaxMind, do one of both** |
 
-"Everything" also covers what was read from the files. So each `geolite_refresh` looks up again what Fleet keeps of them (`renewGeoLitePlaces`, `renewLocalNetworks`), and going back replaces it with what DB-IP says or deletes it. A backup of Fleet's database can have such a place or network for the 14 days that it is kept.
+"Everything" also covers what was read from the files. So each `geolite_refresh` looks up again what Fleet keeps of them (`renewPlaces`, `renewLocalNetworks`), and going back replaces it with what DB-IP says or deletes it. A backup of Fleet's database can have such a place or network for the 14 days that it is kept.
 
 ## Reverse DNS
 

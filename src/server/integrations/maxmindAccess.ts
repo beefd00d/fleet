@@ -10,7 +10,12 @@ import {
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { recordEvent } from '../events/events';
-import { forgetGeoLite, readFallbackDatabase, saveFallbackDatabase } from '../locations/fallbackDatabase';
+import {
+  forgetGeoLite,
+  readDownloadProblem,
+  readFallbackDatabase,
+  saveFallbackDatabase,
+} from '../locations/fallbackDatabase';
 import { writeLog } from '../log';
 import { readSavedSetting, saveFormChange, writeSavedSetting } from '../savedSettings';
 import { requestTask } from '../schedules/schedules';
@@ -41,6 +46,8 @@ export interface FallbackState {
   /** False until its first download is done. */
   isDbIpReady: boolean;
   geoLite: GeoLiteState;
+  /** Why the last download of the chosen database failed, or null. */
+  downloadProblem: string | null;
 }
 
 /** For the page: everything but the licence key. */
@@ -50,14 +57,16 @@ export function readMaxmindAccess(
 ): { state: SavedKeysState; accountId: string | null; check: LookupCheck | null; fallback: FallbackState } {
   const saved = readMaxmindKeys(settings);
   const directory = settings.FLEET_DATA_DIRECTORY;
+  const chosen = readFallbackDatabase(database);
   return {
     state: saved.state,
     accountId: saved.state === 'set' ? saved.access.accountId : null,
     check: saved.state === 'set' ? readCheck(database) : null,
     fallback: {
-      chosen: readFallbackDatabase(database),
+      chosen,
       isDbIpReady: isLocationDatabaseUsable(locationDatabaseFileIn(directory)),
       geoLite: readGeoLiteState(directory, 'GeoLite2-City'),
+      downloadProblem: readDownloadProblem(database, chosen),
     },
   };
 }
@@ -164,7 +173,9 @@ function findKeysProblem(database: Reader, settings: MaxmindSettings): string | 
   const { state } = readMaxmindKeys(settings);
   if (state === 'missing') return 'GeoLite2 needs an account ID and a licence key of MaxMind. Save them first';
   if (state === 'unreadable') return 'The licence key of MaxMind cannot be opened. Enter it again first';
-  const problem = readCheck(database)?.problems[0];
+  const check = readCheck(database);
+  if (!check) return 'The keys of MaxMind were not tested yet. Test them first';
+  const [problem] = check.problems;
   return problem === undefined ? null : `The last test of the MaxMind keys failed: ${problem}. Test them again first`;
 }
 
@@ -174,13 +185,8 @@ function isStillInUse(settings: MaxmindSettings, { accountId, licenseKey }: Maxm
   return saved.state === 'set' && saved.access.accountId === accountId && saved.access.licenseKey === licenseKey;
 }
 
-/** Remembers how a download went, so that the page of the integrations shows it. */
-export function saveDownloadOutcome(
-  database: Database,
-  settings: MaxmindSettings,
-  keys: MaxmindKeys,
-  problem: string | null,
-) {
+/** Shows a download that MaxMind refused also as a test of the keys that failed. */
+export function saveRefusedKeys(database: Database, settings: MaxmindSettings, keys: MaxmindKeys, problem: string) {
   if (isStillInUse(settings, keys)) saveCheck(database, problem);
 }
 

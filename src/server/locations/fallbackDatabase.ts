@@ -1,7 +1,7 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
-import { fallbackDatabaseSchema, type FallbackDatabase } from '../../shared';
+import { and, asc, desc, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import { fallbackDatabaseSchema, lookupCheckSchema, type FallbackDatabase, type LookupCheck } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { addressLookup, machine, machineAddress } from '../database/schema';
+import { addressLookup, machine, machineAddress, setting } from '../database/schema';
 import { locationDatabaseFileIn, lookUpAddress } from '../integrations/dbIpCityLite';
 import { deleteGeoLite, findGeoLitePlace, readGeoLiteState } from '../integrations/geoLite';
 import type { DetectedPlace } from '../integrations/ipDatabase';
@@ -10,6 +10,7 @@ import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import type { WorkerSettings } from '../settings';
 
 const choiceKey = 'fallback_database';
+const downloadKeys: Record<FallbackDatabase, string> = { 'db-ip': 'db_ip_download', geolite2: 'geolite_download' };
 
 type FileSettings = Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY'>;
 
@@ -54,23 +55,44 @@ export function findDbIpPlace(databaseFile: string, address: string): FoundPlace
 export const describePlace = ({ city, region, country }: DetectedPlace) =>
   [city, region, country].filter(Boolean).join(', ');
 
+/** The last download of each database. Null when it went well, or when there was none. */
+export const readDownloadProblem = (database: Reader, source: FallbackDatabase): string | null =>
+  readSavedSetting(database, downloadKeys[source], lookupCheckSchema)?.problems[0] ?? null;
+
+export function saveDownloadProblem(database: Database, source: FallbackDatabase, problem: string | null) {
+  if (problem === null) database.delete(setting).where(eq(setting.key, downloadKeys[source])).run();
+  else {
+    const check: LookupCheck = { checkedAt: new Date().toISOString(), problems: [problem] };
+    writeSavedSetting(database, downloadKeys[source], check);
+  }
+}
+
 /**
- * The licence of GeoLite2 also covers what was read from it. So what Fleet keeps of it is read again after each look for a new version, from DB-IP
- * when GeoLite2 is not used any more.
+ * Looks up again what Fleet keeps of GeoLite2, because its licence also covers that, and every place that was forgotten. A machine keeps its
+ * source without a place while no database can be read, which marks it for the next time.
  */
-export function renewGeoLitePlaces(database: Database, settings: FileSettings) {
+export function renewPlaces(database: Database, settings: FileSettings) {
   const machines = database
-    .select({ id: machine.id })
+    .select({ id: machine.id, source: machine.detectedLocationSource })
     .from(machine)
-    .where(eq(machine.detectedLocationSource, 'geolite2'))
+    .where(
+      or(
+        eq(machine.detectedLocationSource, 'geolite2'),
+        and(isNull(machine.detectedLocation), isNotNull(machine.detectedLocationSource)),
+      ),
+    )
     .all();
-  for (const { id } of machines) {
-    const found = findPlaceOfMachine(database, settings, id);
-    database
-      .update(machine)
-      .set({ detectedLocation: found && describePlace(found.place), detectedLocationSource: found && found.source })
-      .where(eq(machine.id, id))
-      .run();
+  for (const { id, source } of machines) {
+    let detectedLocationSource = source;
+    let detectedLocation: string | null = null;
+    try {
+      const found = findPlaceOfMachine(database, settings, id);
+      detectedLocation = found && describePlace(found.place);
+      detectedLocationSource = found && found.source;
+    } catch (error) {
+      writeLog('warning', 'The location database cannot be used', { error: describeError(error) });
+    }
+    database.update(machine).set({ detectedLocation, detectedLocationSource }).where(eq(machine.id, id)).run();
   }
 }
 
@@ -87,16 +109,13 @@ function findPlaceOfMachine(database: Reader, settings: FileSettings, machineId:
     )
     .orderBy(desc(machineAddress.isPrimary), asc(machineAddress.family), asc(machineAddress.firstSeenAt))
     .get();
-  try {
-    return main ? findPlaceLocally(database, settings, main.address) : null;
-  } catch {
-    return null;
-  }
+  return main ? findPlaceLocally(database, settings, main.address) : null;
 }
 
 /** Deletes the files of GeoLite2 and what was read from them, as its licence asks. The owner has chosen DB-IP before. */
 export function forgetGeoLite(database: Database, settings: FileSettings) {
   deleteGeoLite(settings.FLEET_DATA_DIRECTORY);
+  saveDownloadProblem(database, 'geolite2', null);
   database.delete(addressLookup).where(eq(addressLookup.source, 'geolite2')).run();
-  renewGeoLitePlaces(database, settings);
+  renewPlaces(database, settings);
 }

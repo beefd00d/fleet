@@ -30,7 +30,8 @@ export function LocationLookupCard() {
   const { data: iplocate } = useSuspenseQuery(iplocateQuery());
   const { data: maxmind } = useSuspenseQuery(maxmindQuery());
   const parts = [describeFallback(maxmind), ...(iplocate.state === 'missing' ? [] : [describeIplocate(iplocate)])];
-  const status = parts.find(({ color }) => color !== 'success') ?? { color: 'success', text: 'Working' };
+  const status = parts.find(({ color }) => color === 'error' || color === 'warning') ??
+    parts.find(({ color }) => color !== 'success') ?? { color: 'success', text: 'Working' };
   return (
     <IntegrationCard title="Location lookup" name="location-lookup" status={status}>
       <LocationLookup />

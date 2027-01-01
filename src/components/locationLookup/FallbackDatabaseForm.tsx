@@ -65,14 +65,24 @@ export function FallbackDatabaseForm() {
 }
 
 function FallbackState({ access }: { access: MaxmindAccess }) {
-  const { chosen, isDbIpReady, geoLiteFrom } = access.fallback;
+  const { chosen, isDbIpReady, geoLiteFrom, downloadProblem } = access.fallback;
   if (chosen === 'db-ip') {
     return (
-      <p className="m-0">
-        {isDbIpReady ? 'DB-IP City Lite is in use' : 'Fleet does not have DB-IP City Lite yet, and downloads it'} (
-        <LookupSourceLink source="db-ip" />
-        ). It knows the city of an address.
-      </p>
+      <>
+        <p className="m-0">
+          {isDbIpReady ? 'DB-IP City Lite is in use' : 'Fleet does not have DB-IP City Lite yet, and downloads it'} (
+          <LookupSourceLink source="db-ip" />
+          ). It knows the city of an address.
+        </p>
+        {!isDbIpReady && downloadProblem !== null && (
+          <Alert
+            type="warning"
+            showIcon
+            title={downloadProblem}
+            description="Fleet tries again every hour. Until then only iplocate.io can find a location."
+          />
+        )}
+      </>
     );
   }
   const problem = findGeoLiteProblem(access);

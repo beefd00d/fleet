@@ -45,7 +45,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<FirstAnswers | null>(null);
   const [chosenLocation, setChosenLocation] = useState<LocationChoice | null>(null);
-  const [providerName, setProviderName] = useState<string | null>(null);
+  const [providerName, setProviderName] = useState<string | null>();
   useHeldPage(step > 0);
 
   return (
@@ -66,7 +66,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
             // Another address can be in another place, so the owner confirms the location again.
             if (values.address !== answers?.address || values.hosting !== answers.hosting) {
               setChosenLocation(null);
-              setProviderName(null);
+              setProviderName(undefined);
             }
             setAnswers(values);
             setStep(1);
@@ -79,7 +79,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
           hosting={answers.hosting}
           asksForProvider={needsPublicAddress(answers)}
           value={chosenLocation}
-          providerName={chosenLocation ? providerName : undefined}
+          providerName={providerName}
           onBack={() => setStep(0)}
           onDone={(location, provider) => {
             setChosenLocation(location);
@@ -90,7 +90,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
       )}
       {answers && chosenLocation && step === 2 && (
         <NameStep
-          answers={{ ...answers, ...(needsPublicAddress(answers) && { providerName }) }}
+          answers={{ ...answers, ...(needsPublicAddress(answers) && { providerName: providerName ?? null }) }}
           location={chosenLocation}
           device={device ?? null}
           onBack={() => setStep(1)}
@@ -106,10 +106,10 @@ interface LocationStepProps {
   /** Only for a rented server. The form of storage has asked already. */
   asksForProvider: boolean;
   value: LocationChoice | null;
-  /** Undefined as long as the owner has not confirmed this step. */
+  /** Undefined as long as the owner has not confirmed it. */
   providerName: string | null | undefined;
   onBack: () => void;
-  onDone: (location: LocationChoice, providerName: string | null) => void;
+  onDone: (location: LocationChoice, providerName: string | null | undefined) => void;
 }
 
 function LocationStep(props: LocationStepProps) {
@@ -139,7 +139,7 @@ function LocationStep(props: LocationStepProps) {
   const suggestedProvider = suggestion?.hostingProvider ?? null;
   const shownProvider = enteredProvider === undefined ? suggestedProvider : enteredProvider;
   return (
-    <Form layout="vertical" onFinish={() => shown && onDone(shown, shownProvider)}>
+    <Form layout="vertical" onFinish={() => shown && onDone(shown, isLoading ? enteredProvider : shownProvider)}>
       <Form.Item label="Where is it?" htmlFor="location">
         <LocationSelect id="location" value={shown} onChange={setPicked} />
       </Form.Item>

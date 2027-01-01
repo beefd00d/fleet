@@ -38,6 +38,7 @@ export function buildArchive(files: Record<string, Buffer>): Buffer {
   const entries = Object.entries(files).flatMap(([name, content]) => {
     const header = Buffer.alloc(blockBytes);
     header.write(name, 0);
+    if (name.startsWith('PaxHeader/')) header.write('x', 156);
     header.write(`${content.length.toString(8).padStart(11, '0')}\0`, 124);
     return [header, content, Buffer.alloc((blockBytes - (content.length % blockBytes)) % blockBytes)];
   });
@@ -79,6 +80,8 @@ export async function startFakeMaxmind(): Promise<FakeMaxmind> {
         ? { [`${edition}_20270101/LICENSE.txt`]: Buffer.from('Example') }
         : {
             [`${edition}_20270101/LICENSE.txt`]: Buffer.from('Example'),
+            // Not a file, in spite of its name.
+            [`PaxHeader/${edition}.mmdb`]: Buffer.from('20 path=example\n'),
             [`${edition}_20270101/${edition}.mmdb`]: fake.databases[edition],
           };
     const archive = buildArchive(files);

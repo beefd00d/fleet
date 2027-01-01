@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 16:18 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1967,11 +1967,12 @@ Work on DNS is the exception: `domains_read` and the steps of jobs that read or 
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
 - A task has no `JobContext`. For `fleet-audit` use `auditAlone` (`src/worker/readMachine/auditAlone.ts`). Another command needs a temporary folder, `writeKnownSshFiles` and `runSsh`, as in that file.
 
-**The first download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
-once, without waiting for it. The monthly task `location_database_refresh` is one. Both call `downloadOnce`, which joins a download that runs already, and that calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
-10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
+**The look at the location databases** is no scheduled task and leaves no `schedule_run`, because the owner could turn a task off and the licence of GeoLite2 still counts. `work` in `src/worker/main.ts` starts `keepLocationDatabases` (`src/worker/locationDatabase.ts`)
+without waiting for it. At the start and then every hour it deletes GeoLite2 when that is too old or damaged, downloads DB-IP when that has to answer and is missing, and looks up again what was read from GeoLite2.
+The monthly task `location_database_refresh` is one. Both call `refreshDbIp`, and that `downloadOnce`, which joins a download that runs already. It may take
+10 minutes and ends when its `signal` says that the worker stops. A task in the loop that waited for it would keep
 new jobs from starting for as long.
-Always use `downloadOnce`: two downloads at once would both write `dbip-city-lite.mmdb.new`.
+Always use `refreshDbIp`: two downloads at once would both write `dbip-city-lite.mmdb.new`.
 
 Only the task `geolite_refresh` downloads GeoLite2, so it needs no such guard. The web process only saves the choice and asks for the task. Both processes delete the files: `web` when the owner goes back to DB-IP, and the worker after a download that ended later than that, so it looks at the choice again at its end.
 
