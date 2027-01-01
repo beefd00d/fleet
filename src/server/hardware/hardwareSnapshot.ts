@@ -73,6 +73,8 @@ const kernelLogSchema = z.object({
   /** What was gone from the journal before Fleet read it. */
   lost: z.array(spanSchema),
   sightings: z.array(sightingSchema),
+  /** Of looks before a new beginning, until the looks after it come to the same messages. They are not added, because those count them too. */
+  toReadAgain: z.array(sightingSchema),
 });
 type KernelLog = z.infer<typeof kernelLogSchema>;
 const sectionSchema = z.object({ seenAt: moment, checks: z.record(z.string(), z.unknown()) });
@@ -392,11 +394,19 @@ function addKernelLog(before: HardwareSnapshot, audit: Audit, now: string): Kern
   let log = before.kernelLog && {
     ...before.kernelLog,
     sightings: before.kernelLog.sightings.filter((sighting) => !isOver(sighting)),
+    toReadAgain: before.kernelLog.toReadAgain.filter((sighting) => !isOver(sighting)),
   };
   for (const look of findNewLooks(log, looks)) {
     const isAnew = look.after === null;
     const kept: Sighting[] = isAnew ? dropReadAgain(log?.sightings ?? [], look) : (log?.sightings ?? []);
     const lost = [...(log?.lost ?? [])];
+    const isStillClosed = ({ kind, subject }: Sighting) =>
+      kind !== 'filesystem_stopped' || !look.mounted.includes(subject);
+    const toReadAgain: Sighting[] = look.is_behind
+      ? [...(log?.toReadAgain ?? []), ...(isAnew ? (log?.sightings ?? []) : [])].filter(
+          (sighting) => !isOlder(sighting.last_at, look.until) && isStillClosed(sighting),
+        )
+      : [];
     const oldest = look.first_at ?? look.until;
     if (isAnew && look.lost_since && isOlder(look.lost_since, oldest)) {
       lost.push({ since: look.lost_since, until: oldest });
@@ -412,10 +422,8 @@ function addKernelLog(before: HardwareSnapshot, audit: Audit, now: string): Kern
       behindSince: log?.behindSince ?? null,
       lookedAt: now,
       lost,
-      sightings: [
-        ...kept.filter(({ kind, subject }) => kind !== 'filesystem_stopped' || !look.mounted.includes(subject)),
-        ...look.messages,
-      ],
+      sightings: [...kept.filter(isStillClosed), ...look.messages],
+      toReadAgain,
     };
   }
   if (!log) return null;
@@ -424,21 +432,31 @@ function addKernelLog(before: HardwareSnapshot, audit: Audit, now: string): Kern
     log = { ...log, until: last.until, behindSince: last.is_behind ? (log.behindSince ?? now) : null };
   }
   const startedAt = valueOf(audit, 'kernel.boot')?.started_at;
-  const sightings = log.sightings.filter((sighting) =>
+  const isCurrent = (sighting: Sighting) =>
     sighting.kind === 'filesystem_stopped'
       ? // It stays stopped until it is mounted again, however long that takes.
         !(startedAt && isOlder(sighting.last_at, startedAt))
-      : isRecent(sighting.last_at),
-  );
+      : isRecent(sighting.last_at);
   return {
     ...log,
     lookedAt: now,
     lost: log.lost.filter(({ until }) => isRecent(until)),
     // One entry for each day is enough to forget them in time.
-    sightings: addUp(sightings, ({ kind, subject, last_at: lastAt }) =>
+    sightings: addUp(log.sightings.filter(isCurrent), ({ kind, subject, last_at: lastAt }) =>
       JSON.stringify([kind, subject, lastAt.slice(0, 'YYYY-MM-DD'.length)]),
     ).slice(0, mostSightings),
+    toReadAgain: log.toReadAgain.filter(isCurrent).slice(0, mostSightings),
   };
+}
+
+/** The messages of all looks, each once. */
+function listMessages({ sightings, toReadAgain }: KernelLog): Sighting[] {
+  const keyOf = ({ kind, subject }: Sighting) => JSON.stringify([kind, subject]);
+  const again = addUp(toReadAgain, keyOf);
+  const messages = addUp(sightings, keyOf).map(
+    (message) => again.find((old) => isSameMessage(old, message) && old.count > message.count) ?? message,
+  );
+  return [...messages, ...again.filter((old) => !messages.some((message) => isSameMessage(message, old)))];
 }
 
 /** Devices whose mounts all showed that they could not be written to at the last look, and do not show it any more. */
@@ -462,7 +480,7 @@ function withMessages(audit: Audit, log: KernelLog | null): Audit {
   const kernel = audit.sections.kernel;
   if (!kernel) return audit;
   const answer = readAuditCheck(audit, 'kernel.log');
-  const value = log && addUp(log.sightings, ({ kind, subject }) => JSON.stringify([kind, subject]));
+  const value = log && listMessages(log);
   const problems = {
     partial: () => (answer.status === 'partial' ? answer.problems : []),
     unknown: () => [answer.status === 'unknown' ? answer.reason : ''],

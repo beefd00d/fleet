@@ -1178,6 +1178,19 @@ describe('the messages of the kernel over several looks', () => {
     expect(findings().disk_errors).toBe('ok');
   });
 
+  it('keeps a finding while a new beginning has not come to its messages again', async () => {
+    await goOn([message('disk_error', 'sdb', 4)]);
+    const told = everythingTold();
+    const seenAt = Date.now() - 60_000;
+    const anew = { after: null, lost_since: iso(Date.now()), first_at: '2026-12-20T00:00:00Z' };
+    await goOn([], { ...anew, is_behind: true, until: '2026-12-28T00:00:00Z' });
+    await goOn([message('disk_error', 'sdb', 2, seenAt)], { is_behind: true, until: iso(seenAt) });
+    expect(findings().disk_errors).toEqual(['critical: Repeated errors on sdb']);
+    await goOn([message('disk_error', 'sdb', 2, seenAt + 1000)]);
+    expect(meaningOf('hardware_disk_errors')).toContain('Seen 4 times');
+    expect(everythingTold()).toBe(told);
+  });
+
   it('takes from the central machine each look that it does not know yet', async () => {
     const looks = [2, 3, 4].map((number) =>
       lookAtMessages([message('disk_error', 'sdb')], {
