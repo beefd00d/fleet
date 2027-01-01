@@ -24,7 +24,7 @@ import {
   type MachineOfRules,
 } from './compareWaysIn';
 import { readFleetRules } from './fleetRules';
-import { goesWith, mayBelongTo, readLoadedWays } from './loadedRules';
+import { leaveOut, mayBelongTo, readLoadedWays } from './loadedRules';
 import {
   everywhereOf,
   fitsPort,
@@ -250,10 +250,7 @@ function findProblemOfDeleting(
   for (const family of addressFamilies) {
     const lines = readLoadedLines(known.audit, family);
     const present = readLoadedWays(family, lines);
-    const left = readLoadedWays(
-      family,
-      lines.filter((line) => !ofSsh.some((rule) => goesWith(rule, family, line))),
-    );
+    const left = readLoadedWays(family, leaveOut(ofSsh, family, lines));
     const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
     if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
     const isLost = (kind: Difference['kind']) =>

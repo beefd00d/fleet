@@ -134,14 +134,24 @@ export function readLoadedWays(family: AddressFamily, lines: readonly string[]):
     };
     const isExact = isPlain && isReadable;
     if (isExact || !isRefusing) ways.atMost.push(rule);
-    if (isRefusing || (isExact && isAccepting)) ways.atLeast.push(rule);
+    if (!isAccepting) ways.atLeast.push({ ...rule, action: 'deny' });
+    else if (isExact) ways.atLeast.push(rule);
   }
   return ways;
 }
 
-/** Whether `ufw delete` takes this line away with the rule. A rule that refuses leaves the line of one for the same that lets in. */
-export const goesWith = (rule: UfwRule, family: AddressFamily, line: string) =>
-  mayBelongTo(rule, family, line) && (isLettingIn(rule) || refusingTargets.includes(readParts(line).target ?? ''));
+/** What `ufw delete` leaves. For each line that the rule makes it takes the first one like it, also when another rule made that one. */
+export function leaveOut(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): string[] {
+  const left = [...lines];
+  for (const rule of rules) {
+    const own = left.filter(
+      (line) =>
+        mayBelongTo(rule, family, line) && isLettingIn(rule) !== refusingTargets.includes(readParts(line).target ?? ''),
+    );
+    for (const line of new Set(own)) left.splice(left.indexOf(line), 1);
+  }
+  return left;
+}
 
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */
 export const mayBelongTo = (rule: UfwRule, family: AddressFamily, line: string) =>

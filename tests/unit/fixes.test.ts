@@ -1021,6 +1021,41 @@ describe('the tab Firewall', () => {
       expect(remove(own)).toMatchObject(deleted);
     });
 
+    it('takes away the first of two loaded lines that are the same, as iptables does', () => {
+      const forAll = ruleOnMachine({ action: 'deny', protocol: 'any', to_port: '5822', comment: '' });
+      const asTcp = { ...forAll, protocol: 'tcp' };
+      for (const [rules, canDelete] of [
+        [[shield, forAll, wide], true],
+        [[shield, wide, forAll], false],
+      ] as const) {
+        setRules(...rules);
+        setLoaded([...fromSetup, ...rules.map((one) => (one === forAll ? asTcp : one))]);
+        check();
+        expect(remove(forAll).ok).toBe(canDelete);
+      }
+      const home = moveHome();
+      const own = ruleOnMachine({ protocol: 'any', to_port: '22', from_address: '192.168.1.0/24', comment: '' });
+      setRules(own, ...home);
+      setLoaded([...fromSetup, { ...own, protocol: 'tcp' }, ...home]);
+      check();
+      expect(remove(own)).toMatchObject(deleted);
+    });
+
+    it('sees what is loaded before the rule for the tailnet', () => {
+      const own = ruleOnMachine({ to_port: '5822', from_address: '100.64.0.0/10', comment: '' });
+      const ownLine = '-A ufw-user-input -s 100.64.0.0/10 -p tcp -m tcp --dport 5822';
+      setRules(own);
+      for (const inFront of ['-A ufw-user-input -i tailscale0 -j RETURN', `${ownLine} -j DROP`]) {
+        setLoaded(fromSetup);
+        valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.unshift(
+          `${ownLine} -j ACCEPT`,
+          inFront,
+        );
+        check();
+        expect(remove(own), inFront).toMatchObject(refuses('has not loaded the rule that lets your tailnet in'));
+      }
+    });
+
     it('says that the rule is gone when only its loaded line was expected', () => {
       setRules(ruleOnMachine({ to_port: '9000', comment: '' }));
       check(true);
