@@ -124,14 +124,22 @@
   when: not ansible_check_mode
 
 # With a comment of its own, because the role firewall removes every rule with the comment "fleet" that it does not know.
+- name: Read the rules of UFW
+  ansible.builtin.command: ufw show added
+  register: tailnet_services_rules
+  changed_when: false
+  check_mode: false
+
 - name: Let the worker through the firewall
-  community.general.ufw:
-    rule: allow
-    interface_in: "{{ tailnet_services_worker_bridge }}"
-    to_ip: "{{ tailnet_services_network.stdout }}"
-    to_port: "{{ tailnet_services_pulse_port }}"
-    proto: tcp
-    comment: fleet pulse
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: run-commands
+  when: not ansible_check_mode and tailnet_services_rule ~ " comment 'fleet pulse'" not in tailnet_services_rules.stdout_lines
+  vars:
+    tailnet_services_rule: >-
+      ufw allow in on {{ tailnet_services_worker_bridge }} to {{ tailnet_services_network.stdout }} port {{ tailnet_services_pulse_port }} proto tcp
+    firewall_commands: # noqa: var-naming[no-role-prefix]
+      - "{{ tailnet_services_rule.split() + ['comment', 'fleet pulse'] }}"
 
 - name: Publish Pulse on the machine's own tailnet name
   ansible.builtin.include_role:

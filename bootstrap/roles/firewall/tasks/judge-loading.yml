@@ -31,6 +31,15 @@
     or firewall_loading_policies.results | map(attribute='stdout') | reject('match', '-P INPUT ACCEPT') | list | length > 0
     or firewall_loading_guard.results | selectattr('rc', 'equalto', 0) | list | length > 0
   block:
+    - name: Work out with which commands the role changes UFW
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules plan {{ firewall_request | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_planned
+      changed_when: false
+      check_mode: false
+      when: not firewall_only_undo_loads | default(false)
+
     - name: Look at what can let SSH in
       ansible.builtin.include_role:
         name: firewall_rules
@@ -38,6 +47,13 @@
         public: true
       vars:
         firewall_rules_looks_at_ipv6: "{{ not firewall_only_undo_loads | default(false) }}"
+        firewall_rules_commands: >-
+          {{ [] if firewall_only_undo_loads | default(false)
+             else (firewall_planned.stdout_lines | select('match', '^{') | first | from_json).commands }}
+
+    - name: Keep what lets SSH in now for a comparison after the change
+      ansible.builtin.set_fact:
+        firewall_openings_before: "{{ firewall_rules_found.value }}"
 
     - name: Look whether the files open SSH
       ansible.builtin.script:
@@ -47,13 +63,7 @@
       changed_when: false
       check_mode: false
       vars:
-        firewall_judged_loading:
-          ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
-          is_locked: true
-          rules: "{{ none if firewall_only_undo_loads | default(false) else firewall_rules }}"
-          turns_ipv6_on: "{{ not firewall_only_undo_loads | default(false) }}"
-          home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
-          openings: "{{ firewall_rules_found.value }}"
+        firewall_judged_loading: "{{ firewall_request | combine({'is_locked': true, 'found': firewall_rules_found}) }}"
 
     - name: Stop when they do
       ansible.builtin.fail:

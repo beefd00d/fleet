@@ -36,3 +36,10 @@ firewall_worker_bridge: br-fleet-worker
 
 # In the words of "ufw status verbose".
 firewall_right_policies: 'Default: deny \(incoming\), allow \(outgoing\)'
+
+# For fleet-firewall-rules. In base64 on the command line, so that nothing in it is ever read by a shell.
+firewall_request:
+  own: "{{ firewall_rules }}"
+  ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
+  is_locked: "{{ fleet_is_locked_down | bool }}"
+  home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"

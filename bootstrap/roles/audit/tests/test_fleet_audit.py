@@ -5,6 +5,7 @@ The samples were recorded on fresh machines after setup, with the addresses repl
 
 import base64
 import contextlib
+import hashlib
 import http.client
 import importlib.machinery
 import importlib.util
@@ -12,7 +13,9 @@ import io
 import json
 import os
 import pathlib
+import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -929,100 +932,11 @@ class Firewall(unittest.TestCase):
         ), [])
 
     # What the packages of UFW bring, as far as it matters here.
-    UFW_FILES = {
-        "/etc/ufw/before6.rules": "*filter\n:ufw6-before-input - [0:0]\n-A ufw6-before-input -i lo -j ACCEPT\n"
-        "-A ufw6-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A ufw6-before-input -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nCOMMIT\n",
-        "/etc/ufw/after6.rules": "*filter\n:ufw6-after-input - [0:0]\n-A ufw6-after-input -p udp --dport 137 -j ufw6-skip-to-policy-input\nCOMMIT\n",
-        "/etc/ufw/user6.rules": "*filter\n:ufw6-user-input - [0:0]\n### tuple ### allow any any ::/0 any ::/0 in_tailscale0 comment=666c656574\n"
-        "-A ufw6-user-input -i tailscale0 -j ACCEPT\nCOMMIT\n",
-    }
-    UFW_DEFAULTS = {"IPV6": "yes", "DEFAULT_INPUT_POLICY": "DROP"}
-
-    def find_saved(self, change=None, loaded=(), defaults=None, ports=(5822,)):
-        files = dict(self.UFW_FILES)
-        for path, line in (change or {}).items():
-            files[path] = files[path].replace("COMMIT", f"{line}\nCOMMIT")
-        return audit.find_saved_openings(audit.compose_ufw("ipv6", files, {**self.UFW_DEFAULTS, **(defaults or {})}), loaded, ports)
-
-    def test_rules_that_only_the_next_start_loads_are_openings(self):
-        self.assertEqual(self.find_saved(), [])
-        for path, line, shown in (
-            ("before6", "-A ufw6-before-input -i eth0 -p tcp --dport 5822 -j ACCEPT", None),
-            ("after6", "-A ufw6-after-input -p tcp --dport 5822 -j ACCEPT", None),
-            ("user6", "-A ufw6-user-input -p tcp --dport 5822 -j ACCEPT", None),
-            ("before6", "-A INPUT -p tcp --dport 5822 -j ACCEPT", None),
-            ("before6", "  -I ufw6-before-input 1 -p tcp --dport 5822 -j ACCEPT", "-A ufw6-before-input -p tcp --dport 5822 -j ACCEPT"),
-        ):
-            with self.subTest(line):
-                found = self.find_saved({f"/etc/ufw/{path}.rules": line})
-                self.assertEqual([opening["rule"] for opening in found], [f"{shown or line} (in /etc/ufw/{path}.rules, loaded at the next start)"])
-
-    def test_a_line_that_nobody_understands_is_not_taken_for_harmless(self):
-        path = "/etc/ufw/user6.rules"
-        audit.require_plain_rule_file(path, self.UFW_FILES[path] + "\n[0:0] --append ufw6-user-input -j DROP\n  -I ufw6-user-input 1 -j DROP\n")
-        # As UFW writes a rule with a limit, a log and the name of an application.
-        audit.require_plain_rule_file(path, self.UFW_FILES[path] + """
-:ufw6-user-limit - [0:0]
--A ufw6-user-input -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -m recent --set -m comment --comment 'dapp_Nginx%20Full'
--A ufw6-user-input -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 -j ufw6-user-limit
--A ufw6-user-input -p udp --sport 53 -d 2001:db8::1 -j REJECT --reject-with icmp6-port-unreachable
--A ufw6-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
-""")
-        for line in (
-            ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
-            "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
-            "-A ufw6-user-input -p 0x6 -j ACCEPT", "-A ufw6-user-input -p 06 -j ACCEPT", "-A ufw6-user-input -p ip -j ACCEPT",
-            "-A ufw6-user-input -p tcp --dport 026 -j ACCEPT",
-            "-A ufw6-user-input -p tcp --dport 22 -m recent --set --jump=ACCEPT", "-A ufw6-user-input -m recent --set -jACCEPT",
-            "-A ufw6-user-input -m recent --set --jum ACCEPT", "-A ufw6-user-input -m comment --commen -p -j ACCEPT", "-A ufw6-user-input -j mine",
-            "-A ufw6-user-input -m recent --set -m comment --comment 'a -p tcp -j ACCEPT -m comment --comment b'",
-            "-A ufw6-user-input -m comment --comment a\f# -j ACCEPT", "-A ufw6-user-input -m comment --comment a\r# -j ACCEPT",
-        ):
-            with self.subTest(line), self.assertRaises(audit.Unknown):
-                audit.require_plain_rule_file(path, f"*filter\n{line}\nCOMMIT\n")
-
     def test_protocols_have_other_names(self):
         for name, expected in (("TCP", True), ("6", True), ("0", True), ("all", True), ("17", False), ("UDP", False)):
             with self.subTest(name):
                 options = audit.read_rule_options(f"-A ufw-user-input -p {name} --dport 22 -j ACCEPT")
                 self.assertEqual(audit.can_let_in(options, 22), expected)
-
-    def test_files_are_read_while_ufw_does_not_start_with_the_machine(self):
-        line = "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT"
-        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": f"*filter\n{line}\nCOMMIT\n", "/etc/default/ufw": "IPV6=yes\n"}
-        for enabled, assumed, expected in (("yes", {}, 2), ("no", {}, 1), ("no", {"ENABLED": "yes"}, 2)):
-            with self.subTest([enabled, assumed]), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed), mock.patch.object(audit, "is_absent", return_value=False), \
-                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": False}), \
-                    mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
-                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
-
-    def test_looks_at_ipv6_as_if_it_were_turned_on(self):
-        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": "*filter\n-A ufw6-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
-                 "/etc/default/ufw": "IPV6=no\n", "/etc/ufw/ufw.conf": "ENABLED=yes\n"}
-        for assumed, expected in (({}, 0), ({"IPV6": "yes"}, 1)):
-            with self.subTest(assumed), mock.patch.object(audit, "is_absent", return_value=False), \
-                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": True}), \
-                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed):
-                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
-
-    def test_saved_rule_that_is_loaded_is_named_once(self):
-        line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
-        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]
-        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line})), 1)
-        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded), [])
-        line = "-A ufw6-before-input -s 2001:db8::1 -d 2001:db8::5 -p tcp --dport ssh -j ACCEPT"
-        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -d 2001:db8::5/128 -p tcp -m tcp --dport 22 -j ACCEPT"]
-        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line}, ports=[22])), 1)
-        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded, ports=[22]), [])
-        line = "-A ufw6-before-input -p tcp -m multiport --dports ssh,5822 -j ACCEPT"
-        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, [line.replace("ssh", "22")], ports=[22]), [])
-        # A service that only UDP has.
-        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A ufw6-before-input -p udp --dport no-such-service -j ACCEPT"}), [])
-
-    def test_saved_default_that_lets_everything_in_is_an_opening(self):
-        found = self.find_saved(defaults={"DEFAULT_INPUT_POLICY": "ACCEPT"})
-        self.assertEqual([opening["rule"] for opening in found], ["-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)"])
-        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A INPUT -j ACCEPT"}, defaults={"IPV6": "no"}), [])
 
     def find_boot_ports(self, name, text, services=None, addresses=None, variables=None):
         asked = []
@@ -1069,12 +983,6 @@ class Firewall(unittest.TestCase):
         def fail(_):
             raise ValueError
         self.assertEqual(audit.find_boot_ports("web.service", "ExecStart=/usr/bin/web\nEnvironment=MSG=it's\n", None, None, fail), set())
-
-    def test_other_spellings_in_a_file_of_ufw(self):
-        text = "*filter\n[0:0] -A ufw-before-input --protocol tcp --destination-port ssh --jump ACCEPT\n-A ufw-before-input --protocol udp --dport 22 -j ACCEPT\nCOMMIT\n"
-        rules = audit.parse_saved_rules(text)[1]["filter"]
-        self.assertEqual([audit.can_let_in(audit.read_rule_options(rule), 22) for rule in rules], [True, False])
-        self.assertFalse(audit.can_let_in(audit.read_rule_options(rules[0]), 5822))
 
     def test_openings_of_a_real_machine(self):
         for folder in SAMPLES:
@@ -2363,6 +2271,295 @@ class Checks(unittest.TestCase):
 
 
 
+def rules_of(*lines, policy="DROP", family="ipv4", others=""):
+    """What iptables-save prints, with the chains that the lines name."""
+    chains = sorted({line.split()[1] for line in lines} - {"INPUT"})
+    text = f"{others}*filter\n:INPUT {policy} [0:0]\n" + "".join(f":{chain} - [0:0]\n" for chain in chains)
+    return audit.Ruleset(text + "".join(f"{line}\n" for line in lines) + "COMMIT\n", {"192.0.2.5"})
+
+
+class NewWays(unittest.TestCase):
+    """Who gets in to SSH after a load and not before."""
+
+    OPEN = "-A INPUT -p tcp -m tcp --dport 5822 -j ACCEPT"
+
+    def find(self, now, later, family="ipv4"):
+        return audit.find_new_ways(now, later, family, [22, 5822])
+
+    def test_finds_an_opening_wherever_it_is(self):
+        closed = rules_of("-A INPUT -i tailscale0 -j ACCEPT")
+        self.assertEqual(self.find(closed, closed), {})
+        for lines in (
+            [self.OPEN], ["-A INPUT -j mine", "-A mine -j ACCEPT"], ["-A INPUT -g mine", "-A mine -p tcp -j ACCEPT"],
+            ["-A INPUT ! -i lo -p tcp -m multiport ! --dports 80 -j ACCEPT"], ["-A INPUT -p tcp -m conntrack ! --ctstate INVALID -j ACCEPT"],
+            ["-A INPUT -p tcp -m mark --mark 0x0 -j ACCEPT"], ["-A INPUT -p tcp -m tcp --sport 1024:65535 -j ACCEPT"],
+            ["-A INPUT -i eth0 -j ACCEPT"], ["-A INPUT -p tcp -m limit --limit 1/sec -j ACCEPT"], ["-A INPUT -p tcp -j NFQUEUE --queue-num 1"],
+            ["-A INPUT -s 203.0.113.7/32 -j ACCEPT"], ["-A INPUT -d 192.0.2.5/32 -j ACCEPT"], ["-A INPUT -p tcp -j SOMETHING"],
+            ["-A INPUT -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -j ACCEPT"], ["-A INPUT -m set --match-set some src -j ACCEPT"],
+        ):
+            with self.subTest(lines):
+                self.assertNotEqual(self.find(closed, rules_of(*lines)), {})
+        self.assertNotEqual(self.find(closed, rules_of(policy="ACCEPT")), {})
+
+    def test_finds_nothing_where_nobody_gets_in(self):
+        closed = rules_of("-A INPUT -i tailscale0 -j ACCEPT")
+        for lines in (
+            ["-A INPUT -p udp -m udp --dport 5822 -j ACCEPT"], ["-A INPUT -p tcp -m tcp --dport 80 -j ACCEPT"], ["-A INPUT -i lo -j ACCEPT"],
+            ["-A INPUT -p tcp -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"], ["-A INPUT -i docker0 -j ACCEPT"],
+            ["-A INPUT -p tcp -m tcp --dport 5822 -j DROP", "-A INPUT -p tcp -m multiport --dports 22 -j DROP", "-A INPUT -j ACCEPT"],
+            ["-A INPUT -j mine", "-A mine -j RETURN", "-A mine -j ACCEPT"], ["-A INPUT -p tcp -j LOG"],
+            ["-A INPUT -p tcp -m tcp --dport 5822 -m recent --set", "-A INPUT -p tcp ! --syn -j DROP"],
+        ):
+            with self.subTest(lines):
+                self.assertEqual(self.find(closed, rules_of(*lines)), {})
+
+    def test_a_refusal_that_goes_uncovers_what_is_behind_it(self):
+        shield = "-A INPUT -p tcp -m tcp --dport 5822 -j DROP"
+        now, later = rules_of(shield, self.OPEN), rules_of(self.OPEN)
+        self.assertEqual(list(self.find(now, later)), [(self.OPEN, None)])
+        self.assertEqual(self.find(later, now), {})
+        # For one sender, one network card and one range of sending ports too.
+        for part in ("-s 203.0.113.0/24", "-i eth1", "-d 192.0.2.5/32"):
+            with self.subTest(part):
+                self.assertNotEqual(self.find(rules_of(f"-A INPUT {part} -p tcp -j DROP", self.OPEN), later), {})
+        self.assertNotEqual(self.find(rules_of("-A INPUT -p tcp -m tcp --sport 1:1023 -j DROP", self.OPEN), later), {})
+        self.assertNotEqual(self.find(rules_of("-A INPUT -p tcp -m mark --mark 0x1 -j DROP", self.OPEN), later), {})
+
+    def test_an_opening_that_is_there_already_is_not_new(self):
+        now = rules_of("-A INPUT -p tcp -m multiport --dports 5000:6000 -j ACCEPT")
+        self.assertEqual(self.find(now, rules_of(self.OPEN)), {})
+        self.assertEqual(self.find(rules_of(policy="ACCEPT"), rules_of(self.OPEN)), {})
+        limited = "-A INPUT -p tcp -m tcp --dport 5822 -m limit --limit 3/min -j ACCEPT"
+        self.assertEqual(self.find(rules_of(limited), rules_of(limited)), {})
+        self.assertNotEqual(self.find(rules_of(limited), rules_of(self.OPEN)), {})
+
+    def test_leaves_out_the_addresses_of_containers(self):
+        # Docker adds these only after UFW has started, and nobody outside reaches a container by them.
+        allowed = rules_of(self.OPEN)
+        docker = "*raw\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -d 172.18.0.2/32 ! -i docker_gwbridge -j DROP\nCOMMIT\n"
+        text = f"{docker}*filter\n:INPUT DROP [0:0]\n{self.OPEN}\nCOMMIT\n"
+        self.assertEqual(self.find(audit.Ruleset(text, allowed.own_addresses), allowed), {})
+        for address, is_open in (("192.0.2.5", True), ("192.0.2.99", False)):
+            with self.subTest(address):
+                refused = rules_of(f"-A INPUT -d {address}/32 -j DROP", self.OPEN)
+                self.assertEqual(self.find(refused, allowed) != {}, is_open)
+        later = rules_of("-A INPUT -d 192.0.2.99/32 -p tcp -m tcp --dport 5822 -j ACCEPT")
+        self.assertNotEqual(self.find(rules_of(), later), {})
+
+    def test_looks_at_the_tables_before_the_filter(self):
+        guard = "*mangle\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp -m conntrack --ctstate NEW -j DROP\nCOMMIT\n"
+        self.assertNotEqual(self.find(rules_of(self.OPEN, others=guard), rules_of(self.OPEN)), {})
+        web = "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT"
+        for target, is_open in (
+            ("REDIRECT --to-ports 5822", True), ("DNAT --to-destination :5822", True), ("DNAT --to-destination 192.0.2.5:5822", True),
+            ("DNAT --to-destination 198.51.100.9:5822", False), ("DNAT --to-destination 198.51.100.1-198.51.100.9:5822", False), ("REDIRECT --to-ports 8000", False),
+        ):
+            redirect = f"*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp -m tcp --dport 443 -j {target}\nCOMMIT\n"
+            later = rules_of(web, "-A INPUT -m conntrack --ctstate DNAT -j ACCEPT", others=redirect)
+            with self.subTest(target):
+                self.assertEqual(self.find(rules_of(web), later) != {}, is_open)
+
+        for target in ("DNAT --to-destination 192.0.2.1-192.0.2.9:5822", "NETMAP --to 192.0.2.5/32"):
+            redirect = f"*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp -m tcp --dport 443 -j {target}\nCOMMIT\n"
+            with self.subTest(target), self.assertRaises(audit.Unknown):
+                self.find(rules_of(web), rules_of(web, others=redirect))
+
+    def test_finds_the_port_that_leads_to_ssh(self):
+        seen = ["-A INPUT -m conntrack --ctstate DNAT -j ACCEPT"]
+        for lines in (
+            # The port is in the jump, or in no rule at all.
+            [":r - [0:0]", "-A PREROUTING -p tcp -m tcp --dport 443 -j r", "-A r -p tcp -j REDIRECT --to-ports 5822"],
+            [f"-A PREROUTING -p tcp -m tcp --dport {port} -j RETURN" for port in (1, 1000, 2000)]
+            + ["-A PREROUTING -p tcp -m tcp --dport 1000:2000 -j REDIRECT --to-ports 5822"],
+        ):
+            redirect = "\n".join(["*nat", ":PREROUTING ACCEPT [0:0]", *lines, "COMMIT\n"])
+            for now in (rules_of(*seen), rules_of()):
+                with self.subTest(lines):
+                    self.assertNotEqual(self.find(now, rules_of(*seen, others=redirect)), {})
+        to = "*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp -m tcp --dport 2222 -j {}\nCOMMIT\n"
+        named = ["-A INPUT -d 192.0.2.5/32 -p tcp -m tcp --dport 5822 -j ACCEPT", "-A INPUT -d 192.0.2.99/32 -p tcp -m tcp --dport 5822 -j ACCEPT"]
+        for line, target, is_open in (
+            (named[0], "DNAT --to-destination 192.0.2.5:5822", True), (named[0], "REDIRECT --to-ports 5822", True), (named[1], "DNAT --to-destination 192.0.2.5:5822", False),
+        ):
+            with self.subTest(line=line, target=target):
+                self.assertEqual(self.find(rules_of(line), rules_of(line, others=to.format(target))) != {}, is_open)
+
+    def test_a_chain_can_have_the_name_of_a_target(self):
+        for name in ("HL", "ULOG", "TRACE", "AUDIT"):
+            with self.subTest(name):
+                self.assertNotEqual(self.find(rules_of(), rules_of(f"-A INPUT -j {name}", f"-A {name} -p tcp -j ACCEPT")), {})
+
+    def test_an_answer_can_change_with_what_writes_it(self):
+        for loaded, table, line in (
+            ("-A INPUT -p tcp -m mark --mark 0x1 -j ACCEPT", "mangle", "-p tcp -j MARK --set-xmark 0x1/0xffffffff"),
+            ("-A INPUT -p tcp -m connmark --mark 0x1 -j ACCEPT", "mangle", "-p tcp -j CONNMARK --set-xmark 0x1/0xffffffff"),
+            ("-A INPUT -p tcp -m recent --rcheck --name K --rsource -j ACCEPT", "mangle", "-m recent --set --name K --rsource"),
+            ("-A INPUT -p tcp -m set --match-set K src -j ACCEPT", "mangle", "-j SET --add-set K src"),
+            ("-A INPUT -p tcp -m conntrack --ctstate UNTRACKED -j ACCEPT", "raw", "-p tcp -m tcp --dport 5822 -j CT --notrack"),
+        ):
+            others = f"*{table}\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING {line}\nCOMMIT\n"
+            with self.subTest(loaded):
+                self.assertNotEqual(self.find(rules_of(loaded), rules_of(loaded, others=others)), {})
+                # Nothing that writes it has changed.
+                other = "-A INPUT -p tcp -m tcp --dport 80 -j ACCEPT"
+                self.assertEqual(self.find(rules_of(loaded, others=others), rules_of(loaded, other, others=others)), {})
+        mark, connmark = (f"-A INPUT -p tcp -m {module} --mark 0x1 -j ACCEPT" for module in ("mark", "connmark"))
+        self.assertNotEqual(self.find(rules_of(mark), rules_of(mark, connmark)), {})
+        quota = "-A INPUT -p tcp -m quota --quota 5 -j ACCEPT"
+        self.assertNotEqual(self.find(rules_of(quota), rules_of(quota)), {})
+
+    def test_a_limit_of_ufw_closes_nothing(self):
+        def limit(source):
+            return [
+                f"-A INPUT -s {source}/32 -m recent --set --name DEFAULT --mask 255.255.255.255 --rsource",
+                f"-A INPUT -s {source}/32 -m recent --update --seconds 30 --hitcount 6 --name DEFAULT --mask 255.255.255.255 --rsource -j ufw-user-limit",
+                f"-A INPUT -s {source}/32 -j ufw-user-limit-accept", "-A ufw-user-limit -j REJECT", "-A ufw-user-limit-accept -j ACCEPT",
+            ]
+        one, another = limit("203.0.113.4"), limit("203.0.113.5")[:1]
+        self.assertEqual(self.find(rules_of(*one), rules_of(*another, *one)), {})
+
+    def test_other_flags_beside_syn(self):
+        for flags, is_open in (("SYN,PSH SYN,PSH", True), ("FIN,SYN,RST,ACK SYN", True), ("SYN,ACK SYN,ACK", False), ("SYN,RST RST", False)):
+            with self.subTest(flags):
+                self.assertEqual(self.find(rules_of(), rules_of(f"-A INPUT -p tcp -m tcp --tcp-flags {flags} -j ACCEPT")) != {}, is_open)
+
+    def test_gives_up_when_there_are_too_many_conditions(self):
+        lines = [f"-A INPUT -p tcp -m mark --mark {number} -m string --string x{number} -j DROP" for number in range(20)]
+        with self.assertRaises(audit.Unknown):
+            self.find(rules_of(*lines, self.OPEN), rules_of(*lines, self.OPEN))
+
+    def test_long_lists_take_no_long_time(self):
+        lines = [f"-A INPUT -s 198.18.{number // 256}.{number % 256}/32 -j DROP" for number in range(5000)]
+        started = time.monotonic()
+        self.assertEqual(self.find(rules_of(*lines), rules_of(*lines, "-A INPUT -p udp -j ACCEPT")), {})
+        self.assertLess(time.monotonic() - started, 20)
+
+
+class FilesThatAShellReads(unittest.TestCase):
+    def test_only_plain_settings_are_understood(self):
+        audit.require_plain_settings("x", '# y\n\nIPV6=yes\nDEFAULT_INPUT_POLICY="DROP"  # z\nIPT_MODULES="a b"\n', audit.UFW_DEFAULT_NAMES)
+        for line in (
+            "export DEFAULT_INPUT_POLICY=ACCEPT", "X=1; DEFAULT_INPUT_POLICY=ACCEPT", 'DEFAULT_INPUT_POLICY="ACCEPT";', "IPV6=$(echo yes)", "IPV6=`x`",
+            "Y=ACCEPT", "IPV6=$Y", 'DEFAULT_INPUT_POLICY="accept"', "iptables -I INPUT -j ACCEPT", 'IPV6="yes"no', "IPV6=yes iptables -F", "RULES_PATH=/x",
+            "IPV6=yes\\", "IPV6=yes\r", "IPV6='a\nb'", ". /x", "IPV6=yes#x",
+        ):
+            with self.subTest(line), self.assertRaises(audit.Unknown) as caught:
+                audit.require_plain_settings("/etc/default/ufw", f"# first\n{line}\n", audit.UFW_DEFAULT_NAMES)
+            self.assertIn("/etc/default/ufw, line 2", caught.exception.detail)
+        with self.assertRaises(audit.Unknown):
+            audit.require_plain_settings("x", "DEFAULT_INPUT_POLICY=ACCEPT\n", audit.UFW_MAIN_NAMES)
+
+    def check_scripts(self, content, recorded="", mode=0o750):
+        with tempfile.TemporaryDirectory() as folder:
+            path, record = pathlib.Path(folder, "before.init"), pathlib.Path(folder, "record")
+            path.write_bytes(content)
+            path.chmod(mode)
+            record.write_text(recorded.replace("PATH", str(path)))
+            with mock.patch.object(audit, "UFW_SCRIPTS", (str(path),)), mock.patch.object(audit, "UFW_SCRIPTS_RECORD", str(record)):
+                audit.require_known_scripts()
+
+    def test_a_script_counts_only_when_it_is_known(self):
+        templates = TESTS.parents[1] / "firewall" / "templates"
+        for name in ("before.init", "after.init"):
+            text = (templates / f"{name}.j2").read_text().replace("{{ fleet_ssh_port }}", "2222").replace("{{ ansible_managed }}", "x")
+            condition = re.compile(r"{% if not fleet_is_locked_down.*?\n(.*?){% endif %}\n", re.DOTALL)
+            for script in (condition.sub("", text), condition.sub(r"\1", text)):
+                with self.subTest(name):
+                    self.assertNotIn("{%", script)
+                    self.assertIn(hashlib.sha256(audit.strip_script(script).encode()).hexdigest(), audit.FLEET_UFW_SCRIPTS[name])
+        own = b"#!/bin/sh\niptables -I INPUT -j ACCEPT\n"
+        self.check_scripts(own, mode=0o640)
+        self.check_scripts(own, recorded=f"{hashlib.sha256(own).hexdigest()}  PATH\n")
+        for content, recorded in ((own, ""), (own + b"#", f"{hashlib.sha256(own).hexdigest()}  PATH\n"), (b"#!/bin/sh\nexec /x\n", "")):
+            with self.assertRaises(audit.Unknown) as caught:
+                self.check_scripts(content, recorded)
+            self.assertIn("sudo fleet-rollback load", caught.exception.detail)
+
+
+STOCK_RULES = pathlib.Path("/usr/share/ufw/iptables")
+# The second one is that of Fedora.
+UFW_INIT = next((path for path in (audit.UFW_INIT, "/usr/libexec/ufw/ufw-init") if os.path.exists(path)), None)
+AS_ROOT = [] if os.geteuid() == 0 else ["--user", "--map-root-user"]
+
+
+def can_rehearse():
+    try:
+        return STOCK_RULES.exists() and UFW_INIT is not None and subprocess.run(["unshare", *AS_ROOT, "--net", "iptables", "-S"], capture_output=True, check=False).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+@unittest.skipUnless(can_rehearse(), "needs ufw and a network namespace")
+class Rehearsal(unittest.TestCase):
+    """With the real programs of UFW, in a network namespace. The cases are those of the role firewall_rules and of the web app."""
+
+    SETTINGS = {
+        "/etc/default/ufw": 'IPV6=yes\nDEFAULT_INPUT_POLICY="DROP"\nDEFAULT_OUTPUT_POLICY="ACCEPT"\nDEFAULT_FORWARD_POLICY="DROP"\n'
+                            'DEFAULT_APPLICATION_POLICY="SKIP"\nMANAGE_BUILTINS=no\n',
+        "/etc/ufw/ufw.conf": "ENABLED=no\nLOGLEVEL=low\n",
+    }
+
+    def setUp(self):
+        self.stock = {**self.SETTINGS, **{f"/etc/ufw/{path.name}": path.read_text() for path in STOCK_RULES.glob("*.rules")}}
+        self.addCleanup(audit.rehearse_ufw.cache_clear)
+        self.now = self.rehearse(self.stock, {family: "" for family in ("ipv4", "ipv6")})["start"]
+
+    @contextlib.contextmanager
+    def machine(self, files, loaded):
+        run = subprocess.run
+
+        def run_as_root(command, **options):
+            return run([*command[:1], *AS_ROOT, *command[1:]] if command[0] == "unshare" else command, **options)
+
+        copy_ufw = audit.copy_ufw
+
+        def copy_for_fedora(folder):
+            # Its UFW keeps the rules of the owner in another folder.
+            copy_ufw(folder)
+            os.makedirs(f"{folder}/var/lib")
+            os.symlink("../../etc/ufw", f"{folder}/var/lib/ufw")
+
+        audit.rehearse_ufw.cache_clear()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            audit, REHEARSAL_FOLDER=folder, UFW_INIT=UFW_INIT, read_text=lambda path: files[path] if path in files else pathlib.Path(path).read_text(), read_file=lambda path: files[path].encode(),
+            is_absent=lambda path: path not in files and not os.path.exists(path) or path.endswith(".init"), read_loaded_text=loaded.__getitem__,
+            read_all_addresses=lambda: [], copy_ufw=copy_for_fedora, glob=mock.Mock(glob=lambda _: []), read_ufw_settings=lambda: {"starts_at_boot": True, "default_policies": {"incoming": "deny"}},
+        ), mock.patch.object(audit.subprocess, "run", run_as_root):
+            yield
+
+    def rehearse(self, files, loaded):
+        with self.machine(files, loaded):
+            return audit.rehearse_ufw()
+
+    def find(self, file, line, loaded=None):
+        """What the audit says when this line is put before the last COMMIT of a file, or at its end when it has none."""
+        before, commit, rest = self.stock[file].rpartition("\nCOMMIT")
+        files = {**self.stock, file: f"{before}\n{line}{commit}{rest}" if commit else f"{rest}{line}\n"}
+        loaded = loaded or self.now
+        with self.machine(files, loaded):
+            found = audit.read_saved_openings(loaded, [22, 5822])
+        return (found.value, found.problems) if isinstance(found, audit.Partial) else (found, [])
+
+    def test_the_files_as_they_are_open_nothing(self):
+        for file in self.stock:
+            with self.subTest(file):
+                self.assertEqual(self.find(file, ""), ([], []))
+
+    def test_every_spelling(self):
+        cases = json.loads((TESTS.parents[1] / "firewall_rules" / "tests" / "loading.json").read_text())
+        for case in cases:
+            if "file" in case:
+                with self.subTest(case["name"]):
+                    self.assertEqual(self.find(case["file"], case["line"]), (case["openings"], case.get("problems", [])))
+
+    def test_a_planned_command(self):
+        for command, expected in ((["allow", "8080/tcp"], 0), (["allow", "5822/tcp"], 2), (["limit", "from", "203.0.113.7"], 1)):
+            with self.subTest(command), mock.patch.dict(audit.PLANNED_UFW_CHANGE, {"commands": [command]}), self.machine(self.stock, self.now):
+                found = audit.read_saved_openings(self.now, [5822])
+                self.assertEqual([opening["widens"] for opening in found], [True] * expected)
+                self.assertTrue(all("(in this change, " in opening["rule"] for opening in found), found)
+
+
 class Proxmox(unittest.TestCase):
     """The shapes were recorded on Proxmox VE 9.3, with other names and addresses."""
 
@@ -2553,8 +2750,8 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         for starts, expected in ((True, 0), (False, 1)):
             with mock.patch.object(audit, "is_absent", side_effect=lambda path: path != "/usr/bin/pveversion"), \
                     mock.patch.object(audit, "read_unit", return_value={"starts_at_boot": starts}):
-                self.assertEqual(len(audit.read_saved_openings("ipv4", [], [22])), expected)
-                self.assertEqual(audit.read_saved_openings("ipv4", [], []), [])
+                self.assertEqual(len(audit.read_saved_openings({"ipv4": ""}, [22])), expected)
+                self.assertEqual(audit.read_saved_openings({"ipv4": ""}, []), [])
 
     def test_a_group_that_opens_ssh_on_a_node(self):
         for ports, expected in (("443", 1), ("22,443", 2)):

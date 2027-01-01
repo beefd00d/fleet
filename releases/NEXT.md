@@ -17,6 +17,9 @@
   the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
 - **A change of the firewall no longer opens SSH by accident.** UFW loads its files with most changes, also a line that somebody put there by hand. On a machine whose public SSH is closed, Fleet now refuses such a change, or shows no
   command for it, and names the line. The installer, a new setup and a repair of the settings of SSH stop in the same way. When SSH opens all the same, the job takes the change back at once.
+  Fleet tries the files in a place of their own first, so it also finds lines that look harmless. When it cannot tell what a file does, as with a script of your own in `/etc/ufw/before.init`, it refuses and says what to run.
+- **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
+- **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.

@@ -231,6 +231,8 @@ const presentChecks = {
       ports: z.unknown(),
       /** Only on a Proxmox node: the network cards for which Fleet's own rules refuse SSH before this rule counts. */
       closed_interfaces: z.array(text).optional(),
+      /** Only in the files of UFW, and once it loads them somebody gets in who cannot now. */
+      widens: z.boolean().optional(),
     }),
   ),
   'firewall.docker_rules': perFamily(

@@ -12,6 +12,7 @@ import {
 import { describeRule } from '../checks/judges/firewall';
 import { showText } from '../checks/observation';
 import type { Reader } from '../database/connection';
+import { readSavedAudit } from '../detection/savedAudit';
 import { formatMoment } from '../formatMoment';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readLockdownState } from '../ssh/lockdownState';
@@ -168,6 +169,12 @@ function findUnreadable(rules: readonly UfwRule[]): string | null {
     : null;
 }
 
+/** What the machine says about a file of UFW that it cannot judge, with the line. */
+function readReason(audit: Audit | null): string {
+  const openings = audit && readAuditCheck(audit, 'firewall.ssh_openings');
+  return openings?.status === 'partial' ? ` The machine says: ${showText(openings.problems.join('. '))}.` : '';
+}
+
 /** Why Fleet cannot judge a command that the owner runs, or null. Nothing on the machine judges it again, so a guess is not enough. */
 export function findUnknownFact(
   database: Reader,
@@ -178,7 +185,7 @@ export function findUnknownFact(
   const unknown = names.filter((name) => !audit || readAuditCheck(audit, name).status !== 'known');
   if (unknown.length > 0) {
     const facts = unknown.map((name) => factsForCommands[name]).join(' and ');
-    return `Fleet does not know all of ${facts}, so it cannot say whether a command would open SSH or cut you off. To look again, ${adviceFor({ isCentral })}`;
+    return `Fleet does not know all of ${facts}, so it cannot say whether a command would open SSH or cut you off.${readReason(audit)} To look again, ${adviceFor({ isCentral })}`;
   }
   return (
     (isCentral ? findOldAnswer(audit) : null) ?? (hosting === 'home' ? findNetworkForRoles(database, id).problem : null)
@@ -437,6 +444,20 @@ export function findOrderProblem(
     findProblemOfLoading(after, machine) ??
     findProblemOfOtherLines(target, after, refuseEverything, { machine, known })
   );
+}
+
+/** Why a start of the machine could open SSH, by its last answer, or null. UFW loads its files then. */
+export function findStartProblem(database: Reader, target: Target): string | null {
+  const audit = readSavedAudit(database, target.id)?.audit ?? null;
+  const machine = readMachineOfRules(database, target, audit);
+  if (!machine.isLocked || !audit) return null;
+  const opening = readOpenings(audit, machine).find(({ widens }) => widens);
+  if (opening)
+    return `UFW loads its files when the machine starts, and that would open SSH. ${describeFileOpening(opening, target)}`;
+  const reason = readReason(audit);
+  return reason === ''
+    ? null
+    : `UFW loads its files when the machine starts, and Fleet cannot tell whether that opens SSH.${reason}`;
 }
 
 /** Why the owner must not load the files of UFW again, or null. */

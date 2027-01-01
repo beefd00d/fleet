@@ -25,46 +25,77 @@
   # The caller armed it with a wait of its own.
   when: not (fleet_firewall_leave_undo_armed | bool and (firewall_undo.stdout | from_json).armed)
 
-- name: Add the missing rules
-  community.general.ufw:
-    rule: allow
-    interface: "{{ item.interface | default(omit) }}"
-    direction: "{{ item.direction | default(omit) }}"
-    from_ip: "{{ item.from | default(omit) }}"
-    to_port: "{{ item.port | default(omit) }}"
-    proto: "{{ item.proto | default(omit) }}"
-    comment: fleet
-  loop: "{{ firewall_missing }}"
-  loop_control:
-    label: "{{ item.shown }}"
+# The undo has saved the files as they are now, and somebody can have written into them since the first look.
+- name: Look again at what the undo would load
+  when: firewall_openings_before is defined and not fleet_firewall_leave_undo_armed | bool
+  block:
+    - name: Judge the files
+      ansible.builtin.include_tasks: judge-loading.yml
+  rescue:
+    - name: Disarm the undo, because nothing was changed
+      ansible.builtin.command: fleet-rollback confirm firewall
+      changed_when: true
+
+    - name: Stop without a change
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('A step failed. Nothing was changed') }}"
 
 - name: Write the settings files
   ansible.builtin.include_tasks: files.yml
 
-- name: Set the default policies
-  community.general.ufw:
-    direction: "{{ item.direction }}"
-    default: "{{ item.policy }}"
-  loop:
-    - { direction: incoming, policy: deny }
-    - { direction: outgoing, policy: allow }
-
-- name: Set the logging level
-  community.general.ufw:
-    logging: low
-
-- name: Remove rules Fleet added and no longer needs
-  ansible.builtin.command: ufw --force delete {{ item }}
-  loop: "{{ firewall_stale }}"
+# One program, which also judges what UFW will load when public SSH is closed, and runs no command when somebody else changes a file.
+- name: Set the rules and settings of UFW, and load them
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules apply {{ firewall_request | to_json | b64encode }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_applied
   changed_when: true
 
-- name: Turn UFW on
-  community.general.ufw:
-    state: enabled
+- name: Stop when that failed
+  ansible.builtin.fail:
+    msg: "{{ firewall_applied_refusal }}. The machine undoes what was changed by itself"
+  when: firewall_applied_refusal is not none
+  vars:
+    firewall_applied_refusal: "{{ (firewall_applied.stdout_lines | select('match', '^{') | first | from_json).refusal }}"
 
-- name: Load the changed files
-  community.general.ufw:
-    state: reloaded
+- name: Take the change back at once when something new lets SSH in
+  when: firewall_openings_before is defined and not fleet_firewall_leave_undo_armed | bool
+  block:
+    - name: Look at what can let SSH in now
+      ansible.builtin.include_role:
+        name: firewall_rules
+        tasks_from: look
+        public: true
+
+    - name: Compare that with what it was before
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules verify {{ firewall_compared | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_verified
+      changed_when: false
+      vars:
+        firewall_compared: "{{ firewall_request | combine({'openings': firewall_openings_before, 'openings_now': firewall_rules_found.value}) }}"
+
+    - name: Stop when something new does
+      ansible.builtin.fail:
+        msg: "{{ firewall_new_opening }}"
+      when: firewall_new_opening is not none
+      vars:
+        firewall_new_opening: "{{ (firewall_verified.stdout_lines | select('match', '^{') | first | from_json).refusal }}"
+  rescue:
+    - name: Keep the reason
+      ansible.builtin.set_fact:
+        firewall_reason: "{{ ansible_failed_result.msg | default('It could not be read what lets SSH in') }}"
+
+    - name: Undo the change
+      ansible.builtin.command: fleet-rollback run
+      register: firewall_undone
+      changed_when: true
+      failed_when: false
+
+    - name: Stop after the undo
+      ansible.builtin.fail:
+        msg: "{{ firewall_reason }}. The undo says: {{ firewall_undone.stderr_lines | default([]) | last | default('everything is as it was before', true) }}"
 
 # The files in /etc/ufw that load them cannot make the reload fail.
 - name: Read what every forwarded packet passes first

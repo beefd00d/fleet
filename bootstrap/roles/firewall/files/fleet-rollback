@@ -50,6 +50,13 @@ readonly MODE_FINISHED=400
 # For one call of another program, so that one that hangs does not keep the rest from being done.
 readonly STEP_SECONDS=30
 readonly SYNC_SECONDS=20
+# fleet-audit reads it: the scripts of UFW that it does not know and that closed SSH when they ran.
+readonly SCRIPTS_RECORD=/var/lib/fleet/ufw-loaded
+readonly UFW_SCRIPTS=(/etc/ufw/before.init /etc/ufw/after.init)
+readonly AUDIT=/usr/local/sbin/fleet-audit
+# How often an undo loads the files again when somebody else writes into them at that moment.
+readonly LOAD_TRIES=3
+readonly OPEN_TO_INTERNET="open to the internet"
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly FLEET_SSH_FILE=/etc/ssh/sshd_config.d/00-fleet.conf
 readonly EXIT_NOT_ARMED=3
@@ -115,6 +122,8 @@ goes_without_lock=false
 is_last_run_finished=false
 # The state that was to be put back when this undo began to wait for the lock.
 state_before_wait=""
+# The answer of the last look_at_ssh.
+ssh_now=""
 # What set_aside has moved, or would have if it had been there.
 replaced=()
 
@@ -133,6 +142,8 @@ Usage: fleet-rollback arm [minutes [role]]
        fleet-rollback open              Open SSH without a saved state
        fleet-rollback keep <directory>  Copy the armed state, for a later "run <directory>"
        fleet-rollback prepare           Make the state for fleet-restore-ssh from an older version ready for a full disk
+       fleet-rollback load              Load the files of UFW, and remember its two scripts as known when SSH is closed to the
+                                        internet afterwards. Exit code 1 when it is open
        fleet-rollback status            Print the state as JSON
 USAGE
 }
@@ -1391,6 +1402,70 @@ remove_mangle_chain() {
 load_ufw() { ufw-init force-stop && ufw-init start; }
 unload_ufw() { ufw-init force-stop; }
 
+# load_ufw_as_saved <state>: what was loaded has to be what was saved, also when somebody else writes into the files meanwhile.
+load_ufw_as_saved() {
+  local from=$1 path round is_right
+  for ((round = 0; round < LOAD_TRIES; round++)); do
+    load_ufw || return 1
+    is_right=true
+    for path in "${firewall_paths[@]}"; do
+      # An older state names single files, and can lack others.
+      is_older_state "$from" || is_same "$from/files" "" "$path" || { is_right=false; restore_path "$from" "$path" || return 1; }
+    done
+    [ "$is_right" = false ] || return 0
+  done
+  return 1
+}
+
+# look_at_ssh <--ssh-now|--ssh-after-load>: sets ssh_now to "closed", "open <rule>" or "unknown <why>".
+look_at_ssh() {
+  ssh_now=""
+  [ ! -x "$AUDIT" ] || ssh_now=$(limited /usr/bin/python3 -I "$AUDIT" "$1" 2>/dev/null | tr -cd '[:print:]\n' | head -n 1)
+  [[ $ssh_now =~ ^(closed|open|unknown) ]] || ssh_now="unknown fleet-audit gave no answer"
+}
+
+mark_scripts() {
+  local file
+  for file in "${UFW_SCRIPTS[@]}"; do [ ! -x "$file" ] || sha256sum "$file"; done
+}
+
+# After a load by hand that let SSH in. In memory only, because the files are the owner's.
+load_rules_again() {
+  if limited iptables-restore <<< "$1" && limited ip6tables-restore <<< "$2"; then
+    echo "what was loaded before is back in memory, until the next load or start"
+  else
+    echo "what was loaded before could not be put back"
+  fi
+}
+
+# For the owner, who has written a script of UFW and says with this that it is right.
+load() {
+  local before ipv4 ipv6
+  ! is_proxmox || fail "Proxmox's firewall loads its files by itself"
+  [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished, so this has loaded nothing"
+  look_at_ssh --ssh-after-load
+  case $ssh_now in
+    closed) ;;
+    open*) fail "nothing was loaded, because the files of UFW would open SSH to the internet: ${ssh_now#open }" ;;
+    *) fail "nothing was loaded, because it could not be read whether that opens SSH: ${ssh_now#unknown }" ;;
+  esac
+  if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); }; then
+    fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
+  fi
+  load_ufw || fail "UFW could not load its files, and $(load_rules_again "$ipv4" "$ipv6")"
+  look_at_ssh --ssh-now
+  case $ssh_now in
+    closed) ;;
+    open*) rm -f "$SCRIPTS_RECORD"; fail "SSH was $OPEN_TO_INTERNET after the load: ${ssh_now#open }. Now $(load_rules_again "$ipv4" "$ipv6")" ;;
+    *) fail "it could not be read whether SSH is open after the load: ${ssh_now#unknown }. Now $(load_rules_again "$ipv4" "$ipv6")" ;;
+  esac
+  [ "$(mark_scripts)" = "$before" ] || fail "a script of UFW was changed meanwhile, so it is not remembered. Run this again"
+  if ! { (umask 077 && printf '%s\n' "$before" > "$SCRIPTS_RECORD.partial") && mv "$SCRIPTS_RECORD.partial" "$SCRIPTS_RECORD"; }; then
+    fail "could not write $SCRIPTS_RECORD"
+  fi
+  echo "UFW has loaded its files. SSH is closed to the internet, and its scripts are known now."
+}
+
 # It was stopped before the files were restored. Starting it loads what they say.
 restore_proxmox_firewall() {
   local from=$1 name value path
@@ -1414,7 +1489,7 @@ is_ufw_on_in() { grep -qix 'ENABLED=yes' "$1/files/etc/ufw/ufw.conf"; }
 restore_ufw() {
   local from=$1
   if is_ufw_on_in "$from"; then
-    attempt load_ufw
+    attempt load_ufw_as_saved "$from"
   else
     remove_mangle_chain PREROUTING fleet-reload
   fi
@@ -1627,12 +1702,27 @@ run() {
   is_locked_down_in "$from" || rm -f "$LOCKDOWN_FACT" "$LOCKDOWN_FACT.partial"
   close_opening
   rm -f "$BLOCKED"
-  write_last_run "$from" restored usable "as before"
+  local result=restored
+  ssh="as before"
+  # The files that were put back can hold a line that lets SSH in, and then closed is not what it is now.
+  if is_locked_down_in "$from" && ! is_proxmox; then
+    look_at_ssh --ssh-now
+    case $ssh_now in
+      closed) ;;
+      open*) result=open ssh=$OPEN_TO_INTERNET ;;
+      *) ssh="not known" ;;
+    esac
+  fi
+  write_last_run "$from" "$result" usable "$ssh"
   forget_armed_state
   if [ "$from" = "$KEPT" ]; then
     make_spares "$KEPT" 2>/dev/null || { rm -rf "$(spares_of "$KEPT")"; warn "no room to prepare $KEPT for another time on a full disk"; }
   fi
-  echo "Restored."
+  case $ssh in
+    "$OPEN_TO_INTERNET") warn "the undo ran, and SSH is $OPEN_TO_INTERNET: ${ssh_now#open }" ;;
+    "not known") warn "the undo ran, and nobody knows whether SSH is $OPEN_TO_INTERNET: ${ssh_now#unknown }" ;;
+    *) echo "Restored." ;;
+  esac
 }
 
 open() {
@@ -1666,7 +1756,7 @@ command=${1:-}
 [ $# -le 1 ] || [ "$command $#" = "arm 2" ] || { usage >&2; exit 2; }
 
 case $command in
-  arm | extend | confirm | run | due | open | keep | prepare)
+  arm | extend | confirm | run | due | open | keep | prepare | load)
     # The connection of whoever started it can break in the middle, because it changes the way in.
     trap '' HUP PIPE
     install -d -m 700 "$STATE" || fail "cannot use $STATE"

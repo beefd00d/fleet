@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:25 CST |
+| Last modified | 2027-01-01 03:42 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -506,3 +506,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 594 | Messages go out in the order in which they were made. Only one that the target itself refuses (HTTP 400, 413, 422) goes behind the others | "Works again" came before "is down" after the receiver was away. Any other failure is about the target, so the next message would fail too |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |
+| 602 | What the files of UFW would open is found by loading a copy of them in a network namespace of its own, and no longer by reading the lines. A change is refused when somebody would reach SSH then who cannot now, and also when the comparison meets something that it does not model. A restart and the rule for the worker beside Pulse go the same way | Each spelling that our reading missed opened SSH: a jump to a chain that lets in, a chain in quotes, a port in octal. The kernel and UFW themselves know all of them. To keep a list of spellings would never end. A review found ways in which a guess was "nothing new", such as a redirect behind a jump or a mark that another rule sets |
+| 603 | The two files that a shell reads count only with plain, known settings. The two scripts of UFW count only without the right to run, when they are Fleet's, or after the owner has run `sudo fleet-rollback load`, which looks at SSH afterwards. Otherwise nothing is changed | Nobody can tell from a script what it does, and to run it as a test could harm the machine. One command of the owner settles it, and it does not accept a script that opens SSH |
+| 604 | Checksums are compared around each command of `ufw`, in the process that has judged the files. There is no record of what was loaded last | A record would be wrong after each `ufw` command of the owner, and would refuse harmless changes. What is loaded can be asked at any time |
+| 605 | An undo that leaves SSH open on a machine that was closed has the result `open`, and does not close SSH itself | It puts back what was there. To change more than that in an undo can cut off the last way in. But "restored" alone was read as "closed" |
+| 606 | `install.sh` ends with "Done" for Fleet's own machine only when the web app answers at its address in the tailnet | It said "Done" although Tailscale got no certificate, and the address did not answer |

@@ -20,9 +20,12 @@ fi
 known='-j (ufw6?-|ts-|DOCKER|f2b-)|--comment fleet-undo '
 # Docker versions before 28 kept their own rules directly in FORWARD.
 docker_forward='^-A FORWARD (-i|-o) (docker0|docker_gwbridge|br-[0-9a-f]{12}) '
+# While IPv6 is off in UFW, UFW drops all of it except what the machine sends to itself. These two stay when it is turned on again.
+own_of_ufw='^-A (INPUT -i|OUTPUT -o) lo -j ACCEPT$'
 for program in iptables ip6tables; do
   command -v "$program" >/dev/null || continue
   "$program" -S | grep -E '^-A (INPUT|FORWARD|OUTPUT) ' | grep -vE -- "$known" | grep -vE -- "$docker_forward" |
+    { if [ "$program" = ip6tables ]; then grep -vE -- "$own_of_ufw"; else cat; fi; } |
     sed "s/^/$program rule: /"
   "$program" -S DOCKER-USER 2>/dev/null | grep '^-A' |
     grep -vE -- '--comment fleet|^-A DOCKER-USER -j RETURN$' | sed "s/^/$program rule: /"

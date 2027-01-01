@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:13 CST |
+| Last modified | 2027-01-01 03:42 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -440,6 +440,7 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - Time sync is set up only if the system has none, so an image with chrony keeps it. `time_sync` installs and starts systemd-timesyncd where `timedatectl` says that time sync is off, and does nothing where it is on. So it never
   restarts a program that is on and cannot reach its time servers.
+- **Before a restart of a machine whose public SSH is closed it looks at the files of UFW,** with `judge-loading.yml` of the role `firewall`, and stops when the start would open SSH.
 - The tags `hostname` and `time_sync` run only those tasks, for **Fix it**. The whole role upgrades all packages and may restart the machine. A new task that one of them needs gets the tag too.
 
 ## Role: automatic_updates
@@ -567,9 +568,10 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 
 The comparison in step 3 also stops the role when a rule with the comment `fleet` goes away and uncovers one that opens SSH to the internet, or that closes it to the tailnet or the home network. It asks `fleet-firewall-rules judge` of the role `firewall_rules`, which judges the rules as they are after the role: without what has the comment `fleet` and is not in the list of the role, and with what the list adds. In a preview it says in words what changes, and which rules begin to count when UFW was off.
 
-**On a machine whose public SSH is closed it also looks at what UFW would load** (`judge-loading.yml`). When something must change, it asks `fleet-audit` and `fleet-firewall-rules judge`, and stops before anything is armed when something in the files of UFW would open SSH that is closed
-now, also a default policy that lets everything in, because the undo would load it. The text names the line and its file, as in the role `firewall_rules`. The files for IPv6 count also while IPv6 is off in UFW, because the role turns it on. It is not asked when nothing must change, before the first
-lockdown, or for an address family in which nothing keeps SSH out, as while UFW is off. A loaded rule that refuses SSH or the reload guard of a run that was cut off does keep it out. So the installer, a setup and **Fix it** stop in the same way. The role `lockdown` asks the same in `check.yml` on a machine that is closed already, and the role `sshd` in a preview, because Fleet arms an undo after it.
+**On a machine whose public SSH is closed it also looks at what UFW would load** (`judge-loading.yml`). When something must change, it makes the list of its `ufw` commands, lets `fleet-audit` try the files and these commands (see
+"What the files of UFW would open" below), and stops before anything is armed when somebody could reach SSH afterwards who cannot now. It looks again once the undo is armed, because the undo loads the files as it has saved them. Then one program runs all commands (`fleet-firewall-rules apply`). It tries them once more first, and
+runs none when a file of UFW is another one than at that look. After the change it compares what lets SSH in, and runs the undo at once when something new does. The text names the line and its file. It is not asked when nothing must change, before the first lockdown, or while nothing keeps SSH out, as when UFW is off. A policy that refuses, or the reload guard of a run that was
+cut off, does keep it out. So the installer, a setup and **Fix it** stop in the same way. The role `lockdown` asks the same in `check.yml` on a machine that is closed already, and the role `sshd` in a preview, because Fleet arms an undo after it.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
 "must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
@@ -646,6 +648,7 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
 | `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 4, or 1 when SSH is open only until the next restart |
 | `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` (who has kept the undo waiting since its time is over, else `null`). `seconds_left` is also `null` for an undo without a deadline that can be read, such as one of an older version | 0 |
+| `load` | For an owner who has written `before.init` or `after.init` of UFW: tries the files of UFW first and loads nothing when a line in them would open SSH. Then it loads them, looks whether SSH is closed to the internet, and only then remembers the checksums of the two scripts in `/var/lib/fleet/ufw-loaded`. When a script has opened SSH, it loads the rules from before again, in memory only. It arms no undo | 0, or 1 when nothing was loaded or a script is not remembered. The text says why |
 | `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
@@ -654,6 +657,8 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
   `proxmox_firewall` had left half done, and the next undo then went back to that half. A role stops at the undo of somebody else also when it has nothing
   to change itself. The one exception is `proxmox_ssh` at that of `proxmox_firewall`, which comes later in the same run and finishes its own change. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
+- **After an undo of a machine whose public SSH was closed, the tool looks at the rules that are loaded then.** When one lets SSH in from the internet, `result` is `open` and `ssh` is `open to the internet`, and the last line says "the undo ran, and SSH is open to the internet" with the rule. When `fleet-audit` is missing or cannot tell, `ssh` is `not known`. The roles, the installer and the jobs of Fleet pass that on. The undo does not try to close it: it has put back what was there.
+- **The undo loads what it has saved.** When a file of UFW is another one after the load than in the saved state, it puts the file back and loads again, up to 3 times. Otherwise the undo counts as failed and is tried again.
 
 **The time**
 
@@ -856,7 +861,7 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 - **The task that gets the key has `no_log`,** because Ansible writes the input of a command to the journal.
 - `fleet-pulse` waits for the end of its own deployment in Dokploy. The old container goes on until then and would look like success.
 - **A token that somebody deleted in Pulse is made again** by the next run.
-- The rule of UFW has the comment `fleet pulse`. The role `firewall` removes only rules whose comment is exactly `fleet`.
+- The rule of UFW has the comment `fleet pulse`. It is added with `run-commands.yml` of the role `firewall`, which arms the undo, tries on a closed machine what UFW would load with it, and proves a new connection before it confirms. The role `firewall` removes only rules whose comment is exactly `fleet`.
 - `fleet-pulse` never prints a secret, and gets the key through its input.
 
 **How `fleet-pulse-backup` works.** `sudo fleet backup` and `sudo fleet restore` end in it with `exec`, so that Ctrl-C and its undo work as if it was started alone.
@@ -901,7 +906,8 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 - With `fleet_hosting: home` it also refuses to keep the home network from SSH. One address in it can be refused.
 - All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
 - A rule that refuses is put in front, because the first one that fits decides.
-- On a machine whose public SSH is closed it asks `fleet-audit` what can let SSH in, and passes that on. UFW loads its files with most changes, so a change is refused while they hold something that opens SSH and is not loaded, except the removal of that rule itself. That counts for the other files of UFW too, because the undo loads them. The refusal names the line and the file.
+- On a machine whose public SSH is closed it lets `fleet-audit` try what its commands and the undo would load, and refuses when somebody could reach SSH then who cannot now, or when that cannot be read. This counts for all files of UFW. The refusal names the line and the file. So a rule that lets SSH in and is only in the files cannot be removed by the role either, because the undo would load it: take it out of the file by hand.
+- `apply` looks, and runs the commands, in one process. It compares the checksums of all files of UFW before and after each command, and stops when somebody else has changed one.
 - After the change it asks `fleet-audit` again. When something new lets SSH in, or a step fails after the rules were touched, it runs the undo at once, looks once more and fails. When nothing was touched yet, it disarms the undo instead, because an undo loads the files of UFW.
 - An edit takes the old rule away first, so the rules in between must not open SSH either.
 - While IPv6 is off in UFW, the rules for it do not count, because UFW neither reads nor loads them.
@@ -1167,7 +1173,7 @@ Fleet's job. It must run as root, because half of the answers would silently be 
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
 else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the central one, whose timer runs everything.
-`--skip <name>` leaves an area out and can be repeated. `--ufw-on` and `--ufw-ipv6` look at the files of UFW as if it, or IPv6 in it, were turned on, for the roles that do that or whose undo does. Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
+`--skip <name>` leaves an area out and can be repeated. `--ufw-ipv6` and `--ufw-commands` are for the roles: they say what would be open with IPv6 turned on in UFW and after these commands, which are a list of lists as JSON in Base64. `--ssh-now` prints one line, `closed`, `open <rule>` or `unknown <why>`, for what is loaded now. `--ssh-after-load` prints the same for what a load of the files would let in beyond that, without the two scripts of UFW. The undo tool asks both. Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
 
 **Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
 logs in for a job, for the look at a Proxmox node or for the tasks `full_check` every 6 hours and `quick_check` every hour, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
@@ -1273,15 +1279,21 @@ How to read some of them:
   and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
-- `ssh_openings` is unknown when `user.rules` or `user6.rules` has a line that UFW does not write, because such a line can open SSH in a way that the program does not read.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
 - `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. **Not recognized:** an SSH server with
   another name, and one in a container. Their ports are under `exposure` like those of any program.
-- **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
-  not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
-  `after.init` would do. On a Proxmox node the only question is whether `pve-firewall.service` starts with it, because that reads its files every 10 seconds.
+- **`firewall.ssh_openings` also has what the files of UFW would open once they are loaded,** and a UFW that does not start with the machine. Each such entry names the file and the line, and `widens` is true when somebody would then reach SSH who cannot now. On a Proxmox node the only question is whether `pve-firewall.service` starts with it, because that reads its files every 10 seconds.
+
+**What the files of UFW would open.** `fleet-audit` does not read the rules in these files. It lets UFW load a copy of them in a network namespace of its own (`unshare --net`), which has no connection and ends with the program, and reads what the kernel holds then. So every spelling counts that `iptables-restore` takes, and the firewall of the machine is not touched.
+
+1. **What a shell runs or reads comes first,** because nobody can tell what a script does. Each line of `/etc/default/ufw` and `/etc/ufw/ufw.conf` has to be a comment or one known setting of UFW with a plain value. `before.init` and `after.init` may be there without the right to run, as the packages have them, be those of Fleet, of any version, or be known from `sudo fleet-rollback load`. Anything else makes `ssh_openings` `partial`, with the file and the line in `problems`, and every role and the app refuse a change then.
+2. It starts from a copy of what is loaded now, and loads the files as UFW does in each of its ways: for a change of one rule, for all files, as an undo does, and at the start of the machine. With `--ufw-commands` it also runs the commands that a role is about to run, and keeps what is loaded after each one.
+3. It compares each result with what is loaded now: for every kind of connection that the rules tell apart (source, destination, network card, ports), through the tables `raw`, `mangle`, `nat` and `filter` with all their jumps and redirects. A condition that it does not know, such as a limit or a list of addresses, is tried as true and as false, with the same answer before and after. When something that decides about it is not the same before and after, such as a rule that sets a mark, both answers count on their own. What it cannot follow, such as `NETMAP`, `TPROXY` or a `DNAT` to a range of addresses with one of this machine in it, makes the whole answer `partial`. `widens` is false for a line that opens nothing new.
+4. To name the line, it loads each line alone and looks which one makes the rule.
+
+When UFW cannot load its files at all, that is a problem too. Not read: `sysctl.conf` of UFW, kernel modules, tables of nftables that `iptables` does not show, and what other programs load at the start of the machine.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come

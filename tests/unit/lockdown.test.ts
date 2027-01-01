@@ -56,7 +56,7 @@ case " $* " in *" ${tailnetAddress} "*) way=tailnet ;; *) way=public ;; esac
 printf '%s\\n' "$way $command" >> "$here/ssh.log"
 if [ $way = tailnet ] && [ -e "$here/cut-tailnet" ] && [ -e "$here/changed" ]; then echo 'Connection timed out' >&2; exit 255; fi
 if [ -e "$here/slow" ] && [ -e "$here/changed" ]; then sleep 30; fi
-undo() { rm -f "$here/armed"; echo '{"finished_at":"2026-12-30T08:15:00Z","result":"restored"}' > "$here/last-run"; }
+undo() { rm -f "$here/armed"; echo "{\\"finished_at\\":\\"2026-12-30T08:15:00Z\\",\\"result\\":\\"$(cat "$here/undo-result" 2> /dev/null || echo restored)\\"}" > "$here/last-run"; }
 case "$command" in
   *'fleet-rollback status'*)
     if [ -e "$here/no-sudo" ]; then echo 'a password is required' >&2; exit 9; fi
@@ -89,7 +89,7 @@ touch "$here/changed"
 if [ -e "$here/refuse" ]; then
   echo '{"_event":"v2_runner_on_failed","task":{"name":"Stop unless everything is ready"},"hosts":{"atlas":{"msg":["Lockdown is not safe yet. Nothing was changed.","Tailscale does not start at boot"]}}}'; exit 2
 fi
-if [ ! -e "$here/mark" ]; then echo "$(cat "$here/undo-after" 2> /dev/null || echo 9)" > "$here/armed"; fi
+if [ ! -e "$here/mark" ] || [ -e "$here/undo-result" ]; then echo "$(cat "$here/undo-after" 2> /dev/null || echo 9)" > "$here/armed"; fi
 if [ -e "$here/cancel-undo" ]; then rm "$here/armed"; fi
 if [ -e "$here/break-sudo-with-the-role" ]; then touch "$here/no-sudo"; fi
 echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":1}}}'`,
@@ -1307,6 +1307,16 @@ describe('closing public SSH', () => {
     expect(state).toBe('failed');
     expect(note).toContain('no longer armed before Fleet confirmed');
     expect(has('mark')).toBe(false);
+  });
+
+  it('says that SSH is open when the undo of a closed machine left it so', async () => {
+    set('mark', '{"locked_down": true, "confirmed_at": "2026-12-29T08:10:00Z"}');
+    saveLockdownState(database, machineId, { isLockedDown: true, since: '2026-12-29T08:10:00Z' });
+    set('undo-after', '0');
+    set('undo-result', 'open');
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('and SSH is open to the internet. The finding about public SSH names the rule');
   });
 
   it('changes nothing when a login before it fails', async () => {
