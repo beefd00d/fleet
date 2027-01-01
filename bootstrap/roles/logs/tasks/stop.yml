@@ -6,7 +6,8 @@
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     state: stopped
-    enabled: false
+    # A socket without [Install] always counts as enabled, and turning it off would be a change in every run.
+    enabled: "{{ omit if item is search('[.]socket$') else false }}"
   loop: "{{ logs_units | reverse }}"
   # The facts leave out everything but services. A socket takes the service that it started with it.
   when: ansible_facts['services']['vlagent.service' if item is not search('[.]service$') else item] is defined

@@ -37,7 +37,11 @@ QUEUE_FOLDER = "/var/lib/vlagent/persistent-queue"
 UPLOAD_STATE_FILE = "/run/private/systemd-journal-upload/state"
 UPLOAD_STATE_COPY = "/var/lib/fleet/logs/upload-state"
 UPLOAD_UNIT = "systemd-journal-upload.service"
-JOURNAL_IN_MEMORY = "/run/log/journal/*/system.journal"
+JOURNAL_IN_MEMORY = "/run/log/journal/*/*.journal"
+JOURNAL_ON_DISK = "/var/log/journal"
+# More than what is in memory. With less, journald would copy a part of it, go back to memory, and do the same again at each look.
+JOURNAL_SPARE_BYTES = 200 * 1024 * 1024
+MAXIMUM_PLACE_BYTES = 4096
 # Only root and vlagent reach it. Otherwise every user of the machine could write lines in the name of any service.
 VLAGENT_SOCKET = "/run/vlagent/http.sock"
 JOURNAL_PATH = "/insert/journald/upload"
@@ -70,6 +74,7 @@ QUEUE_NAME = re.compile(r"(\d+)_([0-9A-F]+)")
 MOVING = ".moving"
 CURSOR_TIME = re.compile(r"(?:^|;)t=([0-9a-f]{1,16})(?:;|$)")
 CURSOR_NUMBER = re.compile(r"(?:^|;)s=([0-9a-f]+);i=([0-9a-f]{1,16})(?:;|$)")
+PLACE = re.compile(r'^LAST_CURSOR="?([0-9a-z=;]+)"?$', re.MULTILINE)
 METRIC = re.compile(r'(\w+)(?:\{(.*)\})? (\S+)')
 METRIC_SERVER = re.compile(r'(?:^|, ?)(?:url|name)="(\d+):')
 INSERT_PATH = "/insert/native"
@@ -157,28 +162,58 @@ def arrange_queues(folder, known, urls):
             os.rename(moving, moving.removesuffix(MOVING))
 
 
-def read_upload_state():
-    for path in (UPLOAD_STATE_FILE, UPLOAD_STATE_COPY):
-        with contextlib.suppress(FileNotFoundError), open(path) as file:
-            return file.read()
-    return ""
+def read_place(path):
+    """The cursor in this file, or None when it is not there or damaged. The user of the upload owns one of the two, and must not lead root to another file."""
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), errors="replace") as file:
+            match = PLACE.search(file.read(MAXIMUM_PLACE_BYTES))
+    except OSError:
+        return None
+    cursor = match[1] if match else ""
+    return cursor if CURSOR_NUMBER.search(cursor) and CURSOR_TIME.search(cursor) else None
 
 
-def write_upload_state(path, text):
-    """Over what is there, because that needs no space on a full disk, and keeps the owner."""
-    with open(path, "r+" if os.path.exists(path) else "w") as file:
-        file.write(text)
-        file.truncate()
+def describe_place(cursor):
+    return f"# This is private data. Do not parse.\nLAST_CURSOR={cursor}\n"
+
+
+def write_place(path, cursor):
+    """Whole or not at all, and for the owner of the folder. None removes it, and the upload then begins with the oldest entry."""
+    new_path = path + ".new"
+    for old in (new_path, *([] if cursor else [path])):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(old)
+    if not cursor:
+        return
+    folder = os.stat(os.path.dirname(path))
+    with open(os.open(new_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as file:
+        os.fchown(file.fileno(), folder.st_uid, folder.st_gid)
+        file.write(describe_place(cursor))
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(new_path, path)
+
+
+def write_copy(cursor):
+    try:
+        write_place(UPLOAD_STATE_COPY, cursor)
+    except OSError:
+        # On a full disk, over what is there, because that needs no space. Nobody but root can change this folder.
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(UPLOAD_STATE_COPY + ".new")
+        with open(UPLOAD_STATE_COPY, "r+") as file:
+            file.write(describe_place(cursor))
+            file.truncate()
 
 
 def keep():
-    with contextlib.suppress(FileNotFoundError), open(UPLOAD_STATE_FILE) as file:
-        write_upload_state(UPLOAD_STATE_COPY, file.read())
+    cursor = read_place(UPLOAD_STATE_FILE)
+    if cursor:
+        write_copy(cursor)
 
 
 def read_upload_cursor():
-    lines = read_upload_state().splitlines()
-    return next((line.partition("=")[2].strip('"') for line in lines if line.startswith("LAST_CURSOR=")), None)
+    return read_place(UPLOAD_STATE_FILE) or read_place(UPLOAD_STATE_COPY)
 
 
 def read_cursor_time(cursor):
@@ -228,10 +263,10 @@ def rewind_upload(state, places, was_killed):
         needed = find_earliest([cursor, *(place for place in places if read_cursor_time(place) is not None)])
         if oldest and oldest > read_cursor_time(needed):
             report_gap(state)
-        # Without a cursor it begins with the oldest entry. Before the first upload after a start of the machine there is only the copy.
-        for path in (UPLOAD_STATE_COPY, UPLOAD_STATE_FILE):
-            if path == UPLOAD_STATE_COPY or os.path.exists(path):
-                write_upload_state(path, f"# This is private data. Do not parse.\nLAST_CURSOR={earlier}\n" if earlier else "")
+        # After a start of the machine the folder is not there yet, and the upload gets the copy.
+        if os.path.isdir(os.path.dirname(UPLOAD_STATE_FILE)):
+            write_place(UPLOAD_STATE_FILE, earlier)
+        write_copy(earlier)
         start = describe_moment(read_cursor_time(earlier)) if earlier else "its beginning"
         print(f"The journal is sent again from {start}, because a log server may not have everything after it")
         state["rewound_to"] = earlier
@@ -472,14 +507,18 @@ def send_again(unsure, metrics, urls, started):
 def check():
     """The upload goes on with the next line that is there, and says nothing of those that the journal has deleted. Each line has a number, and the
     next one has the next number."""
-    if not os.path.exists(UPLOAD_STATE_FILE) and (saved := read_upload_state()):
-        write_upload_state(UPLOAD_STATE_FILE, saved)
-        # The user of the upload exists only while it runs, and has to read and change it. systemd has just given it the folder.
-        folder = os.stat(os.path.dirname(UPLOAD_STATE_FILE))
-        os.chown(UPLOAD_STATE_FILE, folder.st_uid, folder.st_gid)
-    place = CURSOR_NUMBER.search(read_upload_cursor() or "")
-    if not place:
+    cursor = read_upload_cursor()
+    is_damaged = not cursor and any(os.path.lexists(path) for path in (UPLOAD_STATE_FILE, UPLOAD_STATE_COPY))
+    # Each time, because the upload ends for ever with a file that is damaged or that its user cannot read. systemd has just given it the folder.
+    write_place(UPLOAD_STATE_FILE, cursor)
+    if is_damaged:
+        print("The place of the upload is damaged. The whole journal is sent again")
+        write_copy(None)
+        with change_state() as state:
+            report_gap(state)
+    if not cursor:
         return
+    place = CURSOR_NUMBER.search(cursor)
     # Without vlagent the upload ends at once and this starts again, which must not read the journal each time without a pause.
     deadline = time.monotonic() + VLAGENT_START_SECONDS
     while not os.path.exists(VLAGENT_SOCKET) and time.monotonic() < deadline:
@@ -533,7 +572,11 @@ def look_at_journal(delivery, now):
 
 def bring_journal_back():
     """On a full disk journald goes on in memory, where far fewer lines have room, and it stays there until it is told that the disk has space."""
-    if glob.glob(JOURNAL_IN_MEMORY):
+    in_memory = glob.glob(JOURNAL_IN_MEMORY)
+    if not in_memory or not os.path.isdir(JOURNAL_ON_DISK):
+        return
+    disk = os.statvfs(JOURNAL_ON_DISK)
+    if disk.f_bavail * disk.f_frsize > sum(os.path.getsize(path) for path in in_memory) + JOURNAL_SPARE_BYTES:
         run("systemctl", "kill", "--signal=USR1", "systemd-journald.service")
 
 

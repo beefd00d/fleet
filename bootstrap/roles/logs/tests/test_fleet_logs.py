@@ -171,7 +171,7 @@ class Rewinding(WithFolders):
         self.prepare()
         self.write_cursor(cursor_at(1_798_790_100))
         self.prepare()
-        self.assertEqual(self.cursor_file.read_text(), "")
+        self.assertIsNone(logs.read_upload_cursor())
 
     def test_crashes_in_a_row_do_not_go_back_further_and_further(self):
         self.write_cursor(cursor_at(1_798_790_100))
@@ -186,7 +186,7 @@ class Rewinding(WithFolders):
         self.write_cursor(cursor_at(1_798_790_100))
         self.prepare()
         self.prepare()
-        self.assertEqual(self.cursor_file.read_text(), "")
+        self.assertIsNone(logs.read_upload_cursor())
 
     def test_lines_that_are_gone_when_it_goes_back_to_the_beginning(self):
         self.write_cursor(cursor_at(1_798_790_100))
@@ -195,7 +195,7 @@ class Rewinding(WithFolders):
         self.earlier = None
         with mock.patch.object(logs, "find_oldest_entry", return_value=1_798_790_090):
             self.prepare()
-        self.assertEqual(self.cursor_file.read_text(), "")
+        self.assertIsNone(logs.read_upload_cursor())
         self.assertIn("journal_gap_at", logs.read_state()["delivery"])
 
     def test_a_young_journal_has_no_gap(self):
@@ -315,31 +315,78 @@ class PlaceOfTheUpload(WithFolders):
     def setUp(self):
         super().setUp()
         self.copy = self.folder / "upload-copy"
+        patcher = mock.patch.multiple(logs, has_hole=lambda *_: False, VLAGENT_START_SECONDS=0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def check(self):
+        with mock.patch("builtins.print"):
+            logs.check()
+        return "journal_gap_at" in logs.read_state().get("delivery", {})
 
     def test_it_is_back_after_a_start_of_the_machine(self):
-        self.cursor_file.write_text("LAST_CURSOR=a place that is longer\n")
+        logs.write_place(str(self.cursor_file), cursor_at(1))
         logs.keep()
-        self.cursor_file.write_text("LAST_CURSOR=later\n")
+        logs.write_place(str(self.cursor_file), cursor_at(2))
         logs.keep()
         self.cursor_file.unlink()
-        self.assertEqual(logs.read_upload_cursor(), "later")
+        self.assertFalse(self.check())
+        self.assertEqual(logs.read_place(str(self.cursor_file)), cursor_at(2))
+
+    def test_it_belongs_to_the_owner_of_the_folder(self):
         folder = self.folder.stat()
-        with mock.patch.object(logs.os, "chown") as chown:
-            logs.check()
-        self.assertEqual(self.cursor_file.read_text(), "LAST_CURSOR=later\n")
-        chown.assert_called_once_with(str(self.cursor_file), folder.st_uid, folder.st_gid)
+        with mock.patch.object(logs.os, "fchown") as change_owner:
+            logs.write_place(str(self.cursor_file), cursor_at(1))
+        self.assertEqual(change_owner.call_args.args[1:], (folder.st_uid, folder.st_gid))
+        self.assertEqual(self.cursor_file.stat().st_mode & 0o777, 0o600)
 
     def test_the_one_of_the_running_upload_counts(self):
-        self.copy.write_text("LAST_CURSOR=old\n")
-        self.cursor_file.write_text("LAST_CURSOR=new\n")
-        logs.check()
-        self.assertEqual(logs.read_upload_cursor(), "new")
+        logs.write_place(str(self.copy), cursor_at(1))
+        logs.write_place(str(self.cursor_file), cursor_at(2))
+        self.check()
+        self.assertEqual(logs.read_upload_cursor(), cursor_at(2))
 
     def test_without_any(self):
         logs.keep()
-        logs.check()
-        self.assertIsNone(logs.read_upload_cursor())
+        self.assertFalse(self.check())
         self.assertFalse(self.cursor_file.exists() or self.copy.exists())
+
+    def test_a_damaged_one_gives_way_to_the_copy_and_never_replaces_it(self):
+        for damaged in (b"", b"\0" * 200, b"LAST_CURSOR=\n", b"LAST_CURSOR=s=0a;i=5\n"):
+            with self.subTest(damaged=damaged):
+                logs.write_place(str(self.copy), cursor_at(1))
+                self.cursor_file.write_bytes(damaged)
+                logs.keep()
+                self.assertFalse(self.check())
+                self.assertEqual([logs.read_place(str(path)) for path in (self.cursor_file, self.copy)], [cursor_at(1)] * 2)
+
+    def test_two_damaged_ones_are_told_once(self):
+        for path in (self.cursor_file, self.copy):
+            path.write_bytes(b"\0")
+        self.assertTrue(self.check())
+        self.assertFalse(self.cursor_file.exists() or self.copy.exists())
+
+    def test_a_write_that_fails_leaves_the_old_one(self):
+        logs.write_place(str(self.copy), cursor_at(1))
+        with mock.patch.object(logs.os, "fsync", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                logs.write_place(str(self.copy), cursor_at(2))
+            self.assertEqual(logs.read_place(str(self.copy)), cursor_at(1))
+            logs.write_copy(cursor_at(3))
+        self.assertEqual(logs.read_place(str(self.copy)), cursor_at(3))
+
+    def test_links_lead_nowhere(self):
+        target = self.folder / "target"
+        logs.write_place(str(self.copy), cursor_at(1))
+        for name in (self.cursor_file, pathlib.Path(f"{self.cursor_file}.new")):
+            name.symlink_to(target)
+        self.check()
+        self.assertFalse(target.exists())
+        self.assertFalse(self.cursor_file.is_symlink())
+        target.write_text(logs.describe_place(cursor_at(9)))
+        self.cursor_file.unlink()
+        self.cursor_file.symlink_to(target)
+        self.assertIsNone(logs.read_place(str(self.cursor_file)))
 
 
 class Holes(WithFolders):
@@ -462,9 +509,14 @@ class Looking(WithFolders):
         self.assertEqual(told, "1970-01-01T03:20:00Z")
         self.assertEqual(self.look(METRICS % 0, now=13_000)["journal_gap_at"], told)
 
-    def test_a_journal_in_memory_goes_back_to_the_disk(self):
-        for found, calls in (([], 0), (["/run/log/journal/x/system.journal"], 1)):
-            with self.subTest(found=found), mock.patch.object(logs.glob, "glob", return_value=found), mock.patch.object(logs, "run") as run:
+    def test_a_journal_in_memory_goes_back_to_a_disk_with_space(self):
+        memory = self.folder / "system.journal"
+        for exists, free_megabytes, calls in ((False, 1000, 0), (True, 1000, 1), (True, 100, 0)):
+            if exists:
+                memory.touch()
+            disk = mock.Mock(f_bavail=free_megabytes, f_frsize=1024 * 1024)
+            with self.subTest(exists=exists, free=free_megabytes), mock.patch.object(logs, "run") as run, mock.patch.object(logs.os, "statvfs", return_value=disk), \
+                    mock.patch.multiple(logs, JOURNAL_IN_MEMORY=str(memory), JOURNAL_ON_DISK=str(self.folder)):
                 logs.bring_journal_back()
                 self.assertEqual(run.call_count, calls)
 

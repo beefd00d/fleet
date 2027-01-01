@@ -34,8 +34,8 @@ ExecStopPost=-+/usr/local/sbin/fleet-logs ended
 Restart=always
 # fleet-logs can wait for the journal and for the program that reads it.
 TimeoutStartSec=15min
-# The look at the end waits for one that is running.
-TimeoutStopSec=3min
+# The look at the end waits for one that is running, which can be sending a part of the journal again.
+TimeoutStopSec=15min
 RestartSec=5
 MemoryMax=512M
 NoNewPrivileges=true

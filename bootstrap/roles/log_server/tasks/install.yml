@@ -21,6 +21,19 @@
     fail_msg: "This machine has no address on the tailnet now, and a log server answers nowhere else. Nothing was changed"
     quiet: true
 
+- name: Look who holds the ports
+  ansible.builtin.command: ss -Hltnp "( sport = :9427 or sport = :9428 or sport = :5514 )"
+  register: log_server_holders
+  changed_when: false
+  check_mode: false
+
+# Before anything is written. systemd holds two of them, and vlagent reads the third.
+- name: Stop when another program holds one
+  ansible.builtin.assert:
+    that: log_server_holders.stdout_lines | reject('search', '"(systemd|vlagent)"') | length == 0
+    fail_msg: "Another program holds a port of the log server. Stop it and run this again: {{ log_server_holders.stdout }}"
+    quiet: true
+
 - name: Create the users
   ansible.builtin.user:
     name: "{{ item }}"
