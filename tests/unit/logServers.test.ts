@@ -48,7 +48,7 @@ vi.mock(import('../../src/worker/setUpMachine/login'), async (importOriginal) =>
 }));
 vi.mock(import('../../src/worker/setUpMachine/variables'), async (importOriginal) => ({
   ...(await importOriginal()),
-  readVariables: () => ({}) as never,
+  readVariables: () => ({}),
 }));
 vi.mock(import('../../src/worker/ansible'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -112,6 +112,11 @@ const addOnTailnet = (name: string, address: string, values: Partial<typeof mach
   );
   return id;
 };
+const serverAt = (address: string) => {
+  const server = servers[address];
+  if (!server) throw new Error(address);
+  return server;
+};
 const serverOf = (machineId: string, address: string) => ({ machineId, address, port: 9427 });
 const addServers = (...list: [string, string][]) =>
   database.transaction((transaction) =>
@@ -146,8 +151,8 @@ function runScript(script: string) {
   if (one) write(one);
   const [, from, until, mark] = /\$\(seq (\d+) (\d+)\); do echo "(.*) line \$number"/.exec(script) ?? [];
   for (let number = Number(from); number <= Number(until); number += 1) write(`${mark} line ${number}`);
-  if (script.includes('systemd-run')) servers[firstAddress]!.awayUntil = fakes.waited + 180_000;
-  if (script.startsWith('systemctl stop fleet-log-test')) servers[firstAddress]!.awayUntil = 0;
+  if (script.includes('systemd-run')) serverAt(firstAddress).awayUntil = fakes.waited + 180_000;
+  if (script.startsWith('systemctl stop fleet-log-test')) serverAt(firstAddress).awayUntil = 0;
   const size = JSON.stringify({ diskBytes: 50 * 1024 * mebibyte, memoryBytes: 2048 * mebibyte });
   return { code: 0, output: script.includes('diskBytes') ? size : '', problems: '' };
 }
@@ -259,7 +264,7 @@ describe('which machine can do what', () => {
     expect(
       queued()
         .map(({ machineId }) => machineId)
-        .sort(),
+        .sort((one, other) => String(one).localeCompare(String(other))),
     ).toEqual([first, second, sender].sort());
     expect(startSendingFromAll(database, options)).toMatchObject({ ok: false });
   });
@@ -332,7 +337,7 @@ describe('the installation of a log server', () => {
   it('proves the tokens before any machine is told about it', async () => {
     expect(await deployLogServer(contextOf('deploy_log_server', first))).toMatchObject({ status: 'succeeded' });
     expect(readLogServers(database)).toEqual([serverOf(first, firstAddress)]);
-    servers[secondAddress]!.acceptsAnyToken = true;
+    serverAt(secondAddress).acceptsAnyToken = true;
     deployments = [old];
     dokploy.answerWith('server.all', [{ serverId: 'two', name: 'basalt', ipAddress: secondAddress }]);
     await expect(deployLogServer(contextOf('deploy_log_server', second))).rejects.toThrow(/may only read/);
@@ -403,7 +408,7 @@ describe('the sending of logs', () => {
 
   it('says which log server is behind, and fails when no line arrives', async () => {
     both();
-    servers[secondAddress]!.awayUntil = Infinity;
+    serverAt(secondAddress).awayUntil = Infinity;
     expect(await send()).toMatchObject({ status: 'succeeded', note: expect.stringContaining(secondAddress) });
     vi.mocked(fakes.runAsRoot).mockResolvedValue({ code: 0, output: '', problems: '' });
     await expect(send()).rejects.toThrow(/did not arrive/);
@@ -438,20 +443,20 @@ describe('the test of a log server', () => {
   });
 
   it('fails when a line is missing afterwards', async () => {
-    servers[firstAddress]!.isLosing = true;
+    serverAt(firstAddress).isLosing = true;
     await expect(test()).rejects.toThrow(/did not get all lines/);
   });
 
   it('does not stop it while the other one is away', async () => {
-    servers[secondAddress]!.awayUntil = Infinity;
+    serverAt(secondAddress).awayUntil = Infinity;
     await expect(test()).rejects.toThrow(/must not stop/);
     expect(fakes.runAsRoot).not.toHaveBeenCalled();
   });
 
   it('starts it again when something goes wrong in the middle', async () => {
-    servers[secondAddress]!.receive = () => undefined;
+    serverAt(secondAddress).receive = () => undefined;
     await expect(test()).rejects.toThrow(/did not get all lines while/);
-    expect(servers[firstAddress]!.isAway()).toBe(false);
+    expect(serverAt(firstAddress).isAway()).toBe(false);
   });
 });
 
@@ -470,7 +475,7 @@ describe('the space of the logs', () => {
     addServers([first, firstAddress], [second, secondAddress]);
     for (const server of Object.values(servers)) server.metrics = metrics(700 * mebibyte, 35_000 * mebibyte);
     await readLogSpace(database, settings, new AbortController().signal, []);
-    servers[secondAddress]!.awayUntil = Infinity;
+    serverAt(secondAddress).awayUntil = Infinity;
     await expect(readLogSpace(database, settings, new AbortController().signal, [])).rejects.toThrow(secondAddress);
     expect(readLogSpaceState(database).servers.map(({ machineId, days }) => [machineId, days])).toEqual([
       [first, 7],
@@ -485,7 +490,8 @@ describe('the space of the logs', () => {
   });
 
   it('is told once, a week after the second server', () => {
-    const usage = readUsage(first, metrics(700 * mebibyte, 2000 * mebibyte))!;
+    const usage = readUsage(first, metrics(700 * mebibyte, 2000 * mebibyte));
+    if (!usage) throw new Error('No usage');
     const start = Date.parse('2026-12-20T00:00:00Z');
     const save = (days: number) =>
       database.transaction((transaction) => saveLogSpace(transaction, [usage], new Date(start + days * day)));
