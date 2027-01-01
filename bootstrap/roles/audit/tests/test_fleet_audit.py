@@ -1406,11 +1406,11 @@ class Updates(unittest.TestCase):
     def test_installation_that_was_cut_off(self):
         whole = b"a\tinstalled\nb\tconfig-files\n"
         with tempfile.TemporaryDirectory() as folder:
-            lock, journal = pathlib.Path(folder, "lock"), pathlib.Path(folder, "updates")
+            lock, journal = pathlib.Path(folder, "lock-frontend"), pathlib.Path(folder, "updates")
             lock.touch()
             journal.mkdir()
             (journal / "tmp.i").touch()
-            with mock.patch.multiple(audit, DPKG_LOCK=str(lock), DPKG_JOURNAL=str(journal)):
+            with mock.patch.multiple(audit, DPKG_LOCKS=[str(lock), f"{folder}/lock"], DPKG_JOURNAL=str(journal)):
                 def read(output):
                     with mock.patch.object(audit, "run_command", return_value=output.decode()):
                         return audit.read_unfinished_packages()
@@ -1418,7 +1418,7 @@ class Updates(unittest.TestCase):
                 self.assertEqual(read(whole), {"is_cut_off": False, "packages": []})
                 cut_off = {"is_cut_off": True, "packages": ["c:i386"]}
                 self.assertEqual(read(whole + b"c:i386\thalf-configured\n"), cut_off)
-                # dpkg has the lock while it works, and then all of this is normal.
+                # apt has the lock while it works, also between two runs of dpkg, and then all of this is normal.
                 holder = subprocess.Popen(
                     [sys.executable, "-c", "import fcntl, sys\nfile = open(sys.argv[1], 'r+')\nfcntl.lockf(file, fcntl.LOCK_EX)\nprint(flush=True)\nsys.stdin.read()", str(lock)],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,

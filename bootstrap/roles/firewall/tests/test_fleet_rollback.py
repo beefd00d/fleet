@@ -142,6 +142,9 @@ class Undo(unittest.TestCase):
         self.expect(f"{self.CLOSED}$undo confirm\necho MANAGE_BUILTINS=yes > /etc/default/ufw\nrm -f /run/fake/loaded\n$undo load\nls /run/fake/loaded", "MANAGE_BUILTINS", "No such file")
         other = f"{self.CLOSED}$undo confirm\necho Port 2222 >> /etc/ssh/sshd_config\necho 'cat /run/fake/iptables/iptables-mangle-fleet-load' > /run/fake/on-load\n$undo load"
         self.expect(other, "--dports 22,2222,5822")
+        # A container can have port 22. In the table raw its connections still look like ones to the machine.
+        in_raw = other.replace("iptables-mangle-fleet-load", "iptables-raw-fleet-load").replace("echo Port 2222 >> /etc/ssh/sshd_config\n", "")
+        self.expect(in_raw, "--dports 5822 -j DROP", missing=["--dports 22"])
         # A script that opens SSH opens it for nobody. Without public SSH closed there is nothing to keep closed.
         restored = "printf '#!/bin/sh\\nrm -f /run/fake/ssh-now\\n' > /usr/local/sbin/iptables-restore\n"
         opened = f"{self.SHOW_GUARD}{restored}echo 'cat /run/fake/iptables/iptables-mangle-INPUT' > /run/fake/on-load\necho 'open -A mine' > /run/fake/ssh-now\n$undo load\necho NOW\n{self.SHOW_GUARD}"
@@ -162,6 +165,11 @@ class Undo(unittest.TestCase):
         self.expect(f"{left}$undo load\n{self.SHOW_GUARD}", "NOW", way_out, kept)
         self.expect(f"{left}arm\nfire\n{self.SHOW_GUARD}", "NOW", way_out, kept, missing=["the undo ran, and SSH is open"])
         self.expect(f"{left}ip6tables -D {rule}\nrm /run/fake/ssh-now\n$undo load\n{self.SHOW_GUARD}", "NOW", "its scripts are known now", "iptables-raw-fleet-load: No such file")
+        # Each family needs the guard. One that is left for IPv6 says nothing about IPv4.
+        halved = "rm -f /run/fake/iptables/iptables-{mangle,raw}-*\n"
+        self.expect(f"{left}{halved}arm\nfire", "the undo ran, and SSH is open", missing=["keeps SSH closed"])
+        unknown = "echo 'unknown no answer' > /run/fake/ssh-now\n"
+        self.expect(f"{left}{unknown}arm\nfire\n{self.SHOW_GUARD}", "nobody knows whether SSH is closed without it: no answer", kept)
         # A rule whose text could do something else in a shell is only shown.
         hostile = left.replace("--dport 5822", "--comment $(reboot)")
         self.expect(f"{hostile}$undo load", "then run what takes this rule out of memory")

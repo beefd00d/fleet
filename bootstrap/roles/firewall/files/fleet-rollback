@@ -1454,6 +1454,18 @@ has_load_guard() {
   return 1
 }
 
+# One place is enough, but each family needs one.
+does_load_guard_hold() {
+  local program place table from
+  for program in $(firewall_programs); do
+    for place in "${LOAD_GUARD_PLACES[@]}"; do
+      read -r table from <<< "$place"
+      ! "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || continue 2
+    done
+    return 1
+  done
+}
+
 is_load_guard_whole() {
   local program place table from
   for program in $(firewall_programs); do
@@ -1474,17 +1486,21 @@ remove_load_guard() {
 
 # What is there already stays as it is, because it can be all that keeps SSH closed. The jump comes last, so with it the chain is complete.
 put_up_load_guard() {
-  local program place table from card ports
+  local program place table from card ports own_ports used_ports
   # SSH can also listen on a port that is not in the settings of this tool.
-  ports=$({ ssh_ports | tr , '\n'; sshd -T 2>/dev/null | sed -n 's/^port //Ip'; } | sort -un | paste -sd,)
+  own_ports=$(sshd -T 2>/dev/null | sed -n 's/^port //Ip' | sort -un)
+  ports=$({ ssh_ports | tr , '\n'; echo "$own_ports"; } | grep . | sort -un | paste -sd,)
   for program in $(firewall_programs); do
     for place in "${LOAD_GUARD_PLACES[@]}"; do
       read -r table from <<< "$place"
       ! "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || continue
       "$program" -t "$table" -N "$LOAD_GUARD" 2>/dev/null || "$program" -t "$table" -F "$LOAD_GUARD" || return 1
       for card in "${TRUSTED_CARDS[@]}"; do "$program" -t "$table" -A "$LOAD_GUARD" -i "$card" -j RETURN || return 1; done
+      # Before Docker sends a published port on, its connections look like ones to this machine. So there only where SSH listens itself.
+      used_ports=$ports
+      [ "$table" != raw ] || [ -z "$own_ports" ] || used_ports=$(paste -sd, <<< "$own_ports")
       # Not by the state of the connection, which a script can turn off. Connections to other machines only pass through.
-      "$program" -t "$table" -A "$LOAD_GUARD" -p tcp -m addrtype --dst-type LOCAL -m tcp --syn -m multiport --dports "$ports" -j DROP &&
+      "$program" -t "$table" -A "$LOAD_GUARD" -p tcp -m addrtype --dst-type LOCAL -m tcp --syn -m multiport --dports "$used_ports" -j DROP &&
         "$program" -t "$table" -I "$from" -j "$LOAD_GUARD" || return 1
     done
   done
@@ -1501,6 +1517,11 @@ take_down_load_guard() {
 # is made into a command.
 explain_load_guard() {
   local program rule commands="" rules=${ssh_now#open }
+  if [[ $ssh_now != open* ]]; then
+    echo "The chain $LOAD_GUARD in memory keeps SSH closed, except over the tailnet, and stays, because nobody knows whether SSH is closed" \
+      "without it: ${ssh_now#unknown }. When sudo fleet-audit --ssh-now gives an answer again, run sudo fleet-rollback load"
+    return
+  fi
   while read -r rule; do
     [[ $rule =~ ^-A\ INPUT\ [A-Za-z0-9\ ./:!,_-]+$ ]] || continue
     for program in $(firewall_programs); do
@@ -1508,7 +1529,7 @@ explain_load_guard() {
     done
   done <<< "${rules//, then /$'\n'}"
   echo "The chain $LOAD_GUARD in memory keeps SSH closed, except over the tailnet, and stays, because this is what SSH is without it: $ssh_now." \
-    "To get rid of both, repair the script of UFW, then run ${commands:-what takes this rule out of memory, and }sudo fleet-rollback load"
+    "To get rid of both, repair the script or the file of UFW that has it, then run ${commands:-what takes this rule out of memory, and }sudo fleet-rollback load"
 }
 
 # After a load by hand that let SSH in. In memory only, because the files are the owner's.
@@ -1575,9 +1596,9 @@ load() {
 take_back_load() {
   local result
   if ! result=$(load_rules_again "$ipv4" "$ipv6"); then
-    ! has_load_guard || result+=", so the chain $LOAD_GUARD in memory, which keeps SSH closed, stays. The tailnet still gets in. Repair the files and run this again"
+    ! does_load_guard_hold || result+=", so the chain $LOAD_GUARD in memory, which keeps SSH closed, stays. The tailnet still gets in. Repair the files and run this again"
   elif ! take_down_load_guard; then
-    result+=". $(explain_load_guard)"
+    if does_load_guard_hold; then result+=". $(explain_load_guard)"; else result+=". SSH is $ssh_now"; fi
   fi
   rm -rf "$RULES_BEFORE"
   fail "$1. Now $result"
@@ -1827,7 +1848,7 @@ run() {
     look_at_ssh --ssh-now
     if [[ $ssh_now == closed* ]]; then
       remove_load_guard
-    elif has_load_guard; then
+    elif does_load_guard_hold; then
       ssh="closed by a chain in memory"
     fi
     case $ssh:$ssh_now in

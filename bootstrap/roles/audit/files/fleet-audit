@@ -4009,25 +4009,31 @@ def read_held_packages():
     return [package["name"] for package in read_installed_packages() if package["is_held"]]
 
 
-DPKG_LOCK = "/var/lib/dpkg/lock"
+# apt keeps the first one for all of an installation, and dpkg has the second while it works.
+DPKG_LOCKS = ["/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"]
 DPKG_JOURNAL = "/var/lib/dpkg/updates"
 
 
-def is_dpkg_running():
-    """Asks who has the lock without taking it, because that could stop an installation."""
+def are_packages_installed_now():
+    """Asks who has a lock without taking it, because that could stop an installation."""
     layout = "hhqqi"
-    with open(DPKG_LOCK, "rb") as file:
-        answer = fcntl.fcntl(file, fcntl.F_GETLK, struct.pack(layout, fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0))
-    return struct.unpack(layout, answer)[0] != fcntl.F_UNLCK
+    for path in DPKG_LOCKS:
+        # A system on which apt never ran lacks the first one.
+        with contextlib.suppress(FileNotFoundError), open(path, "rb") as file:
+            answer = fcntl.fcntl(file, fcntl.F_GETLK, struct.pack(layout, fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0))
+            if struct.unpack(layout, answer)[0] != fcntl.F_UNLCK:
+                return True
+    return False
 
 
 def read_unfinished_packages():
     """What an installation that was cut off has left. Nothing while one runs."""
+    was_running = are_packages_installed_now()
     output = run_command(["dpkg-query", "--show", "--showformat=${binary:Package}\\t${db:Status-Status}\\n"])
     states = dict(line.split("\t") for line in output.splitlines())
     packages = [name for name, state in states.items() if state not in ("installed", "config-files", "not-installed")]
     has_journal = any(name.isdigit() for name in os.listdir(DPKG_JOURNAL))
-    is_cut_off = bool(packages or has_journal) and not is_dpkg_running()
+    is_cut_off = bool(packages or has_journal) and not was_running and not are_packages_installed_now()
     return {"is_cut_off": is_cut_off, "packages": packages if is_cut_off else []}
 
 

@@ -1055,6 +1055,12 @@ describe('a machine that Fleet has set up', () => {
       set('updates.unfinished', { is_cut_off: true, packages: ['ufw'] });
       saveUpdates({});
       expect(stateOf('updates_security')).toBe('changed warning An installation of packages was cut off');
+      expect(read('updates_security').differences[0]?.meaning).toContain(
+        '"Install all updates" finishes it. Not finished: ufw',
+      );
+      database.update(machine).set({ isCentral: true }).run();
+      check();
+      expect(read('updates_security').differences[0]?.meaning).toContain('sudo dpkg --configure -a');
       set('updates.unfinished', { is_cut_off: false, packages: [] });
       check();
       expect(stateOf('updates_security')).toBe('ok');
