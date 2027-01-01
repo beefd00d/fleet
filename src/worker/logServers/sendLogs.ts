@@ -11,10 +11,10 @@ import { skipped, StepFailure, succeeded, succeededWith, type JobContext, type S
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
 import { readVariables } from '../setUpMachine/variables';
 import { takesLogs } from './logGateway';
+import { withSecretFile } from './secretFile';
 
 /** In memory on the machine. The role copies it to where vlagent reads it. */
 const tokenFile = '/run/fleet/log-write-token';
-const endOfToken = 'END_OF_TOKEN';
 const lookPauseMilliseconds = 3000;
 /** The upload of the journal can need a minute until it goes on after a failure. */
 const mostLooks = 40;
@@ -79,17 +79,15 @@ async function installSender(context: JobContext, servers: LogServer[]) {
   const { database, job, log } = context;
   const { readToken, writeToken } = readLogTokens(context);
   const wayIn = openWayIn(context);
-  // Through the connection, never in arguments, which every user of the machine can see.
-  const script = `umask 077\nmkdir -p /run/fleet\ncat > ${tokenFile} <<'${endOfToken}'\n${writeToken}\n${endOfToken}\n`;
-  const { code, problems } = await runAsRoot(context, wayIn, { script });
-  if (code !== 0) throw new StepFailure(`The token could not be put on the machine: ${problems}`);
   const variables = {
     ...readVariables(context, wayIn.access),
     fleet_log_servers: servers.map(addressOf),
     fleet_log_write_token_file: tokenFile,
   };
   const playbook = isProxmoxNode(readMainRoleCode(database, job.machineId ?? '')) ? 'proxmox.yml' : 'machine.yml';
-  const { skipNote } = await runPlaybook(context, { ...wayIn, playbook, tags: ['logs'], variables });
+  const { skipNote } = await withSecretFile(context, wayIn, { path: tokenFile, content: writeToken }, () =>
+    runPlaybook(context, { ...wayIn, playbook, tags: ['logs'], variables }),
+  );
   if (skipNote) throw new StepFailure(skipNote);
   const without = await findServersWithoutLine(context, wayIn, servers, readToken);
   if (without.length === 0) {

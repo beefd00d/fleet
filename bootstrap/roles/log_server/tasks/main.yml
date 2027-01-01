@@ -1,0 +1,18 @@
+---
+- name: Look for the tokens
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop:
+    - "{{ log_server_access_folder }}/auth.yml"
+    - "{{ fleet_log_server_token_file | default('/nonexistent', true) }}"
+  register: log_server_found
+
+- name: Say that this machine is no log server
+  ansible.builtin.debug:
+    msg: "Skipped: this machine is no log server. Set fleet_log_server_token_file to make it one"
+  when: not log_server_found.results[0].stat.exists and fleet_log_server_token_file | length == 0
+
+- name: Install the log server
+  ansible.builtin.import_tasks: install.yml
+  when: log_server_found.results[0].stat.exists or fleet_log_server_token_file | length > 0

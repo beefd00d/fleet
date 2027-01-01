@@ -47,6 +47,7 @@ fleet_access_to_remove: {}        # One user, key, container or SSH server to lo
 # --- Services that may not exist yet. Empty skips the step with a note
 fleet_log_servers: []             # Addresses of the log servers, such as http://192.0.2.10:9427
 fleet_log_write_token_file: ""    # A file on the machine with the token that may only send logs
+fleet_log_server_token_file: ""   # A file on the machine with the two tokens of a log server. Makes this machine one
 fleet_pulse_url: ""                # Where the Pulse agent reports to, such as https://pulse.example.ts.net
 fleet_pulse_token_file: ""         # A file on the machine with the token of its agent
 fleet_dokploy_public_key: ""

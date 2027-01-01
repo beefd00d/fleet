@@ -208,7 +208,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   test_sftp_login: 'Log in and list the folder',
   run_benchmark: 'Measure, and delete the test file',
   test_dokploy_keys: 'Ask Dokploy with both keys',
-  deploy_log_server: 'Run VictoriaLogs through Dokploy',
+  deploy_log_server: 'Install VictoriaLogs and its gateway',
   test_log_servers: 'Stop it for some minutes, and compare',
   read_log_errors: 'Ask a log server',
 };

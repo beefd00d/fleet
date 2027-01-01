@@ -1,0 +1,33 @@
+# It must never give up, whatever goes wrong. Until Tailscale has the address, it waits here, before it opens anything.
+ExecStartPre=/bin/sh -c 'ip -4 -oneline address show to {{ log_server_address }} | grep -q . || { echo "Tailscale does not have the address {{ log_server_address }} yet"; exit 1; }'
+Restart=always
+RestartSec=5
+# Only for this machine and the tailnet, whatever the firewall says. Containers of this machine have neither address.
+IPAddressDeny=any
+IPAddressAllow=localhost 100.64.0.0/10
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+# The program "ip" asks the kernel over the last one.
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

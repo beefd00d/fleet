@@ -1,0 +1,42 @@
+---
+- name: Create the folder for the download
+  ansible.builtin.file:
+    path: "{{ log_server_archive_folder }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Get the archive
+  ansible.builtin.get_url:
+    url: "{{ log_server_program.address }}-{{ log_server_architectures[ansible_facts['architecture']] }}-{{ log_server_program.version }}.tar.gz"
+    dest: "{{ log_server_archive_folder }}/{{ log_server_program.name }}.tar.gz"
+    checksum: "{{ log_server_program[ansible_facts['architecture']].archive }}"
+    mode: "0600"
+  register: log_server_download
+  until: log_server_download is succeeded
+  retries: 3
+  delay: 10
+
+- name: Unpack it
+  ansible.builtin.unarchive:
+    src: "{{ log_server_archive_folder }}/{{ log_server_program.name }}.tar.gz"
+    dest: "{{ log_server_archive_folder }}"
+    include: ["{{ log_server_program.name }}-prod"]
+    remote_src: true
+  when: not ansible_check_mode
+
+- name: Put the program in its place
+  ansible.builtin.copy:
+    src: "{{ log_server_archive_folder }}/{{ log_server_program.name }}-prod"
+    dest: "/usr/local/bin/{{ log_server_program.name }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+
+- name: Remove the download
+  ansible.builtin.file:
+    path: "{{ log_server_archive_folder }}"
+    state: absent

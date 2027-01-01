@@ -1,0 +1,17 @@
+[Unit]
+Description=Lets each token do only its own work on the log server (vmauth)
+Documentation=https://docs.victoriametrics.com/victoriametrics/vmauth/
+Wants=network-online.target
+After=network-online.target tailscaled.service fleet-log-store.service
+StartLimitIntervalSec=0
+
+[Service]
+User=fleet-log-gateway
+Group=fleet-log-gateway
+LoadCredential=auth.yml:{{ log_server_access_folder }}/auth.yml
+ExecStart=/usr/local/bin/vmauth \
+  -auth.config=%d/auth.yml \
+  -httpListenAddr={{ log_server_address }}:9427
+MemoryMax=128M
+LimitNOFILE=65536
+{% include 'hardening.j2' %}

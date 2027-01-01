@@ -151,24 +151,14 @@ describe('what Fleet reads from Dokploy', () => {
 
 describe('what Fleet changes in Dokploy', () => {
   it('is never sent twice, because the first can have worked', async () => {
-    dokploy.answers.set('compose.deploy', (response) => response.destroy());
-    await expect(change().deployCompose('compose-1')).rejects.toThrow('Dokploy cannot be reached');
-    expect(dokploy.requests.map(({ path }) => path)).toEqual(['compose.deploy']);
+    dokploy.answers.set('server.setup', (response) => response.destroy());
+    await expect(change().setUpServer('server-1')).rejects.toThrow('Dokploy cannot be reached');
+    expect(dokploy.requests.map(({ path }) => path)).toEqual(['server.setup']);
   });
 
   it('only counts when Dokploy itself answers', async () => {
-    dokploy.answerWith('compose.deploy', '<html>Sign in</html>');
-    await expect(change().deployCompose('compose-1')).rejects.toThrow('an answer that Fleet does not know');
-  });
-
-  it('is found again by a job that was cut off', async () => {
-    const project = { projectId: 'p', name: 'Fleet', environments: [{ environmentId: 'e', name: 'production' }] };
-    dokploy.answerWith('project.all', [project]);
-    expect(await change().listProjects()).toEqual([project]);
-    const [deployment] = compose.deployments;
-    expect(await change().listDeployments('tools')).toEqual([
-      { deploymentId: deployment?.deploymentId, status: 'done', finishedAt: deployment?.finishedAt },
-    ]);
+    dokploy.answerWith('server.setup', '<html>Sign in</html>');
+    await expect(change().setUpServer('server-1')).rejects.toThrow('an answer that Fleet does not know');
   });
 
   it('goes on in Dokploy when a setup takes longer than Fleet waits', async () => {
@@ -245,8 +235,6 @@ describe('a secret in an answer of Dokploy', () => {
       () => change().createSshKey('fleet'),
     ],
     ['server.all', full['server.withSSHKey'], () => change().listServers()],
-    ['project.all', full['project.all'], () => change().listProjects()],
-    ['compose.one', full['compose.one'], () => change().listDeployments('tools')],
     [
       'sshKey.all',
       [{ sshKeyId: 'key-1', name: 'fleet', publicKey: 'ssh-ed25519 AAAA', privateKey: mark }],
@@ -275,20 +263,6 @@ describe('a secret in an answer of Dokploy', () => {
     ],
     ['server.setup', { log: mark }, () => change().setUpServer('server-1')],
     ['server.validate', { docker: { enabled: true, version: mark } }, () => change().findServerProblems('server-1')],
-    [
-      'project.create',
-      { project: { projectId: 'p', env: mark }, environment: { environmentId: 'e', env: mark } },
-      () => change().createProject('shop'),
-    ],
-    [
-      'compose.create',
-      full['compose.one'],
-      () => change().createCompose({ name: 'tools', appName: 'tools', environmentId: 'e', serverId: null }),
-    ],
-    ['compose.update', full['compose.one'], () => change().saveComposeFile('c', `services: {} # ${mark}`)],
-    ['compose.deploy', { message: mark }, () => change().deployCompose('c')],
-    ['compose.stop', full['compose.one'], () => change().stopCompose('c')],
-    ['compose.start', full['compose.one'], () => change().startCompose('c')],
   ];
   const broken: [string, (path: string, answer: unknown) => void][] = [
     ['is complete', (path, answer) => dokploy.answerWith(path, answer)],

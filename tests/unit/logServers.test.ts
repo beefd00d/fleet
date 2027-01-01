@@ -10,7 +10,6 @@ import {
   role,
   snapshot,
 } from '../../src/server/database/schema';
-import { dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
 import { runJobAgain, startLogJob } from '../../src/server/jobs/changeJobs';
 import { describeLogDelivery } from '../../src/server/logServers/describeLogDelivery';
 import { logServerAccess, readLogServers, saveLogServer } from '../../src/server/logServers/logServers';
@@ -21,12 +20,10 @@ import { saveAccess } from '../../src/server/ssh/access';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import type { JobType } from '../../src/shared';
 import type { JobContext } from '../../src/worker/jobContext';
-import { describeCompose, describeGateway } from '../../src/worker/logServers/composeFile';
 import { deployLogServer } from '../../src/worker/logServers/deployLogServer';
 import { readLogSpace, readUsage } from '../../src/worker/logServers/readLogSpace';
 import { sendLogs } from '../../src/worker/logServers/sendLogs';
 import { testLogServers } from '../../src/worker/logServers/testLogServers';
-import { startFakeDokploy, type FakeDokploy } from '../fakeDokploy';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const fakes = vi.hoisted(() => ({
@@ -73,6 +70,7 @@ class FakeLogServer {
   awayUntil = 0;
   isLosing = false;
   acceptsAnyToken = false;
+  openPath: string | null = null;
   metrics = '';
   isAway = () => fakes.waited < this.awayUntil;
   receive(text: string) {
@@ -88,7 +86,6 @@ class FakeLogServer {
 
 let database: Database;
 let settings: WorkerSettings;
-let dokploy: FakeDokploy;
 let servers: Record<string, FakeLogServer>;
 let output: string[];
 let secrets: Set<string>;
@@ -127,6 +124,7 @@ function answerAsGateway(url: URL, init: RequestInit = {}): Response {
   const server = servers[url.hostname];
   if (!server || url.port !== '9427' || server.isAway()) throw new TypeError('fetch failed');
   server.catchUp();
+  if (server.openPath === `${url.pathname}${url.search}`) return new Response('');
   const token = new Headers(init.headers).get('Authorization')?.replace('Bearer ', '');
   const may = (wanted: string) => server.acceptsAnyToken || token === wanted;
   if (url.pathname === '/insert/native') return new Response('', { status: may(saved().writeToken) ? 200 : 401 });
@@ -153,8 +151,7 @@ function runScript(script: string) {
   for (let number = Number(from); number <= Number(until); number += 1) write(`${mark} line ${number}`);
   if (script.includes('systemd-run')) serverAt(firstAddress).awayUntil = fakes.waited + 180_000;
   if (script.startsWith('systemctl stop fleet-log-test')) serverAt(firstAddress).awayUntil = 0;
-  const size = JSON.stringify({ diskBytes: 50 * 1024 * mebibyte, memoryBytes: 2048 * mebibyte });
-  return { code: 0, output: script.includes('diskBytes') ? size : '', problems: '' };
+  return { code: 0, output: '', problems: '' };
 }
 
 const contextOf = (type: JobType, machineId: string): JobContext => ({
@@ -179,15 +176,11 @@ beforeEach(async () => {
   output = [];
   secrets = new Set();
   servers = { [firstAddress]: new FakeLogServer(), [secondAddress]: new FakeLogServer() };
-  dokploy = await startFakeDokploy();
-  const realFetch = globalThis.fetch;
   vi.stubGlobal('fetch', (address: string, init?: RequestInit) => {
     const url = new URL(address);
-    if (url.hostname === '127.0.0.1') return realFetch(address, init);
     return new Promise((resolve) => resolve(answerAsGateway(url, init)));
   });
   onTestFinished(() => {
-    dokploy.stop();
     vi.unstubAllGlobals();
   });
   settings = parseWorkerSettings({
@@ -202,7 +195,6 @@ beforeEach(async () => {
   second = addOnTailnet('basalt', secondAddress, { primaryRoleId: logs.id });
   sender = addOnTailnet('atlas', '100.64.0.9');
   logServerAccess.save(settings, { readToken, writeToken });
-  dokploySetupAccess.save(settings, dokploy.setupAccess);
 });
 
 describe('which machine can do what', () => {
@@ -238,7 +230,6 @@ describe('which machine can do what', () => {
     expect(problemOf('deploy_log_server', second)).toMatch(/cannot be opened/);
     expect(problemOf('send_logs', sender)).toMatch(/cannot be opened/);
     logServerAccess.remove(settings);
-    dokploySetupAccess.save(settings, dokploy.setupAccess);
     expect(problemOf('deploy_log_server', second)).toBeNull();
   });
 
@@ -282,105 +273,59 @@ describe('which machine can do what', () => {
   });
 });
 
-describe('the files of a log server', () => {
-  const compose = describeCompose({
-    address: firstAddress,
-    diskBytes: 100 * 1024 * mebibyte,
-    memoryBytes: 2048 * mebibyte,
-  });
-
-  it('open every port only on the tailnet address', () => {
-    const ports = [...compose.matchAll(/^ {6}- "([^"-][^"]*:\d+:\d+)"$/gm)].map(([, port]) => port);
-    expect(ports).toEqual([`${firstAddress}:5514:5514`, `${firstAddress}:9427:9427`]);
-    expect(compose).not.toMatch(/0\.0\.0\.0|network_mode|privileged: true/);
-  });
-
-  it('limit disk, days and memory, and pin both images', () => {
-    expect(compose).toContain('-retentionPeriod=30d');
-    expect(compose).toContain(`-retention.maxDiskSpaceUsageBytes=${70 * 1024 * mebibyte}`);
-    expect(compose).toContain(`-storage.minFreeDiskSpaceBytes=${5 * 1024 * mebibyte}`);
-    expect(compose).toContain(`mem_limit: ${1024 * mebibyte}`);
-    expect(compose.match(/image: \S+:v[\d.]+@sha256:[0-9a-f]{64}$/gm)).toHaveLength(2);
-  });
-
-  it('give each token only its own paths', () => {
-    const { users } = JSON.parse(describeGateway({ readToken, writeToken })) as {
-      users: { bearer_token: string; url_map: { src_paths: string[] }[] }[];
-    };
-    expect(users.map((user) => [user.bearer_token, user.url_map.flatMap(({ src_paths: paths }) => paths)])).toEqual([
-      [writeToken, ['/insert/native']],
-      [readToken, ['/select/logsql/.+', '/store/metrics']],
-    ]);
-  });
-});
-
 describe('the installation of a log server', () => {
-  let deployments: { deploymentId: string; status: string; finishedAt: string }[];
-  const bodyOf = (path: string) => dokploy.requests.filter((request) => request.path === path).map(({ body }) => body);
-  const old = { deploymentId: 'old', status: 'done', finishedAt: '2026-12-30T10:00:00.000Z' };
-
-  beforeEach(() => {
-    deployments = [old];
-    dokploy.answerWith('user.get', { organizationId: 'organization' });
-    dokploy.answerWith('project.create', {
-      project: { projectId: 'logs' },
-      environment: { environmentId: 'production' },
-    });
-    dokploy.answerWith('compose.create', { composeId: 'made', appName: 'fleet-logs-x1' });
-    dokploy.answerWith('compose.update', { composeId: 'made', appName: 'fleet-logs-x1' });
-    dokploy.answers.set('compose.one', (response) => response.end(JSON.stringify({ deployments })));
-    dokploy.answers.set('compose.deploy', (response) => {
-      deployments = [{ deploymentId: 'new', status: 'done', finishedAt: '2026-12-31T10:00:00.000Z' }, old];
-      response.end('{"success":true}');
-    });
-  });
+  const deploy = (machineId: string) => deployLogServer(contextOf('deploy_log_server', machineId));
+  const scripts = () => fakes.runAsRoot.mock.calls.map(([, , { script }]) => script as string);
 
   it('proves the tokens before any machine is told about it', async () => {
-    expect(await deployLogServer(contextOf('deploy_log_server', first))).toMatchObject({ status: 'succeeded' });
+    expect(await deploy(first)).toMatchObject({ status: 'succeeded' });
     expect(readLogServers(database)).toEqual([serverOf(first, firstAddress)]);
     serverAt(secondAddress).acceptsAnyToken = true;
-    deployments = [old];
-    const secondServer = { serverId: 'two', name: 'basalt', ipAddress: secondAddress, port: 5822, username: 'alex' };
-    const setUp = { sshKeyId: 'key', serverType: 'deploy', enableDockerCleanup: false };
-    dokploy.answerWith('server.all', [{ ...secondServer, ...setUp }]);
-    await expect(deployLogServer(contextOf('deploy_log_server', second))).rejects.toThrow(/may only read/);
+    await expect(deploy(second)).rejects.toThrow(/may only read/);
     expect(readLogServers(database)).toEqual([serverOf(first, firstAddress)]);
   });
 
-  it('gives no token to Dokploy or to the output', async () => {
-    await deployLogServer(contextOf('deploy_log_server', first));
-    const sent = JSON.stringify(dokploy.requests);
+  it.each(['/metrics', '/flags', '/debug/pprof/heap', '/-/reload', '/health'])(
+    'refuses a log server that answers %s without a token',
+    async (path) => {
+      serverAt(firstAddress).openPath = path;
+      await expect(deploy(first)).rejects.toThrow(`answers ${path} without a token`);
+      expect(readLogServers(database)).toEqual([]);
+    },
+  );
+
+  it('runs the role with a file of the tokens, and removes that file', async () => {
+    await deploy(first);
+    const [, given] = fakes.runPlaybook.mock.calls[0] as [unknown, object];
+    expect(given).toMatchObject({
+      playbook: 'machine.yml',
+      tags: ['log_server'],
+      variables: { fleet_log_server_token_file: '/run/fleet/log-server-tokens' },
+    });
+    expect(scripts()).toHaveLength(2);
+    expect(scripts()[0]).toContain(`\nread ${readToken}\nwrite ${writeToken}\n`);
+    expect(scripts()[1]).toBe('rm -f /run/fleet/log-server-tokens\n');
     for (const token of [readToken, writeToken]) {
-      expect(sent).not.toContain(token);
+      expect(JSON.stringify(given)).not.toContain(token);
       expect(output.join('\n')).not.toContain(token);
       expect(secrets.has(token)).toBe(true);
     }
-    expect(bodyOf('compose.create')).toMatchObject([{ name: 'Log server copper' }]);
+  });
+
+  it('removes the file also when the role fails or is skipped', async () => {
+    fakes.runPlaybook.mockRejectedValueOnce(new Error('failed'));
+    await expect(deploy(first)).rejects.toThrow('failed');
+    fakes.runPlaybook.mockResolvedValueOnce({ skipNote: 'Skipped' });
+    await expect(deploy(first)).rejects.toThrow('Skipped');
+    expect(scripts().filter((script) => script.startsWith('rm -f'))).toHaveLength(2);
+    expect(readLogServers(database)).toEqual([]);
   });
 
   it('makes the tokens for the first one', async () => {
     logServerAccess.remove(settings);
-    await deployLogServer(contextOf('deploy_log_server', first));
+    await deploy(first);
     expect(saved().readToken).toMatch(/^[0-9a-f]{64}$/);
     expect(saved().writeToken).not.toBe(saved().readToken);
-  });
-
-  it('does not take the success of an earlier deployment for its own', async () => {
-    dokploy.answerWith('compose.deploy', { success: true });
-    await expect(deployLogServer(contextOf('deploy_log_server', first))).rejects.toThrow(
-      /did not finish in 10 minutes/,
-    );
-    dokploy.answers.set('compose.deploy', (response) => {
-      deployments = [{ deploymentId: 'new', status: 'error', finishedAt: '2026-12-31T10:00:00.000Z' }, old];
-      response.end('{"success":true}');
-    });
-    await expect(deployLogServer(contextOf('deploy_log_server', first))).rejects.toThrow(/could not start/);
-    expect(readLogServers(database)).toEqual([]);
-  });
-
-  it('stops when Dokploy does not know the machine, before anything is changed', async () => {
-    await expect(deployLogServer(contextOf('deploy_log_server', second))).rejects.toThrow(/does not know basalt/);
-    expect(fakes.runAsRoot).not.toHaveBeenCalled();
   });
 });
 
@@ -406,6 +351,9 @@ describe('the sending of logs', () => {
       variables: { fleet_log_servers: [`http://${firstAddress}:9427`, `http://${secondAddress}:9427`] },
     });
     expect(JSON.stringify(given)).not.toContain(writeToken);
+    expect(fakes.runAsRoot).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      script: 'rm -f /run/fleet/log-write-token\n',
+    });
     expect(secrets.has(writeToken)).toBe(true);
   });
 

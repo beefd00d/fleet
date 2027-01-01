@@ -11,7 +11,6 @@ import jinja2
 
 ROLES = pathlib.Path(__file__).parents[2]
 LONGEST_INTERFACE_NAME = 15
-TAILNET = {"ipv4": "100.64.0.0/10", "ipv6": "fd7a:115c:a1e0::/48"}
 
 
 class WorkerNetwork(unittest.TestCase):
@@ -42,22 +41,16 @@ class WorkerNetwork(unittest.TestCase):
         template = environment.from_string(
             (ROLES / "firewall/templates/docker-rules.j2").read_text(encoding="utf-8"))
         own = "-m comment --comment fleet -j"
-        for is_central, (family, tailnet) in itertools.product((True, False), TAILNET.items()):
+        for is_central, family in itertools.product((True, False), ("ipv4", "ipv6")):
             with self.subTest(is_central=is_central, family=family):
                 text = template.render(
                     docker_rules_family=family, fleet_firewall_allows_worker_ssh=is_central,
                     firewall_is_web=False, firewall_worker_bridge=self.bridge)
                 exceptions = [
-                    f"-A fleet-tailnet -d {tailnet} -i {self.bridge} -o tailscale0 -p tcp -m tcp --dport {port} {own} RETURN"
+                    f"-A fleet-tailnet -d 100.64.0.0/10 -i {self.bridge} -o tailscale0 -p tcp -m tcp --dport {port} {own} RETURN"
                     for port in (22, 9427) if is_central and family == "ipv4"
                 ]
-                closed = [f"-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 {own} DROP"]
-                for port in (5514, 9427):
-                    closed += [
-                        f"-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport {port} {own} DROP",
-                        "-A fleet-tailnet ! -i tailscale0 -p tcp -m conntrack --ctstate DNAT "
-                        f"--ctorigdst {tailnet} --ctorigdstport {port} --ctdir ORIGINAL {own} DROP",
-                    ]
+                closed = [f"-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport {port} {own} DROP" for port in (22, 5514, 9427)]
                 rules = [line for line in text.splitlines() if line.startswith("-A fleet-tailnet ")]
                 self.assertEqual(rules, exceptions + closed)
 

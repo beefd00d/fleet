@@ -1,0 +1,135 @@
+---
+- name: Check what is needed
+  ansible.builtin.assert:
+    that:
+      - log_server_found.results | map(attribute='stat.exists') is any
+      - ansible_facts['architecture'] in log_server_architectures
+    fail_msg: >-
+      fleet_log_server_token_file must be a file on the machine with the two tokens, as in bootstrap.example.yml, and the machine x86_64 or aarch64
+    quiet: true
+
+- name: Ask for the address on the tailnet
+  ansible.builtin.command: tailscale ip -4
+  register: log_server_tailnet
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Stop without an address on the tailnet
+  ansible.builtin.assert:
+    that: log_server_address is match('^100\.[0-9.]+$')
+    fail_msg: "This machine has no address on the tailnet now, and a log server answers nowhere else. Nothing was changed"
+    quiet: true
+
+- name: Create the users
+  ansible.builtin.user:
+    name: "{{ item }}"
+    system: true
+    create_home: false
+    home: /nonexistent
+    shell: /usr/sbin/nologin
+  loop: [fleet-log-store, fleet-log-gateway, fleet-log-syslog]
+
+- name: Create the folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/fleet, mode: "0711" }
+    - { path: /etc/fleet, mode: "0755" }
+    - { path: "{{ log_server_access_folder }}", mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Look for the programs
+  ansible.builtin.stat:
+    path: "/usr/local/bin/{{ item.name }}"
+    checksum_algorithm: sha256
+  loop: "{{ log_server_programs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: log_server_installed
+
+- name: Install the programs
+  ansible.builtin.include_tasks: program.yml
+  loop: "{{ log_server_programs }}"
+  loop_control:
+    loop_var: log_server_program
+    label: "{{ log_server_program.name }}"
+    index_var: log_server_index
+  when: log_server_installed.results[log_server_index].stat.checksum | default('') != log_server_program[ansible_facts['architecture']].program
+
+- name: Look for vlagent
+  ansible.builtin.include_role:
+    name: logs
+    tasks_from: program.yml
+
+# On the machine alone: no token gets into Ansible, its output or its arguments.
+- name: Write who may do what
+  ansible.builtin.script:
+    cmd: "log-server-access.py write {{ fleet_log_server_token_file | quote }}"
+    executable: /usr/bin/python3 -I
+  register: log_server_access
+  changed_when: "'changed' in log_server_access.stdout_lines"
+  when: not ansible_check_mode
+
+# Ansible's own list of mounts leaves out ZFS.
+- name: Ask how large the disk is, and what the limit was
+  ansible.builtin.shell:
+    cmd: |
+      df --block-size=1 --output=size /var/lib
+      sed -n 's/.*-retention.maxDiskSpaceUsageBytes=\([0-9]*\).*/\1/p' /etc/systemd/system/fleet-log-store.service 2>/dev/null || true
+  register: log_server_sizes
+  check_mode: false
+  changed_when: false
+
+- name: Say how much the logs use
+  ansible.builtin.debug:
+    msg: >-
+      The logs use at most {{ log_server_limit | int | human_readable }} of the disk, and at most {{ log_server_retention_days }} days
+
+- name: Write the units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ log_server_units }}"
+
+- name: Turn them on
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ log_server_units }}"
+  when: not ansible_check_mode
+
+# No handlers, because a run that is cut off before them would leave the old tokens or the old program in use.
+- name: Look for what still runs with the settings of before
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/../logs/files/list-outdated.py
+      fleet-log-store.service=/etc/systemd/system/fleet-log-store.service,/usr/local/bin/victoria-logs,{{ log_server_access_folder }}/store-password
+      fleet-log-gateway.service=/etc/systemd/system/fleet-log-gateway.service,/usr/local/bin/vmauth,{{ log_server_access_folder }}/auth.yml
+    executable: python3
+  register: log_server_outdated
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Restart it
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ log_server_outdated.stdout_lines | default([]) }}"
+
+- name: Try what each token may do, and what it may not
+  ansible.builtin.script:
+    cmd: "log-server-access.py check {{ log_server_address }}"
+    executable: /usr/bin/python3 -I
+  changed_when: false
+  when: not ansible_check_mode

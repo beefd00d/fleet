@@ -1,0 +1,43 @@
+---
+# VictoriaLogs, and in front of it the gateway vmauth. Checksums of the archives of the releases, and of the program in them.
+log_server_programs:
+  - name: victoria-logs
+    address: https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v1.57.0/victoria-logs-linux
+    version: v1.57.0
+    x86_64:
+      archive: sha256:f4f6b09eb65ce29570ab80db615c324192069be4eeed80f5db5077bd9ac4273c
+      program: f23e007c9ef0c844573ab9e5c6dbf95e2690787a05a00309d7a0067904f34987
+    aarch64:
+      archive: sha256:896d1f0a13f9c40563e947548b113b842cc9d50e1280478cf85404ff7a02fb9b
+      program: db298268dbfa3f03dd8a3f0c2296c5cbefcda8b303a219e9908c2f39af6a0b5b
+  - name: vmauth
+    address: https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.159.0/vmutils-linux
+    version: v1.159.0
+    x86_64:
+      archive: sha256:e1a46285b8336b9f626a4e4291c8dc51d690f69e2dc7405bc6c14ec052c8715b
+      program: 5d5686a83209c5b8875d61b7a6061acab54fd7250cd7d82318244e801dfc5aef
+    aarch64:
+      archive: sha256:314c108d5858f5c8e1d5c3fa21cfb2fb77594374926ad0a9c646b921cdf26b16
+      program: 4a24ea1937617109abc7606fdbd4909297c4febacd5659300c6750dc5b8554ff
+log_server_architectures: { x86_64: amd64, aarch64: arm64 }
+# In the order in which they start. The reader of syslog is vlagent, which the role logs installs too.
+log_server_units: [fleet-log-store.service, fleet-log-gateway.service, fleet-log-syslog.service]
+log_server_archive_folder: /var/lib/fleet/log-server-download
+# Only root can read what is in it. systemd hands each program its own file.
+log_server_access_folder: /etc/fleet/log-server
+log_server_address: "{{ log_server_tailnet.stdout | trim }}"
+
+log_server_retention_days: 30
+log_server_mebibyte: 1048576
+log_server_disk_percent: 70
+# A disk whose size changes a little, such as a dataset of ZFS, keeps the limit that was worked out before.
+log_server_wanted_limit: "{{ (log_server_sizes.stdout_lines[1] | int * log_server_disk_percent // 100) // log_server_mebibyte * log_server_mebibyte }}"
+log_server_limit_before: "{{ log_server_sizes.stdout_lines[2] | default(0) | int }}"
+log_server_limit: >-
+  {{ log_server_limit_before
+     if (log_server_wanted_limit | int - log_server_limit_before | int) | abs * 20 <= log_server_limit_before | int
+     else log_server_wanted_limit }}
+# About 5% of the disk. With less, VictoriaLogs takes no more lines, and the machines keep them.
+log_server_free_space: "{{ [1024 * log_server_mebibyte, log_server_limit | int * 5 // log_server_disk_percent] | max }}"
+# Half of the memory, and never less than 512 MB.
+log_server_memory: "{{ '50%' if ansible_facts['memtotal_mb'] >= 1024 else '512M' }}"

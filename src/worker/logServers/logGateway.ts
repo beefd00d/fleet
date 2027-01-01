@@ -29,6 +29,20 @@ const sendPath = '/insert/native?version=v1';
 const readPath = '/select/logsql/query';
 const nothing = () => new URLSearchParams({ query: '*', limit: '0', start: '1m' });
 
+/** Of the gateway and the store themselves. Some say how they were started, and `/debug/pprof/` shows what is in their memory. */
+const ownPaths = [
+  '/',
+  '/metrics',
+  '/flags',
+  '/health',
+  '/-/healthy',
+  '/-/reload',
+  '/debug/pprof/',
+  '/debug/pprof/cmdline',
+  '/debug/pprof/heap',
+  '/debug/pprof/goroutine?debug=1',
+];
+
 /** Whether it takes logs with this token. */
 export const takesLogs = async (server: LogServer, token: string, signal: AbortSignal) =>
   (await askGateway(server, { path: sendPath, token, signal })) === 200;
@@ -51,6 +65,7 @@ export async function findGatewayProblem(
     [readPath, writeToken, 'answers questions with the token that may only send'],
     [sendPath, null, 'takes logs without a token'],
     [readPath, null, 'answers questions without a token'],
+    ...ownPaths.map((path): [string, null, string] => [path, null, `answers ${path} without a token`]),
   ];
   for (const [path, token, problem] of wrong) {
     const status = await ask(path, token);

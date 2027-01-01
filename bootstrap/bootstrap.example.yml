@@ -78,6 +78,10 @@ fleet_access_to_remove: {}
 fleet_log_servers: []
 # File on the machine that holds the token that may only send logs.
 fleet_log_write_token_file: ""
+# Makes this machine a log server, for itself and other machines. A file on the machine with two lines, "read <token>" and
+# "write <token>", each with its own 32 or more letters and digits. Both log servers need the same two. The role copies them
+# to where only root can read them, so the file can be deleted afterwards. Later runs keep the log server up to date.
+fleet_log_server_token_file: ""
 # Where the Pulse agent reports to, such as https://pulse.example.ts.net. The central machine needs none.
 fleet_pulse_url: ""
 # File on the machine that holds the token of its agent.

@@ -4,11 +4,12 @@ import { findTestProblem } from '../../server/logServers/findLogProblem';
 import { readLogServers } from '../../server/logServers/logServers';
 import { StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
-import { gatewayContainer, storeContainer } from './composeFile';
 import { takesLogs } from './logGateway';
 import { readLines, readLogTokens } from './sendLogs';
 
 const testUnit = 'fleet-log-test';
+const storeUnit = 'fleet-log-store.service';
+const gatewayUnit = 'fleet-log-gateway.service';
 const outageSeconds = 180;
 const linesBefore = 20;
 const linesDuring = 40;
@@ -21,18 +22,17 @@ const catchUpLooks = 60;
 const cleanUpMilliseconds = 60_000;
 
 /**
- * The machine itself starts the log server again: after the time, when the unit is stopped, and after a restart of the machine, because its
- * containers always start. So a worker that stops in the middle leaves nothing behind.
+ * The machine itself starts the log server again: after the time, when the unit is stopped, and after a restart of the machine, because both
+ * units are turned on. So a worker that stops in the middle leaves nothing behind.
  */
 const stopScript = `
 systemctl is-active --quiet vlagent.service || { echo "This machine does not send its own logs yet" >&2; exit 1; }
 systemctl is-active --quiet ${testUnit}.service && { echo "Another test runs on this machine" >&2; exit 1; }
-docker=$(command -v docker)
 exec systemd-run --quiet --collect --unit=${testUnit} \\
-  --property="ExecStopPost=$docker start ${storeContainer} ${gatewayContainer}" \\
-  sh -c "$docker stop ${gatewayContainer} ${storeContainer} > /dev/null && exec sleep ${outageSeconds}"
+  --property="ExecStopPost=systemctl --no-block start ${storeUnit} ${gatewayUnit}" \\
+  sh -c "systemctl stop ${gatewayUnit} ${storeUnit} && exec sleep ${outageSeconds}"
 `;
-const startScript = `systemctl stop ${testUnit}.service 2> /dev/null; docker start ${storeContainer} ${gatewayContainer} > /dev/null\n`;
+const startScript = `systemctl stop ${testUnit}.service 2> /dev/null; systemctl --no-block start ${storeUnit} ${gatewayUnit}\n`;
 
 const writeScript = (mark: string, from: number, until: number) =>
   `for number in $(seq ${from} ${until}); do echo "${mark} line $number"; sleep 0.5; done | systemd-cat --identifier=fleet-log-test\n`;
@@ -85,7 +85,7 @@ export const testLogServers: Step = async (context) => {
     log(`The other one got all ${count} lines meanwhile`);
     if (!(await waitUntil(context, returnLooks, () => answers(tested)))) {
       throw new StepFailure(
-        `The log server did not start again. Look on the machine with: docker logs ${storeContainer}`,
+        `The log server did not start again. Look on the machine with: journalctl -u ${storeUnit} -u ${gatewayUnit}`,
       );
     }
     log('The log server runs again');
