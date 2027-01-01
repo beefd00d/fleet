@@ -37,6 +37,7 @@ const navigation = [
       { path: '/settings/schedules', name: 'Schedules' },
       { path: '/settings/notifications', name: 'Notifications' },
       { path: '/settings/health', name: 'Health limits' },
+      { path: '/settings/benchmarks', name: 'Benchmarks' },
       { path: '/settings/diagnostics', name: 'Diagnostics' },
     ],
   },

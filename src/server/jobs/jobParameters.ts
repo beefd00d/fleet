@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  benchmarkTriggerSchema,
   changePreviewSchema,
   checkRequestSchema,
   failureReasonSchema,
@@ -87,6 +88,10 @@ export const jobParametersSchema = z.object({
   checkResult: serviceCheckSchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
+  /** Why a benchmark runs, and until when it may begin, in milliseconds since 1970. `runId` is its row once it has begun. */
+  benchmark: z
+    .object({ trigger: benchmarkTriggerSchema, until: z.number().optional(), runId: idSchema.optional() })
+    .optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */
   notBefore: z.number().optional(),
   /** By nameserver: how many looks one after the other it did not answer. */

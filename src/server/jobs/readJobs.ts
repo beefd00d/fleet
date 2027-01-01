@@ -158,7 +158,11 @@ export function readJob(database: Database, jobId: string, settings: ReaderSetti
       isActive,
       canCancel: isWaitingOrRunning,
       canRunAgain:
-        !isActive && !isTrueNasJob(row.job.type) && !(row.job.type === 'update_machines' && status === 'succeeded'),
+        !isActive &&
+        !isTrueNasJob(row.job.type) &&
+        // It can have a better time by now, and its run is saved as it was.
+        row.job.type !== 'run_benchmark' &&
+        !(row.job.type === 'update_machines' && status === 'succeeded'),
       updateRun: describeRun(transaction, row.job),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,

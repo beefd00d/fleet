@@ -1,0 +1,143 @@
+import { and, asc, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import {
+  benchmarkResultsSchema,
+  type BenchmarkMachine,
+  type BenchmarkTrigger,
+  type BenchmarkAnswer,
+  type BenchmarkResults,
+} from '../../shared';
+import type { Reader, Transaction } from '../database/connection';
+import { benchmarkRun, location, machine, provider } from '../database/schema';
+import type { ComparedRun } from './compareRuns';
+
+/**
+ * A machine on which nobody asks any more ends its test within this time. Until then none begins anywhere, because the worker can have
+ * stopped in the middle of one.
+ */
+const quietMilliseconds = 2 * 60_000;
+const notEndedYet = 'unknown';
+
+type Machine = typeof machine.$inferSelect;
+
+/** Whether a benchmark runs on any machine, or can still run after its job ended badly. */
+export const isBenchmarkUnderWay = (database: Reader, now = new Date()) =>
+  Boolean(
+    database
+      .select({ id: benchmarkRun.id })
+      .from(benchmarkRun)
+      .where(
+        or(
+          isNull(benchmarkRun.status),
+          and(
+            eq(benchmarkRun.status, 'failed'),
+            gt(benchmarkRun.finishedAt, new Date(now.getTime() - quietMilliseconds)),
+          ),
+        ),
+      )
+      .limit(1)
+      .get(),
+  );
+
+/** The machine as it is now, because the results outlive it. */
+function describeMachine(database: Reader, target: Machine): BenchmarkMachine {
+  const providerName = target.providerId
+    ? database.select({ name: provider.name }).from(provider).where(eq(provider.id, target.providerId)).get()?.name
+    : undefined;
+  const place = target.locationId
+    ? database.select().from(location).where(eq(location.id, target.locationId)).get()
+    : undefined;
+  const { name, productName, threads, cpuModel, ramMb, diskTotalGb, priceCents, termMonths } = target;
+  return {
+    name,
+    provider: providerName ?? null,
+    productName,
+    location: place ? `${place.city} (${place.code})` : null,
+    threads,
+    cpuModel,
+    ramMb,
+    diskTotalGb,
+    priceCents,
+    termMonths,
+  };
+}
+
+/** Its row without a status keeps every other benchmark of Fleet waiting. */
+export const beginRun = (transaction: Transaction, target: Machine, trigger: BenchmarkTrigger): string =>
+  transaction
+    .insert(benchmarkRun)
+    .values({
+      machineId: target.id,
+      startedAt: new Date(),
+      trigger,
+      testVersion: notEndedYet,
+      machineThen: describeMachine(transaction, target),
+    })
+    .returning({ id: benchmarkRun.id })
+    .get().id;
+
+/** A run that was given up before it began. */
+export const recordSkip = (
+  transaction: Transaction,
+  target: Machine,
+  { trigger, reason }: { trigger: BenchmarkTrigger; reason: string },
+) => endRun(transaction, beginRun(transaction, target, trigger), { status: 'skipped', skipReason: reason });
+
+/** Does nothing for one that has ended already. */
+export function endRun(
+  transaction: Transaction,
+  runId: string,
+  values: Partial<Pick<typeof benchmarkRun.$inferInsert, 'skipReason'>> & { status: 'skipped' | 'failed' },
+) {
+  transaction
+    .update(benchmarkRun)
+    .set({ ...values, finishedAt: new Date() })
+    .where(and(eq(benchmarkRun.id, runId), isNull(benchmarkRun.status)))
+    .run();
+}
+
+export function saveAnswer(
+  transaction: Transaction,
+  runId: string,
+  { testVersion, toolVersions, loadBefore, stealPercent, ...measured }: BenchmarkAnswer,
+  added: Pick<BenchmarkResults, 'networkNote' | 'dailyStealPercent'>,
+) {
+  const results: BenchmarkResults = { ...measured, ...added };
+  transaction
+    .update(benchmarkRun)
+    .set({
+      status: 'ok',
+      finishedAt: new Date(),
+      testVersion,
+      toolVersions: Object.fromEntries(
+        Object.entries(toolVersions).flatMap(([tool, version]) => (version ? [[tool, version]] : [])),
+      ),
+      loadBefore,
+      stealPercent,
+      // Every field is JSON already.
+      results,
+    })
+    .where(and(eq(benchmarkRun.id, runId), isNull(benchmarkRun.status)))
+    .run();
+}
+
+/** Every run of a machine that ended well, the oldest first. */
+export const listComparedRuns = (database: Reader, machineId: string): ComparedRun[] =>
+  database
+    .select()
+    .from(benchmarkRun)
+    .where(and(eq(benchmarkRun.machineId, machineId), eq(benchmarkRun.status, 'ok')))
+    .orderBy(asc(benchmarkRun.startedAt))
+    .all()
+    .flatMap(({ startedAt, testVersion, toolVersions, results }) => {
+      const known = benchmarkResultsSchema.safeParse(results).data;
+      return known ? [{ startedAt, testVersion, toolVersions: toolVersions ?? {}, results: known }] : [];
+    });
+
+export const listRuns = (database: Reader, machineId: string, count: number) =>
+  database
+    .select()
+    .from(benchmarkRun)
+    .where(eq(benchmarkRun.machineId, machineId))
+    .orderBy(desc(benchmarkRun.startedAt))
+    .limit(count)
+    .all();

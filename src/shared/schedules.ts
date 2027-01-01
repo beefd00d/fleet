@@ -41,6 +41,7 @@ const everyMachineTaskKey = [
   'sftp_folders_check',
   'sftp_space_check',
   'benchmark',
+  'steal_read',
 ] as const;
 export type MachineTaskKey = (typeof everyMachineTaskKey)[number];
 
@@ -305,7 +306,11 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: { ...at('0 2 1 * *'), windowStart: (2 * hour) / minute, windowEnd: (5 * hour) / minute },
     minimumSeconds: day,
     minimumReason: 'Each run takes about 5 minutes of the whole machine, and uses traffic',
-    isBuilt: false,
+  },
+  steal_read: {
+    title: 'Read how much CPU time others take',
+    first: every(day),
+    ...checkMinimum,
   },
 };
 

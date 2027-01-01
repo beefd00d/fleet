@@ -90,7 +90,7 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
     .set({
       status: 'running',
       // One that looks again has been under way since its first time.
-      startedAt: sql`iif(${notBefore} is null, ${sql.param(now, job.startedAt)}, ${job.startedAt})`,
+      startedAt: sql`iif(${notBefore} is null, ${sql.param(now, job.startedAt)}, coalesce(${job.startedAt}, ${sql.param(now, job.startedAt)}))`,
       finishedAt: null,
     })
     .where(eq(job.id, sql`(${next})`))

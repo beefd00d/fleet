@@ -23,6 +23,7 @@ import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsBenchmarksRouteImport } from './routes/settings/benchmarks'
 import { Route as SettingsChecksRouteImport } from './routes/settings/checks'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
 import { Route as SettingsHealthRouteImport } from './routes/settings/health'
@@ -103,6 +104,11 @@ const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   path: '/settings/backups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsBenchmarksRoute = SettingsBenchmarksRouteImport.update({
+  id: '/settings/benchmarks',
+  path: '/settings/benchmarks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsChecksRoute = SettingsChecksRouteImport.update({
   id: '/settings/checks',
   path: '/settings/checks',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -187,6 +194,7 @@ export interface FileRoutesByTo {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -213,6 +221,7 @@ export interface FileRoutesById {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -240,6 +249,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -265,6 +275,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -290,6 +301,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -316,6 +328,7 @@ export interface RootRouteChildren {
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsBenchmarksRoute: typeof SettingsBenchmarksRoute
   SettingsChecksRoute: typeof SettingsChecksRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
   SettingsHealthRoute: typeof SettingsHealthRoute
@@ -429,6 +442,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/benchmarks': {
+      id: '/settings/benchmarks'
+      path: '/settings/benchmarks'
+      fullPath: '/settings/benchmarks'
+      preLoaderRoute: typeof SettingsBenchmarksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/checks': {
       id: '/settings/checks'
       path: '/settings/checks'
@@ -508,6 +528,7 @@ const rootRouteChildren: RootRouteChildren = {
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsBenchmarksRoute: SettingsBenchmarksRoute,
   SettingsChecksRoute: SettingsChecksRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
   SettingsHealthRoute: SettingsHealthRoute,

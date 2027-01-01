@@ -12,6 +12,7 @@ import {
   type TrueNasSnapshot,
   type HomePortsSnapshot,
 } from '../../shared';
+import type { SlowResult } from '../benchmarks/compareRuns';
 import type { dnsRecord, machine, updateState } from '../database/schema';
 
 /** Who made a thing, as far as the machine shows it. A job of Fleet may bring its own into the expected state, and nothing else. */
@@ -104,6 +105,8 @@ export interface Subject {
   };
   /** Fleet never logs in there, so what others see from outside is all that there is. */
   isOnlyFromOutside?: boolean;
+  /** What was slower than usual twice. Null in every check but that of the benchmarks. */
+  slowResults: SlowResult[] | null;
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;

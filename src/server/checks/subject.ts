@@ -44,6 +44,7 @@ export function readSubject(
     homeLook?: HomeLook;
     trueNas?: NonNullable<Subject['trueNas']>;
     isOnlyFromOutside?: boolean;
+    slowResults?: Subject['slowResults'];
     now: Date;
   },
 ): Subject {
@@ -60,6 +61,7 @@ export function readSubject(
   );
   return {
     homeLook: null,
+    slowResults: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,

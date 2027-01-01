@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { benchmarkStateSchema, type BenchmarkPlace, type BenchmarkState } from '../../shared';
+import type { WorkerSettings } from '../../server/settings';
+
+// The fixed scripts that run a benchmark on a machine. It runs there by itself, in a unit of systemd that deletes everything when it
+// ends, however it ends: with the job, without Fleet, after an error or at its time limit.
+
+const programFile = 'roles/benchmark/files/fleet-benchmark';
+const endOfProgram = 'END_OF_FLEET_BENCHMARK';
+const endOfPlan = 'END_OF_PLAN';
+const unit = 'fleet-benchmark.service';
+/** In memory, as the program expects it. */
+const folder = '/run/fleet-benchmark';
+const longestRunSeconds = 900;
+const stopSeconds = 10;
+const mostAnswerCharacters = 200_000;
+
+export interface BenchmarkPlan {
+  network: { limitBytes: number; places: BenchmarkPlace[] } | null;
+}
+
+const readProgram = ({ FLEET_BOOTSTRAP_DIRECTORY }: Pick<WorkerSettings, 'FLEET_BOOTSTRAP_DIRECTORY'>) =>
+  readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, programFile), 'utf8');
+
+/** Looks once, and changes nothing. */
+export const checkScript = (settings: WorkerSettings) => `
+echo "state=$(systemctl show --property ActiveState --value ${unit})"
+for tool in fio iperf3 openssl; do command -v "$tool" > /dev/null || echo "missing=$tool"; done
+python3 -IB - check <<'${endOfProgram}'
+${readProgram(settings)}
+${endOfProgram}
+`;
+
+const checkSchema = z.object({ obstacle: z.string().max(300).nullable() });
+
+/** Null for an answer in another form. */
+export function readCheck(output: string) {
+  const answer = readLastLine(output, checkSchema);
+  if (!answer) return null;
+  return {
+    obstacle: answer.obstacle,
+    isBusy: isActive(output),
+    isToolMissing: /^missing=/m.test(output),
+  };
+}
+
+export const startScript = (settings: WorkerSettings, plan: BenchmarkPlan) => `
+set -eu
+case "$(systemctl show --property ActiveState --value ${unit})" in inactive | failed) ;; *) echo state=busy; exit 0 ;; esac
+rm -rf ${folder}
+mkdir -m 700 ${folder}
+trap 'rm -rf ${folder}' EXIT
+cat > ${folder}/program <<'${endOfProgram}'
+${readProgram(settings)}
+${endOfProgram}
+cat > ${folder}/plan.json <<'${endOfPlan}'
+${JSON.stringify(plan)}
+${endOfPlan}
+touch ${folder}/seen
+systemctl reset-failed ${unit} 2> /dev/null || true
+systemd-run --quiet --collect --unit=${unit} --property=RuntimeMaxSec=${longestRunSeconds} --property=TimeoutStopSec=${stopSeconds} \\
+  "--property=ExecStopPost=/bin/rm -rf ${folder}" /usr/bin/python3 -IB ${folder}/program run
+trap - EXIT
+echo state=started
+`;
+
+/** Each look also tells the program that Fleet is still there. */
+export const lookScript = `
+touch -c ${folder}/seen 2> /dev/null || true
+echo "state=$(systemctl show --property ActiveState --value ${unit})"
+cat ${folder}/state.json 2> /dev/null || true
+echo
+exit 0
+`;
+
+export function readLook(output: string): { isRunning: boolean; state: BenchmarkState | null } | null {
+  if (!/^state=/m.test(output)) return null;
+  return { isRunning: isActive(output), state: readLastLine(output, benchmarkStateSchema) };
+}
+
+/** Ends everything that the benchmark started. Says so only when nothing of it is left. */
+export const stopScript = `
+systemctl stop ${unit} 2> /dev/null || true
+case "$(systemctl show --property ActiveState --value ${unit})" in inactive | failed) ;; *) exit 0 ;; esac
+if [ ! -e ${folder} ]; then echo state=gone; fi
+exit 0
+`;
+export const isGone = (output: string | null) => output !== null && /^state=gone$/m.test(output);
+
+const isActive = (output: string) => {
+  const state = /^state=(.*)$/m.exec(output)?.[1]?.trim() ?? '';
+  return !['', 'inactive', 'failed'].includes(state);
+};
+
+/** The last one, because some providers print a greeting. */
+function readLastLine<Schema extends z.ZodType>(output: string, schema: Schema): z.infer<Schema> | null {
+  if (output.length > mostAnswerCharacters) return null;
+  const line = output.trim().split('\n').at(-1) ?? '';
+  try {
+    return schema.safeParse(JSON.parse(line)).data ?? null;
+  } catch {
+    return null;
+  }
+}
