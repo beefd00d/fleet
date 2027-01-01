@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:24 CST |
+| Last modified | 2027-01-01 16:42 CST |
 
 ## What Fleet is
 
@@ -91,7 +91,7 @@ to build. This file and `docs/` describe only what exists now.
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
 12. A work branch adds at most one database migration, made last. Never change one that is on `master` or on the
-    branch of the current phase (`phase-3` now). See `docs/data-model.md`.
+    branch of the current phase (`phase-4` now). See `docs/data-model.md`.
 
 ## Index of docs/
 
