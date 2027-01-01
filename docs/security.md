@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 13:34 CST |
+| Last modified | 2027-01-01 14:43 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -294,7 +294,7 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
 - **What reads 5514 can be stopped** with a line that never ends. It is a program of its own, so this stops neither VictoriaLogs nor the logs of the machines: see `KNOWN_ISSUES.md` 540.
 - **Nothing may decide by the sender's address** in a line of syslog. A program can write any name into a line.
 - **The audit log of TrueNAS says who logged in, from which address, and what was changed.** It is on both log servers then, for whoever has the token for reading. TrueNAS hides secrets in it. Over the tailnet it is encrypted, but after a restart TrueNAS dials before its Tailscale app runs: see `KNOWN_ISSUES.md` 541.
-- **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line. **The same goes for everybody who reaches port 5514, TrueNAS too:** 7 GB in 7 minutes deleted the old days of all machines. The limit of the disk does not hold within the last two days. See `KNOWN_ISSUES.md` 542.
+- **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line. **The same goes for everybody who reaches port 5514, TrueNAS too:** in a test 7 GB in 7 minutes deleted four of five old days of all machines on that server. The limit of the disk does not hold within the last two days, so the disk fills until 5% is free and the server takes no more logs. **Nothing limits one sender, and Fleet does not warn about one.** See `KNOWN_ISSUES.md` 542.
 - On each machine only root and the user `vlagent` reach `vlagent`, over a socket. Every other program can write to the journal, and journald adds the service and the user itself, so a line cannot name another one there. The text and `SYSLOG_IDENTIFIER` are the program's own. Root of a machine, and whoever reads its token, can still send any line.
 - On a log machine VictoriaLogs listens on `127.0.0.1:9428` and wants a password from every local program. Only `/health` and `/-/healthy` answer without it. systemd holds that port and 9427 also while the log server is stopped, so no other program can take them and collect tokens. Port 5514 is free for the seconds or minutes in which its reader is stopped: a local user who takes it then gets the syslog of TrueNAS, with no token in it, until they let go.
 - The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Fleet puts them on a machine in `/run/fleet`, in memory and for root, and removes that file when the role has ended. A worker that is killed in between leaves it there until the next run or restart. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.
