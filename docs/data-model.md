@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 21:57 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
-filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_result`, `monitor_result_hour`, `incident`, `sftp_endpoint`,
-`guide_progress`, `provider_key`, `certificate`, `certificate_target`, `benchmark_run` and `disk_health`.
+filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_state`, `monitor_result`, `monitor_result_hour`, `incident`,
+`guide_progress`, `provider_key`, `certificate`, `certificate_target` and `benchmark_run`.
 
 ## What this file holds
 
@@ -73,7 +73,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, when ZFS and Btrfs were last verified, and every disk, array and pool that was seen (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`). `sftp` is what the last looks at SFTP storage found (`sftpSnapshotSchema` in `src/shared/sftp.ts`), and goes with its login | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -86,7 +86,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `system_details` | Versions of each section of what a machine reports. See "System details" | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
-| `disk_health` | One row per disk and day | `machine` |
+| `disk_health` | One row per disk and day. The last look of a day counts (`saveHardware`). A disk that is asleep or does not answer gets none | `machine` |
 
 ### Services, monitoring and domains (`services.ts`, `monitoring.ts`, `domains.ts`)
 
@@ -95,8 +95,9 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet |
 | `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
-| `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour | `monitor`, `machine` |
-| `incident` | Outages, at most one open per monitor | `monitor` |
+| `monitor_state` | How each monitor is now, one row for each address family. Lists and the dashboard read this and not the results | `monitor` |
+| `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour. Each is of one address family | `monitor`, `machine` |
+| `incident` | Times in which a monitor was `down`, at most one open per monitor and address family. `partial` makes none | `monitor` |
 | `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo | `machine`, `machine_address`, `service` |
 | `certificate`, `certificate_target` | Certificates, and where they are delivered | `machine` |
 
@@ -134,14 +135,14 @@ run `pnpm db:generate`.
 | `machine` | `kind`, `hosting`, `lifecycle`, `manage_level`, `virtualization`, `specs_source`, `traffic_counting` |
 | `machine_address` | `family`, `scope`, `source`, `status` |
 | `ssh_access` | `method`, `status` |
-| `sftp_endpoint` | `auth_method`, `capacity_source` |
+| `sftp_endpoint` | `auth_method`, `capacity_source`. Not `status` and `key_type`: see below |
 | `integration_link`, `guest`, `discovered_item`, `guide_progress` | `match_method`; `kind`; `status`; `status` |
 | `fleet_key` | `type` |
 | `expected_state`, `check_result` | `set_by`; `status`, `severity` |
 | `system_details`, `firewall_state` | `section`; `type` |
 | `benchmark_run` | `trigger`, `status` |
 | `service` | `source`, `type` |
-| `monitor` | `type`, `address_family`, `expect`, `reach` |
+| `monitor`, `monitor_state` | `type`, `address_family`, `expect`, `reach`; `state`, `address_family` |
 | `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
 | `certificate`, `certificate_target` | `status`; `method` |
 | `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
@@ -156,6 +157,7 @@ These have no list in the database, so a new value needs no migration:
 - `integration_state.integration`
 - `expected_state.check_key`, `check_result.check_key`. The code has them in `src/shared/checks.ts`
 - `check_result.last_known_status`, `last_known_severity`. TypeScript has the lists, but the database does not check them: see "Migrations"
+- `sftp_endpoint.status`, `sftp_endpoint.key_type`, and `address_family` of `monitor_result`, `monitor_result_hour` and `incident`. TypeScript has the lists, but the database does not check them, for the same reason
 - `guest.state`, `dns_record.type`, `dns_record.purpose`, `domain.provider`
 - `machine_address.evidence`. TypeScript has a list (`addressEvidences`), but the database does not check it.
 
@@ -351,6 +353,10 @@ The database does not check these.
   (`removeOldRuns`). With the backup switched off nothing is removed.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
+- `locations_failing` of `monitor_state` and `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from.
+- `monitor.address_family` can be `both`. A result, a state and an incident are always of one family.
+- `sftp_endpoint` holds no password: it is in the sealed file `integrations/sftp-<machine id>`. `status` has the values of `ssh_access.status`. Whoever builds deleting a machine has to delete that file too, as `removeSftpAccess` does.
+- `watched_folders` has what the owner entered and, in `lastChangeAt`, what Fleet saw. Read the row again in the transaction that saves it. `capacity_gb` counts in 1024³ bytes.
 
 ## What is detected
 
@@ -520,7 +526,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short` and `disk_test_long`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -565,7 +571,7 @@ the code.
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-3` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

@@ -25,10 +25,12 @@ export type EventType =
   | 'machine_detected'
   | 'machine_restarted'
   | 'machine_set_up'
+  | 'monitor_changed'
   | 'order_cancelled'
   | 'public_ssh_closed'
   | 'reserved_names_changed'
   | 'schedule_changed'
+  | 'sftp_changed'
   | 'updates_installed';
 
 interface NewEvent {

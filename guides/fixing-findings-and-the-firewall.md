@@ -1,8 +1,8 @@
 ---
 title: Fixing findings and changing the firewall
-version: 1.3.1
+version: 1.3.2
 created: 2026-12-31 13:32 CST
-modified: 2026-12-31 21:37 CST
+modified: 2026-12-31 22:22 CST
 tested:
 tested_versions:
 ---
@@ -43,7 +43,7 @@ sudo systemctl start fleet-audit
 
 ## If something goes wrong
 
-- **The job failed:** its page says what the machine did. When it says that the undo of the machine has run, the change is gone. When it also says that SSH can still be open, do what it says first. Look at the reason, and start again from the finding.
+- **The job failed:** its page says what the machine did. When it says that the settings from before the change are back, the change is gone. When it also says that SSH can still be open, do what it says first. Look at the reason, and start again from the finding.
 - **The machine has changed since the preview:** Fleet changed nothing. Start again and read the new list.
 - **An undo is still armed:** wait. The machine tries again by itself, and the page of the job says what keeps it from working.
 - **SSH was open, and is silent now:** the last look from outside got no answer. Fleet calls it closed only after a check that also logs in. Press **Check now**. The same goes for a connection that was refused.

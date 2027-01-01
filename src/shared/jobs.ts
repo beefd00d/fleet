@@ -27,6 +27,10 @@ export const jobTypes = [
   'update_machines',
   'look_at_truenas',
   'set_up_truenas',
+  'try_monitor',
+  'read_sftp_host_key',
+  'test_sftp_login',
+  'run_benchmark',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -53,6 +57,10 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   update_machines: 'Install updates on several machines',
   look_at_truenas: 'Look at TrueNAS before its setup',
   set_up_truenas: 'Set up TrueNAS',
+  try_monitor: 'Try a monitor',
+  read_sftp_host_key: 'Read the fingerprint of the storage',
+  test_sftp_login: 'Test the login to the storage',
+  run_benchmark: 'Run a benchmark',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -111,6 +119,10 @@ export const jobStepKeys = {
   look_at_truenas: ['look_at_truenas'],
   // The temporary key is deleted last, because everything before needs it.
   set_up_truenas: ['truenas_check', 'truenas_tailscale', 'truenas_user', 'truenas_pulse', 'truenas_temporary_key'],
+  try_monitor: ['try_monitor'],
+  read_sftp_host_key: ['read_sftp_host_key'],
+  test_sftp_login: ['test_sftp_login'],
+  run_benchmark: ['run_benchmark'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
@@ -172,6 +184,10 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   truenas_user: 'Create the user for Pulse',
   truenas_pulse: 'Give Pulse a key, and test it',
   truenas_temporary_key: 'Delete the temporary key, and prove it',
+  try_monitor: 'Check it once from each place',
+  read_sftp_host_key: 'Ask the storage for its fingerprint',
+  test_sftp_login: 'Log in and list the folder',
+  run_benchmark: 'Measure, and delete the test file',
 };
 
 /**

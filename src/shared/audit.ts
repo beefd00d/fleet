@@ -59,6 +59,42 @@ const recoveryProgram = z.object({
   mode: text.optional(),
 });
 
+const kernelMessageKinds = [
+  'disk_error',
+  'disk_reset',
+  'filesystem_error',
+  'filesystem_stopped',
+  'hardware_corrected',
+  'hardware_uncorrected',
+  'overheating',
+  'out_of_memory',
+  'out_of_memory_limit',
+] as const;
+
+const diskHealth = z.object({
+  /** What the disk says about itself. */
+  passed: z.boolean().nullish(),
+  failing: z.array(text),
+  warnings: z.array(z.enum(['spare', 'temperature', 'reliability', 'read_only', 'memory_backup', 'persistent_memory'])),
+  /** Can be over 100. */
+  wear_percent: z.number().nonnegative().nullable(),
+  media_errors: count.nullable(),
+  reallocated: count.nullable(),
+  pending: count.nullable(),
+  temperature: z.number().nullable(),
+  temperature_limit: z.number().nullable(),
+  power_on_hours: count.nullable(),
+  error_log_count: count.nullable(),
+  self_test: z.object({
+    can_test: z.boolean(),
+    is_running: z.boolean(),
+    remaining_percent: z.number().nullable(),
+    last: z
+      .object({ kind: text, result: z.enum(['passed', 'failed', 'stopped']), power_on_hours: count.nullable() })
+      .nullable(),
+  }),
+});
+
 /** The checks that every version of the program since 1.6.0 gives. */
 const presentChecks = {
   'system.hostname': z.object({ running: text, configured: text }),
@@ -412,6 +448,97 @@ const laterChecks = {
       .array(z.object({ id: count, is_on: z.boolean(), policy_in: maybeText, policy_out: maybeText }))
       .optional(),
   }),
+
+  /** What is mounted now, last at each place, with image files too. */
+  'kernel.mounts': z.array(
+    z.object({
+      mount_point: text,
+      type: text,
+      device: maybeText,
+      /** Null when `/etc/fstab` does not say anything about the place. */
+      wanted_read_only: z.boolean().nullable(),
+      is_read_only: z.boolean(),
+      is_stopped: z.boolean(),
+    }),
+  ),
+  /** What the kernel reported in the last 7 days, added up. */
+  'kernel.messages': z.array(
+    z.object({
+      kind: z.enum(kernelMessageKinds),
+      subject: text,
+      count,
+      first_at: moment,
+      last_at: moment,
+      last_message: text,
+    }),
+  ),
+  /** Since the last start. Only where the memory can report its errors. */
+  'kernel.memory_errors': z.object({ corrected: count, uncorrected: count }),
+  'kernel.temperatures': z.array(
+    z.object({
+      chip: text,
+      label: text,
+      degrees: z.number(),
+      high: z.number().nullable(),
+      critical: z.number().nullable(),
+    }),
+  ),
+  'kernel.filesystem_errors': z.array(
+    z.object({
+      name: text,
+      type: text,
+      device: maybeText,
+      errors: count,
+      last_error_at: moment.nullable(),
+      lost_files: count,
+      /** That of a ZFS pool, or `MISSING` for a Btrfs filesystem without one of its disks. */
+      state: maybeText,
+    }),
+  ),
+  'kernel.boot': z.object({ id: text, started_at: moment, stopped_in_order: z.boolean().nullable() }),
+
+  'health.virtualization': z.object({ type: text, is_container: z.boolean() }),
+  'health.disks': z.array(
+    z.object({
+      name: text,
+      device: text,
+      /** For `smartctl --device`. Null when it finds that out by itself. */
+      device_type: maybeText,
+      model: maybeText,
+      serial: maybeText,
+      size_bytes: count.nullable(),
+      kind: z.enum(['hdd', 'ssd', 'nvme']).nullable(),
+      state: z.enum(['read', 'asleep', 'off', 'unsupported', 'unreadable']),
+      problem: maybeText,
+      health: diskHealth.nullable(),
+    }),
+  ),
+  'health.arrays': z.array(
+    z.object({
+      name: text,
+      level: maybeText,
+      is_running: z.boolean(),
+      expected_members: count.nullable(),
+      working_members: count.nullable(),
+      failed: z.array(text),
+      /** So many disks are gone that the kernel gave up. Only from Linux 6.12 on. */
+      is_broken: z.boolean(),
+      /** What the kernel does with it now, such as `recovery` or `check`. */
+      work: maybeText,
+      work_percent: z.number().nullable(),
+      mismatches: count.nullable(),
+    }),
+  ),
+  'health.scrubs': z.array(
+    z.object({
+      name: text,
+      type: z.enum(['zfs', 'btrfs']),
+      /** `replaced` when a rebuild took the place of the last scrub, so nobody knows when that was. */
+      state: z.enum(['finished', 'running', 'stopped', 'rebuilding', 'replaced', 'never']),
+      finished_at: moment.nullable(),
+      errors: count.nullable(),
+    }),
+  ),
 };
 
 export const auditChecks = { ...presentChecks, ...laterChecks };

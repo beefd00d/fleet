@@ -33,4 +33,5 @@ export * from './notifications';
 export * from './schedules';
 export * from './supportEnd';
 export * from './systemDetails';
+export * from './sftp';
 export * from './diagnostics';

@@ -2,6 +2,7 @@ import type { Transaction } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
+import { runBenchmark } from './benchmarks/runBenchmark';
 import { checkService } from './domains/checkService';
 import { changeRecords, readAllDomains } from './domains/records';
 import { testSite } from './domains/testSite';
@@ -19,9 +20,12 @@ import { updateMachines } from './updates/updateMachines';
 import { readHostKey } from './readHostKey';
 import { publishNames, setUpMachine } from './setUpMachine';
 import { setUpProxmoxNode } from './setUpProxmoxNode';
+import { readSftpHostKey } from './sftp/readSftpHostKey';
+import { testSftpLogin } from './sftp/testSftpLogin';
 import { testLogin } from './testLogin';
 import { lookAtTrueNasJob } from './trueNas/lookAtTrueNas';
 import { setUpTrueNasJob } from './trueNas/setUpTrueNas';
+import { tryMonitor } from './uptime/tryMonitor';
 
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
@@ -64,4 +68,8 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   update_machines: updateMachines,
   look_at_truenas: lookAtTrueNasJob,
   set_up_truenas: setUpTrueNasJob,
+  try_monitor: tryMonitor,
+  read_sftp_host_key: readSftpHostKey,
+  test_sftp_login: testSftpLogin,
+  run_benchmark: runBenchmark,
 };

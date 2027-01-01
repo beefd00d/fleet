@@ -64,6 +64,13 @@
       "when": 1798754597561,
       "tag": "0008_parked_state",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798772017922,
+      "tag": "0009_uptime_and_sftp",
+      "breakpoints": true
     }
   ]
 }

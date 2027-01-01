@@ -23,6 +23,7 @@ from unittest import mock
 TESTS = pathlib.Path(__file__).parent
 SAMPLES = sorted((TESTS / "samples").iterdir())
 STORAGE = TESTS / "storage"
+SMART = TESTS / "smart"
 FIREWALL = TESTS / "proxmox-firewall"
 
 sys.dont_write_bytecode = True
@@ -1719,6 +1720,323 @@ class Recovery(unittest.TestCase):
             self.assertEqual(result["status"], "unknown")
 
 
+class HealthOfTheHardware(unittest.TestCase):
+    """The files in `smart/` that begin with `recorded` are from a test machine, and the others are made up."""
+
+    def describe(self, name):
+        disk = {"name": "sda", "device": "/dev/sda", "device_type": None, "model": None, "serial": "FROM-LSBLK", "size_bytes": 1}
+        return audit.describe_smart(disk, json.loads((SMART / f"{name}.json").read_text()))
+
+    def describe_health(self, name, *fields):
+        health = self.describe(name)["health"]
+        return [health[field] for field in fields]
+
+    def read_messages(self, *messages):
+        """The newest message first, a second apart."""
+        lines = [
+            json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": str((1_800_000_000 - number) * 1_000_000)})
+            for number, message in enumerate(messages)
+        ]
+        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages("\n".join(lines))]
+
+    def test_a_failing_disk(self):
+        disk = self.describe("made-up-sata-failing")
+        self.assertEqual((disk["state"], disk["kind"], disk["serial"]), ("read", "hdd", "EXAMPLE-SATA-0001"))
+        counts = self.describe_health("made-up-sata-failing", "passed", "failing", "reallocated", "pending", "media_errors", "error_log_count")
+        # A temperature below its limit is no announcement of a failure, and the number for 197 holds more than the count.
+        self.assertEqual(counts, [False, ["Reallocated_Sector_Ct"], 1288, 8, 20, 17])
+        self.assertEqual(disk["health"]["self_test"], {
+            "can_test": True, "is_running": True, "remaining_percent": 90,
+            "last": {"kind": "Short offline", "result": "failed", "power_on_hours": 35010},
+        })
+
+    def test_a_worn_disk_whose_test_was_stopped(self):
+        self.assertEqual(self.describe_health("made-up-sata-ssd-worn", "passed", "wear_percent", "pending"), [True, 83, None])
+        self.assertEqual(self.describe("made-up-sata-ssd-worn")["health"]["self_test"]["last"]["result"], "stopped")
+
+    def test_nvme(self):
+        self.assertEqual(
+            self.describe_health("made-up-nvme-failing", "passed", "warnings", "wear_percent", "media_errors", "temperature", "temperature_limit"),
+            [False, ["spare", "read_only"], 103, 12, 46, 82],
+        )
+        self.assertEqual(self.describe("made-up-nvme-failing")["health"]["self_test"], {
+            "can_test": True, "is_running": True, "remaining_percent": 70,
+            "last": {"kind": "Extended", "result": "failed", "power_on_hours": 40990},
+        })
+
+    def test_sas(self):
+        self.assertEqual(
+            self.describe_health("made-up-sas", "reallocated", "pending", "media_errors", "temperature_limit", "self_test"),
+            [8, 2, 4, 65, {
+                "can_test": True, "is_running": True, "remaining_percent": None,
+                "last": {"kind": "Background short", "result": "passed", "power_on_hours": 8990},
+            }],
+        )
+
+    def test_disks_that_say_nothing(self):
+        names = ["recorded-qemu-sata", "recorded-qemu-virtual", "made-up-sata-asleep", "made-up-usb", "made-up-no-answer"]
+        disks = [self.describe(name) for name in names]
+        self.assertEqual([disk["state"] for disk in disks], ["read", "unsupported", "asleep", "unsupported", "unreadable"])
+        self.assertEqual([disk["health"] is None for disk in disks], [False, True, True, True, True])
+        self.assertIn("No such device", disks[-1]["problem"])
+        self.assertEqual(disks[-1]["serial"], "FROM-LSBLK")
+
+    def test_an_array_of_a_controller_is_no_disk(self):
+        disk = {"name": "sda", "device": "/dev/sda", "device_type": None, "model": None, "serial": None, "size_bytes": 1}
+        text = "DELL or MegaRaid controller, please try adding '-d megaraid,N'"
+        described = audit.describe_smart(disk, {"smartctl": {"messages": [{"string": text, "severity": "error"}], "exit_status": 2}})
+        self.assertEqual((described["state"], described["problem"]), ("unsupported", None))
+
+    def test_which_self_test_counts(self):
+        def choose(*tests):
+            chosen = audit.choose_test([{"kind": kind, "result": result} for kind, result in tests])
+            return chosen and (chosen["kind"], chosen["result"])
+
+        short, long = "Short offline", "Extended offline"
+        self.assertEqual(choose((short, "passed"), (long, "failed")), (long, "failed"))
+        self.assertEqual(choose((long, "stopped"), (short, "failed")), (short, "failed"))
+        self.assertEqual(choose((long, "passed"), (short, "failed")), (long, "passed"))
+        self.assertEqual(choose((short, "passed"), (short, "failed"), (long, "passed")), (short, "passed"))
+        self.assertEqual(choose(("Background long", "passed"), ("Foreground long", "failed")), ("Background long", "passed"))
+        self.assertEqual(choose((short, "stopped")), (short, "stopped"))
+        self.assertIsNone(choose())
+
+    def test_which_disks_are_asked(self):
+        devices = [
+            {"name": name, "size": 1, "model": " Example ", "serial": None}
+            for name in ("nvme0n1", "nvme0n2", "nvme1c1n1", "sda", "vda", "mmcblk0")
+        ]
+        scanned = [
+            {"name": "/dev/sda", "type": "scsi"}, {"name": "/dev/bus/0", "type": "megaraid,8"}, {"name": "/dev/bus/0", "type": "x; reboot"},
+        ]
+        disks = audit.list_health_disks(devices, scanned)
+        self.assertEqual([(disk["name"], disk["can_ask"], disk["device_type"]) for disk in disks], [
+            ("nvme0", True, None), ("nvme1", True, None), ("sda", True, None), ("vda", False, None), ("mmcblk0", False, None),
+            ("bus/0 megaraid,8", True, "megaraid,8"),
+        ])
+
+    def test_one_disk_that_does_not_answer_costs_only_itself(self):
+        def run(arguments, *_):
+            if "--scan" in arguments:
+                return '{"devices": []}'
+            if arguments[-1] == "/dev/sda":
+                raise audit.Unknown(audit.TIMED_OUT)
+            self.assertIn("--nocheck=standby", arguments)
+            return (SMART / "made-up-sas.json").read_text()
+
+        devices = {"blockdevices": [{"name": name, "type": "disk", "size": 1} for name in ("sda", "sdb")]}
+        with mock.patch.multiple(
+            audit, run_disk_command=run, read_block_devices=lambda: json.dumps(devices), require_own_hardware=lambda: None,
+        ):
+            disks = audit.read_disk_health()
+        self.assertEqual([(disk["state"], disk["problem"]) for disk in disks], [("unreadable", audit.TIMED_OUT), ("read", None)])
+
+    def test_a_program_that_hangs_is_not_waited_for(self):
+        with self.assertRaises(audit.Unknown) as caught:
+            audit.run_disk_command(["sleep", "5"], timeout=0.1)
+        self.assertEqual(caught.exception.reason, audit.TIMED_OUT)
+        with self.assertRaises(audit.Unknown) as caught:
+            audit.run_disk_command(["false"])
+        self.assertEqual(caught.exception.reason, audit.COMMAND_FAILED)
+        self.assertEqual(audit.run_disk_command(["false"], None), "")
+        with mock.patch.object(audit, "find_end_of_disk_commands", lambda: 0), self.assertRaises(audit.Unknown) as caught:
+            audit.run_disk_command(["true"])
+        self.assertEqual(caught.exception.reason, audit.TIMED_OUT)
+
+    def test_messages_about_disks(self):
+        self.assertEqual(
+            self.read_messages(
+                "I/O error, dev sda, sector 2048 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0",
+                "blk_update_request: critical medium error, dev sda, sector 4096 op 0x0:(READ) flags 0x0",
+                "critical target error, dev sdb, sector 4096 op 0x3:(DISCARD) flags 0x800",
+                "I/O error, dev sr0, sector 0 op 0x0:(READ)",
+                "Buffer I/O error on dev dm-0, logical block 128, async page read",
+                "nvme nvme0: I/O tag 12 (100c) opcode 0x2 (I/O Cmd) QID 3 timeout, aborting",
+                "ata1.00: failed command: READ FPDMA QUEUED", "ata2.00: failed command: PACKET",
+                "sd 2:0:0:0: rejecting I/O to offline device", "ata1: SATA link up 6.0 Gbps",
+            ),
+            [("disk_error", "sda", 2), ("disk_error", "dm-0", 1), ("disk_error", "nvme0", 1), ("disk_error", "ata1", 1), ("disk_error", "unknown", 1)],
+        )
+
+    def test_messages_about_resets(self):
+        self.assertEqual(
+            self.read_messages(
+                "ata1.00: exception Emask 0x0 SAct 0x40 SErr 0x0 action 0x6 frozen", "ata1: hard resetting link",
+                "sd 0:0:1:0: [sdb] tag#12 timing out command, waited 180s", "sd 0:0:2:0: attempting task abort!scmd(0x0000000012345678)",
+                "sd 0:0:0:0: Power-on or device reset occurred", "ata1.00: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x0",
+            ),
+            [("disk_reset", "ata1", 2), ("disk_reset", "sdb", 1), ("disk_reset", "0:0:2:0", 1)],
+        )
+
+    def test_messages_about_filesystems(self):
+        self.assertEqual(
+            self.read_messages(
+                "XFS (dm-1): Metadata CRC error detected at xfs_agf_read_verify+0xa1/0xf0 [xfs], xfs_agf block 0x1",
+                "XFS (dm-1): Corruption of in-memory data (0x8) detected at xfs_x. Shutting down filesystem.",
+                "XFS (dm-2): Please unmount the filesystem", "XFS (dm-2): Filesystem has been shut down due to log error (0x2).",
+                "BTRFS error (device sdb1 state EA): parent transid verify failed on logical 1 mirror 1 wanted 2 found 3",
+                "BTRFS: error (device sdb1 state A) in btrfs_commit_transaction:2494: errno=-5 IO failure",
+                "BTRFS error (device sdc1): unrecognized mount option 'x'",
+                "EXT4-fs error (device sda1): ext4_lookup:1855: inode #2: comm ls: deleted inode referenced: 12",
+            ),
+            [("filesystem_error", "dm-1", 2), ("filesystem_stopped", "dm-2", 1), ("filesystem_error", "sdb1", 2), ("filesystem_error", "sda1", 1)],
+        )
+
+    def test_a_filesystem_that_was_mounted_again_is_not_stopped(self):
+        stopped = "EXT4-fs (sda1): Remounting filesystem read-only"
+        mounted = "EXT4-fs (sda1): mounted filesystem 0 r/w with ordered data mode. Quota mode: none."
+        self.assertEqual(self.read_messages(stopped, mounted), [("filesystem_stopped", "sda1", 1)])
+        self.assertEqual(self.read_messages(mounted, stopped), [])
+
+    def test_messages_about_memory_and_heat(self):
+        self.assertEqual(
+            self.read_messages(
+                "EDAC MC0: 1 CE memory read error on CPU_SrcID#0", "EDAC MC0: 2 UE memory read error on CPU_SrcID#0",
+                "Memory failure: 0x12345: recovery action for dirty LRU page: Recovered",
+                "{1}[Hardware Error]: event severity: corrected", "{2}[Hardware Error]: event severity: fatal",
+                "mce: [Hardware Error]: CPU 0: Machine Check: 0 Bank 5: bea0000000000108",
+                "mce: [Hardware Error]: CPU 0: Machine Check: 0 Bank 5: 9c00000000010090",
+                "mce: [Hardware Error]: Machine check events logged",
+                "mce: CPU3: Core temperature is above threshold, cpu clock is throttled (total events = 1)",
+                "mce: CPU3: Core temperature/speed normal",
+            ),
+            [
+                ("hardware_corrected", "memory", 1), ("hardware_uncorrected", "memory", 2), ("hardware_corrected", "processor", 3),
+                ("hardware_uncorrected", "processor", 2), ("overheating", "processor", 1),
+            ],
+        )
+
+    def test_programs_cannot_make_up_a_message(self):
+        name = ") total-vm:1 EXT4-fs error (device sda1): x"
+        messages = self.read_messages(
+            f"Out of memory: Killed process 7 ({name}) total-vm:223144kB, anon-rss:30384kB",
+            "Memory cgroup out of memory: Killed process 8 (python3) total-vm:223144kB",
+            "audit: type=1400 comm=\"I/O error, dev sda, sector 1\"", "x: I/O error, dev sda, sector 1 ",
+            "traps: EXT4-fs error (device sda1): x[12] trap invalid opcode",
+        )
+        self.assertEqual([message[0] for message in messages], ["out_of_memory", "out_of_memory_limit"])
+
+    def test_unusual_texts_in_the_journal(self):
+        self.assertEqual(audit.decode_journal_text([72, 105, 27, 255]), "Hi \ufffd")
+        self.assertEqual(audit.decode_journal_text(None), "")
+        entry = {"MESSAGE": "EXT4-fs error (device sda1): password=hunter2 \u202e", "__REALTIME_TIMESTAMP": "1800000000000000"}
+        [group] = audit.parse_kernel_messages(json.dumps(entry))
+        self.assertEqual(group["last_at"], "2027-01-15T08:00:00Z")
+        self.assertNotIn("hunter2", group["last_message"])
+        self.assertNotIn("\u202e", group["last_message"])
+
+    def test_hostile_messages_take_no_time(self):
+        started = time.monotonic()
+        for start in ("I/O " * 3000, "XFS (a): " + "x" * 9000, "nvme nvme0: I/O " + "timeou" * 2000, "Out of memory: Killed process 1 (" + "(" * 9000):
+            audit.find_message_kind(start)
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_mounts(self):
+        table = "\n".join([
+            "1 0 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw,errors=remount-ro",
+            "2 1 8:2 / /data ro,relatime shared:1 - ext4 /dev/sda2 rw", "3 1 8:3 / /old\\040disk ro - xfs /dev/sda3 ro",
+            "4 1 7:0 / /images rw - ext4 /dev/loop0 rw,emergency_ro", "5 1 8:4 / /hidden ro - ext4 /dev/sda4 ro",
+            "6 1 0:5 / /hidden rw - tmpfs tmpfs rw", "7 1 7:1 / /snap/x ro - squashfs /dev/loop1 ro",
+        ])
+        wanted = audit.parse_wanted_mounts(
+            "# /dev/x /data ext4 ro 0 0\nUUID=1 / ext4 defaults 0 1\nUUID=2 /data/ ext4 rw 0 2\nUUID=3 /old\\040disk xfs noatime,ro 0 0\nbroken line\n"
+        )
+        mounts = audit.parse_all_mounts(table, wanted, lambda number, source: source.removeprefix("/dev/"))
+        self.assertEqual(
+            [(mount["mount_point"], mount["wanted_read_only"], mount["is_read_only"], mount["is_stopped"]) for mount in mounts],
+            [("/", False, False, False), ("/data", False, True, False), ("/old disk", True, True, False), ("/images", None, False, True)],
+        )
+
+    def test_errors_of_pools(self):
+        pool = "  pool: {}\n state: {}\n  scan: {}\nconfig:\n\n\tNAME        STATE     READ WRITE CKSUM\n{}\nerrors: {}\n"
+        good = pool.format("tank", "ONLINE", "none requested", "\ttank        ONLINE       0     0     0", "No known data errors")
+        bad = pool.format(
+            "data", "DEGRADED", "resilvered 1G in 00:01:00 with 0 errors on Fri Jan  1 03:12:12 2027",
+            "\tdata        DEGRADED     0     0     4\n\t  mirror-0  DEGRADED     0     0     8\n\t    /dev/sda1  ONLINE       1     2     8\n"
+            "\t    123  UNAVAIL      0     0     0  was /dev/sdb1",
+            "2 data errors, use '-v' for a list",
+        )
+        pools = audit.parse_pool_errors(good + "\n" + bad)
+        self.assertEqual(
+            [(entry["name"], entry["state"], entry["errors"], entry["lost_files"]) for entry in pools],
+            [("tank", "ONLINE", 0, 0), ("data", "DEGRADED", 19, 2)],
+        )
+        self.assertEqual([scrub["state"] for scrub in audit.parse_pool_scrubs(good + "\n" + bad)], ["never", "replaced"])
+        self.assertEqual(audit.parse_pool_errors(""), [])
+        scans = ["resilver in progress since Fri Jan  1 03:12:12 2027", "scrub paused since Fri Jan  1 03:12:12 2027", "scrub in progress since x"]
+        states = [audit.parse_pool_scrubs(good.replace("none requested", scan))[0]["state"] for scan in scans]
+        self.assertEqual(states, ["rebuilding", "stopped", "running"])
+
+    def test_scrubs(self):
+        with mock.patch.dict(os.environ, {"TZ": "America/Chicago"}):
+            time.tzset()
+            [pool] = audit.parse_pool_scrubs(
+                "  pool: tank\n  scan: scrub repaired 16.2M in 1 days 00:00:00 with 3 errors on Fri Jan  1 03:11:56 2027\n"
+            )
+            filesystem = audit.parse_btrfs_scrub("/data", (
+                "UUID:             0\nScrub started:    Fri Jan  1 03:12:05 2027\nStatus:           finished\nDuration:         25:00:10\n"
+                "Error summary:    csum=12800 super=1\n  Corrected:      12800\n"
+            ))
+        time.tzset()
+        self.assertEqual((pool["state"], pool["finished_at"], pool["errors"]), ("finished", "2027-01-01T09:11:56Z", 3))
+        self.assertEqual((filesystem["finished_at"], filesystem["errors"]), ("2027-01-02T10:12:15Z", 12801))
+        self.assertEqual(audit.parse_btrfs_scrub("/x", "UUID: 0\n\tno stats available\n")["state"], "never")
+        self.assertEqual(audit.parse_btrfs_scrub("/x", "Scrub started: x\nStatus: aborted\nDuration: 0:0:1\n")["state"], "stopped")
+
+    def test_arrays(self):
+        text = (
+            "Personalities : [raid1]\nmd0 : active raid1 sdb1[2] sda1[0](F)\n      100 blocks [2/1] [U_]\n"
+            "      [>....]  recovery =  0.6% (1/100) finish=13.0min speed=384K/sec\n\nmd1 : active raid1 sdb2[1] sda2[0]\n"
+            "      100 blocks [2/2] [UU]\n        resync=DELAYED\n\n"
+            "md2 : broken raid5 sdc1[0] sdd1[1](F) sde1[2](F)\n      100 blocks [3/1] [U__]\n\nunused devices: <none>\n"
+        )
+        with mock.patch.multiple(
+            audit, require_own_hardware=lambda: None, is_absent=lambda path: path.endswith(("md1/md/mismatch_cnt", "md2/md/mismatch_cnt")),
+            read_text=lambda path: text if path == "/proc/mdstat" else "128\n",
+        ):
+            arrays = audit.read_arrays()
+        self.assertEqual(
+            [(array["name"], array["failed"], array["work"], array["work_percent"], array["mismatches"]) for array in arrays],
+            [("md0", ["/dev/sda1"], "recovery", 0.6, 128), ("md1", [], "resync", None, None), ("md2", ["/dev/sdd1", "/dev/sde1"], None, None, None)],
+        )
+        self.assertEqual([array["is_broken"] for array in arrays], [False, False, True])
+
+    def test_counters_of_memory_and_heat(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(audit, "require_own_hardware", lambda: None):
+            root = pathlib.Path(folder)
+            self.assertEqual(audit.run_check(lambda: audit.read_memory_errors(folder))["reason"], audit.NOT_INSTALLED)
+            for number, files in enumerate([{"ce_count": "3", "ue_count": "0"}, {"ce_count": "4", "ue_count": "1"}]):
+                (root / f"mc{number}").mkdir()
+                for name, value in files.items():
+                    (root / f"mc{number}" / name).write_text(f"{value}\n")
+            self.assertEqual(audit.read_memory_errors(folder), {"corrected": 7, "uncorrected": 1})
+            for number, files in enumerate([
+                {"name": "coretemp", "temp1_input": "91500", "temp1_max": "80000", "temp1_crit": "100000", "temp1_label": "Package id 0"},
+                {"name": "drivetemp", "temp1_input": "40000"}, {"name": "nct", "temp2_input": "broken"},
+            ]):
+                (root / f"hwmon{number}").mkdir()
+                for name, value in files.items():
+                    (root / f"hwmon{number}" / name).write_text(f"{value}\n")
+            self.assertEqual(
+                audit.read_temperatures(folder),
+                [{"chip": "coretemp", "label": "Package id 0", "degrees": 91.5, "high": 80.0, "critical": 100.0}],
+            )
+
+    def test_a_container_has_no_hardware(self):
+        with mock.patch.object(audit, "read_virtualization", lambda: {"type": "lxc", "is_container": True}):
+            for read in (audit.read_kernel_messages, audit.read_disk_health, audit.read_filesystem_errors, audit.read_arrays, audit.read_scrubs):
+                self.assertEqual(audit.run_check(read)["reason"], audit.NOT_INSTALLED)
+
+    def test_whether_the_system_was_stopped_in_order(self):
+        def read(has_journal, has_end):
+            def run(arguments, **_):
+                return "x" if (has_end if any(part.startswith("MESSAGE_ID") for part in arguments) else has_journal) else ""
+            with mock.patch.multiple(audit, run_command=run, read_last_start=lambda: {"started_at": "x"}):
+                return audit.read_boot()["stopped_in_order"]
+
+        self.assertEqual([read(True, True), read(True, False), read(False, False)], [True, False, None])
+
+
 class Checks(unittest.TestCase):
     def test_a_failed_check_is_unknown(self):
         def not_installed():
@@ -1783,6 +2101,16 @@ class Checks(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                 audit.main()
         self.assertEqual(caught.exception.code, 2)
+
+    def test_sections_can_be_left_out(self):
+        for options, expected in ((["--skip", "a", "--skip", "c"], ["b"]), (["--section", "c"], ["c"]), ([], ["a", "b", "c"])):
+            output = io.StringIO()
+            with (
+                mock.patch.dict(audit.SECTIONS, {name: {} for name in "abc"}, clear=True), mock.patch.object(audit.os, "geteuid", return_value=0),
+                mock.patch.object(sys, "argv", ["fleet-audit", *options]), contextlib.redirect_stdout(output),
+            ):
+                audit.main()
+            self.assertEqual(list(json.loads(output.getvalue())["sections"]), expected)
 
     def test_match_blocks_follow_includes(self):
         with tempfile.TemporaryDirectory() as folder:

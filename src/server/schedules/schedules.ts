@@ -13,7 +13,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { integrationState, machine, schedule, scheduleRun, taskRequest } from '../database/schema';
 import { describeError, writeLog } from '../log';
 import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { readTaskMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
 import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
 
@@ -63,11 +63,11 @@ export const isTarget = (
 export function findDueTasks(database: Database, now = new Date(), noteClosed?: (due: DueTask) => void): DueTask[] {
   const rows = database.select().from(schedule).all();
   const requests = database.select().from(taskRequest).all();
-  const machineIds = listCheckedMachines(database).map(({ id }) => id);
+  const machinesOf = readTaskMachines(database);
   const fleetTargets = fleetTaskKeys.map((taskKey) => ({ taskKey, machineId: null }));
   const machineTargets = machineTaskKeys
     .filter((key) => !taskDefinitions[key].isKeptByMachine)
-    .flatMap((taskKey) => machineIds.map((machineId) => ({ taskKey, machineId })));
+    .flatMap((taskKey) => machinesOf(taskKey).map(({ id }) => ({ taskKey, machineId: id })));
   const outsideTargets = listTrueNasSeenFromOutside(database).map(({ id }) => ({
     taskKey: 'full_check' as const,
     machineId: id,

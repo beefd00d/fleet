@@ -11,7 +11,7 @@ import {
 import type { Reader } from '../database/connection';
 import { integrationState, machine, role, schedule, taskRequest } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { readTaskMachines, type listCheckedMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { describeUnapplied } from '../updatesOfMachines/automaticUpdates';
 import { readUpdatesProblems } from '../updatesOfMachines/findUpdatesProblem';
@@ -49,24 +49,26 @@ type CheckedMachine = ReturnType<typeof listCheckedMachines>[number];
 
 /** All schedules for the page in Settings: those of Fleet, and the defaults of the machines. */
 export function listSchedules(database: Reader, now = new Date()) {
-  const machines = listCheckedMachines(database);
-  const changeable = listChangeableMachines(database, machines);
+  const machinesOf = readTaskMachines(database);
+  const listMachines = (taskKey: TaskKey) => {
+    if (!isMachineTask(taskKey)) return [];
+    const machines = machinesOf(taskKey);
+    return taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, machines) : machines;
+  };
   return [...fleetTaskKeys, ...machineTaskKeys].map((taskKey) =>
-    describeSchedule(
-      database,
-      { taskKey, machineId: null },
-      { machines: taskDefinitions[taskKey].needsWindow ? changeable : machines, now },
-    ),
+    describeSchedule(database, { taskKey, machineId: null }, { machines: listMachines(taskKey), now }),
   );
 }
 
 /** The schedules that count for one machine. Empty for one on which Fleet does nothing by itself. */
 export function listMachineSchedules(database: Reader, machineId: string, now = new Date()) {
-  const machines = listCheckedMachines(database).filter(({ id }) => id === machineId);
-  if (machines.length === 0) return [];
+  const machinesOf = readTaskMachines(database);
   return machineTaskKeys
     .filter((taskKey) => findTargetProblem(database, { taskKey, machineId }) === null)
-    .map((taskKey) => describeSchedule(database, { taskKey, machineId }, { machines, now }));
+    .map((taskKey) => {
+      const machines = machinesOf(taskKey).filter(({ id }) => id === machineId);
+      return describeSchedule(database, { taskKey, machineId }, { machines, now });
+    });
 }
 
 function listChangeableMachines(database: Reader, machines: CheckedMachine[]): CheckedMachine[] {
@@ -261,7 +263,7 @@ export function previewSchedule(
   const problem = findTargetProblem(database, target) ?? findTimingProblem(target, timing);
   if (problem) return { problem };
   const { taskKey } = target;
-  const checked = listCheckedMachines(database);
+  const checked = isMachineTask(taskKey) ? readTaskMachines(database)(taskKey) : [];
   const machines = taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, checked) : checked;
   const rows = readRows(database, taskKey);
   const lastRuns = readLastRuns(
@@ -284,7 +286,7 @@ export interface OffTask {
 /** The tasks whose absence the owner must keep seeing. */
 export function listOffTasks(database: Reader): OffTask[] {
   const rows = database.select().from(schedule).where(eq(schedule.enabled, false)).all();
-  const machines = new Map(listCheckedMachines(database).map((checked) => [checked.id, checked]));
+  const machinesOf = readTaskMachines(database);
   return [...fleetTaskKeys, ...machineTaskKeys].flatMap((taskKey) => {
     const { title, offWarning: warning } = taskDefinitions[taskKey];
     if (!warning) return [];
@@ -292,7 +294,7 @@ export function listOffTasks(database: Reader): OffTask[] {
       .filter((row) => row.taskKey === taskKey)
       .flatMap(({ machineId }): OffTask[] => {
         if (machineId === null) return [{ taskKey, title, warning, machine: null }];
-        const target = machines.get(machineId);
+        const target = isMachineTask(taskKey) && machinesOf(taskKey).find(({ id }) => id === machineId);
         return target && findTargetProblem(database, { taskKey, machineId }) === null
           ? [{ taskKey, title, warning, machine: { id: target.id, name: target.name } }]
           : [];

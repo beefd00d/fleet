@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
 /** Less than the 10 seconds after which Docker kills the worker. Ansible needs some of it to end its own processes. */
-const killAfterMilliseconds = 7000;
+export const killAfterMilliseconds = 7000;
 const closeAfterMilliseconds = 1000;
 const mostLines = 10_000;
 /** A machine that sends a line without an end would otherwise fill the memory of the worker. */
@@ -118,7 +118,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
   });
 }
 
-function killGroup(processId: number | undefined, signal: NodeJS.Signals) {
+export function killGroup(processId: number | undefined, signal: NodeJS.Signals) {
   if (processId === undefined) return;
   try {
     process.kill(-processId, signal);

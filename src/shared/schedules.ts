@@ -9,8 +9,7 @@ const day = 24 * hour;
 const week = 7 * day;
 const millisecondsPerSecond = 1000;
 
-/** The tasks of Fleet itself. */
-export const fleetTaskKeys = [
+const everyFleetTaskKey = [
   'fleet_backup',
   'fleet_release_check',
   'specs_refresh',
@@ -24,16 +23,30 @@ export const fleetTaskKeys = [
   'network_read',
   'home_ports_check',
   'truenas_read',
+  'monitors_check',
+  'heartbeat_send',
 ] as const;
-export type FleetTaskKey = (typeof fleetTaskKeys)[number];
+export type FleetTaskKey = (typeof everyFleetTaskKey)[number];
 
-/** The tasks that run once for each machine. A machine can have a schedule of its own. */
-export const machineTaskKeys = ['full_check', 'quick_check', 'automatic_updates', 'restart_window'] as const;
-export type MachineTaskKey = (typeof machineTaskKeys)[number];
+const everyMachineTaskKey = [
+  'full_check',
+  'quick_check',
+  'automatic_updates',
+  'restart_window',
+  'kernel_check',
+  'hardware_check',
+  'disk_test_short',
+  'disk_test_long',
+  'sftp_login_check',
+  'sftp_folders_check',
+  'sftp_space_check',
+  'benchmark',
+] as const;
+export type MachineTaskKey = (typeof everyMachineTaskKey)[number];
 
 export type TaskKey = FleetTaskKey | MachineTaskKey;
 export const isMachineTask = (key: TaskKey): key is MachineTaskKey =>
-  (machineTaskKeys as readonly TaskKey[]).includes(key);
+  (everyMachineTaskKey as readonly TaskKey[]).includes(key);
 
 /** Exactly one of them is set, as the table `schedule` demands. */
 export interface Timing {
@@ -53,6 +66,8 @@ export interface TaskDefinition {
   minimumSeconds: number;
   /** Why it cannot be shorter, for the owner who tries. */
   minimumReason: string;
+  /** False while the task is only a stand-in. It has no row in `schedule` then, never runs, and no page shows it. */
+  isBuilt?: false;
   /** The longest time that is allowed, for a task that does not work with a longer one, and why. */
   maximum?: { seconds: number; reason: string };
   /**
@@ -64,6 +79,8 @@ export interface TaskDefinition {
   isKeptByMachine?: boolean;
   /** True when the task only does something inside a window, and never because somebody asked for it. */
   needsWindow?: boolean;
+  /** On which machines a task of machines runs, when it is not those that Fleet logs in to. */
+  runsOn?: 'sftp';
   /** What the owner reads before turning the task off, and as long as it is off. */
   offWarning?: string;
 }
@@ -94,6 +111,12 @@ const serviceMinimum = {
   minimumSeconds: 30,
   minimumReason: 'More often would only load the other service',
 };
+const diskTestMinimum = { minimumSeconds: day, minimumReason: 'A self-test slows down the disk while it runs' };
+const sftpTask = {
+  minimumSeconds: 5 * minute,
+  minimumReason: 'Many providers block an address that logs in too often',
+  runsOn: 'sftp',
+} as const;
 const dailyMinimum = { minimumSeconds: day, minimumReason: 'Once a day is enough, and more would only take space' };
 
 export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
@@ -204,7 +227,87 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumReason: 'In this time Fleet restarts a machine that needs it',
     needsWindow: true,
   },
+  monitors_check: {
+    title: 'Uptime monitors',
+    first: every(30),
+    ...serviceMinimum,
+    minimumReason: 'A monitor can be checked every 30 seconds at most',
+    maximum: {
+      seconds: 30,
+      reason: 'Each monitor has an interval of its own, and this is how often Fleet looks at them',
+    },
+    isBuilt: false,
+    integration: 'uptime',
+    offWarning: 'Fleet does not notice when a site or a port stops answering',
+  },
+  heartbeat_send: {
+    title: 'Heartbeat to the outside service',
+    first: every(minute),
+    minimumSeconds: minute,
+    minimumReason: 'Once a minute is enough. The outside service must be set to the same time',
+    isBuilt: false,
+    integration: 'heartbeat',
+    offWarning: 'Nobody notices when Fleet itself is down',
+  },
+  kernel_check: {
+    title: 'Kernel errors and read-only disks',
+    first: every(hour),
+    ...checkMinimum,
+    offWarning: 'Fleet notices later when a disk fails or cannot be written to',
+  },
+  hardware_check: {
+    title: 'Hardware and filesystem health',
+    first: every(day),
+    ...checkMinimum,
+    offWarning: 'Fleet does not notice when a disk, an array or memory begins to fail',
+  },
+  disk_test_short: {
+    title: 'Disk self-test, short',
+    first: every(week),
+    ...diskTestMinimum,
+    offWarning: 'Faults in parts of a disk that nobody reads are found later',
+  },
+  disk_test_long: {
+    title: 'Disk self-test, long',
+    // Not in the night of the benchmark, which it would slow down.
+    first: { ...at('0 1 15 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
+    ...diskTestMinimum,
+    offWarning: 'Faults in parts of a disk that nobody reads are found later',
+  },
+  sftp_login_check: {
+    title: 'SFTP login check',
+    first: every(5 * minute),
+    ...sftpTask,
+    offWarning: 'Fleet does not notice when the login to the storage stops working',
+  },
+  sftp_folders_check: {
+    title: 'SFTP folder ages',
+    first: every(hour),
+    ...sftpTask,
+    offWarning: 'Fleet does not notice when backups stop arriving',
+  },
+  sftp_space_check: {
+    title: 'SFTP space used',
+    first: every(day),
+    minimumSeconds: hour,
+    minimumReason: 'Where the server does not say it, Fleet adds up the size of every file',
+    runsOn: 'sftp',
+  },
+  benchmark: {
+    title: 'Benchmark',
+    first: { ...at('0 2 1 * *'), windowStart: (2 * hour) / minute, windowEnd: (5 * hour) / minute },
+    minimumSeconds: day,
+    minimumReason: 'Each run takes about 5 minutes of the whole machine, and uses traffic',
+    isBuilt: false,
+  },
 };
+
+const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt !== false;
+
+/** The tasks of Fleet itself. */
+export const fleetTaskKeys = everyFleetTaskKey.filter(isBuilt);
+/** The tasks that run once for each machine. A machine can have a schedule of its own. */
+export const machineTaskKeys = everyMachineTaskKey.filter(isBuilt);
 
 /** The plain choices for a schedule without a time of day. */
 export const intervalChoices: readonly { label: string; seconds: number }[] = [

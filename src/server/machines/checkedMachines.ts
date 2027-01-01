@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
-import { findSetupExclusion } from '../../shared';
+import { findSetupExclusion, taskDefinitions, type MachineTaskKey } from '../../shared';
 import type { Reader } from '../database/connection';
-import { job, machine, role } from '../database/schema';
+import { job, machine, role, sftpEndpoint } from '../database/schema';
 import { isHeldByWorker } from '../jobs/runningJobs';
 
 /**
@@ -23,6 +23,29 @@ export const listCheckedMachines = (database: Reader) =>
     .where(and(eq(machine.lifecycle, 'active'), or(eq(machine.isCentral, true), ne(machine.manageLevel, 'record'))))
     .all()
     .filter(({ kind, roleCode }) => findSetupExclusion(kind, roleCode) === null);
+
+/** The SFTP storage that Fleet has a login for. It is no machine to set up, so it is not among `listCheckedMachines`. */
+export const listSftpStorage = (database: Reader) =>
+  database
+    .select({
+      id: machine.id,
+      name: machine.name,
+      isCentral: machine.isCentral,
+      kind: machine.kind,
+      roleCode: role.code,
+    })
+    .from(machine)
+    .innerJoin(sftpEndpoint, eq(sftpEndpoint.machineId, machine.id))
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(and(eq(machine.lifecycle, 'active'), eq(machine.kind, 'sftp')))
+    .all();
+
+/** Gives the machines on which a task runs. Reads them once for all tasks. */
+export function readTaskMachines(database: Reader) {
+  const checked = listCheckedMachines(database);
+  const storage = listSftpStorage(database);
+  return (taskKey: MachineTaskKey) => (taskDefinitions[taskKey].runsOn === 'sftp' ? storage : checked);
+}
 
 /** The machines on which a job works now, and those behind a home gateway on which one works, because it can restart. */
 export function listBusyMachines(database: Reader): Set<string> {

@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "script_version": "1.8.0",
+  "generated_at": "2027-01-01T03:19:44Z",
+  "duration_milliseconds": 85,
+  "sections": {
+    "kernel": {
+      "mounts": {
+        "status": "known",
+        "value": [
+          {
+            "mount_point": "/",
+            "type": "ext4",
+            "device": "sda1",
+            "wanted_read_only": false,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/boot",
+            "type": "ext4",
+            "device": "sda13",
+            "wanted_read_only": false,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/boot/efi",
+            "type": "vfat",
+            "device": "sda15",
+            "wanted_read_only": false,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/mnt/ext",
+            "type": "ext4",
+            "device": "loop0",
+            "wanted_read_only": null,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/mnt/ro",
+            "type": "ext4",
+            "device": "loop4",
+            "wanted_read_only": false,
+            "is_read_only": true,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/tank",
+            "type": "zfs",
+            "device": null,
+            "wanted_read_only": null,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/mnt/bt",
+            "type": "btrfs",
+            "device": "loop5",
+            "wanted_read_only": null,
+            "is_read_only": false,
+            "is_stopped": false
+          },
+          {
+            "mount_point": "/mnt/em",
+            "type": "ext4",
+            "device": "loop8",
+            "wanted_read_only": null,
+            "is_read_only": false,
+            "is_stopped": true
+          }
+        ]
+      },
+      "messages": {
+        "status": "known",
+        "value": [
+          {
+            "kind": "filesystem_error",
+            "subject": "loop5",
+            "count": 10,
+            "first_at": "2027-01-01T03:17:45Z",
+            "last_at": "2027-01-01T03:17:45Z",
+            "last_message": "BTRFS error (device loop5): bdev /dev/loop5 errs: wr 0, rd 0, flush 0, corrupt 10, gen 0"
+          },
+          {
+            "kind": "filesystem_stopped",
+            "subject": "loop8",
+            "count": 1,
+            "first_at": "2027-01-01T03:12:21Z",
+            "last_at": "2027-01-01T03:12:21Z",
+            "last_message": "EXT4-fs (loop8): Remounting filesystem read-only"
+          },
+          {
+            "kind": "filesystem_error",
+            "subject": "loop8",
+            "count": 2,
+            "first_at": "2027-01-01T03:12:21Z",
+            "last_at": "2027-01-01T03:12:21Z",
+            "last_message": "Aborting journal on device loop8-8."
+          },
+          {
+            "kind": "out_of_memory_limit",
+            "subject": "python3",
+            "count": 1,
+            "first_at": "2027-01-01T03:12:21Z",
+            "last_at": "2027-01-01T03:12:21Z",
+            "last_message": "Memory cgroup out of memory: Killed process 3181 (python3) total-vm:223860kB, anon-rss:30412kB, file-rss:6896kB, shmem-rss:0kB, UID:0 pgtables:132kB oom_score_adj:0"
+          },
+          {
+            "kind": "disk_error",
+            "subject": "dm-0",
+            "count": 3,
+            "first_at": "2027-01-01T03:12:21Z",
+            "last_at": "2027-01-01T03:12:21Z",
+            "last_message": "Buffer I/O error on dev dm-0, logical block 125, async page read"
+          }
+        ]
+      },
+      "memory_errors": {
+        "status": "unknown",
+        "reason": "not installed",
+        "detail": "no memory that reports its errors"
+      },
+      "temperatures": {
+        "status": "unknown",
+        "reason": "not installed",
+        "detail": "no sensor for temperatures"
+      },
+      "filesystem_errors": {
+        "status": "known",
+        "value": [
+          {
+            "name": "tank",
+            "type": "zfs",
+            "device": null,
+            "errors": 319,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": "ONLINE"
+          },
+          {
+            "name": "/mnt/em",
+            "type": "ext4",
+            "device": "loop8",
+            "errors": 1,
+            "last_error_at": "2027-01-01T03:12:21Z",
+            "lost_files": 0,
+            "state": null
+          },
+          {
+            "name": "/mnt/ro",
+            "type": "ext4",
+            "device": "loop4",
+            "errors": 0,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          },
+          {
+            "name": "/mnt/ext",
+            "type": "ext4",
+            "device": "loop0",
+            "errors": 3,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          },
+          {
+            "name": "/boot",
+            "type": "ext4",
+            "device": "sda13",
+            "errors": 0,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          },
+          {
+            "name": "/",
+            "type": "ext4",
+            "device": "sda1",
+            "errors": 0,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          },
+          {
+            "name": "/mnt/bt",
+            "type": "btrfs",
+            "device": "loop5",
+            "errors": 12800,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          }
+        ]
+      },
+      "boot": {
+        "status": "known",
+        "value": {
+          "id": "c1c0f168-8552-4ef1-abbd-d2fa93af8421",
+          "started_at": "2027-01-01T03:10:36Z",
+          "stopped_in_order": null
+        }
+      }
+    },
+    "health": {
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "kvm",
+          "is_container": false
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "sda",
+            "device": "/dev/sda",
+            "device_type": null,
+            "model": "QEMU QEMU HARDDISK",
+            "serial": "drive-scsi0",
+            "size_bytes": 21474836480,
+            "state": "unsupported",
+            "problem": null,
+            "kind": "ssd",
+            "health": null
+          }
+        ]
+      },
+      "arrays": {
+        "status": "known",
+        "value": [
+          {
+            "name": "md0",
+            "level": "raid5",
+            "is_running": true,
+            "expected_members": 3,
+            "working_members": 2,
+            "failed": [],
+            "work": "recovery",
+            "work_percent": 8.5,
+            "mismatches": 0,
+            "is_broken": false
+          }
+        ]
+      },
+      "scrubs": {
+        "status": "known",
+        "value": [
+          {
+            "name": "tank",
+            "type": "zfs",
+            "state": "finished",
+            "finished_at": "2027-01-01T03:12:12Z",
+            "errors": 0
+          },
+          {
+            "name": "/mnt/bt",
+            "type": "btrfs",
+            "state": "finished",
+            "finished_at": "2027-01-01T03:17:45Z",
+            "errors": 12800
+          }
+        ]
+      }
+    }
+  }
+}

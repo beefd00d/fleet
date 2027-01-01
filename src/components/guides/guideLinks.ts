@@ -35,6 +35,8 @@ export const guideLinks = {
   movingService: { guide: 'moving-a-service' },
   movingProblems: { guide: 'moving-a-service', heading: 'if-something-goes-wrong' },
   changeProblems: { guide: 'fixing-findings-and-the-firewall', heading: 'if-something-goes-wrong' },
+  failingHardware: { guide: 'failing-hardware' },
+  sftpStorage: { guide: 'sftp-storage' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
@@ -86,4 +88,8 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   update_machines: null,
   look_at_truenas: null,
   set_up_truenas: guideLinks.trueNasSetupProblems,
+  try_monitor: null,
+  read_sftp_host_key: null,
+  test_sftp_login: null,
+  run_benchmark: null,
 };

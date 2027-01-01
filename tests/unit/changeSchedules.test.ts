@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, schedule, scheduleRun, taskRequest } from '../../src/server/database/schema';
+import { event, schedule, scheduleRun, sftpEndpoint, taskRequest } from '../../src/server/database/schema';
+import { listJudgedMachines } from '../../src/server/checks/judgedMachines';
+import { readTaskMachines } from '../../src/server/machines/checkedMachines';
 import { resetSchedule, runTaskNow, saveSchedule } from '../../src/server/schedules/changeSchedules';
 import {
   listMachineSchedules,
@@ -295,4 +297,36 @@ it('refuses a pause that a task cannot work with, and turns one off whatever its
     enabled: false,
     timing: every(21_600),
   });
+});
+
+it('keeps the tasks of SFTP storage and those of other machines apart', () => {
+  const serverId = addManaged('atlas');
+  const addStorage = (name: string) =>
+    machines.addMachine({ name, kind: 'sftp', lifecycle: 'active', manageLevel: 'record' }).id;
+  const storageId = addStorage('vault');
+  const withoutLogin = addStorage('attic');
+  database
+    .insert(sftpEndpoint)
+    .values({
+      machineId: storageId,
+      host: 'storage.example.dev',
+      username: 'alex',
+      authMethod: 'password',
+      basePath: '/',
+      readOnly: null,
+    })
+    .run();
+  const machinesOf = readTaskMachines(database);
+  expect(machinesOf('sftp_login_check').map(({ id }) => id)).toEqual([storageId]);
+  expect(machinesOf('full_check').map(({ id }) => id)).toEqual([serverId]);
+  const judged = listJudgedMachines(database).map(({ id }) => id);
+  expect(judged).toEqual([serverId, storageId]);
+  expect(judged).not.toContain(withoutLogin);
+  expect(listMachineSchedules(database, storageId).map(({ taskKey }) => taskKey)).toEqual([
+    'sftp_login_check',
+    'sftp_folders_check',
+    'sftp_space_check',
+  ]);
+  expect(findDueTasks(database).some(({ machineId }) => machineId === storageId)).toBe(false);
+  expect(save('full_check', every(day / 1000), { machineId: storageId })).toMatchObject({ ok: false });
 });

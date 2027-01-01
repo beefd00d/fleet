@@ -17,6 +17,8 @@ export const checkAreas = {
   recovery: 'Recovery',
   storage: 'Storage',
   truenas: 'TrueNAS',
+  hardware: 'Hardware and filesystems',
+  performance: 'Performance',
 } as const;
 export type CheckArea = keyof typeof checkAreas;
 
@@ -325,6 +327,112 @@ export const checkDefinitions = {
     fix: null,
     appliesFrom: 'always',
   },
+  // Each of these is judged by a task of its own: see `ownTaskCheckKeys`.
+  hardware_disks: {
+    area: 'hardware',
+    title: 'No disk is failing or worn',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_disk_tests: {
+    area: 'hardware',
+    title: 'The self-tests of the disks pass',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_raid: {
+    area: 'hardware',
+    title: 'Every RAID array is complete',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_filesystems: {
+    area: 'hardware',
+    title: 'No filesystem has errors',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_read_only: {
+    area: 'hardware',
+    title: 'No disk has become read-only',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_disk_errors: {
+    area: 'hardware',
+    title: 'The kernel reports no disk errors',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_memory: {
+    area: 'hardware',
+    title: 'The memory has no errors',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_temperature: {
+    area: 'hardware',
+    title: 'Nothing overheats',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_crashes: {
+    area: 'hardware',
+    title: 'No unexpected restarts, and no lack of memory',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  hardware_scrubs: {
+    area: 'hardware',
+    title: 'The data of ZFS and Btrfs was verified lately',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  sftp_host_key: {
+    area: 'storage',
+    title: 'The fingerprint of the storage is unchanged',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  sftp_login: {
+    area: 'storage',
+    title: 'The login to the storage works',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  sftp_space: {
+    area: 'storage',
+    title: 'The storage has enough space',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  sftp_folders: {
+    area: 'storage',
+    title: 'New files arrive in the watched folders',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  benchmark_results: {
+    area: 'performance',
+    title: 'The benchmarks are not slower than before',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
 } as const satisfies Record<string, CheckDefinition>;
 
 export type CheckKey = keyof typeof checkDefinitions;
@@ -339,6 +447,32 @@ export const trueNasCheckKeys = [
   'truenas_alerts',
   'truenas_access',
 ] as const satisfies CheckKey[];
+export const hardwareCheckKeys = [
+  'hardware_disks',
+  'hardware_disk_tests',
+  'hardware_raid',
+  'hardware_filesystems',
+  'hardware_read_only',
+  'hardware_disk_errors',
+  'hardware_memory',
+  'hardware_temperature',
+  'hardware_crashes',
+  'hardware_scrubs',
+] as const satisfies CheckKey[];
+export const sftpCheckKeys = [
+  'sftp_host_key',
+  'sftp_login',
+  'sftp_space',
+  'sftp_folders',
+] as const satisfies CheckKey[];
+export const benchmarkCheckKey = 'benchmark_results' satisfies CheckKey;
+/** The full check leaves them out, because only a task of their own knows what they are judged from. */
+export const ownTaskCheckKeys: readonly CheckKey[] = [
+  homePortsCheckKey,
+  ...hardwareCheckKeys,
+  ...sftpCheckKeys,
+  benchmarkCheckKey,
+];
 /** What the look from outside answers, and the only checks of a machine that Fleet never logs in to. */
 export const outsideCheckKeys = ['ssh_public_ports', 'exposure_from_outside'] as const satisfies CheckKey[];
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;

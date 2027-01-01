@@ -142,6 +142,10 @@ export const monitorAddressFamilies = ['ipv4', 'ipv6', 'both'] as const;
 export const monitorAddressFamilySchema = z.enum(monitorAddressFamilies);
 export type MonitorAddressFamily = z.infer<typeof monitorAddressFamilySchema>;
 
+/** `partial` is one that only some places cannot reach, and `unknown` one that no place could check. */
+export const monitorStates = ['up', 'partial', 'down', 'unknown'] as const;
+export type MonitorState = (typeof monitorStates)[number];
+
 export const reachKinds = ['internet', 'tailnet'] as const;
 export const reachKindSchema = z.enum(reachKinds);
 export type ReachKind = z.infer<typeof reachKindSchema>;

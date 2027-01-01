@@ -4,6 +4,7 @@ import {
   homePortsCheckKey,
   isCheckKey,
   longestUnknownMilliseconds,
+  sftpTaskKeys,
   shownCheckStates,
   taskDefinitions,
   type ChangeResult,
@@ -21,8 +22,10 @@ import { centralAuditSeconds, readCentralAuditTime } from '../setup/centralFacts
 import { newAuditAdvice } from '../firewall/findRuleProblem';
 import { formatMoment } from '../formatMoment';
 import { readHomePorts } from '../home/homeSnapshots';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { listCheckedMachines, listSftpStorage } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
+import { findSftpStop } from '../sftp/findSftpStop';
+import { readSftpEndpoint } from '../sftp/sftpSnapshot';
 import { isReadingTrueNas } from '../trueNas/describeTrueNas';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
@@ -133,16 +136,19 @@ const listHistory = (database: Reader, machineId: string | null): CheckHistoryEn
       at: formatMoment(entry.createdAt),
     }));
 
-const isFullCheck = (table: typeof taskRequest | typeof scheduleRun, machineId: string | null) =>
-  and(eq(table.taskKey, 'full_check'), machineId === null ? undefined : eq(table.machineId, machineId));
+/** On the page of all machines only the full check counts, because one storage or another is looked at all the time. */
+const isCheck = (table: typeof taskRequest | typeof scheduleRun, machineId: string | null) =>
+  machineId === null
+    ? eq(table.taskKey, 'full_check')
+    : and(inArray(table.taskKey, ['full_check', ...sftpTaskKeys]), eq(table.machineId, machineId));
 
 const isChecking = (database: Reader, machineId: string | null) =>
   Boolean(
-    database.select({ id: taskRequest.id }).from(taskRequest).where(isFullCheck(taskRequest, machineId)).get() ??
+    database.select({ id: taskRequest.id }).from(taskRequest).where(isCheck(taskRequest, machineId)).get() ??
     database
       .select({ id: scheduleRun.id })
       .from(scheduleRun)
-      .where(and(isFullCheck(scheduleRun, machineId), isNull(scheduleRun.finishedAt)))
+      .where(and(isCheck(scheduleRun, machineId), isNull(scheduleRun.finishedAt)))
       .get(),
   );
 
@@ -177,7 +183,12 @@ export function checkNow(
   return database.transaction((transaction): ChangeResult<{ message: string }> => {
     const targets = listCheckedMachines(transaction).filter(({ id }) => machineId === null || id === machineId);
     const trueNas = listWatchedTrueNas(transaction).filter(({ id }) => machineId === null || id === machineId);
-    if (targets.length + trueNas.length === 0) {
+    const storage = listSftpStorage(transaction).filter(({ id }) => machineId === null || id === machineId);
+    const stops = storage.map(({ id }) => ({ id, stop: findSftpStop(readSftpEndpoint(transaction, id)) }));
+    const usableStorage = stops.filter(({ stop }) => stop === null);
+    if (targets.length + trueNas.length + usableStorage.length === 0) {
+      const [stopped] = stops;
+      if (stopped?.stop) return { ok: false, problem: stopped.stop };
       return {
         ok: false,
         problem: machineId === null ? 'There is no machine that Fleet checks yet' : 'Fleet does not check this machine',
@@ -186,6 +197,9 @@ export function checkNow(
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
     for (const { id } of trueNas.filter(({ isSeenFromOutside }) => isSeenFromOutside)) {
       requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
+    }
+    for (const { id } of usableStorage) {
+      for (const taskKey of sftpTaskKeys) requestTask(transaction, { taskKey, machineId: id, actor });
     }
     if (trueNas.some(({ isInPulse }) => isInPulse)) {
       requestTask(transaction, { taskKey: 'pulse_read', machineId: null, actor });
@@ -222,7 +236,7 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
     checks: checks.filter(({ state }) => state !== 'ok'),
     checkedMachines: known.size,
     history: listHistory(database, null),
-    waiting: listCheckedMachines(database)
+    waiting: [...listCheckedMachines(database), ...listSftpStorage(database)]
       .filter(({ id }) => !known.has(id))
       .map(({ id, name }) => ({ id, name: nameOf(name, null) })),
     isChecking: isChecking(database, null) || isReadingTrueNas(database),
@@ -233,10 +247,11 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
 export function readMachineChecks(database: Reader, machineId: string, now = new Date()): MachineChecks {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const isChecked = listCheckedMachines(database).some(({ id }) => id === machineId);
+  const isStorage = listSftpStorage(database).some(({ id }) => id === machineId);
   const trueNas = listWatchedTrueNas(database).find(({ id }) => id === machineId);
   const expectations = database.select().from(expectedState).where(eq(expectedState.machineId, machineId)).all();
   return {
-    isChecked: isChecked || trueNas !== undefined,
+    isChecked: isChecked || isStorage || trueNas !== undefined,
     checks: listChecks(database, machineId, now),
     isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
     isChecking: isChecking(database, machineId) || (trueNas?.hasKey === true && isReadingTrueNas(database)),

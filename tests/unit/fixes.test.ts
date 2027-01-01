@@ -423,7 +423,7 @@ describe('making the change that the owner saw', () => {
     set('cut');
     const { status, error } = await runNext();
     expect(status).toBe('failed');
-    expect(error).toContain('The undo of the machine has run');
+    expect(error).toContain('The settings from before the change are back');
     expect(log().some((command) => command.includes('confirm'))).toBe(false);
     expect(has('changed')).toBe(false);
   });

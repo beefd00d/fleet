@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 20:48 CST |
 
 ## Standing rules for everyone working on this
 
@@ -116,7 +116,12 @@ Open points:
 
 ## Next
 
-1. The end of Phase 3: the second test of the firewall and what it finds. The "Done when" list is in section 13 of `FLEET_SPEC.md`.
+1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
+   data holds for the central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in the acceptance test.
+2. The firewall, after the third test: on a machine where somebody put a line that opens SSH into the files of UFW by hand without
+   loading it, a change in Fleet can load it (`KNOWN_ISSUES.md` 399, and the same on the central machine with a raw line). The fix is
+   being written, and a separate tester tries it again.
+3. Phase 4.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

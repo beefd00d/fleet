@@ -18,6 +18,8 @@ import {
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { readSftpSnapshot } from '../sftp/sftpSnapshot';
+import { readOldestAcceptable } from '../schedules/schedules';
 import { chooseTrueNasReading } from '../trueNas/trueNasReading';
 import { areListsOld } from '../updatesOfMachines/updateUrgency';
 import { pollOf, readPollState } from '../integrations/integrationHealth';
@@ -130,6 +132,7 @@ export function readMonitoring(
   const machines = database
     .select({
       id: machine.id,
+      kind: machine.kind,
       lifecycle: machine.lifecycle,
       alwaysOn: machine.alwaysOn,
       trafficAllowanceTb: machine.trafficAllowanceTb,
@@ -180,7 +183,14 @@ export function readMonitoring(
     return now.getTime() - readAt.getTime() > longest ? 'old' : 'current';
   };
 
-  const describe = ({ id, lifecycle, alwaysOn, trafficAllowanceTb, trafficCounting }: (typeof machines)[number]) => {
+  const describe = ({
+    id,
+    kind,
+    lifecycle,
+    alwaysOn,
+    trafficAllowanceTb,
+    trafficCounting,
+  }: (typeof machines)[number]) => {
     const rowOf = (service: MonitoringService) => snapshots.get(id)?.find(({ integration }) => integration === service);
     const pulseRow = rowOf('pulse');
     const tailscaleRow = rowOf('tailscale');
@@ -205,6 +215,18 @@ export function readMonitoring(
     // It answered then. When it stops, the reading gets old, because the API can fail while the system works.
     const hasOwnAnswer = trueNasSnapshotSchema.safeParse(trueNasRow?.payload).data?.data;
     if (trueNasRow && hasOwnAnswer) add('truenas', true, trueNasRow.fetchedAt);
+    const storageLoginAt = kind === 'sftp' ? readSftpSnapshot(database, id)?.lastLogin?.at : undefined;
+    if (storageLoginAt) {
+      const readAt = new Date(storageLoginAt);
+      const longest = readOldestAcceptable(database, 'sftp_login_check', id);
+      const isOld = longest !== null && now.getTime() - readAt.getTime() > longest;
+      sources.push({
+        label: 'SFTP login',
+        isUp: true,
+        readAt,
+        age: longest === null ? 'off' : isOld ? 'old' : 'current',
+      });
+    }
     const isReadNow = (service: MonitoringService) =>
       sources.some(({ label, age }) => label === monitoringServices[service] && age === 'current');
 
@@ -242,6 +264,7 @@ export function readMonitoring(
     const seenAt = [
       ...(pulseReadAt && pulseUsage?.isUp ? [pulseReadAt.getTime()] : []),
       ...(trueNasRow && hasOwnAnswer ? [trueNasRow.fetchedAt.getTime()] : []),
+      ...(storageLoginAt ? [new Date(storageLoginAt).getTime()] : []),
       ...(tailscaleRow && device?.isOnline ? [tailscaleRow.fetchedAt.getTime()] : []),
       ...(device?.lastSeenAt ? [new Date(device.lastSeenAt).getTime()] : []),
       ...(network?.lastUpAt ? [new Date(network.lastUpAt).getTime()] : []),
