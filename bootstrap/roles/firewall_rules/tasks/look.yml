@@ -1,0 +1,17 @@
+---
+# The rules that are loaded now, and the lines in the files of UFW.
+- name: Ask fleet-audit what can let SSH in
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../audit/files/fleet-audit --section firewall --ufw-on{{ ' --ufw-ipv6' if firewall_rules_looks_at_ipv6 | default(false) else '' }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_rules_audit
+  changed_when: false
+  check_mode: false
+
+- name: Stop when that is not known
+  ansible.builtin.assert:
+    that: firewall_rules_found.status == 'known'
+    fail_msg: >-
+      It could not be read what can let SSH in on this machine, so nobody knows whether this change opens it:
+      {{ firewall_rules_found.detail | default(firewall_rules_found.reason | default('')) }}
+    quiet: true

@@ -8,6 +8,7 @@ import argparse
 import base64
 import binascii
 import concurrent.futures
+import contextlib
 import datetime
 import functools
 import glob
@@ -26,7 +27,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.8.1"
+SCRIPT_VERSION = "1.8.5"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2021,6 +2022,9 @@ def read_rule_options(rule):
     return options
 
 
+PROTOCOL_NUMBERS = {"6": "tcp", "0": "all"}
+
+
 def can_let_in(options, port):
     """Whether a new TCP connection to this port can match, from anywhere but this machine, the tailnet and containers.
     What is not understood counts as a match, so that a rule is rather named too often than overlooked."""
@@ -2028,6 +2032,7 @@ def can_let_in(options, port):
     if not is_not_interface and re.fullmatch(rf"lo|tailscale0|{DOCKER_NETWORK}", interface):
         return False
     protocol, is_not_protocol = options.get("-p", ("tcp", False))
+    protocol = PROTOCOL_NUMBERS.get(protocol, protocol.lower())
     if (protocol in ("tcp", "all")) == is_not_protocol:
         return False
     for name in ("--dport", "--dports"):
@@ -2203,6 +2208,40 @@ def parse_saved_rules(text):
     return parse_iptables_save(text)
 
 
+# What UFW writes into its two files of rules, and the other spellings that read_rule_options knows.
+RULE_FILE_OPTIONS = {
+    *SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--dport", "--dports", "--sport", "--sports", "--ctstate", "--state", "--comment", "--reject-with",
+    "--limit", "--limit-burst", "--log-prefix", "--log-level", "--seconds", "--hitcount", "--name", "--mask",
+}
+RULE_FILE_WORD = r"""(?:"[^"\\]*"|'[ds]app_[^\s'"\\]*'|[^\s'"\\!-][^\s'"\\]*)"""
+RULE_FILE_LINE = re.compile(
+    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ -(?:\s.*)?|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s+\d+)?"
+    rf"(?:\s+(?:!\s+)?(?:(?:{'|'.join(sorted(RULE_FILE_OPTIONS, key=len, reverse=True))})\s+{RULE_FILE_WORD}|--set|--update|--rsource))*\s*)?",
+    re.ASCII,
+)
+# iptables also takes other spellings, such as 0x6 for TCP and 026 for port 22, which mean something else to this program.
+RULE_FILE_PROTOCOL = re.compile(r"tcp|udp|all|ah|esp|gre|ipv6|igmp|vrrp|icmp|icmpv6|ipv6-icmp")
+RULE_FILE_PORTS = re.compile(r"[1-9]\d*(?:[:,][1-9]\d*)*|[a-z][a-z0-9-]*", re.ASCII)
+KNOWN_TARGETS = {"ACCEPT", "DROP", "REJECT", "LOG", "RETURN", "NFQUEUE"}
+
+
+def require_plain_rule_file(path, text):
+    """iptables-restore takes more than this program reads, and a line that nobody understands must not count as harmless."""
+    chains = set(re.findall(r"^:(\S+)", text, re.MULTILINE))
+    for line in text.split("\n"):
+        is_plain = line.replace("\t", " ").isprintable() and RULE_FILE_LINE.fullmatch(line)
+        if is_plain and line.lstrip().startswith(("-", "[")):
+            options = read_rule_options(line)
+            target = options.get("-j", options.get("-g", ("", False)))[0]
+            is_plain = (
+                (not target or target in KNOWN_TARGETS or target in chains)
+                and RULE_FILE_PROTOCOL.fullmatch(options.get("-p", ("all", False))[0])
+                and all(RULE_FILE_PORTS.fullmatch(options[name][0]) for name in ("--dport", "--dports", "--sport", "--sports") if name in options)
+            )
+        if not is_plain:
+            raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
+
+
 def compose_ufw(family, files, default_settings):
     """What UFW loads when the machine starts: its own chains and jumps, and the rules of its files. Gives the policies, the
     rules, and the file of each rule."""
@@ -2225,8 +2264,15 @@ def compose_ufw(family, files, default_settings):
 def simplify_rule(rule):
     """The same for the text in a file and for the way in which iptables prints it."""
     options = {name: value for name, value in read_rule_options(rule).items() if name not in ("-m", "--comment")}
-    if "-s" in options:
-        options["-s"] = (re.sub(r"/(32|128)$", "", options["-s"][0]), options["-s"][1])
+    for name in ("-s", "-d"):
+        if name in options:
+            options[name] = (re.sub(r"/(32|128)$", "", options[name][0]), options[name][1])
+    for name in ("--dport", "--dports", "--sport", "--sports"):
+        # iptables prints the number of a service. One that is not known here is another rule at worst.
+        with contextlib.suppress(Unknown):
+            if name in options:
+                parts = re.split(r"([,:])", options[name][0])
+                options[name] = ("".join(part if part in ("", ",", ":") else str(find_port_number(part)) for part in parts), options[name][1])
     return frozenset(options.items())
 
 
@@ -2245,6 +2291,10 @@ def find_saved_openings(composed, loaded_rules, ports):
     return openings
 
 
+# From --ufw-on and --ufw-ipv6: roles that turn these on, or whose undo does, ask before that what would then be loaded.
+ASSUMED_UFW_SETTINGS = {}
+
+
 def read_saved_openings(family, loaded_rules, ports):
     if is_absent("/etc/ufw/ufw.conf"):
         # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
@@ -2252,13 +2302,21 @@ def read_saved_openings(family, loaded_rules, ports):
             return []
         rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
         return [{"rule": rule, "source": None, "ports": ports}]
+    openings = []
     if not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
-        return [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        openings = [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        # While it is turned on in its own settings, a change of a rule still loads its files.
+        if {**parse_shell_settings(read_text("/etc/ufw/ufw.conf")), **ASSUMED_UFW_SETTINGS}.get("ENABLED", "").lower() != "yes":
+            return openings
     suffix = "" if family == "ipv4" else "6"
     paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
     files = {path: read_text(path) for path in paths if not is_absent(path)}
-    return find_saved_openings(compose_ufw(family, files, parse_shell_settings(read_text("/etc/default/ufw"))), loaded_rules, ports)
+    default_settings = {**parse_shell_settings(read_text("/etc/default/ufw")), **ASSUMED_UFW_SETTINGS}
+    rule_file = f"/etc/ufw/user{suffix}.rules"
+    if rule_file in files and (family == "ipv4" or default_settings.get("IPV6", "").lower() == "yes"):
+        require_plain_rule_file(rule_file, files[rule_file])
+    return openings + find_saved_openings(compose_ufw(family, files, default_settings), loaded_rules, ports)
 
 
 def read_ssh_openings():
@@ -2310,9 +2368,9 @@ def parse_ufw_rules(text, family):
     """Reads the "### tuple ###" lines, which is also where "ufw status" gets its rules."""
     rules = []
     for line in text.splitlines():
-        if not line.startswith("### tuple ### "):
+        if not line.startswith("### tuple ###"):
             continue
-        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        line, _, comment = line.removeprefix("### tuple ###").partition(" comment=")
         fields = line.split()
         action, protocol, to_port, to_address, from_port, from_address = fields[:6]
         applications = [name.replace("%20", " ") if name != "-" else None for name in fields[6:8]]
@@ -4505,10 +4563,16 @@ def main():
     )
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
     parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
+    parser.add_argument("--ufw-on", action="store_true", help="look at the files of UFW as if it were turned on")
+    parser.add_argument("--ufw-ipv6", action="store_true", help="look at the files of UFW as if IPv6 were turned on in it")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
+    if options.ufw_ipv6:
+        ASSUMED_UFW_SETTINGS["IPV6"] = "yes"
+    if options.ufw_on:
+        ASSUMED_UFW_SETTINGS["ENABLED"] = "yes"
     report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])
     print(json.dumps(report, indent=2 if options.pretty else None))
 

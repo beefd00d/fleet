@@ -18,7 +18,8 @@ import {
   machineAddress,
   sshAccess,
 } from '../../src/server/database/schema';
-import { saveAudit } from '../../src/server/detection/savedAudit';
+import { readSavedAudit, saveAudit } from '../../src/server/detection/savedAudit';
+import { findOrderProblem, findReloadProblem } from '../../src/server/firewall/findRuleProblem';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
 import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall/rules';
 import { writeInsertCommand, writeUfwCommand } from '../../src/server/fixes/centralCommands';
@@ -100,6 +101,8 @@ let settings: WorkerSettings;
 let fakes: string;
 let machineId: string;
 let audit: RecordedAudit;
+/** When the machine looked at itself. */
+let generatedAt: Date | null = null;
 let checkedAt: Date;
 
 const set = (name: string, content = '') => writeFileSync(join(fakes, name), content);
@@ -152,6 +155,7 @@ beforeEach(async () => {
     })
     .run();
   audit = createFullAudit();
+  generatedAt = null;
   checkedAt = new Date('2026-12-30T12:00:00Z');
   check(true);
 });
@@ -162,6 +166,7 @@ function check(isSetUp = false) {
   const parsed = parseAudit(audit);
   const target = database.select().from(machine).get();
   if (!parsed || !target) throw new Error('The sample has a wrong form');
+  parsed.generated_at = (generatedAt ?? new Date()).toISOString();
   const outside = { answers: [], problems: [], notChecked: [] };
   database.transaction((transaction) => {
     saveAudit(transaction, machineId, parsed, checkedAt);
@@ -418,7 +423,7 @@ describe('making the change that the owner saw', () => {
     set('cut');
     const { status, error } = await runNext();
     expect(status).toBe('failed');
-    expect(error).toContain('The machine has undone the change');
+    expect(error).toContain('The settings from before the change are back');
     expect(log().some((command) => command.includes('confirm'))).toBe(false);
     expect(has('changed')).toBe(false);
   });
@@ -850,6 +855,122 @@ describe('the tab Firewall', () => {
       });
     });
 
+    it('gives a command only for an answer of the last minutes, because nothing judges it again', () => {
+      setRules(other);
+      generatedAt = new Date(Date.now() - 11 * 60_000);
+      check();
+      expect(remove(other)).toMatchObject(refuses(`it did that at ${formatMoment(generatedAt)}`));
+      expect(remove(other)).toMatchObject(refuses('sudo systemctl start fleet-audit'));
+      generatedAt = new Date(Date.now() + 3 * 24 * 60 * 60_000);
+      check();
+      expect(remove(other).ok).toBe(false);
+      generatedAt = new Date(Date.now() - 9 * 60_000);
+      check();
+      expect(remove(other).ok).toBe(true);
+    });
+
+    it('says that it does not know the rules when the machine did not say them', () => {
+      setRules(other);
+      check();
+      setUnknown('firewall', 'ufw_rules');
+      check();
+      expect(remove(other)).toMatchObject(refuses('does not know all of the rules of the firewall'));
+    });
+
+    it('gives no command that loads a line of a file that opens SSH and is no rule', () => {
+      const six = ruleOnMachine({
+        family: 'ipv6',
+        to_address: '::/0',
+        from_address: '::/0',
+        to_port: '9000',
+        comment: '',
+      });
+      const fileLine = '-A ufw-user-input -p tcp --dport 5822 -j ACCEPT';
+      const inFile = (file: string) => `${fileLine} (in ${file}, loaded at the next start)`;
+      const dropSix = { action: 'deny', protocol: 'tcp', port: '9000', source: '2001:db8::7' } as const;
+      const addRule = (added: OwnerRule) =>
+        startFirewallChange(database, { machineId, add: added, remove: null }, options());
+      setRules(six);
+      check();
+      expect(remove(six).ok && addRule(dropSix).ok).toBe(true);
+      setOpenings(inFile('/etc/ufw/user.rules'));
+      check();
+      for (const result of [remove(six), addRule(dropSix), addRule({ ...rule, port: '8001' })]) {
+        expect(result).toMatchObject(refuses(fileLine));
+        expect(result).toMatchObject(refuses('Take it out of /etc/ufw/user.rules first'));
+      }
+      setOpenings('-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)');
+      check();
+      expect(remove(six)).toMatchObject(refuses('Set DEFAULT_INPUT_POLICY to "DROP"'));
+
+      // The rule that made the line may go, when the delete of its twin does not load it first.
+      const opening = ruleOnMachine({ to_port: '5822', comment: '' });
+      setRules(opening);
+      setLoaded(fromSetup);
+      setOpenings(inFile('/etc/ufw/user.rules'));
+      check();
+      expect(remove(opening).ok).toBe(true);
+      // An edit adds first, and that loads the rule which goes only afterwards.
+      const edited = startFirewallChange(
+        database,
+        { machineId, add: { ...dropSix, source: '203.0.113.7' }, remove: markOfRule(opening) },
+        options(),
+      );
+      expect(edited).toMatchObject(refuses('has to be added before the old one is deleted'));
+      const twin = { ...opening, family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
+      setRules(shield, opening, twin);
+      setLoaded([...fromSetup, shield, twin]);
+      check();
+      expect(remove(opening)).toMatchObject(refuses('Take it out of /etc/ufw/user.rules first'));
+    });
+
+    it('moves no rule while a line of a file opens SSH', () => {
+      const [first, second] = ['9000', '9001'].map((to_port) => ruleOnMachine({ to_port, comment: '' })) as [
+        UfwRule,
+        UfwRule,
+      ];
+      const order = (...rules: UfwRule[]) => {
+        setRules(...rules);
+        check();
+        return findOrderProblem(
+          database,
+          { id: machineId, hosting: 'provider', isCentral: true },
+          {
+            rules: [...fromSetup, first, second],
+            between: [...fromSetup, second],
+            after: [...fromSetup, second, first],
+            moved: first,
+            audit: readSavedAudit(database, machineId)?.audit ?? null,
+            changedFiles: [],
+          },
+        );
+      };
+      expect(order(first, second)).toBeNull();
+      setOpenings('-A ufw6-user-input --dport 22 -j ACCEPT (in /etc/ufw/user6.rules, loaded at the next start)');
+      expect(order(first, second)).toContain('would then open SSH to the internet');
+    });
+
+    it('leaves out the rules of IPv6 while UFW does not use it', () => {
+      const six = ruleOnMachine({
+        family: 'ipv6',
+        to_address: '::/0',
+        from_address: '::/0',
+        to_port: '5822',
+        comment: '',
+      });
+      setRules(other, six);
+      setLoaded([...fromSetup, other]);
+      check();
+      expect(remove(other).ok).toBe(false);
+      valueOf<{ ipv6: boolean }>(audit, 'firewall.ufw_settings').ipv6 = false;
+      check();
+      expect(remove(other).ok).toBe(true);
+      // The files may also be loaded again without them.
+      const target = { id: machineId, hosting: 'provider', isCentral: true } as const;
+      const known = { rules: [...fromSetup, other, six], audit: readSavedAudit(database, machineId)?.audit ?? null };
+      expect(findReloadProblem(database, target, { ...known, changedFiles: [] })).toBeNull();
+    });
+
     it('gives no command to delete what may be all that protects the loaded rules', () => {
       setRules(shield);
       check();
@@ -1178,6 +1299,9 @@ describe('the tab Firewall', () => {
       const added = { ...rule, action: 'deny', source: '203.0.113.7' } as const;
       const addIt = () => startFirewallChange(database, { machineId, add: added, remove: null }, options());
       expect(addIt()).toMatchObject(refuses('Remove that one first: IPv4: allow in tcp to anywhere port 8080'));
+      // The command for the new rule would do nothing while the old one is there.
+      const edit = { machineId, add: added, remove: markOfRule(same) };
+      expect(startFirewallChange(database, edit, options())).toMatchObject(refuses('Remove that one first'));
       setRules(ruleOnMachine({ to_port: '5822', from_address: '10.0.0.1/255.0.255.0', comment: '' }));
       check();
       expect(addIt()).toMatchObject(refuses('cannot read an address'));

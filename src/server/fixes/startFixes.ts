@@ -25,6 +25,7 @@ import {
   findOrderProblem,
   findReloadProblem,
   findRuleProblem,
+  findUnknownFact,
   reloadCommand,
   type KnownRules,
 } from '../firewall/findRuleProblem';
@@ -224,7 +225,14 @@ export function startFirewallChange(
     remove === null || !target
       ? []
       : groupRules(readRules(database, target)).find(({ mark }) => mark === remove)?.rules;
-  if (!target || !removed) return { ok: false, problem: 'This rule is not there any more. Load the page again' };
+  const gone = { ok: false, problem: 'This rule is not there any more. Load the page again' } as const;
+  if (!target) return gone;
+  // Without the rules the page still shows those from before, and nobody can say whether this one is there.
+  const unknown = target.isCentral
+    ? findUnknownFact(database, target, readSavedAudit(database, target.id)?.audit ?? null)
+    : null;
+  if (unknown) return { ok: false, problem: unknown };
+  if (!removed) return gone;
   if (!add && removed.length === 0) return { ok: false, problem: 'There is nothing to change' };
   const change: RuleChange = { type: 'firewall_rules', add: add ? [add] : [], remove: removed };
   const problem = findRuleProblem(database, target, { change, ...readKnownRules(database, target) });

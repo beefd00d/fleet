@@ -187,7 +187,10 @@ async function followUndo(
   }
   if (state.lastUndoAt !== before.lastUndoAt) {
     context.log('The machine has undone the change');
-    return { sentence: 'The machine has undone the change, and is as it was before', isKept: false };
+    return {
+      sentence: 'The settings from before the change are back',
+      isKept: false,
+    };
   }
   return { sentence: 'No undo is armed and none has run. Look at the output for what was done', isKept: true };
 }

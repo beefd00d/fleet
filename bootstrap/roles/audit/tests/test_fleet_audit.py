@@ -957,11 +957,67 @@ class Firewall(unittest.TestCase):
                 found = self.find_saved({f"/etc/ufw/{path}.rules": line})
                 self.assertEqual([opening["rule"] for opening in found], [f"{shown or line} (in /etc/ufw/{path}.rules, loaded at the next start)"])
 
+    def test_a_line_that_nobody_understands_is_not_taken_for_harmless(self):
+        path = "/etc/ufw/user6.rules"
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + "\n[0:0] --append ufw6-user-input -j DROP\n  -I ufw6-user-input 1 -j DROP\n")
+        # As UFW writes a rule with a limit, a log and the name of an application.
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + """
+:ufw6-user-limit - [0:0]
+-A ufw6-user-input -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -m recent --set -m comment --comment 'dapp_Nginx%20Full'
+-A ufw6-user-input -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 -j ufw6-user-limit
+-A ufw6-user-input -p udp --sport 53 -d 2001:db8::1 -j REJECT --reject-with icmp6-port-unreachable
+-A ufw6-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+""")
+        for line in (
+            ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
+            "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
+            "-A ufw6-user-input -p 0x6 -j ACCEPT", "-A ufw6-user-input -p 06 -j ACCEPT", "-A ufw6-user-input -p ip -j ACCEPT",
+            "-A ufw6-user-input -p tcp --dport 026 -j ACCEPT",
+            "-A ufw6-user-input -p tcp --dport 22 -m recent --set --jump=ACCEPT", "-A ufw6-user-input -m recent --set -jACCEPT",
+            "-A ufw6-user-input -m recent --set --jum ACCEPT", "-A ufw6-user-input -m comment --commen -p -j ACCEPT", "-A ufw6-user-input -j mine",
+            "-A ufw6-user-input -m recent --set -m comment --comment 'a -p tcp -j ACCEPT -m comment --comment b'",
+            "-A ufw6-user-input -m comment --comment a\f# -j ACCEPT", "-A ufw6-user-input -m comment --comment a\r# -j ACCEPT",
+        ):
+            with self.subTest(line), self.assertRaises(audit.Unknown):
+                audit.require_plain_rule_file(path, f"*filter\n{line}\nCOMMIT\n")
+
+    def test_protocols_have_other_names(self):
+        for name, expected in (("TCP", True), ("6", True), ("0", True), ("all", True), ("17", False), ("UDP", False)):
+            with self.subTest(name):
+                options = audit.read_rule_options(f"-A ufw-user-input -p {name} --dport 22 -j ACCEPT")
+                self.assertEqual(audit.can_let_in(options, 22), expected)
+
+    def test_files_are_read_while_ufw_does_not_start_with_the_machine(self):
+        line = "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT"
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": f"*filter\n{line}\nCOMMIT\n", "/etc/default/ufw": "IPV6=yes\n"}
+        for enabled, assumed, expected in (("yes", {}, 2), ("no", {}, 1), ("no", {"ENABLED": "yes"}, 2)):
+            with self.subTest([enabled, assumed]), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": False}), \
+                    mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
+    def test_looks_at_ipv6_as_if_it_were_turned_on(self):
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": "*filter\n-A ufw6-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
+                 "/etc/default/ufw": "IPV6=no\n", "/etc/ufw/ufw.conf": "ENABLED=yes\n"}
+        for assumed, expected in (({}, 0), ({"IPV6": "yes"}, 1)):
+            with self.subTest(assumed), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": True}), \
+                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
     def test_saved_rule_that_is_loaded_is_named_once(self):
         line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]
         self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line})), 1)
         self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded), [])
+        line = "-A ufw6-before-input -s 2001:db8::1 -d 2001:db8::5 -p tcp --dport ssh -j ACCEPT"
+        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -d 2001:db8::5/128 -p tcp -m tcp --dport 22 -j ACCEPT"]
+        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line}, ports=[22])), 1)
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded, ports=[22]), [])
+        line = "-A ufw6-before-input -p tcp -m multiport --dports ssh,5822 -j ACCEPT"
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, [line.replace("ssh", "22")], ports=[22]), [])
+        # A service that only UDP has.
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A ufw6-before-input -p udp --dport no-such-service -j ACCEPT"}), [])
 
     def test_saved_default_that_lets_everything_in_is_an_opening(self):
         found = self.find_saved(defaults={"DEFAULT_INPUT_POLICY": "ACCEPT"})

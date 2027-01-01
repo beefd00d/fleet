@@ -1,0 +1,63 @@
+---
+# Also included by the roles lockdown and sshd. UFW loads its files with most changes, and the undo loads them too, so a line that
+# somebody put into them can open SSH on a machine whose public SSH is closed. firewall_only_undo_loads is for a role that changes no rule.
+- name: Read whether UFW is on
+  ansible.builtin.command: ufw status
+  register: firewall_loading_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Read what happens to what no rule decides
+  ansible.builtin.command: "{{ item }} -S INPUT"
+  loop: [iptables, ip6tables]
+  register: firewall_loading_policies
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Look for a reload guard that was left behind, which keeps the machine closed
+  ansible.builtin.command: "{{ item }} -t mangle -S fleet-reload"
+  loop: [iptables, ip6tables]
+  register: firewall_loading_guard
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# While UFW is off, SSH is open and loading its files closes the machine. But a flush of all rules can leave a machine closed.
+- name: Judge what UFW would load
+  when: >-
+    'Status: active' in firewall_loading_status.stdout_lines
+    or firewall_loading_policies.results | map(attribute='stdout') | reject('match', '-P INPUT ACCEPT') | list | length > 0
+    or firewall_loading_guard.results | selectattr('rc', 'equalto', 0) | list | length > 0
+  block:
+    - name: Look at what can let SSH in
+      ansible.builtin.include_role:
+        name: firewall_rules
+        tasks_from: look
+        public: true
+      vars:
+        firewall_rules_looks_at_ipv6: "{{ not firewall_only_undo_loads | default(false) }}"
+
+    - name: Look whether the files open SSH
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules judge {{ firewall_judged_loading | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_loading
+      changed_when: false
+      check_mode: false
+      vars:
+        firewall_judged_loading:
+          ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
+          is_locked: true
+          rules: "{{ none if firewall_only_undo_loads | default(false) else firewall_rules }}"
+          turns_ipv6_on: "{{ not firewall_only_undo_loads | default(false) }}"
+          home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
+          openings: "{{ firewall_rules_found.value }}"
+
+    - name: Stop when they do
+      ansible.builtin.fail:
+        msg: "{{ firewall_loading_refusal }}. Nothing was changed"
+      when: firewall_loading_refusal is not none
+      vars:
+        firewall_loading_refusal: "{{ (firewall_loading.stdout_lines | select('match', '^{') | first | from_json).refusal }}"
