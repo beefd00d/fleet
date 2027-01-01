@@ -10,6 +10,7 @@ import { wholeName } from '../dns/planRecords';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
+import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
@@ -46,6 +47,7 @@ export function readSubject(
     isOnlyFromOutside?: boolean;
     slowResults?: Subject['slowResults'];
     now: Date;
+    hardware?: HardwareHistory;
   },
 ): Subject {
   const { id } = found.machine;
@@ -61,6 +63,8 @@ export function readSubject(
   );
   return {
     homeLook: null,
+    hardware: null,
+    sftp: null,
     slowResults: null,
     ...found,
     roleCode,

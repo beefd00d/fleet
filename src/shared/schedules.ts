@@ -254,21 +254,18 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Kernel errors and read-only disks',
     first: every(hour),
     ...checkMinimum,
-    isBuilt: false,
     offWarning: 'Fleet notices later when a disk fails or cannot be written to',
   },
   hardware_check: {
     title: 'Hardware and filesystem health',
     first: every(day),
     ...checkMinimum,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when a disk, an array or memory begins to fail',
   },
   disk_test_short: {
     title: 'Disk self-test, short',
     first: every(week),
     ...diskTestMinimum,
-    isBuilt: false,
     offWarning: 'Faults in parts of a disk that nobody reads are found later',
   },
   disk_test_long: {
@@ -276,21 +273,18 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     // Not in the night of the benchmark, which it would slow down.
     first: { ...at('0 1 15 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
     ...diskTestMinimum,
-    isBuilt: false,
     offWarning: 'Faults in parts of a disk that nobody reads are found later',
   },
   sftp_login_check: {
     title: 'SFTP login check',
     first: every(5 * minute),
     ...sftpTask,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when the login to the storage stops working',
   },
   sftp_folders_check: {
     title: 'SFTP folder ages',
     first: every(hour),
     ...sftpTask,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when backups stop arriving',
   },
   sftp_space_check: {
@@ -299,7 +293,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumSeconds: hour,
     minimumReason: 'Where the server does not say it, Fleet adds up the size of every file',
     runsOn: 'sftp',
-    isBuilt: false,
   },
   benchmark: {
     title: 'Benchmark',

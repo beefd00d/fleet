@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:44 CST |
+| Last modified | 2026-12-31 22:04 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1159,6 +1159,7 @@ Fleet's job. It must run as root, because half of the answers would silently be 
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
 else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the central one, whose timer runs everything.
+`--skip <name>` leaves an area out and can be repeated. Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
 
 **Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
 logs in for a job, for the look at a Proxmox node or for the tasks `full_check` every 6 hours and `quick_check` every hour, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
@@ -1199,9 +1200,21 @@ place, and `SCRIPT_VERSION` on every change.
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until their role exists, under unit names that it must keep or change here |
 | `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
+| `kernel` | `/proc/self/mountinfo` and `/etc/fstab`, the messages of the kernel of the last 7 days from the journal, the counters of `/sys/devices/system/edac`, the sensors in `/sys/class/hwmon`, the error counters of ext4 in `/sys/fs/ext4`, of `btrfs device stats` and of `zpool status`, and the last start |
+| `health` | `smartctl` for each disk, `/proc/mdstat` with `/sys/block/md*/md`, and when `zpool` and `btrfs` say that the data was last verified |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
+
+- **`health` only reads.** It never starts a self-test, a scrub or a repair, and does not wake a disk that sleeps (`--nocheck=standby`). `smartctl --scan` can create the device node of a RAID controller in `/dev`, which `smartmontools` itself does too.
+  A disk that does not answer is left after a time limit, also when its process cannot be stopped.
+- `health.disks[].state` is `read`, `asleep`, `off` (SMART is switched off on it), `unsupported` (the disk of a virtual machine, or the array of a RAID controller, whose disks have entries of their own) or `unreadable`. What counts is the answer of the disk and not its kind. `health` has the numbers of SATA, SAS and NVMe under the same names, and null for what a disk does not say.
+- `health.disks[].health.self_test.last` is not always the newest test. One that failed stays until the same kind or a long one passes, because a short test does not read the whole disk. One that was stopped counts only when there is no other.
+- All programs that ask disks have 140 seconds together, so that one broken disk does not cost the whole answer.
+- `kernel.messages` has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
+- `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
+- `kernel.memory_errors` is `not installed` without memory that reports errors (ECC), as on nearly all virtual machines.
+- `kernel.boot.stopped_in_order` is false after a crash or a loss of power, and null when the journal has nothing from before the start.
 
 - `hardware.processor.threads` counts the processors that are switched on. In a container it is the container's share, while
   `sockets` and `cores` are those of the host. `maximum_megahertz` is null on most virtual machines.
@@ -1334,6 +1347,16 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `recovery.fleet_restore_ssh`, `fleet_rollback` | `present`, and when it is true `sha256`, `owner`, `mode` |
 | `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
 | `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
+| `kernel.mounts` | List of `mount_point`, `type`, `device`, `wanted_read_only` (null without a line in `/etc/fstab`), `is_read_only`, `is_stopped` |
+| `kernel.messages` | List of `kind` (`disk_error`, `disk_reset`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
+| `kernel.memory_errors` | `corrected`, `uncorrected`, both since the last start |
+| `kernel.temperatures` | List of `chip`, `label`, `degrees`, `high`, `critical` |
+| `kernel.filesystem_errors` | List of `name`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |
+| `kernel.boot` | `id`, `started_at`, `stopped_in_order` |
+| `health.virtualization` | `type`, `is_container` |
+| `health.disks` | List of `name`, `device`, `device_type`, `model`, `serial`, `size_bytes`, `kind` (`hdd`, `ssd`, `nvme` or null), `state`, `problem`, and `health` with `passed`, `failing`, `warnings`, `wear_percent`, `media_errors`, `reallocated`, `pending`, `temperature`, `temperature_limit`, `power_on_hours`, `error_log_count`, `self_test` |
+| `health.arrays` | List of `name`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `is_broken` (only from Linux 6.12 on), `work`, `work_percent`, `mismatches` |
+| `health.scrubs` | List of `name`, `type`, `state` (`finished`, `running`, `stopped`, `rebuilding`, `replaced`, `never`), `finished_at`, `errors` |
 | `proxmox.node` | `name`, `version`, `in_cluster` |
 | `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
 | `proxmox.guests` | List of `id`, `kind`, `name`, `state`, `is_template`, `starts_at_boot`, `cores`, `memory_bytes`, `disks` (`name`, `storage`, `size_bytes`), `networks` (`name`, `bridge`, `vlan`, `hardware_address`, `addresses`, `complete_families`). An address has `address`, `family`, `prefix_length`, `scope`, and `source` (`running` or `settings`) |
@@ -1439,7 +1462,8 @@ some providers name each address there. `fleet-audit` reads that file and asks n
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
 - The disks of a machine from inside a container: `lsblk` would show those of the host.
-- The health of the disks of a machine.
+- The health of the disks, memory and sensors below a virtual machine or container.
+- When an md array was last checked. The kernel does not keep that.
 - Timers and services of a single user (`systemctl --user`), jobs of `at`, and packages that did not come through dpkg, such as snaps.
 - What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.

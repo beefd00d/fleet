@@ -11,7 +11,11 @@ import {
   type TrueNasData,
   type TrueNasSnapshot,
   type HomePortsSnapshot,
+  type SftpProblem,
+  type SftpSpace,
+  type WatchedFolder,
 } from '../../shared';
+import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import type { SlowResult } from '../benchmarks/compareRuns';
 import type { dnsRecord, machine, updateState } from '../database/schema';
 
@@ -72,6 +76,24 @@ export interface HomeLook {
   notChecked: string | null;
 }
 
+/** What a look at SFTP storage found. Fleet has only the login there, so the other checks know nothing of it. */
+export interface SftpLook {
+  /** What is wrong with the login, which an earlier look can have found. */
+  loginProblem: SftpProblem | null;
+  /** Why this look did not find out what it looked for. */
+  problem: string | null;
+  space: SftpSpace | null;
+  /** From the server or from the owner. Null when neither said it. */
+  capacityGb: number | null;
+  /** From this share on, the storage counts as nearly full. */
+  fullPercent: number;
+  folders: WatchedFolder[];
+  /** By path: why a folder could not be read. */
+  folderProblems: Readonly<Record<string, string>>;
+  /** By path: those in which Fleet may not open everything. */
+  foldersWithClosedParts: readonly string[];
+}
+
 /** Everything that the checks of one machine are judged from. */
 export interface Subject {
   machine: typeof machine.$inferSelect;
@@ -110,6 +132,10 @@ export interface Subject {
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;
+  /** What earlier looks at the hardware add. Null in every other check. */
+  hardware: HardwareHistory | null;
+  /** Null for everything that is no SFTP storage. */
+  sftp: SftpLook | null;
 }
 
 export type Judge = (subject: Subject) => Observation | null;

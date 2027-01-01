@@ -7,21 +7,12 @@ import { CheckList } from './CheckList';
 import { CheckNowButton } from './CheckNowButton';
 
 /** The tab **Checks** of a machine: what is not as expected, and below it everything that is. */
-export function MachineCheckList({ machineId, isTrueNas }: { machineId: string; isTrueNas: boolean }) {
+export function MachineCheckList({ machineId, emptyText }: { machineId: string; emptyText: string }) {
   const { data } = useSuspenseQuery(machineChecksQuery(machineId));
   const change = useChange();
   const { isChecked, checks, isFirewallSkipped, isChecking } = data;
   // A home gateway has the open ports of its home here, also before Fleet has set it up.
-  if (!isChecked && checks.length === 0)
-    return (
-      <Empty
-        description={
-          isTrueNas
-            ? 'Fleet checks TrueNAS once Pulse reads it. The tab TrueNAS says how'
-            : 'Fleet checks this machine once it is set up'
-        }
-      />
-    );
+  if (!isChecked && checks.length === 0) return <Empty description={emptyText} />;
   const right = checks.filter(({ state }) => state === 'ok');
   const others = checks.filter(({ state }) => state !== 'ok');
   // Checks that cannot run keep the time of their last answer.

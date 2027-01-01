@@ -153,7 +153,7 @@ test('adds SFTP storage with its costs, and never sets it up', async ({ page, st
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.lon');
   await expect(page.getByText('SFTP storage is only a login, so there is nothing for Fleet to set up')).toBeVisible();
   await expect(button(page, 'Set up')).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(['Overview', 'Costs', 'Events']);
+  await expect(tabs(page)).toHaveText(['Overview', 'Checks', 'Storage', 'Costs', 'Events']);
   await expect(detail(page, 'Provider')).toContainText('Example Hosting');
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-storage');

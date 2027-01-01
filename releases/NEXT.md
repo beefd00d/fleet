@@ -6,6 +6,12 @@
 - **Whoever has a backup of Pulse has the secrets of Pulse,** and its password and tokens. The backups are not encrypted. Only root can
   read them, in `/var/lib/fleet/pulse-backups`. Protect every copy that you make as you would a password.
 - **They are on the same disk as Pulse,** so they do not help when the disk or the machine is lost. Copy them to another place yourself.
+- **The health of the hardware** has a tab on each server: disks, RAID, ZFS and Btrfs, errors that the kernel reports, disks that became read-only, memory, heat and restarts that Fleet did not start. For a machine at a provider it has a message
+  that you can copy into a ticket. Fleet reads, and never repairs. The guide "When hardware fails" says what to do.
+- **Fleet starts self-tests of the disks,** a short one each week and a long one on the 15th of the month, on machines that it manages and only on disks that can do it. They run inside the disk and slow it down a little. Switch them off in the tab Schedules.
+
+- **SFTP storage is watched.** Enter its login on the new tab **Storage** of the machine, and compare the fingerprint. Fleet then tells you when the login is refused,
+  the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
@@ -15,3 +21,4 @@
 
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
+- **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

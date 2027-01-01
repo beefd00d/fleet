@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.102.0 |
+| Version | 0.104.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:44 CST |
+| Last modified | 2026-12-31 22:04 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -433,6 +433,26 @@ Choices made where the spec left room, with the reason. Newest last.
 | 525 | The phases 3a to 3d share one migration, made before they begin, and stand-ins for all their tasks, jobs, checks and tabs | They are built at the same time. Four migrations would have to be made again at each merge |
 | 526 | The long self-test of disks is on the 15th, and the benchmark on the 1st. The spec says only monthly for both | On the same night a self-test that takes hours would make the disk results of the benchmark worse, every month again |
 | 527 | The monthly check that backups can be read (`restic check`) is not prepared and **waits for the owner** | It needs the path and the password of a repository, and a mark for a backup machine. The spec names no place for either, and no acceptance criterion of Phase 3a asks for it |
+| 530 | Fleet tests no disk of the central machine. The task is skipped with the reason, and the tab Hardware shows the commands | Fleet changes nothing on the machine that it runs on. The spec asks for self-tests of every physical machine, so this departs from it |
+| 531 | Health is read on every active server, also on one that Fleet only watches. Self-tests run only on those that it manages | Reading changes nothing. A test puts load on the disks for hours |
+| 532 | Fleet judges only what `fleet-audit` says, and takes nothing about disks from Pulse. The spec names Pulse as a source too | Pulse says only part of it, and two sources could contradict each other about the same disk |
+| 533 | Whether a disk has SMART is decided by its answer, not by the kind of the machine | A virtual machine can have a real disk passed through, and a physical one can have a controller that hides them |
+| 534 | `fleet-audit` has two sections for this, `kernel` and `health`, and a full check of Fleet leaves them out | Each has a task of its own. Asking the disks can take minutes and must not hold up the other checks |
+| 535 | The counters of filesystems and memory and the temperatures are read every hour, and not once a day as the spec says | They come from small files of the kernel. An error is then known within the hour |
+| 536 | A restart is unexpected when no job of Fleet ran on the machine within 5 minutes of it. The finding says whether the machine stopped in order, and stays 7 days | The kernel does not say who restarted it. An orderly one was a person or the provider, the other one a crash or a loss of power |
+| 537 | The self-tests of a machine run one after the other in a transient unit there, and Fleet does not wait. Whether one runs is read from the disk each time | A long test takes hours or days, longer than a connection or a worker lives. A mark in Fleet would be wrong after a test that somebody else started |
+| 538 | A disk that sleeps is not woken, neither to read nor to test it. One that says it is failing is not tested | Waking wears a disk. A test puts load on one whose data should be copied first |
+| 539 | A pool or Btrfs filesystem that was never verified is a warning at once, and not after the 35 days | Nobody knows how old it is, and nothing will verify it by itself |
+| 550 | **Another way than the plan recommended.** Fleet speaks the SFTP protocol itself over `ssh -s`, in `src/worker/sftp/sftpClient.ts`, and does not use the program `sftp` in batch mode | Tried with OpenSSH 10.6: `ls -l` in batch mode prints a line break in a file name as it is, so one name can forge a whole line with another file and time. Commands would also need quotes around hostile names. The client can send five kinds of request, none of which changes anything, and needs no new dependency. `ssh` still does the login and the encryption |
+| 551 | A refused login and another fingerprint are critical. A storage that does not answer is unknown, and a warning after 24 hours | After a refusal Fleet stops looking, so the daily summary would come too late. Silence is often a restart at the provider |
+| 552 | A login that got the password or key and no yes counts as refused, whatever ended it: a server that hangs up, says nothing until the time is over, or asks a second time | Trying again each 5 minutes could get the address of Fleet blocked. A server that hangs up before the login only does not answer. A test of the owner that gets no answer does not lift the stop either |
+| 553 | The page says "Fleet can delete files here" only where a newer OpenSSH offers changes and a folder belongs to the user. Without changes on offer, or on a read-only disk, it says that Fleet can only read. Everywhere else it says that Fleet cannot tell | The permissions alone look the same for a login with `internal-sftp -R`. Nothing is ever written to find out |
+| 554 | The last good login counts as the source of the status, as "SFTP login" | Without it the storage would stay "Not monitored yet" for ever |
+| 555 | The login is entered on the tab Storage, after the storage was added, and not in the form that adds it. The location is suggested there, when the fingerprint is compared | The address is known only after the worker has looked up the name, and the web app asks nobody. The spec names no order |
+| 556 | The password is locked together with its host, port and user. For another one of these it has to be entered again | Otherwise a change of the host, by mistake or by somebody else, would send the password to a server that it was not entered for |
+| 557 | The size that the server says cannot be changed by hand. It is what the login can use: used and free for it, as in `df` | The plan of Phase 3c. What only the administrator of the server can use is no room for a backup |
+| 558 | Only files count as new, never a folder or a link. A file whose time is more than a day ahead does not count | Deleting a file also changes the time of its folder, and a time in the future would hide for that long that no backup comes |
+| 559 | When a folder has more than Fleet can look at and the rest has nothing new, the check is unknown and no alert. With a part that Fleet may not open it is an alert, which says so. A size that was not added up to the end raises an alert when that part alone is enough, and never ends one | A limit of Fleet is no fault of the backup. A closed folder such as `lost+found` stays closed, and would hide for ever that backups stopped |
 | 560 | No benchmark on the central machine. The spec does not say it | It installs packages and writes up to 10 GB, and Fleet never changes its own machine. It would also slow down Fleet |
 | 561 | `fio`, `iperf3` and `openssl` come from a small role with a tag of its own, at the first benchmark, and stay installed. The program that measures is sent for each run and not installed | The setup does not need them. An old copy on a machine would measure something else than the page says |
 | 562 | On a Proxmox node the switch for the schedule is a choice of its own, off until the owner turns it on. The pages of schedules show the time that would count | The default row of a schedule holds for all machines and cannot be off for one kind |

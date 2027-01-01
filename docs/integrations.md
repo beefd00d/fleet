@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:35 CST |
+| Last modified | 2026-12-31 21:34 CST |
 
 | Service | Client |
 |---|---|
@@ -22,6 +22,7 @@
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
 | Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
+| SFTP storage | `src/worker/sftp/sftpClient.ts`, over `ssh` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
 
 A new client goes into `src/server/integrations/`. For Dokploy, and for the Services of Tailscale, this file records what was
@@ -453,6 +454,21 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 - A user that is deleted leaves its keys behind, revoked and without a user name.
 - About 20 logins in a short time are refused for a while (`EBUSY Rate Limit Exceeded`).
 - The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the central machine reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
+
+## SFTP storage
+
+Measured on 2026-12-31 with OpenSSH 10.0 (`internal-sftp` in a `ChrootDirectory`, with and without `-R`) and a server made with Paramiko. The protocol is [version 3](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02).
+
+| Request | For |
+|---|---|
+| `INIT` | The version and the extensions |
+| `OPENDIR`, `READDIR`, `CLOSE` | The names, sizes, times and permissions in a folder |
+| `EXTENDED` with `statvfs@openssh.com` | The space. Paramiko does not have it |
+
+- **`internal-sftp -R` does not offer `posix-rename@openssh.com`.** Its log says "refusing to advertise disallowed extension". Together with `limits@openssh.com`, which shows a version since 8.5, this tells a login that can only read from others.
+- **In a `ChrootDirectory` the owner of a file is a number,** because the server finds no list of users there.
+- **OpenSSH slows down an address that connects without logging in** (`PerSourcePenalties`), for a second after each time the fingerprint was read. It then hangs up before the login.
+- **The program `sftp` is not used:** in batch mode it prints a line break in a name as it is.
 
 ## Dokploy
 

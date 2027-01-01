@@ -35,6 +35,8 @@ export const guideLinks = {
   movingService: { guide: 'moving-a-service' },
   movingProblems: { guide: 'moving-a-service', heading: 'if-something-goes-wrong' },
   changeProblems: { guide: 'fixing-findings-and-the-firewall', heading: 'if-something-goes-wrong' },
+  failingHardware: { guide: 'failing-hardware' },
+  sftpStorage: { guide: 'sftp-storage' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 

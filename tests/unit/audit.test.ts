@@ -14,10 +14,17 @@ const namesIn = ({ sections }: Audit) =>
 
 describe('readAuditCheck', () => {
   // The second was written by hand and has the checks that came with 1.7.0. The third has them from a machine with Docker and a Proxmox node.
-  it.each(['machine-after-setup', 'later-checks', 'docker-and-proxmox'])('understands everything in %s', (name) => {
+  // The last two have the sections of the hardware: recorded, and made up.
+  it.each([
+    'machine-after-setup',
+    'later-checks',
+    'docker-and-proxmox',
+    'hardware-damaged',
+    'made-up-failing-hardware',
+  ])('understands everything in %s', (name) => {
     const audit = readRecorded(name);
     const names = namesIn(audit);
-    expect(names.length).toBeGreaterThan(15);
+    expect(names.length).toBeGreaterThan(5);
     expect(names.filter((check) => !(checkNames as string[]).includes(check))).toEqual([]);
     for (const check of names) {
       expect([check, readAuditCheck(audit, check as AuditCheckName).status]).toEqual([
@@ -28,7 +35,9 @@ describe('readAuditCheck', () => {
   });
 
   it('has an example of every check', () => {
-    const recorded = [...namesIn(readRecorded('machine-after-setup')), ...namesIn(readRecorded('later-checks'))];
+    const recorded = ['machine-after-setup', 'later-checks', 'made-up-failing-hardware'].flatMap((name) =>
+      namesIn(readRecorded(name)),
+    );
     expect(checkNames.filter((check) => !recorded.includes(check))).toEqual([]);
   });
 

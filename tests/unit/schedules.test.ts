@@ -30,7 +30,7 @@ it('adds each schedule once, and keeps what the owner changed', async () => {
   database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'fleet_backup')).run();
   addMissingSchedules(database);
   const rows = database.select().from(schedule).all();
-  expect(rows).toHaveLength(19);
+  expect(rows).toHaveLength(26);
   expect(rows.find(({ taskKey }) => taskKey === 'fleet_backup')?.enabled).toBe(false);
   expect(dueKeys(database, new Date(Date.now() + 48 * hours)).sort()).toEqual([
     'daily_summary',
