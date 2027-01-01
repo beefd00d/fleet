@@ -4061,10 +4061,12 @@ def take_kernel_look(after):
         stopped = read_journal(look, f"--cursor={after}", end, after) if after else False
         if stopped is False:
             lost_since, after = find_moment_of_cursor(after) if after else None, None
+            # First, because the messages can take all of the time.
+            oldest = find_first_cursor("--system", end, entries=())
             stopped = read_journal(look, f"--since=@{started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600}", end)
-            # Without a file that cannot be read, nobody knows how far back the rest is whole.
-            if lost_since is not None and not look.complaint:
-                oldest = find_first_cursor("--system", end, entries=())
+            # When the position was in a file that cannot be read, nobody knows how far back the rest is whole.
+            if lost_since is not None and look.complaint:
+                oldest = None
         since = find_moment_of_cursor(after) if after else started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600
         stopped, gaps = read_over_damage(look, after, since, stopped, end)
     except FileNotFoundError:

@@ -2030,7 +2030,7 @@ sys.exit(plan.get("code", 0))
         lost = self.cursor(1, 500)
         [look] = self.read_log([(self.cursor(7, 60), self.ERROR)], {"after": lost, "looks": []})["value"]
         self.assertEqual((look["after"], look["lost_since"], look["first_at"]), (None, "2027-01-15T07:51:40Z", "2027-01-15T07:59:00Z"))
-        self.assertEqual([call[4][:8] for call in self.calls], ["--cursor", "--since=", "--system", "--lines="])
+        self.assertEqual([call[4][:8] for call in self.calls], ["--cursor", "--system", "--since=", "--lines="])
         [look] = self.read_log([], {"after": lost, "looks": []})["value"]
         self.assertEqual((look["cursor"], look["first_at"], look["messages"]), (None, None, []))
 
@@ -2038,6 +2038,11 @@ sys.exit(plan.get("code", 0))
         before, oldest = {"after": self.cursor(1, 20 * 86400), "looks": []}, self.cursor(2, 7200)
         [look] = self.read_log([], before, oldest=oldest)["value"]
         self.assertEqual((look["cursor"], look["first_at"], look["oldest_at"]), (None, None, "2027-01-15T06:00:00Z"))
+        [look] = self.read_log([], oldest=oldest)["value"]
+        self.assertEqual((look["lost_since"], look["oldest_at"]), (None, "2027-01-15T06:00:00Z"))
+        with mock.patch.object(audit, "JOURNAL_TIMEOUT_SECONDS", 1):
+            [look] = self.read_log([(self.cursor(3, 60), "x"), (self.cursor(4, 50), "x")], before, oldest=oldest, hangs_at=1)["value"]
+        self.assertEqual((look["is_behind"], look["oldest_at"]), (True, "2027-01-15T06:00:00Z"))
         # Without one of its files, nobody knows it.
         [look] = self.read_log([], before, oldest=oldest, problem="x.journal is truncated, ignoring file.")["value"]
         self.assertIsNone(look["oldest_at"])
@@ -2072,12 +2077,10 @@ sys.exit(plan.get("code", 0))
     def test_a_message_that_comes_while_the_journal_is_read(self):
         # Without damage the entry can be read after the last one, so nothing was left out.
         first, second = (self.cursor(1, 20), self.ERROR), (self.cursor(2, 10), self.ERROR)
-        reads = []
         real = audit.read_journal
 
         def read(look, start, *rest, **more):
-            reads.append(start)
-            if len(reads) > 1:
+            if not start.startswith("--since="):
                 return real(look, start, *rest, **more)
             look.add(f"__CURSOR={first[0]}\n__REALTIME_TIMESTAMP=1\n".encode(), b"x")
             return None

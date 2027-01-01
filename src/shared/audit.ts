@@ -488,7 +488,7 @@ const laterChecks = {
       first_at: moment.nullable(),
       /** The moment of the position that the journal does not have any more. */
       lost_since: moment.nullable(),
-      /** How far back the journal reaches then. Null when it is empty or nobody can tell. */
+      /** How far back the journal reaches, for a look that began anew. Null when it is empty or nobody can tell. */
       oldest_at: moment.nullable(),
       /** What could not be read because the journal is damaged there. */
       gaps: z.array(span),

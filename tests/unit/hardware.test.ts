@@ -114,7 +114,7 @@ const lookAtMessages = (messages: object[], part: object = {}) => ({
   is_behind: false,
   first_at: '2026-12-01T00:00:00Z',
   lost_since: null,
-  oldest_at: null,
+  oldest_at: '2026-12-01T00:00:00Z',
   gaps: [],
   messages,
   mounted: [],
@@ -1337,10 +1337,9 @@ describe('the messages of the kernel over several looks', () => {
   it('says nothing about a quiet machine whose last message left the journal', async () => {
     const quiet = { after: null, lost_since: iso(Date.now() - 20 * 24 * hour) };
     // Nothing was written since the last look, or the journal still has all of it.
-    await goOn([], { ...quiet, cursor: null, first_at: null, oldest_at: iso(Date.now() - 2 * hour) });
-    expect(findings().disk_errors).toBe('ok');
-    change('kernel.log', [lookAtMessages([], { cursor: null, first_at: null })]);
-    await look();
+    const empty = { after: null, cursor: null, first_at: null };
+    await goOn([], { ...quiet, ...empty, oldest_at: iso(Date.now() - 2 * hour) });
+    await goOn([], { ...empty, oldest_at: iso(Date.now() - 2 * hour) });
     expect(findings().disk_errors).toBe('ok');
     position = 20;
     change('kernel.log', [lookAtMessages([], { cursor: cursorOf(position) })]);
@@ -1350,6 +1349,13 @@ describe('the messages of the kernel over several looks', () => {
     // Now half an hour is gone.
     await goOn([], { ...quiet, oldest_at: iso(Date.now() + hour / 2) });
     expect(findings().disk_errors).toContain(`warning: ${unread}`);
+  });
+
+  it('notices what is gone also after a look that found no message at all', async () => {
+    const empty = { after: null, cursor: null, first_at: null };
+    await goOn([], { ...empty, oldest_at: iso(Date.now() - 2 * hour) });
+    await goOn([], { ...empty, oldest_at: iso(Date.now() + hour / 2) });
+    expect(findings().disk_errors).toEqual([`warning: ${unread}`]);
   });
 
   it('keeps an error of a disk beside any number of harmless kinds, and says when it cannot keep all', async () => {
@@ -1406,6 +1412,10 @@ describe('the messages of the kernel over several looks', () => {
     database.delete(snapshot).run();
     for (let count = 0; count < 7; count += 1) await fail();
     expect(findings().disk_errors).toEqual([`warning: ${unread}`]);
+    // The journal of a new machine begins later than a week ago, so nothing is gone.
+    change('kernel.log', [lookAtMessages([], { oldest_at: iso(Date.now() - 2 * 24 * hour) })]);
+    await look();
+    expect(findings().disk_errors).toBe('ok');
   });
 
   it('says what is damaged in the journal, and reads on behind it', async () => {
@@ -1499,7 +1509,7 @@ describe('the messages of the kernel over several looks', () => {
     laterBy(hour);
     change('kernel.log', [
       ...looks,
-      lookAtMessages([], { cursor: null, lost_since: iso(Date.now() - 1000), first_at: null }),
+      lookAtMessages([], { cursor: null, lost_since: iso(Date.now() - 1000), oldest_at: null, first_at: null }),
     ]);
     await look();
     await look();

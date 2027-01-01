@@ -85,7 +85,7 @@
             "is_behind": false,
             "first_at": "2026-12-24T12:00:00Z",
             "lost_since": null,
-            "oldest_at": null,
+            "oldest_at": "2026-12-01T00:00:00Z",
             "gaps": [],
             "messages": [
               {

@@ -69,7 +69,8 @@ const spanSchema = z.object({ since: moment, until: moment });
 const kernelLogSchema = z.object({
   /** The position in the journal up to which everything was read. Saved together with what was read, so nothing counts twice or is left out. */
   cursor: journalCursor.nullable().catch(null),
-  until: moment,
+  /** Null while no look has worked. */
+  until: moment.nullable(),
   /** Since when the looks do not reach the end of the journal. */
   behindSince: moment.nullable(),
   lookedAt: moment,
@@ -407,9 +408,9 @@ function limitKinds(sightings: readonly Sighting[]): { kept: Sighting[]; cut: Ke
 
 /** What nobody can read any more when a look had to begin anew. Nothing where the journal still has all that came after the last look. */
 function findLost(log: KernelLog | null, look: Look): Span[] {
-  if (!look.lost_since) return [];
   // The position is that of the last message, which can be much older than the look that read it.
-  const since = log && isOlder(look.lost_since, log.until) ? log.until : look.lost_since;
+  const since = log?.until ?? look.lost_since;
+  if (look.after !== null || !since) return [];
   const oldest = look.oldest_at ?? look.until;
   const until = isOlder(oldest, look.since) ? look.since : oldest;
   return isOlder(since, until) ? [{ since, until }] : [];
@@ -427,7 +428,8 @@ function findNewLooks(before: KernelLog | null, looks: readonly Look[]): readonl
   const next = looks.findIndex(({ after }) => after === before.cursor || after === null);
   if (next >= 0) return looks.slice(next);
   // Fleet did not read for so long that the looks between are not kept any more.
-  const later = looks.findIndex(({ since }) => !isOlder(since, before.until));
+  const { until } = before;
+  const later = looks.findIndex(({ since }) => until === null || !isOlder(since, until));
   return later < 0 ? [] : looks.slice(later);
 }
 
@@ -471,7 +473,7 @@ function addKernelLog(
   if (answer?.status === 'unknown') {
     log ??= {
       cursor: null,
-      until: weekAgo,
+      until: null,
       behindSince: null,
       lookedAt: now,
       lost: [],
@@ -492,7 +494,7 @@ function addKernelLog(
           (sighting) => !isOlder(sighting.last_at, look.until) && isStillClosed(sighting),
         )
       : [];
-    if (log?.cursor && !isAnew && look.after !== log.cursor && isOlder(log.until, look.since)) {
+    if (log?.cursor && log.until && !isAnew && look.after !== log.cursor && isOlder(log.until, look.since)) {
       lost.push({ since: log.until, until: look.since });
     } else if (!log && !isAnew && isOlder(weekAgo, look.since)) {
       lost.push({ since: weekAgo, until: look.since });
@@ -710,7 +712,7 @@ export const findScrub = (
 
 export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
   const { counters, restarts, parts, references, readAt, kernelLog } = saved;
-  const { until, behindSince, lookedAt = '', lost = [], cut = {} } = kernelLog ?? {};
+  const { until = null, behindSince, lookedAt = '', lost = [], cut = {} } = kernelLog ?? {};
   const seenAt = Math.max(...[saved.kernel, saved.health].map((part) => (part ? new Date(part.seenAt).getTime() : 0)));
   return {
     increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + Math.max(0, by), 0),
@@ -732,11 +734,12 @@ export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
     unread: {
       lost,
       cut: Object.keys(cut),
-      after: behindSince ? (until ?? null) : null,
+      // The first look would begin there.
+      after: behindSince
+        ? (until ?? new Date(new Date(behindSince).getTime() - changeMilliseconds).toISOString())
+        : null,
       isBehindForLong: Boolean(
-        until &&
-        behindSince &&
-        new Date(lookedAt).getTime() - new Date(behindSince).getTime() >= longBehindMilliseconds,
+        behindSince && new Date(lookedAt).getTime() - new Date(behindSince).getTime() >= longBehindMilliseconds,
       ),
     },
   };
