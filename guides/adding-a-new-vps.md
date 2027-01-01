@@ -43,11 +43,11 @@ If you do not order it after all, press **Cancel the order**. The name is free a
 | The provider gave you | User | How does this user log in? |
 |---|---|---|
 | A password for `root` | `root` | **With a password** |
-| A machine with Fleet's key, from the order card | `root`, or what the provider says | **With Fleet's key, which the machine already has or I add at the provider** |
-| A machine with your own key | `root`, or what the provider says | **With my own SSH key. I can log in from my computer** |
+| A machine with Fleet's key, from the order card | `root`, or what the provider says | **With Fleet's key. The machine already has it, or I will add it at the provider** |
+| A machine with your own key | `root`, or what the provider says | **With my own SSH key, from my computer** |
 | Another user, such as `ubuntu` or `debian` | That one | Any of the three |
 
-- **With your own key:** press **Download public key**. Run the command that Fleet shows, in the folder with the file, and then press **I've run it**. It looks like this:
+- **With your own key:** press **Download public key**. Run the command that Fleet shows, in the folder with the file, and then press **I have run it**. It looks like this:
   ```sh On your computer
   ssh-copy-id -f -i ./fleet-ed25519.pub -p 22 root@<ip>
   ```
@@ -92,7 +92,7 @@ Fleet erases every password after the test and again after the setup.
 
 ## If something goes wrong
 
-- **No answer:** has the provider finished installing it? Are the address and the port right? Does the provider's firewall let it in? To correct the address, press **Change the connection**, also while Fleet still waits, and then **Use another address**. When Fleet finds the machine on your tailnet, it offers that address: press the button that begins with **Use**.
+- **No answer:** has the provider finished installing it? Are the address and the port right? Does the provider's firewall let it in? To correct the address, press **Change the connection**, also while Fleet still waits, and then **Use a different address**. When Fleet finds the machine on your tailnet, it offers that address: press the button that begins with **Use**.
 - **The login is refused:** Fleet tries once and stops, so that the machine does not ban it. Press **Change the connection**. Many systems let `root` in only with a key, and some providers use `ubuntu` or `debian`.
 - **The machine wants a new password at the first login:** log in once yourself, choose a new one, and enter that in Fleet.
 - **SSH does not work at all:** press **Connect without SSH** and read [A machine whose SSH does not work](machine-without-ssh.md).

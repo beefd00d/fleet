@@ -21,7 +21,7 @@ tested_versions:
 4. **You:** on the tab **TrueNAS** of the machine, open **Set up with a temporary key** and press **Read the certificate**. Compare every sign with [the one in TrueNAS](#read-the-fingerprint-of-the-certificate), and press **The fingerprint matches**.
 5. **You:** enter your user of TrueNAS and the temporary key, and press **Show what Fleet would change**.
 6. **You:** read the list, and press **Make these changes**.
-7. **Fleet:** makes the changes, deletes the temporary key, and tries a login with it that must fail. The page of the job says **The temporary key is gone**.
+7. **Fleet:** makes the changes, deletes the temporary key, and tries a login with it that must fail. The page of the job says **The temporary key is deleted**.
 8. **You:** when the hostname in TrueNAS is not the name of the machine in Fleet, open **Discovered** and link the system to it. Pulse tells Fleet no address, so this is needed once.
 9. **Fleet:** shows what Pulse says on the tab **TrueNAS**, within two minutes.
 

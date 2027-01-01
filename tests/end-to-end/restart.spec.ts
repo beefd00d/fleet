@@ -102,7 +102,7 @@ const countLoads = (page: Page) => {
   return count;
 };
 const errorPage = (page: Page) => page.getByText('This page could not be loaded');
-const awayNotice = (page: Page) => page.getByText('Fleet is restarting, or cannot be reached');
+const awayNotice = (page: Page) => page.getByText('Fleet is restarting or cannot be reached');
 const reloadedNotice = (page: Page) => page.getByText('This page was loaded again');
 /** Also waits until the scripts of the page have run. */
 const expectOtherBuild = (page: Page, expected: boolean) =>
@@ -174,7 +174,7 @@ test('keeps what was typed when Fleet runs another version, and says what to do'
   const count = countLoads(page);
   await page.getByRole('form', { name: 'Edit Notes' }).getByRole('button', { name: 'Save' }).click();
   await expect(
-    page.getByText('Fleet runs another version now. Reload this page, and look whether this was done'),
+    page.getByText('Fleet is now running a different version. Reload this page, and look whether this was done'),
   ).toBeVisible();
   await expect(page.getByText('Reload to continue.')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);

@@ -88,7 +88,7 @@ test('shows what a device answers, and the open ports of a home without its addr
   await takeScreenshot(page, 'home-ports');
   await page.getByRole('region', { name: 'Open ports at home' }).getByRole('link', { name: 'Checks' }).click();
   await expect(page.getByRole('tab', { name: 'Checks' })).toHaveAttribute('aria-selected', 'true');
-  const finding = page.getByRole('listitem').filter({ hasText: 'No unexpected port answers at the home' });
+  const finding = page.getByRole('listitem').filter({ hasText: 'No unexpected port responds at the home address' });
   await expect(finding).toContainText('Port 8080 answers at the public address of the home');
   await expect(finding.getByRole('button', { name: 'This is expected' })).toBeVisible();
   await expectNoSidewaysScrolling(page);

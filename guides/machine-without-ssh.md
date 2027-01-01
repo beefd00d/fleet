@@ -10,7 +10,7 @@ tested_limits: The machines were virtual ones on a private network, and a key to
 
 **Your part:** open the machine's console, paste one command, press two buttons. Fleet then continues over Tailscale.
 
-If a rented machine is on your tailnet already, you need no console: press **Set up**, then **Use another address**, and enter its Tailscale address. For one at home, press **Set up** and go on with step 5.
+If a rented machine is on your tailnet already, you need no console: press **Set up**, then **Use a different address**, and enter its Tailscale address. For one at home, press **Set up** and go on with step 5.
 
 Use this when Fleet cannot reach SSH on the public address, and for the first machine at home, which Fleet cannot reach from outside. The others there need none of this: [Machines at home](machines-at-home.md#the-others). For a Proxmox node read [below](#a-proxmox-node).
 
@@ -26,7 +26,7 @@ Use this when Fleet cannot reach SSH on the public address, and for the first ma
 1. **You:** add the machine in Fleet if it is not there yet. For one at home, answer **Is it rented or at home?** with **At home**. It needs no public address.
 2. **You:** press **Set up** on its page. A machine at home shows the next steps at once. For any other, choose **SSH does not work on this machine**, or **Connect without SSH** when Fleet knows no address of the machine.
 3. **You:** log in at the console, as `root` or as a user with sudo.
-4. **You:** under "1. Join your tailnet", press **Make the command** and paste it into the console. It looks like this, with a key that works once and for an hour:
+4. **You:** under "1. Join your tailnet", press **Create the command** and paste it into the console. It looks like this, with a key that works once and for an hour:
    ```sh In the provider's console
    curl -fsSL https://tailscale.com/install.sh | sh && $(command -v sudo) tailscale up --ssh --hostname=atlas --auth-key=<key>
    ```
@@ -40,7 +40,7 @@ Use this when Fleet cannot reach SSH on the public address, and for the first ma
 5. **You:** under "2. Find the machine", press **Find it on the tailnet**.
 
    When Fleet does not find it, open **Use an address instead**. Run `tailscale ip -4` at the console, press **Enter the Tailscale address**, enter what it shows, and then press the button that begins with **Use**.
-6. **You:** the form for the connection opens. **Through Tailscale SSH, without a password or a key** is chosen, with port 22 and `root`. Press **Continue**.
+6. **You:** the form for the connection opens. **With Tailscale SSH, without a password or key** is chosen, with port 22 and `root`. Press **Continue**.
 7. **You:** compare the fingerprint. One of the lines that this prints must have the same `SHA256:` text. Then press **Continue**.
    ```sh In the provider's console
    $(command -v sudo) sh -c 'for F in /etc/ssh/ssh_host_*_key.pub /var/lib/tailscale/ssh/ssh_host_*_key; do [ ! -e $F ] || ssh-keygen -lf $F; done'
@@ -54,7 +54,7 @@ Use this when Fleet cannot reach SSH on the public address, and for the first ma
   ip addr
   ping -c 3 1.1.1.1
   ```
-- **The key was used or is older than an hour:** press **Make another command**.
+- **The key was used or is older than an hour:** press **Create another command**.
 - **Fleet does not find the machine:** its name in Tailscale must be the one in Fleet. Use the address instead.
 - **Tailscale refuses the login:** the rule is missing in your policy, or a tag is missing. Fleet shows the rule. The central machine needs `tag:fleet`, and this one `tag:server`. Then press **Try again**.
 - **Tailscale SSH is off on the machine:** run this at the console, then press **Try again**:

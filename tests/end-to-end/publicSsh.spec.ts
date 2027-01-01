@@ -155,7 +155,7 @@ test('turns off the first login after a question', async ({ page, startOwnFleet 
   await user.getByRole('button', { name: 'Turn off ubuntu' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Turn off ubuntu' }).click();
   await expect(page).toHaveURL(/\/jobs\//);
-  await expect(page.locator('.ant-page-header').getByText('Turn off the first login')).toBeVisible();
+  await expect(page.locator('.ant-page-header').getByText('Turn off the initial user')).toBeVisible();
 });
 
 test('gives the command for the Fleet host', async ({ page, startOwnFleet }) => {

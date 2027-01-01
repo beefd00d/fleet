@@ -122,4 +122,4 @@ An agent that you installed after that backup must be installed again: open the 
 
 A machine whose setup ran while the backup was made now shows **Setup failed**. The restore changed nothing on the machine itself. **You:** open its last setup on the tab **Jobs** of its page and press **Run again**. It repeats only what the backup does not know as done.
 
-When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Choose **With Fleet's key**, enter your own user and the port 5822, and go on as in a first setup. When public SSH is closed too, press **Use another address** first and enter the Tailscale address of the machine.
+When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Choose **With Fleet's key**, enter your own user and the port 5822, and go on as in a first setup. When public SSH is closed too, press **Use a different address** first and enter the Tailscale address of the machine.

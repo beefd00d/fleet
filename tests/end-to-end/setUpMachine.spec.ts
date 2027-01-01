@@ -34,8 +34,8 @@ import {
 const draftName = 'machine-07';
 const draftAddress = '203.0.113.7';
 const password = 'pass word $`"\' example';
-const changedTitle = 'The fingerprint is not the one from before';
-const elsewhereTitle = 'This address answers with another fingerprint than this machine';
+const changedTitle = 'The fingerprint has changed';
+const elsewhereTitle = 'The fingerprint at this address is not the known one of this machine';
 const firstContact = /^This is a first contact/;
 
 // The page asks for the job once a second, and other work on this computer can slow the answer.
@@ -127,7 +127,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.getByText('Enter the name of a Linux user')).toBeVisible();
   await page.getByLabel('User', { exact: true }).fill('debian');
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await expect(page.getByText('Only when it is not the same as the password above.')).toBeVisible();
+  await expect(page.getByText('Only if it differs from the password above.')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-connection');
   await readFingerprint(page, fleet);
@@ -227,7 +227,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await takeScreenshot(page, 'set-up-no-answer');
   await button(page, 'Connect without SSH').click();
 
-  await button(page, 'Make the command').click();
+  await button(page, 'Create the command').click();
   await expect(page.getByText(`tailscale up --ssh --hostname=${draftName} --auth-key=${exampleAuthKey}`)).toBeVisible();
   await expect(page.getByText('works once and expires in an hour')).toBeVisible();
   await page.getByText('The console cannot paste').click();
@@ -272,7 +272,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await takeScreenshot(page, 'set-up-tailscale-rule');
   await button(page, 'Try again').click();
   await testLogin(page, fleet);
-  await expect(page.getByText('root, through Tailscale SSH')).toBeVisible(jobTime);
+  await expect(page.getByText('root, with Tailscale SSH')).toBeVisible(jobTime);
   await tailscale.stop();
 });
 
@@ -287,7 +287,7 @@ test('starts a machine at home with the command', async ({ page, startOwnFleet }
   await openSetup(page, fleet);
   await expect(page.getByText('Fleet runs outside your home')).toBeVisible();
   await expect(button(page, 'Back')).toHaveCount(0);
-  await button(page, 'Make the command').click();
+  await button(page, 'Create the command').click();
   await expect(page.getByText('Tailscale is not set up. Enter its client')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-home');
@@ -394,7 +394,7 @@ test('raises no alarm after a mistyped address was corrected', async ({ page, st
   await page.getByLabel('Password', { exact: true }).fill(password);
   await readFingerprint(page, fleet, otherHostKey);
   await button(page, 'Back').click();
-  await button(page, 'Use another address').click();
+  await button(page, 'Use a different address').click();
   const dialog = page.getByRole('dialog', { name: 'Add an address' });
   await dialog.getByLabel('IP address').fill('203.0.113.77');
   await dialog.getByRole('button', { name: 'Add' }).click();
@@ -473,7 +473,7 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   // The job is stopped, so the next one can start.
   const dialog = page.getByRole('dialog', { name: 'Add an address' });
   const enterAddress = async (address: string) => {
-    await button(page, 'Use another address').click();
+    await button(page, 'Use a different address').click();
     await dialog.getByLabel('IP address').fill(address);
     await dialog.getByRole('button', { name: 'Add' }).click();
   };
@@ -538,7 +538,7 @@ test('does not set up the Fleet host', async ({ page }) => {
   await expect(page.locator('.ant-page-header-heading')).toContainText('atlas');
   await expect(button(page, 'Set up')).toHaveCount(0);
   await openPage(page, `${page.url()}/setup`);
-  await expect(page.getByText('Fleet runs on this machine')).toBeVisible();
+  await expect(page.getByText('This is the Fleet host')).toBeVisible();
   expect((await page.request.get('/machines/00000000-0000-4000-8000-000000000000/setup')).status()).toBe(404);
 });
 

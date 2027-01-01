@@ -89,7 +89,7 @@ test('findings are shown worst first, and accepting one ends only that one', asy
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('mallory, number 1001, with a password');
   await dialog.getByRole('button', { name: 'This is expected' }).click();
-  await expect(dialog.getByText('Say why this is expected')).toBeVisible();
+  await expect(dialog.getByText('Enter why this is expected')).toBeVisible();
   await dialog.getByLabel('Why is it expected?').fill('I added mallory for the backup');
   await takeScreenshot(page, 'checks-accept');
   await dialog.getByRole('button', { name: 'This is expected' }).click();
@@ -165,8 +165,8 @@ test('the machine that looks from outside is chosen in the settings', async ({ p
   await page.getByRole('combobox', { name: 'Machine' }).click();
   await pick(page, 'atlas');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
-  await expect(page.getByText('It cannot look now: Fleet has no login that works there')).toBeVisible();
+  await expect(page.getByText('Saved. The next check uses this machine')).toBeVisible();
+  await expect(page.getByText('It cannot check right now: Fleet has no login that works there')).toBeVisible();
   await page.reload();
   await expect(page.getByTitle('atlas').first()).toBeVisible();
   await expectNoSidewaysScrolling(page);

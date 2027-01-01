@@ -40,7 +40,7 @@ export function PublicKey({ keys, value: keyType = 'ed25519', onChange }: Public
         {key}
       </Typography.Paragraph>
       <span className="text-text-secondary">
-        Fleet logs in with the one that you choose here. Choose RSA only when the provider does not accept Ed25519.
+        Fleet logs in with the key you choose here. Choose RSA only if the provider does not accept Ed25519.
       </span>
     </section>
   );

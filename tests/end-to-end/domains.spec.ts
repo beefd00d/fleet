@@ -140,7 +140,7 @@ async function expectToFit(page: Page) {
 async function openManaged(page: Page, fleet: RunningFleet) {
   await openPage(page, `${fleet.address}/domains?tab=domains`);
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
   await page.getByRole('switch', { name: 'Manage example.com' }).click(jobTime);
   await expect(page.getByRole('switch', { name: 'Manage example.com' })).toBeChecked();
@@ -153,7 +153,7 @@ async function openManaged(page: Page, fleet: RunningFleet) {
 test('says that Porkbun is not set up', async ({ page }) => {
   await openPage(page, '/domains?tab=domains');
   await expect(page.getByText('Porkbun is not set up')).toBeVisible();
-  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
+  await expect(page.getByText('Fleet has not contacted Porkbun yet')).toBeVisible();
   await expect(button(page, 'Read now')).toHaveCount(0);
   await expectToFit(page);
 });
@@ -175,7 +175,7 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   photos.content = '192.0.2.99';
   await openTab(page, 'Domains');
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
   await expect(page.getByRole('link', { name: '3 to look at' })).toBeVisible(jobTime);
   await expectReadableText(page);
@@ -222,14 +222,14 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   ).toBeVisible();
   await expectReadableText(page);
   await page.goto(`${fleet.address}/domains/point`);
-  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  await expect(page.getByText('Where should it be reachable?')).toBeVisible();
   await expectReadableText(page);
 });
 
 test('says that it does not know a domain in the address of the page', async ({ page }) => {
   await openPage(page, '/domains?domains=nothing.example.com');
-  await expect(page.getByText('Fleet knows no such domain: nothing.example.com')).toBeVisible();
-  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
+  await expect(page.getByText('Unknown domain: nothing.example.com')).toBeVisible();
+  await expect(page.getByText('Fleet has not contacted Porkbun yet')).toBeVisible();
 });
 
 test('lists the domains, and the records of a managed one with their machines', async ({ page, startOwnFleet }) => {
@@ -262,7 +262,7 @@ test('lists the domains, and the records of a managed one with their machines', 
   await search.fill('COPPER photos');
   await expect(page.getByRole('list', { name: 'Names' }).locator('> li')).toHaveCount(1);
   await search.fill('nothing like this');
-  await expect(page.getByText('No name fits this search')).toBeVisible();
+  await expect(page.getByText('No names match this search')).toBeVisible();
 
   await openTab(page, 'Other records');
   await expect(page).toHaveURL(/tab=others/);
@@ -290,7 +290,7 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expect(others(page)).toHaveCount(2);
 
   await openTab(page, 'History');
-  await expect(page.getByText('Fleet has changed nothing here yet')).toBeVisible();
+  await expect(page.getByText('Fleet has not changed anything here yet')).toBeVisible();
   await openTab(page, 'Domains');
   await expectToFit(page);
   await takeScreenshot(page, 'domains');
@@ -353,7 +353,7 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await dialog.getByRole('textbox', { name: 'Name' }).fill('shop.example.com');
   await choose(page, 'Domain', 'example.dev');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByText('This name is in example.com, and example.dev is chosen')).toBeVisible();
+  await expect(dialog.getByText('This name belongs to example.com, but example.dev is selected')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   // Nothing of that is left when the form opens again for another domain.
   await page.getByRole('combobox', { name: 'Show only these domains' }).click();
@@ -383,7 +383,7 @@ test('warns when the nameservers are not those of Porkbun', async ({ page, start
   );
   porkbun.preflight = { ...porkbun.preflight, checks };
   await openManaged(page, await startWithDomains(startOwnFleet));
-  await expect(page.getByText('Not on the nameservers of Porkbun: example.com')).toBeVisible();
+  await expect(page.getByText("Not using Porkbun's nameservers: example.com")).toBeVisible();
   await expectToFit(page);
 });
 
@@ -402,7 +402,7 @@ test('shows both values of a record that was changed outside, and does what the 
   const changeOutside = async (content: string) => {
     record.content = content;
     await button(page, 'Read now').click();
-    await expect(page.getByText('Fleet reads the domains now').last()).toBeVisible();
+    await expect(page.getByText('Fleet is reading the domains').last()).toBeVisible();
     await runJob(fleet);
     await expect(photos).toContainText('was changed outside Fleet', jobTime);
     await expect(page.getByText('1 record was changed or deleted outside Fleet')).toBeVisible();
@@ -411,13 +411,13 @@ test('shows both values of a record that was changed outside, and does what the 
   await changeOutside('203.0.113.9');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-outside');
-  await photos.getByRole('button', { name: 'Put the value of Fleet back' }).click();
+  await photos.getByRole('button', { name: "Restore Fleet's version" }).click();
   await finishJob(page, fleet);
   expect(record.content).toBe('192.0.2.20');
   await expect(photos).not.toContainText('was changed outside Fleet');
 
   await changeOutside('192.0.2.30');
-  await photos.getByRole('button', { name: 'Keep what is at Porkbun' }).click();
+  await photos.getByRole('button', { name: "Keep Porkbun's version" }).click();
   await expect(photos).not.toContainText('was changed outside Fleet');
   await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
   expect(porkbun.changes).toEqual(['dns/edit']);
@@ -481,8 +481,8 @@ test('points a name at a machine, moves it to another one and points it back', a
   await runJob(fleet);
   await expect(page.getByText('Port 443 of 192.0.2.21 is open')).toBeVisible(jobTime);
   await expect(page.getByRole('radio', { name: 'IPv4 and IPv6' })).toBeChecked();
-  const changes = page.getByRole('region', { name: 'What changes in DNS' });
-  await expect(changes).toContainText('What changes in DNS for photos.example.com');
+  const changes = page.getByRole('region', { name: 'DNS changes' });
+  await expect(changes).toContainText('DNS changes for photos.example.com');
   await expect(changes).toContainText('2001:db8::20');
   await button(page, 'Save').click();
   await finishJob(page, fleet);
@@ -530,7 +530,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expect(history.first()).toContainText('Point photos.example.com at silver');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-history');
-  await page.getByRole('searchbox', { name: 'Search the changes' }).fill('at copper');
+  await page.getByRole('searchbox', { name: 'Search changes' }).fill('at copper');
   await expect(history).toHaveCount(1);
   await openTab(page, 'Names');
   await takeScreenshot(page, 'domain-names');
@@ -563,7 +563,7 @@ test('fills the form with what a job has just changed, after going back to it', 
   await runJob(fleet);
   await expectJobDone(page);
   await page.goBack();
-  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  await expect(page.getByText('Where should it be reachable?')).toBeVisible();
   // It must not have been filled from the old records, because nothing fills it again.
   const runsOn = page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
   await expect(runsOn.getByTitle('silver')).toBeVisible();
@@ -778,7 +778,7 @@ test('deletes an extra address of a name, which can move again then', async ({ p
   await expect(photos).not.toContainText('Not managed');
   addRecord('A', 'photos.example.com', '203.0.113.9');
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
   await expect(photos).toHaveCount(2, jobTime);
   const extra = photos.filter({ hasText: '203.0.113.9' });
@@ -821,7 +821,7 @@ test('asks for the service and the protocol in the name of an SRV record, and sh
   await openTab(page, 'Other records');
   await others(page).getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog', { name: /^Edit the SRV record/ });
-  await edit.getByLabel('Time to live, in seconds').fill('3600');
+  await edit.getByLabel('TTL (time to live), in seconds').fill('3600');
   await edit.getByRole('button', { name: 'Save' }).click();
   await finishJob(page, fleet);
   await openTab(page, 'History');
@@ -866,12 +866,12 @@ test('offers to update every record after an address changed', async ({ page, st
   await photos.getByRole('link', { name: 'silver' }).click();
   // The page before showed the same list, and is not asked again within a second.
   await page.reload();
-  await expect(page.getByText('1 record in DNS still has an earlier address of a machine')).toBeVisible();
+  await expect(page.getByText("1 record in DNS still has a machine's previous address")).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'outdated-records');
-  const outdated = page.getByText('1 record in DNS still has an earlier address of a machine');
+  const outdated = page.getByText("1 record in DNS still has a machine's previous address");
   await openPage(page, `${fleet.address}/domains?domains=example.dev`);
-  await expect(page.getByText('No name points at an address yet')).toBeVisible();
+  await expect(page.getByText('No names point at an address yet')).toBeVisible();
   await expect(outdated).toHaveCount(0);
   await openPage(page, `${fleet.address}/domains?domains=example.com`);
   await expect(outdated).toBeVisible();

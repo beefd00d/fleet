@@ -202,7 +202,7 @@ test('says why there will be no names', async ({ page, startOwnFleet }) => {
   });
   const steps = page.getByRole('list', { name: 'Steps' }).getByRole('listitem');
   await openReview(page, fleet, true);
-  await expect(steps.filter({ hasText: 'Create the names in DNS' })).toContainText('Porkbun is not set up');
+  await expect(steps.filter({ hasText: 'Create the DNS names' })).toContainText('Porkbun is not set up');
   await expect(names(page)).toHaveCount(0);
   await takeScreenshot(page, 'names-no-key');
 

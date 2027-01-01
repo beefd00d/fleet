@@ -43,8 +43,8 @@ export function ClosePublicSsh({
     <section ref={review} tabIndex={-1} aria-label="Before it is closed" className="max-w-3xl outline-none">
       {isClosed && (
         <p className="mt-0 mb-4">
-          It was closed the last time. If it still is{homeNetwork && ' and the home network is the same'}, nothing is
-          changed and nothing restarts.
+          It was closed at the last check. If it still is{homeNetwork && ' and the home network is the same'}, nothing
+          is changed and nothing restarts.
         </p>
       )}
       <Review machine={machine} adminUser={adminUser} homeNetwork={homeNetwork} onBack={() => setIsOpen(false)} />
@@ -54,10 +54,10 @@ export function ClosePublicSsh({
 
 const steps = [
   'Logs in twice over Tailscale. If that fails, nothing is changed.',
-  'Starts a timer on the machine that puts the firewall and SSH back as they are now. It needs neither Fleet nor the network.',
+  'Starts a timer on the machine that restores the current firewall and SSH settings. It needs neither Fleet nor the network.',
   'Closes ports 22 and 5822 to the internet.',
-  'Logs in over Tailscale once more, and looks from outside whether the ports are closed if the machine has a public address.',
-  'Cancels the timer only if all of that worked. Otherwise the machine opens SSH again by itself, a few minutes later.',
+  'Logs in over Tailscale once more. If the machine has a public address, also checks from outside whether the ports are closed.',
+  'Cancels the timer only if all of that worked. Otherwise the machine reopens SSH by itself a few minutes later.',
 ];
 
 function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshProperties & { onBack: () => void }) {
@@ -93,7 +93,11 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
             label: 'Closes',
             children: `SSH on ports 22 and 5822${publicAddresses.length > 0 ? ` of ${publicAddresses.join(' and ')}` : ''}`,
           },
-          { key: 'stays', label: 'Stays open', children: 'Everything over Tailscale, and web ports that are open now' },
+          {
+            key: 'stays',
+            label: 'Stays open',
+            children: 'Everything over Tailscale, and web ports that are currently open',
+          },
           ...(homeNetwork
             ? [
                 {
@@ -101,13 +105,13 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
                   label: 'Home network',
                   children: (
                     <>
-                      {homeNetwork.network}. SSH on port {fleetSshPort} stays open from there. Fleet found it on the
-                      machine, with the address {homeNetwork.address}. If that is not your home network, make the right
-                      address the primary one first, under{' '}
+                      {homeNetwork.network}. SSH on port {fleetSshPort} stays open from there. Fleet found this network
+                      on the machine, with the address {homeNetwork.address}. If it is not your home network, first make
+                      the correct address the primary one on the{' '}
                       <Link to="/machines/$machineId" params={{ machineId: machine.id }} search={{ tab: 'addresses' }}>
-                        Addresses
-                      </Link>
-                      .
+                        Addresses{' '}
+                      </Link>{' '}
+                      tab.
                     </>
                   ),
                 },
@@ -116,7 +120,7 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
         ]}
       />
       <p className="mb-4">
-        <GuideLink to={guideLinks.closeSsh}>Guide for closing public SSH</GuideLink>
+        <GuideLink to={guideLinks.closeSsh}>Guide to closing public SSH</GuideLink>
       </p>
       <h4 className="mt-0 mb-2 text-sm font-semibold">What Fleet will do</h4>
       <ol className="m-0 mb-6 flex list-decimal flex-col gap-2 ps-5" aria-label="Steps">
@@ -125,7 +129,7 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
         ))}
       </ol>
       <section aria-label="How to get back in">
-        <h4 className="mt-0 mb-2 text-sm font-semibold">How you get in afterwards</h4>
+        <h4 className="mt-0 mb-2 text-sm font-semibold">How to get back in</h4>
         <ul className="m-0 mb-6 list-disc ps-5">
           <li>
             Over Tailscale: <code>{machine.sshCommand ?? `ssh ${adminUser}@<tailnet name>`}</code>
@@ -139,13 +143,13 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
             </li>
           )}
           <li>
-            When {homeNetwork ? 'neither works' : 'Tailscale does not work'}: open the console{' '}
-            {homeNetwork ? 'of the machine' : 'of the provider'}, log in as {adminUser} with the console password and
-            run <code>sudo fleet-restore-ssh</code>. Set that password now if you do not have it:{' '}
+            If {homeNetwork ? 'neither works' : 'Tailscale does not work'}: open the{' '}
+            {homeNetwork ? 'console of the machine' : 'console of the provider'}, log in as {adminUser} with the console
+            password and run <code>sudo fleet-restore-ssh</code>. If you do not have that password yet, set it now:{' '}
             <code>sudo passwd {adminUser}</code>
           </li>
           <li>
-            <GuideLink to={guideLinks.lockedOut}>What to do when you are locked out</GuideLink>. Keep a copy outside
+            <GuideLink to={guideLinks.lockedOut}>What to do if you are locked out</GuideLink>. Keep a copy outside
             Fleet.
           </li>
         </ul>
@@ -154,8 +158,9 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
         Restart the machine once
       </Checkbox>
       <p className="mb-6 text-text-secondary">
-        This shows that Tailscale comes back by itself, while the timer still runs. Services on the machine stop for
-        about a minute. Without it, a problem shows only at the next restart, when nothing undoes it.
+        This proves that Tailscale comes back by itself while the timer is still running. Services on the machine stop
+        for about a minute. Without this restart, a problem would only show up at the next one, when nothing undoes the
+        change.
       </p>
       <Space wrap>
         <Button disabled={isStarting} onClick={onBack}>

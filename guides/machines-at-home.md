@@ -41,7 +41,7 @@ Each location is one home with one gateway. For a second home choose another cit
 ## If something goes wrong
 
 - **The home gateway does not answer over Tailscale:** turn it on. When it is on, look in Tailscale's list of machines whether its key has expired. For the gateway, use **Disable key expiry** there.
-- **The machine does not answer:** the router may have given it another address. Look there, then press **Change the connection** and **Use another address**.
+- **The machine does not answer:** the router may have given it another address. Look there, then press **Change the connection** and **Use a different address**.
 - **The fingerprint has changed:** the machine was installed again, or another device has its address now. Do not accept it before you know which.
 - **No machine at this home is the home gateway:** the two machines have different locations, or **Home gateway** is off.
 

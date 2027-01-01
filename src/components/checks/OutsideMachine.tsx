@@ -27,14 +27,14 @@ export function OutsideMachine() {
   ];
   return (
     <SettingCard
-      title="The machine that looks from outside"
+      title="Machine that checks from outside"
       name="outside-machine"
       saved={chosen?.id ?? null}
       toTyped={toTyped}
       toValue={toMachineId}
       schema={chooseOutsideMachineSchema.shape.value}
       save={(data) => chooseOutsideMachine({ data })}
-      success="Saved. The next check uses it"
+      success="Saved. The next check uses this machine"
     >
       <p className="mb-4">
         Fleet tries the public IPv4 addresses of your machines from the Fleet host. The Fleet host cannot check its own
@@ -42,7 +42,7 @@ export function OutsideMachine() {
         check IPv6 addresses.
       </p>
       <p className="mb-4">
-        Fleet logs in there as it does for a check, and tries a few ports. Nothing is installed. Without such a machine
+        Fleet logs in there as it does for a check, and tries a few ports. Nothing is installed. Without such a machine,
         these addresses are shown as "not checked".
       </p>
       {problem && (
@@ -50,13 +50,13 @@ export function OutsideMachine() {
           className="mb-4"
           type="warning"
           showIcon
-          title={<LinkedText text={`It cannot look now: ${problem}`} />}
+          title={<LinkedText text={`It cannot check right now: ${problem}`} />}
         />
       )}
       <Form.Item
         name="machineId"
         label="Machine"
-        extra={candidates.length === 0 && 'There is no other rented machine that Fleet has set up yet.'}
+        extra={candidates.length === 0 && 'Fleet has not set up another rented machine yet.'}
       >
         <Select className="w-full max-w-sm" options={options} />
       </Form.Item>

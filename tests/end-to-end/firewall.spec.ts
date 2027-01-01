@@ -173,7 +173,7 @@ test('shows the rules beside the ports, and changes a rule only after it was sho
   const rules = page.getByRole('region', { name: 'Rules' });
   const own = rules.getByRole('listitem').filter({ hasText: '8080' });
   await expect(own).toContainText('Lets in TCP port 8080 from 203.0.113.0/24');
-  await expect(own).toContainText('No program uses it');
+  await expect(own).toContainText('Not used by any program');
   await expect(
     rules.getByRole('listitem').filter({ hasText: 'The setup of Fleet needs this rule' }).first(),
   ).toBeVisible();
@@ -187,11 +187,11 @@ test('shows the rules beside the ports, and changes a rule only after it was sho
   const form = page.getByRole('dialog', { name: 'Edit the rule' });
   await expect(form.getByLabel('Port')).toHaveValue('8080');
   await form.getByLabel('Port').fill('80; reboot');
-  await form.getByRole('button', { name: 'Show what changes' }).click();
+  await form.getByRole('button', { name: 'Preview the change' }).click();
   await expect(form.getByText('Enter a port such as 8080')).toBeVisible();
   await form.getByLabel('Port').fill('8081');
   await takeScreenshot(page, 'firewall-rule');
-  await form.getByRole('button', { name: 'Show what changes' }).click();
+  await form.getByRole('button', { name: 'Preview the change' }).click();
 
   const preview = page.getByRole('dialog', { name: 'Change the firewall' });
   await expect(preview).toContainText('Nothing is changed yet');

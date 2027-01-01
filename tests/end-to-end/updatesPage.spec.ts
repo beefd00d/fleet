@@ -185,7 +185,7 @@ test('installs on several chosen machines, and says which were done, failed and 
   await expectReadableText(page);
   await takeScreenshot(page, 'updates-last-run');
   await page.getByRole('link', { name: /^Started / }).click();
-  await page.getByRole('button', { name: 'Go on with the rest' }).click();
+  await page.getByRole('button', { name: 'Continue with the rest' }).click();
   await expect(states).toContainText(['Done', 'Waiting', 'Waiting']);
 });
 

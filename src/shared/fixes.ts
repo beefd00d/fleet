@@ -27,12 +27,12 @@ export const ownerRuleSchema = z
     /** Null for everybody. */
     source: z
       .union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()], 'Enter an address such as 203.0.113.7, or a network')
-      .refine((source) => !/\/0+$/.test(source), 'Leave this empty for everybody')
+      .refine((source) => !/\/0+$/.test(source), 'Leave this empty for everyone')
       .nullable(),
   })
   .refine(({ port, protocol }) => !port?.includes(':') || protocol !== 'any', {
     path: ['protocol'],
-    message: 'A range of ports needs TCP or UDP',
+    message: 'A port range needs TCP or UDP',
   })
   .refine(({ port, source }) => port !== null || source !== null, {
     path: ['port'],

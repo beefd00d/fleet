@@ -6,7 +6,7 @@ type Finding = NameFinding | RecordFinding;
 export const findingTexts: Readonly<Record<Finding, string>> = {
   unknown_public_address: 'No machine in Fleet has this address',
   unknown_private_address: 'No machine in Fleet has this address',
-  missing_address: 'Not found on the machine lately',
+  missing_address: 'Not recently seen on the machine',
   mixed_reach: 'One record is for the internet and the other for Tailscale only',
   several_entries: 'There is another entry for this name',
   different_machines: 'The records point at different machines',
@@ -21,15 +21,15 @@ const countNames = (count: number, one: string, many: string) =>
 /** Said once for the whole page. A finding whose short text says everything has none. */
 const explanations: Readonly<Partial<Record<Finding, (count: number) => string>>> = {
   unknown_public_address: (count) =>
-    `${countRecords(count)} that no machine in Fleet has. Such an address may belong to someone else now, who could run a site under your name.`,
+    `${countRecords(count)} that no machine in Fleet has. Such an address may now belong to someone else, who could run a site under your name.`,
   missing_address: (count) =>
-    `${countRecords(count)} that Fleet did not find on the machine lately. Visitors may not reach it there.`,
+    `${countRecords(count)} that Fleet has not recently seen on the machine. Visitors may not reach it there.`,
   mixed_reach: (count) =>
     `${countNames(count, 'has', 'have')} one record for the internet and one for Tailscale only. Edit the name to choose one.`,
   several_entries: (count) =>
     `${countNames(count, 'has', 'have')} more than one entry. Visitors get the records of all of them.`,
   different_machines: (count) =>
-    `${countNames(count, 'points', 'point')} at different machines. Visitors reach one or the other.`,
+    `${countNames(count, 'points', 'point')} at different machines. Visitors reach either one.`,
   only_ipv6: (count) => `${countNames(count, 'has', 'have')} only an IPv6 address, which some visitors cannot reach.`,
 };
 
@@ -42,7 +42,7 @@ function explainOutside({ names, others }: Pick<DomainRow, 'names' | 'others'>):
   if (count === 0) return [];
   const tabs = [...(ofNames > 0 ? ['Names'] : []), ...(ofOthers > 0 ? ['Other records'] : [])].join(' and ');
   return [
-    `${count === 1 ? '1 record was' : `${count} records were`} changed or deleted outside Fleet. Choose what to keep, under ${tabs}.`,
+    `${count === 1 ? '1 record was' : `${count} records were`} changed or deleted outside Fleet. Choose what to keep under ${tabs}.`,
   ];
 }
 

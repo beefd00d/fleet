@@ -1298,7 +1298,7 @@ describe('setting up a machine', () => {
     });
   });
 
-  describe('through Tailscale SSH', () => {
+  describe('with Tailscale SSH', () => {
     const tailscaleLogin: Login = { method: 'tailscale_ssh', sudoPassword: null };
     const refusal = 'tailscale: tailnet policy does not permit you to SSH to this node';
     const answerWith = (script: string) => writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\n${script}\n`);

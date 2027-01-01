@@ -293,7 +293,7 @@ export const isOtherRecordType = (type: string): type is OtherRecordType =>
 export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: string; example: string }>> = {
   CNAME: {
     purpose:
-      'Makes the name an alias of another name. Nothing else can have the same name, so the bare domain cannot have one.',
+      'Makes the name an alias of another name. No other record can have the same name, so the bare domain cannot have one.',
     example: 'shop.example.net',
   },
   ALIAS: {
@@ -303,21 +303,21 @@ export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: strin
   },
   TXT: {
     purpose:
-      'A text that other services read, such as proof that the domain is yours, or who may send email for it (SPF, DKIM, DMARC).',
+      'Text that other services read, such as proof that you own the domain, or who may send email for it (SPF, DKIM, DMARC).',
     example: 'v=spf1 include:mail.example.net -all',
   },
   MX: {
-    purpose: 'Says which server receives email for the domain. The one with the lowest priority is tried first.',
+    purpose: 'The server that receives email for the domain. The one with the lowest priority is tried first.',
     example: 'mail.example.net',
   },
   SRV: {
     purpose:
-      'Says on which server and port a service runs, for programs that ask for it. The name begins with the service and the ' +
+      'The server and port of a service, for programs that look it up. The name starts with the service and the ' +
       'protocol, each with an underscore, such as _sip._tcp. The value is weight, port and server.',
     example: '5 5060 sip.example.net',
   },
   CAA: {
-    purpose: 'Says who may issue HTTPS certificates for the domain. A wrong one stops new certificates.',
+    purpose: 'Who may issue HTTPS certificates for the domain. A wrong value blocks new certificates.',
     example: '0 issue "letsencrypt.org"',
   },
 };
@@ -358,7 +358,7 @@ export const isRecordContent = (type: OtherRecordType, content: string) => {
 const serviceName = /^_[a-z0-9-]+\._[a-z0-9-]+(\.|$)/i;
 /** Programs look for an SRV record only under a name with the service and the protocol. */
 export const isNameForType = (type: OtherRecordType, name: string) => type !== 'SRV' || serviceName.test(name);
-export const serviceNameHint = 'Begin with the service and the protocol, such as _sip._tcp';
+export const serviceNameHint = 'Start with the service and the protocol, such as _sip._tcp';
 
 export const shortestTtlSeconds = 600;
 const longestTtlSeconds = 86_400;
@@ -376,9 +376,12 @@ export const saveOtherRecordSchema = z
     ttl: z.int().min(shortestTtlSeconds).max(longestTtlSeconds),
     isEmailConfirmed: z.boolean(),
   })
-  .refine(({ type, content }) => isRecordContent(type, content), 'This value does not fit the type of the record')
+  .refine(({ type, content }) => isRecordContent(type, content), 'This value is not valid for this record type')
   .refine(({ type, name }) => isNameForType(type, name), serviceNameHint)
-  .refine(({ type, prio }) => typesWithPriority.includes(type) === (prio !== null), 'Only MX and SRV have a priority');
+  .refine(
+    ({ type, prio }) => typesWithPriority.includes(type) === (prio !== null),
+    'Only MX and SRV records have a priority',
+  );
 export type OtherRecordInput = z.infer<typeof saveOtherRecordSchema>;
 
 export const deleteRecordsSchema = z.strictObject({

@@ -717,7 +717,7 @@ describe('the daily summary', () => {
       body: [
         'CRITICAL: atlas, Accounts: A new user can log in. Found: sam CRITICAL: made up',
         'atlas, Tailscale: Something differs.',
-        'atlas, Services: not as it should be: The clock is right',
+        'atlas, Services: not as it should be: The clock is correct',
         'atlas: 1 check has not worked for more than 24 hours',
         'Traffic of atlas is at 80%',
       ].join('\n'),

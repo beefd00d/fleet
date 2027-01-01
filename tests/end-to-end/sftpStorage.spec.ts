@@ -203,7 +203,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await button(page, 'Test again').click();
   await expect(page.locator('.ant-alert-title', { hasText: 'Fleet logs in now' })).toBeVisible();
   await workOnce(dataDirectory);
-  await expect(page.getByText('The fingerprint of the storage changed')).toBeVisible();
+  await expect(page.getByText('The storage fingerprint changed')).toBeVisible();
   showKey('B');
   await button(page, 'Read the fingerprint again').click();
   await expect(page.getByText('Fleet asks the storage for its fingerprint now')).toBeVisible();

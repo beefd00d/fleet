@@ -238,7 +238,7 @@ test('a choice and a schedule are refused when they were changed on another page
   await choose(page);
   await choose(other);
   await saveOn(page);
-  await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
+  await expect(page.getByText('Saved. The next check uses this machine')).toBeVisible();
   await saveOn(other);
   await expect(other.getByText(refusal)).toBeVisible();
   // Both chose the same, so nothing is left to save.

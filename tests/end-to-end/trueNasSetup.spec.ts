@@ -145,7 +145,7 @@ test('sets up TrueNAS with a temporary key after showing every change', async ({
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('The temporary key is gone')).toBeVisible();
+  await expect(page.getByText('The temporary key is deleted')).toBeVisible();
   await expect(page.getByText('TrueNAS refused a new login with it', { exact: false })).toBeVisible();
   await expect(button(page, 'Run again')).toHaveCount(0);
   await expectToFit(page);
@@ -193,7 +193,7 @@ test('says what the owner has to do about the app and the key when a setup stops
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('Look after the temporary key')).toBeVisible();
+  await expect(page.getByText('Check the temporary key')).toBeVisible();
   await expect(page.getByText('Pulse cannot reach TrueNAS', { exact: false }).first()).toBeVisible();
   await expect(page.getByText('"My API Keys"', { exact: false })).toBeVisible();
   await expectToFit(page);
@@ -243,7 +243,7 @@ test('asks which connection of Pulse is this system before a key is deleted', as
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('The temporary key is gone')).toBeVisible();
+  await expect(page.getByText('The temporary key is deleted')).toBeVisible();
   expect(outside.pulse.connections.map(({ id, host }) => [id, host])).toEqual([
     ['truenas-1', loopback],
     ['truenas-2', '[2001:db8::5]'],
