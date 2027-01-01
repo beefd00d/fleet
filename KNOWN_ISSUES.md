@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.107.0 |
+| Version | 0.108.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 19:17 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -256,3 +256,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 413 | Acceptance of Phase 3, not tested for want of the thing itself: a TrueNAS system, a real router, a real address of Discord, SSH over IPv6 from outside, and the traffic of Fleet beside the count of a provider | These parts were tested with stand-ins or recorded answers, or not at all | Compare them by hand when you first use them |
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
+| 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |

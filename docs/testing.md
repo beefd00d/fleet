@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.97.0 |
+| Version | 0.98.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 19:17 CST |
 
 ## The web app
 
@@ -26,6 +26,8 @@
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
+- A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
+  cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
 - **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One

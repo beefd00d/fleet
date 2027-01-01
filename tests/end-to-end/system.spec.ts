@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
 import { location, machine, role } from '../../src/server/database/schema';
 import { applyDetection } from '../../src/server/detection/applyDetection';
+import { addDays } from '../../src/server/systemDetails/dayBounds';
 import { createFullAudit, setAnswer, valueOf, type RecordedAudit } from '../systemAudit';
 import {
   expect,
@@ -31,7 +32,7 @@ function addPackages(audit: RecordedAudit) {
   valueOf<unknown[]>(audit, 'software.packages').push(...packages);
 }
 
-/** Two machines, of which `atlas` has a new user, a new rule and another OpenSSL since yesterday. */
+/** Two machines, of which `atlas` has a new user, a new rule and another OpenSSL since two days ago. */
 function addMachines(database: Database) {
   const place = database.update(location).set({ inUse: true }).where(eq(location.unlocode, 'US NYC')).returning().get();
   const applications = database.select().from(role).where(eq(role.code, 'app')).get();
@@ -54,8 +55,8 @@ function addMachines(database: Database) {
   if (!atlas || !copper || !bare) throw new Error('The machines were not added');
   const before = createFullAudit();
   addPackages(before);
-  save(database, copper, before, 3);
-  save(database, atlas, before, 3);
+  save(database, copper, before, 5);
+  save(database, atlas, before, 5);
   const after = createFullAudit();
   addPackages(after);
   const [openssl] = valueOf<{ version: string }[]>(after, 'software.packages');
@@ -67,7 +68,7 @@ function addMachines(database: Database) {
   );
   const { rules } = valueOf<{ rules: object[] }>(after, 'firewall.ufw_rules');
   rules.push({ ...rules[1], to_port: '8443', comment: '' });
-  save(database, atlas, after, 1);
+  save(database, atlas, after, 2);
   setAnswer(after, 'software.packages', { status: 'unknown', reason: 'timed out' });
   save(database, atlas, after, 0);
 }
@@ -120,9 +121,12 @@ test('shows the system details, what changed, and which machines have a package'
   await expectReadableText(page);
   await takeScreenshot(page, 'machine-system');
 
-  // As it was before the change.
-  await details.getByLabel('As it was on').fill(new Date(Date.now() - 2 * day).toISOString().slice(0, 10));
+  // As it was before the change. Counted from the day of Fleet, because in UTC it can already be the next one. The end of
+  // this day is between the two readings at every hour, also when the clocks change.
+  await details.getByLabel('As it was on').fill(addDays(today, -4));
   await expect(details.getByText(hostileName)).toHaveCount(0);
+  // Each of the four open sections shows the older reading, and not that there was none.
+  await expect(details.getByText(/^As it was on .+\.$/)).toHaveCount(4);
   await details.getByRole('button', { name: 'Show the present' }).click();
   await expect(details.getByText(hostileName)).toBeVisible();
 
