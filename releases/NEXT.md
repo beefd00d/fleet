@@ -24,6 +24,9 @@
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 
+- **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
+  A form that was open while a job changed its record is not saved, and says so.
+
 ## To do by hand
 
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.108.0 |
+| Version | 0.109.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:07 CST |
+| Last modified | 2027-01-01 02:16 CST |
 
 ## The web app
 
@@ -28,8 +28,7 @@
   what the installer passes on.
 - A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
   cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
-- A test that leaves the page of a job after its end waits for that end, not for a step that says Done. Between the two the page
-  still has the old answers of other pages, and the next page can show them.
+- A test that leaves the page of a job after its end waits for that end, not for a step that says Done. A step can say so a moment before.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
 - **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One
@@ -154,7 +153,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
-| `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
+| `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |
+| `tests/unit/oldData.test.ts` | That nothing read before the end of a job is kept, also an answer that was on its way, with the real `QueryClient` |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/timing.test.ts` | When a schedule is next due: both changes of the clocks, windows, the spread over machines, what counts as old |
 | `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once when nothing is set, a busy machine, polls, the outbox |

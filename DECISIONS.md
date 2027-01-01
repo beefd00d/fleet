@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:25 CST |
+| Last modified | 2027-01-01 02:16 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -506,3 +506,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 594 | Messages go out in the order in which they were made. Only one that the target itself refuses (HTTP 400, 413, 422) goes behind the others | "Works again" came before "is down" after the receiver was away. Any other failure is about the target, so the next message would fail too |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |
+| 607 | Every page asks when the last job or step ended, and throws away what it read before. The pages no longer do this each for itself | Only the page of the job and that of a machine did it. After leaving them, the form "Point a name" was filled with the old machine, which could point a name there. One place holds for every list. It costs one small request a second while a job runs, and otherwise one every 10 seconds |
+| 608 | A form that stays open keeps its values when a job changes what it was filled from, and saving it is refused | Filling it again would change under the hands of the owner what they have entered, and keeping it without a refusal would undo the job |

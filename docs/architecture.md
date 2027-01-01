@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.107.0 |
+| Version | 0.108.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:25 CST |
+| Last modified | 2027-01-01 02:16 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -223,9 +223,13 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
-- **When a job has ended, what was read before it is thrown away** (`JobPage`), so that the next page waits for new data. Marking it as old is not enough: a loader
-  with `staleTime: 'static'` still gives it, the page shows it first, and a form is filled from it and never again. The page of a machine loads itself again when
-  one of its jobs ends while it is open. Other pages do not notice the end of a job that was started elsewhere.
+- **When a job or one of its steps has ended, what was read before is thrown away.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
+  a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then removes what no page shows and reads again what one
+  does, also when an answer was still on its way. Steps count because a move changes the records long before its job ends. Marking data as old is not enough: a loader
+  with `staleTime: 'static'` still gives it, the page shows it first, and a form is filled from it and never again. No page needs code of its own for this.
+- **While a job waits or runs, each page that opens reads its data again** (`onBeforeNavigate` in `router.tsx`), because the end of the job may not have been noticed yet.
+- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open. Only the values from the beginning let the
+  server see that something has changed since. See `filledFrom` in `PointName` and `OtherRecordForm`.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a

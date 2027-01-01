@@ -429,8 +429,7 @@ const choose = async (page: Page, label: string, option: string) => {
   await page.locator('.ant-select-item-option', { hasText: option }).locator('visible=true').click();
 };
 /**
- * Looks at the state of the job beside its end. A step can say Done a moment before, and only after the end does the page
- * of a job throw away what other pages read.
+ * Looks at the state of the job beside its end. A step can say Done a moment before.
  */
 const expectJobDone = (page: Page) => expect(page.getByText(/^Ended /).locator('..')).toContainText('Done', jobTime);
 /** From the page of a job that was just queued back to the domain, after the worker did it. */
@@ -568,6 +567,68 @@ test('fills the form with what a job has just changed, after going back to it', 
   // It must not have been filled from the old records, because nothing fills it again.
   const runsOn = page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
   await expect(runsOn.getByTitle('silver')).toBeVisible();
+});
+
+/** Starts to move photos.example.com from copper to silver, and stays on the page of the job. */
+async function startMove(page: Page, fleet: RunningFleet) {
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await choose(page, 'Machine that runs the service', 'silver');
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  found = { lines: [{ state: 'passed', text: 'Port 443 is open' }], answers: { ipv4: true, ipv6: null } };
+  await runJob(fleet);
+  await expect(page.getByText('Port 443 is open')).toBeVisible(jobTime);
+  await button(page, 'Move').click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  return photos;
+}
+const runsOn = (page: Page) => page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
+
+test('fills the form and the list with what a job changed that still waits for DNS', async ({
+  page,
+  startOwnFleet,
+}) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  const photos = await startMove(page, fleet);
+  waitForDns = () => Promise.resolve(lookAgainIn(longWait, 'Not yet'));
+  // What the browser read a moment ago counts as new, so only the end of the step can make it read again.
+  await page.clock.setFixedTime(new Date());
+  await runJob(fleet);
+  // At once, before the page can have asked for the job again.
+  await page.goBack();
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Domains' }).click();
+  await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
+});
+
+test('notices the end of a job on another page, and refuses a form from before it', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  const photos = await startMove(page, fleet);
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
+  await expect(photos.getByRole('link', { name: 'copper' })).toBeVisible();
+  await page.clock.setFixedTime(new Date());
+  await runJob(fleet);
+  await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
+
+  await photos.getByRole('button', { name: 'Point back' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Point back' }).click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await runJob(fleet);
+  // Longer than it takes the page to notice and to read the list again. The form still says what it was filled with.
+  await page.waitForTimeout(3000);
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);
 });
 
 test('offers a second name for Tailscale only, and says what that means', async ({ page, startOwnFleet }) => {

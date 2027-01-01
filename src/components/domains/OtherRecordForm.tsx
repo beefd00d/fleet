@@ -75,6 +75,8 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
   const { data: list } = useSuspenseQuery(domainsQuery());
   const domains = list.domains.filter(({ managed }) => managed);
   const [form] = Form.useForm<Values>();
+  // The list is read again while the form keeps what it was filled from, and Fleet compares that with what is there now.
+  const [filledFrom] = useState(record);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const navigate = useNavigate();
@@ -95,7 +97,7 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
     setIsSaving(true);
     const data = {
       domainId,
-      seen: record && seenRecordOf(record),
+      seen: filledFrom && seenRecordOf(filledFrom),
       type,
       name,
       content,
