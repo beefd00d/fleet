@@ -1,0 +1,40 @@
+---
+# Only installs what a benchmark uses. files/fleet-benchmark stays here: Fleet sends it for each run, so that no older copy ever runs.
+- name: Look for the programs
+  ansible.builtin.command: which fio iperf3 openssl
+  register: benchmark_programs
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install the programs
+  when: benchmark_programs.rc != 0
+  block:
+    # A server would let everybody use the traffic of this machine.
+    - name: Answer the question of iperf3 whether to start a server with no
+      ansible.builtin.debconf:
+        name: iperf3
+        question: iperf3/start_daemon
+        value: "false"
+        vtype: boolean
+
+    - name: Install fio, iperf3 and openssl
+      ansible.builtin.apt:
+        name:
+          - fio
+          - iperf3
+          - openssl
+        state: present
+        install_recommends: false
+        update_cache: true
+        lock_timeout: "{{ benchmark_apt_lock_seconds }}"
+
+    # Not when they were there before: the owner can have a server on purpose.
+    - name: Make sure that no server of iperf3 runs
+      ansible.builtin.systemd_service:
+        name: iperf3
+        enabled: false
+        state: stopped
+      register: benchmark_server
+      when: "'iperf3' not in benchmark_programs.stdout"
+      failed_when: benchmark_server is failed and 'Could not find the requested service' not in benchmark_server.msg

@@ -8,6 +8,7 @@ import type { UpdateRunProgress } from '../jobs/jobParameters';
 import { hasJobAhead } from '../jobs/runningJobs';
 import { readMonitoring } from '../machines/monitoring';
 import type { AccessSettings } from '../ssh/access';
+import { listDownMonitors, listUnsureMonitors } from '../uptime/readUptime';
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { findSiblingAtWork, findSiblingAway, nameOf } from './siblings';
 
@@ -17,6 +18,8 @@ const watchMilliseconds = 10 * minute;
 /** Tailscale is read every 5 minutes, so a machine that has just restarted can still count as down. */
 const longestSilenceMilliseconds = 10 * minute;
 const longestCheckMilliseconds = 20 * minute;
+/** Services need a moment to start, and a monitor is looked at each 30 seconds while it fails. */
+const longestReturnMilliseconds = 4 * minute;
 const longestTurnMilliseconds = 60 * minute;
 
 type Entry = UpdateRunProgress['machines'][number];
@@ -34,6 +37,9 @@ function isSilent(database: Reader, machineId: string): boolean {
   const status = readMonitoring(database, { machineId }).get(machineId);
   return !status || status.isDown || status.status === 'offline';
 }
+
+const listProblems = (database: Reader, machineId: string): string[] =>
+  [...listOpenFindings(database, machineId), ...listDownMonitors(database, machineId)].map(({ id }) => id);
 
 /** What the checks say against going on, or null. Findings of before, and about the updates themselves, are not new. */
 function findNewProblem(database: Reader, { machineId, findings }: Entry): string | null {
@@ -92,7 +98,7 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
       if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring. Nothing was installed');
       return wait('Waits until the monitoring sees it', { since: entry?.since ?? look.now.getTime() });
     }
-    const before = { ...(entry as Entry), findings: listOpenFindings(transaction, machineId).map(({ id }) => id) };
+    const before = { ...(entry as Entry), findings: listProblems(transaction, machineId) };
     const started = queueUpdates(
       transaction,
       { machineId, scope: run.scope },
@@ -129,6 +135,18 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
     if (isSilent(transaction, machineId)) {
       if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring after the updates');
       return wait('Installed. Waiting until the monitoring sees it');
+    }
+    const down = listDownMonitors(transaction, machineId).filter(({ id }) => !(entry as Entry).findings.includes(id));
+    if (down.length > 0) {
+      const names = down.map(({ name }) => name).join(', ');
+      if (age > longestReturnMilliseconds) return fail(`These monitors are down after the updates: ${names}`);
+      return wait(`Installed. Waiting until these monitors are up again: ${names}`);
+    }
+    const unsure = listUnsureMonitors(transaction, machineId, new Date(since ?? 0));
+    if (unsure.length > 0) {
+      const names = [...new Set(unsure.map(({ name }) => name))].join(', ');
+      if (age > longestReturnMilliseconds) return fail(`These monitors were not checked after the updates: ${names}`);
+      return wait(`Installed. Waiting until these monitors were checked: ${names}`);
     }
     const fullCheck = transaction
       .select({ result: scheduleRun.result })

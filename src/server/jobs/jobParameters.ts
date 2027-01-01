@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  benchmarkTriggerSchema,
   changePreviewSchema,
   checkRequestSchema,
   failureReasonSchema,
@@ -8,6 +9,7 @@ import {
   fixedFindingSchema,
   idSchema,
   machineChangeSchema,
+  monitorTrySchema,
   serviceCheckSchema,
   trueNasJobSchema,
   updateScopeSchema,
@@ -41,7 +43,7 @@ const updateRunStateSchema = z.object({
       state: z.enum(['waiting', 'installing', 'checking', 'done', 'failed']),
       note: z.string().nullable(),
       jobId: idSchema.nullable(),
-      /** The findings that were open before, so that only new ones count. */
+      /** The findings that were open before and the monitors that were down, so that only new ones count. */
       findings: z.array(z.string()),
       /** Since when it waits for another job, or since when the installation has ended. */
       since: z.number().nullable(),
@@ -85,8 +87,22 @@ export const jobParametersSchema = z.object({
   /** The service to look for before its name points at a machine, and what was found. */
   check: checkRequestSchema.optional(),
   checkResult: serviceCheckSchema.optional(),
+  /** A monitor that is not saved yet, and what each place found. */
+  monitorTry: monitorTrySchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
+  /**
+   * Why a benchmark runs, and until when it may begin, in milliseconds since 1970. `runId` is its row once it has begun. `isRepetition` is for the
+   * one that shows whether a slow run was chance.
+   */
+  benchmark: z
+    .object({
+      trigger: benchmarkTriggerSchema,
+      until: z.number().optional(),
+      runId: idSchema.optional(),
+      isRepetition: z.boolean().optional(),
+    })
+    .optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */
   notBefore: z.number().optional(),
   /** By nameserver: how many looks one after the other it did not answer. */

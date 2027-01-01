@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
+import { benchmarksQuery } from '../functions/benchmarks';
 import { machineChecksQuery } from '../functions/checks';
 import { outdatedRecordsQuery } from '../functions/domains';
 import { isUnfinished, machineAccessQuery, machineJobsQuery } from '../functions/jobs';
@@ -39,6 +40,7 @@ export const Route = createFileRoute('/machines/$machineId')({
       Promise.allSettled([
         queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
         queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
+        queryClient.query({ ...benchmarksQuery(machineId), staleTime: 'static' }),
       ]),
       queryClient.query({ ...machineSchedulesQuery(machineId), staleTime: 'static' }),
     ]);

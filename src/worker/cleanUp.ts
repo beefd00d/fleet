@@ -1,5 +1,6 @@
 import type { Database } from '../server/database/connection';
-import { endInterruptedJobs, type Job } from '../server/jobs/claimJob';
+import { endLeftRuns } from '../server/benchmarks/runs';
+import { endInterruptedJobs, stoppedNote, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
@@ -57,6 +58,7 @@ export function cleanUp(database: Database, settings: FolderSettings): number {
     findDefinition(ended)?.end?.(transaction, ended);
     checkAfterJob(transaction, ended);
   });
+  endLeftRuns(database, stoppedNote);
   failInterruptedRuns(database);
   addMissingSchedules(database);
   return interruptedJobs;

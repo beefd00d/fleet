@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:21 CST |
+| Last modified | 2026-12-31 22:52 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -201,6 +201,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/uptime` | `uptime.tsx` | `uptime/UptimeView`: a `MonitorCard` for each monitor, and `MonitorForm` in a window. The tab Uptime of a machine shows its own. See "Uptime" | `uptime.ts` |
 | `/updates` | `updates.tsx` | `machineUpdates/UpdatesPage`: the updates of all servers in use, the most urgent first. `?show=` is the filter. See "The updates of a machine" | `machineUpdates.ts` |
 | `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
@@ -211,7 +212,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
 | `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, and the last 20 messages | `notifications.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
@@ -549,6 +550,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `install_updates` | `install_updates` | `install` in `src/worker/updates/installUpdates.ts`. See "The updates of a machine" |
 | `apply_update_schedule` | `apply_update_schedule` | `apply` in `src/worker/updates/applyUpdateSchedule.ts`. Brings the schedule of the automatic updates to the machine |
 | `restart_machine` | `restart_machine` | `restart` in `src/worker/updates/restartMachine.ts`, at once or in the window of the machine |
+| `run_benchmark` | `run_benchmark` | `measure` in `src/worker/benchmarks/runBenchmark.ts`. Looks again every 30 seconds until no other machine is measured. See "Benchmarks" |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
@@ -556,6 +558,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
+| `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
 | `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
 | `change_records` | `change_records` | `changeRecords` in the same file |
@@ -1160,12 +1163,12 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 
 - **One machine at a time, whatever the limits of Settings > Diagnostics allow** (that page is beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
 - **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits. It goes on after a restart of the worker, except in the middle of an installation: that job then ends as interrupted, although dpkg goes on, and so does the run. When the worker was off for over an hour, or a backup was restored, `endInterruptedJobs` ends the run before any job starts.
-- **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, and no finding is open that was not open before, except about updates. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
+- **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, no finding is open that was not open before, except about updates, and no monitor of it is down that was up before. A monitor has 4 minutes to come back. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
 - **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
 - **Cancelling** starts no other machine, and takes back an installation that is queued. One that runs goes on to its end.
 - A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way, and while one of them has not been seen since a restart that did not end well. After an hour the run ends.
 - **Refused as a whole** when one of the machines is one that `findUpdatesProblem` refuses, or while another run goes on. No machine is restarted.
-- Pausing uptime alerts, which the spec wants meanwhile, has to come with the uptime monitors.
+- Alerts of monitors are quiet for a machine whose turn it is, through `findMachineOfRun`. See "Uptime".
 - **To refuse a machine only in these runs,** put the rule into `findRunProblem` (`updateRun.ts`), which the start, **Go on with the rest** and the question before use, and into `start` in `advanceRun.ts`, which asks again before each machine. Not into `findUpdatesProblem`: that also guards
   single installations, restarts and schedules. The page Updates knows only `canInstall`, so a reason there needs a field in `MachineUpdatesRow`.
 
@@ -1203,17 +1206,82 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
   warning says it twice there, and a daily repeat of a critical one too. What is in no `check_result`, such as traffic, calls it for a warning as well.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has the titles and steps of all jobs. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
-- **The phases 3b to 3d** have their places already, all of them stand-ins that do nothing and that no page shows:
+- **The phases 3a to 3d** are built. Each has its files and keys here:
 
-| Phase | Files to replace | Keys and types that exist |
+| Phase | Where its work is | Keys and types |
 |---|---|---|
-| 3b, uptime | `uptime/` in `src/worker/` | Tasks `monitors_check`, `heartbeat_send`; job `try_monitor`; tab `uptime`; event `monitor_changed` |
+| 3b, uptime | Built. See "Uptime" | Tasks `monitors_check`, `heartbeat_send`; job `try_monitor`; tab `uptime`; event `monitor_changed` |
 | 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
-| 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
+| 3d, benchmarks | Built. See "Benchmarks" | |
 
-  To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
   The checks are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
+
+## Uptime
+
+Two things: the heartbeat, which tells the owner when Fleet itself is down, and the monitors. `src/worker/uptime/` asks, `src/server/uptime/` decides and saves, `src/shared/uptime.ts` has what a target may be.
+
+**The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database. So it stops too when the worker hangs or the disk is full. `web` has no part in it.
+
+**One round** (`monitors_check`, every 30 seconds, only with `NODE_ENV=production`):
+
+1. `checkDueMonitors` takes the monitors whose interval is over. After a failure the monitor, and all others of its machine, are due at every look until it is known whether it is down.
+2. `openPlaces` opens the places: the central machine always, and the machines that the owner chose.
+3. `checkFrom` asks for the addresses of the name, asks `findAddressProblem` about **each** of them, and sends the request to that address and not to the name. A redirect starts this again. A failure is repeated once at once.
+4. `judgeMonitor` makes one state for each address family out of the places, and `saveRound` saves it with the results.
+5. `announceOutages` decides about messages.
+6. `rollUp` adds up every hour that is over, and removes single results after 7 days and hours after a year.
+
+| State | When |
+|---|---|
+| `up` | It works from every place that could check |
+| `partial` | It fails from some, at most half. Also when it fails from the only one that could check while others could not |
+| `down` | More than half failed, as often in a row as `failuresBeforeAlert`, at first 2 |
+| `unknown` | No place could check. It changes nothing about an open outage and counts for no percentage |
+
+**Places.**
+
+- **The central machine** (`centralPlace.ts`) asks with Node, and with `ping` of its image. It has no IPv6 inside its container, so IPv6 is checked only from other machines.
+- **Another machine** (`remotePlace.ts`) gets one fixed script (`batchScript.ts`) over one SSH connection for the round. It uses the `bash`, `curl`, `ping`, `getent` and `ip` that are there. Nothing is installed or left behind. **Targets go in through its input as checked lines,** never into the command.
+  A program that is missing there leaves the place out, with the reason on the page. So does a login that is gone for good.
+- **A machine never checks its own address,** because that says nothing about visitors. It is left out, with the reason on the page (`exclusions.ts`).
+- Machines at home are offered last and never suggested.
+
+**Messages** (`announcements.ts`). One when it is down and one when it works again, kept under a key for the outage, so a restart of the worker sends none twice. When all monitors of a machine fail, there is one for the machine. For that the first one waits up to 75 seconds.
+While alerts are paused, a job or an update runs on the machine, for 2 minutes after a job, or when the machine is not in use, nothing is sent. What is still down afterwards is told then. A certificate that ends within 14 days goes into the daily summary.
+
+**Trying a monitor** before it is saved is the job `try_monitor`, because `web` asks nobody anything. It writes only into the parameters of the job.
+
+**An update of several machines** asks the monitors too (`listDownMonitors` in `advanceRun.ts`). Meanwhile they are checked every 30 seconds. Each must have been checked after the installation, and one that was up before may take 4 minutes to come back, or the run stops.
+
+**The page** reads hours and not single results for everything before the last full hour. Its queries use `crossJoin`, because SQLite then keeps their order: without it they go through a whole year. With 50 monitors on 3 machines and a full year the page needs a quarter of a second.
+
+## Benchmarks
+
+The job `run_benchmark` measures CPU, disk and network of one machine. What is decided is in `src/server/benchmarks/`, what talks to the machine in `src/worker/benchmarks/`, and what runs there is one
+program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark" in `docs/bootstrap.md`.
+
+1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`), once and without the network. The last two only when the schedule is on.
+   Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
+2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
+   **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
+3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
+4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
+5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
+
+**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
+A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
+
+- **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
+- **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
+  Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
+- **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
+  A new version of the test, or of the program that measured a value, begins a new baseline for that value. So does another number of threads, for all threads together.
+- **The results outlive the machine as it was:** `machine_then` has the plan, price and hardware at the time of each run, and a retired machine keeps its tab.
+- **Steal:** each run has the steal during the test. `steal_read` reads the counters of the kernel once a day, and the average between the last two readings is shown beside the run. No history is kept.
+- **No Run again** on such a job. Its run is saved as it was, and a new one comes from **Benchmark now**.
+
+**When you change how something is measured,** raise `TEST_VERSION` in the program. Otherwise old and new values are compared with each other.
 
 ## Pulse and traffic
 
@@ -1416,6 +1484,7 @@ targets that were asked count. A target that it left out is a problem, never "cl
 | Updates | warning | `updates_security` (`install_updates`), `updates_automatic` (`run_automatic_updates_role`), `updates_restart` (`restart_machine`), `updates_support` (nothing) |
 | Services | warning | `services_fail2ban` (`run_sshd_role`), `services_docker` (`run_docker_role`), `services_pulse_agent` (`run_pulse_agent_role`), `services_clock` (`start_time_sync`), `services_journal` (nothing) |
 | Hostname, DNS | warning | `hostname` (`set_hostname`), `dns_names` (`update_names`) |
+| Performance | warning | `benchmark_results` (nothing). Judged only after a benchmark, never by a full check |
 | Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`) |
 | Storage | critical | `truenas_pools` (nothing) |
 | Hardware and filesystems | critical | `hardware_disks`, `hardware_disk_tests`, `hardware_raid`, `hardware_filesystems`, `hardware_read_only`, `hardware_disk_errors` and `hardware_memory` (nothing) |
@@ -1625,6 +1694,8 @@ type that the worker does not know stays queued.
 | `pulse_read` | Every 30 seconds | Beside the loop. A poll. Does nothing until Pulse is connected |
 | `tailscale_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a client of Tailscale |
 | `notifications_send` | Every 30 seconds | Beside the loop. A poll: see `integration_state` |
+| `monitors_check` | Every 30 seconds | Beside the loop. A poll. Checks the monitors whose own interval is over |
+| `heartbeat_send` | Every 60 seconds | Beside the loop. A poll. Does nothing without an address |
 | `daily_summary` | `0 8 * * *` | Beside the loop. Only writes the message |
 | `truenas_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a TrueNAS system whose key the owner entered in Fleet |
 | `network_read` | Every 300 seconds | Beside the loop. A poll: its runs are only in `integration_state` |
@@ -1632,6 +1703,8 @@ type that the worker does not know stays queued.
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (and `proxmox` of a node), and the look from outside |
 | `automatic_updates` | Every 86,400 seconds, for each machine | Never in the worker: the machine keeps it. See "The updates of a machine" |
+| `benchmark` | The 1st of each month between 02:00 and 05:00, for each machine | As `full_check`, without the central machine. Only queues a job. See "Benchmarks" |
+| `steal_read` | Every 86,400 seconds, for each machine | The same machines. Reads two lines of `/proc/stat` |
 | `restart_window` | `0 3 * * 0` between 03:00 and 05:00, for each machine, off at first | As `full_check`. Only queues a job. See "The restart window" |
 | `kernel_check` | Every 3,600 seconds, for each machine | As `full_check`. Section `kernel` |
 | `hardware_check` | Every 86,400 seconds, for each machine | As `full_check`. Section `health` |

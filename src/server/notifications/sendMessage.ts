@@ -219,7 +219,7 @@ const answersOfProxies: readonly number[] = [504, 524];
 const unknownNames: readonly (string | undefined)[] = ['ENOTFOUND', 'EAI_AGAIN'];
 
 /** The message of the error has the name of the server in it, so only its code is used. */
-function describeConnectionProblem({ code }: NodeJS.ErrnoException): string {
+export function describeConnectionProblem({ code }: NodeJS.ErrnoException): string {
   if (unknownNames.includes(code)) return 'The name of the server is not found in DNS';
   if (code === 'ECONNREFUSED') return 'The server refuses the connection';
   if (code?.startsWith('ERR_TLS') || code?.includes('CERT') || code?.includes('SSL')) {

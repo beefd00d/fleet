@@ -15,6 +15,7 @@ import { Route as DiscoveredRouteImport } from './routes/discovered'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as UpdateProgressRouteImport } from './routes/update-progress'
 import { Route as UpdatesRouteImport } from './routes/updates'
+import { Route as UptimeRouteImport } from './routes/uptime'
 import { Route as DomainsIndexRouteImport } from './routes/domains/index'
 import { Route as DomainsPointRouteImport } from './routes/domains/point'
 import { Route as GuidesIndexRouteImport } from './routes/guides/index'
@@ -23,6 +24,7 @@ import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsBenchmarksRouteImport } from './routes/settings/benchmarks'
 import { Route as SettingsChecksRouteImport } from './routes/settings/checks'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
 import { Route as SettingsHealthRouteImport } from './routes/settings/health'
@@ -63,6 +65,11 @@ const UpdatesRoute = UpdatesRouteImport.update({
   path: '/updates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UptimeRoute = UptimeRouteImport.update({
+  id: '/uptime',
+  path: '/uptime',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DomainsIndexRoute = DomainsIndexRouteImport.update({
   id: '/domains/',
   path: '/domains/',
@@ -101,6 +108,11 @@ const MachinesNewRoute = MachinesNewRouteImport.update({
 const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   id: '/settings/backups',
   path: '/settings/backups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsBenchmarksRoute = SettingsBenchmarksRouteImport.update({
+  id: '/settings/benchmarks',
+  path: '/settings/benchmarks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsChecksRoute = SettingsChecksRouteImport.update({
@@ -156,12 +168,14 @@ export interface FileRoutesByFullPath {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -181,12 +195,14 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -207,12 +223,14 @@ export interface FileRoutesById {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
@@ -234,12 +252,14 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -259,12 +279,14 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -284,12 +306,14 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
     | '/settings/health'
@@ -310,12 +334,14 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   UpdateProgressRoute: typeof UpdateProgressRoute
   UpdatesRoute: typeof UpdatesRoute
+  UptimeRoute: typeof UptimeRoute
   DomainsPointRoute: typeof DomainsPointRoute
   GuidesGuideRoute: typeof GuidesGuideRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsBenchmarksRoute: typeof SettingsBenchmarksRoute
   SettingsChecksRoute: typeof SettingsChecksRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
   SettingsHealthRoute: typeof SettingsHealthRoute
@@ -373,6 +399,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UpdatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/uptime': {
+      id: '/uptime'
+      path: '/uptime'
+      fullPath: '/uptime'
+      preLoaderRoute: typeof UptimeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/domains/': {
       id: '/domains/'
       path: '/domains'
@@ -427,6 +460,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/backups'
       fullPath: '/settings/backups'
       preLoaderRoute: typeof SettingsBackupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/benchmarks': {
+      id: '/settings/benchmarks'
+      path: '/settings/benchmarks'
+      fullPath: '/settings/benchmarks'
+      preLoaderRoute: typeof SettingsBenchmarksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/checks': {
@@ -502,12 +542,14 @@ const rootRouteChildren: RootRouteChildren = {
   HealthzRoute: HealthzRoute,
   UpdateProgressRoute: UpdateProgressRoute,
   UpdatesRoute: UpdatesRoute,
+  UptimeRoute: UptimeRoute,
   DomainsPointRoute: DomainsPointRoute,
   GuidesGuideRoute: GuidesGuideRoute,
   JobsJobIdRoute: JobsJobIdRoute,
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsBenchmarksRoute: SettingsBenchmarksRoute,
   SettingsChecksRoute: SettingsChecksRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
   SettingsHealthRoute: SettingsHealthRoute,

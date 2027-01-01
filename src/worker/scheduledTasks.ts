@@ -23,7 +23,8 @@ import {
   type RunTimings,
   type TaskKey,
 } from '../shared';
-import { queueBenchmark } from './benchmarks/queueBenchmark';
+import { queueBenchmarkTask } from './benchmarks/queueBenchmarkTask';
+import { readSteal } from './benchmarks/readSteal';
 import { checkHardware } from './hardware/checkHardware';
 import { checkKernel } from './hardware/checkKernel';
 import { testDisksLong, testDisksShort } from './hardware/testDisks';
@@ -104,7 +105,8 @@ const machineTasks: Record<MachineTaskKey, MachineTask> = {
   sftp_login_check: checkSftpLogin,
   sftp_folders_check: checkSftpFolders,
   sftp_space_check: checkSftpSpace,
-  benchmark: queueBenchmark,
+  benchmark: queueBenchmarkTask,
+  steal_read: readSteal,
 };
 
 /** They need nothing from outside, so the loop, which starts the jobs, waits for them. */

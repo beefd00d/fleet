@@ -1,0 +1,620 @@
+#!/usr/bin/python3 -IB
+"""Measures the speed of this machine. Fleet sends it for each run and starts it as fleet-benchmark.service.
+
+`fleet-benchmark check` says why no benchmark can run now. `fleet-benchmark run` measures what plan.json beside it asks for, and
+writes its progress and the result to state.json. It ends by itself when Fleet stops asking, and the service then deletes the folder.
+"""
+
+import fcntl
+import json
+import os
+import random
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+# Fleet begins a new baseline when it changes. Raise it with every change of how something is measured.
+TEST_VERSION = "1"
+
+RUN_FOLDER = "/run/fleet-benchmark"
+# On the disk. /tmp can be in memory.
+DATA_FOLDER = "/var/lib"
+# Only for a filesystem that cannot make a file without a name. The service deletes it too.
+DATA_NAME = ".fleet-benchmark"
+
+LEASE_SECONDS = 90
+GIGABYTE = 1024**3
+LEAST_FREE_BYTES = 5 * GIGABYTE
+LEAST_FREE_SHARE = 0.2
+MOST_LOAD_PER_THREAD = 0.5
+MOST_BUSY_PERCENT = 20
+LOOK_SECONDS = 10
+QUIET_WAIT_SECONDS = 120
+
+CPU_SECONDS = 5
+CPU_BLOCK_BYTES = 16384
+# The settings of YABS, compared with version 2026-12-28.
+DISK_SETTINGS = (
+    "--ioengine=libaio --rw=randrw --rwmixread=50 --iodepth=64 --numjobs=2 --size=2G --runtime=30 --gtod_reduce=1 "
+    "--direct=1 --group_reporting"
+)
+DISK_BLOCK_SIZES = ("4k", "64k", "512k", "1m")
+DISK_LIMIT_SECONDS = 35
+FILE_BYTES = 2 * GIGABYTE
+WRITE_BYTES = 1024**2
+WRITE_LIMIT_SECONDS = 240
+LATENCY_SETTINGS = (
+    "--ioengine=libaio --rw=randread --bs=4k --iodepth=1 --numjobs=1 --size=2G --runtime=10 --time_based --direct=1"
+)
+LATENCY_LIMIT_SECONDS = 20
+
+NETWORK_STREAMS = 8
+NETWORK_SECONDS = 10
+NETWORK_TRIES = 3
+NETWORK_GRACE_SECONDS = 5
+NETWORK_POLL_SECONDS = 0.05
+# What is under way when a test is stopped still arrives.
+NETWORK_STOP_SECONDS = 0.4
+# No network test begins later than this, so that the service, which ends after 900 seconds, never cuts off what was measured.
+NETWORK_LAST_START_SECONDS = 800
+
+UPDATE_UNITS = ("fleet-updates", "apt-daily", "apt-daily-upgrade")
+PACKAGE_LOCK = "/var/lib/dpkg/lock-frontend"
+# As the kernel names them, which is at most 15 characters.
+BACKUP_PROGRAMS = {
+    "restic", "borg", "borgmatic", "duplicity", "kopia", "rclone", "rsync", "pg_dump", "pg_dumpall", "pg_basebackup",
+    "mysqldump", "mariadb-dump", "mariadb-backup", "mongodump", "vzdump",
+}
+# With these they run all the time, and are no backup.
+LASTING_ARGUMENTS = {"--daemon", "--server-daemon", "mount", "serve", "rcd"}
+
+ENVIRONMENT = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+
+class Skip(Exception):
+    """Why no benchmark runs now, as a sentence for the owner."""
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            return file.read()
+    except OSError:
+        return ""
+
+
+def run(command, timeout, **options):
+    """The output of a program, or None when it failed or took too long."""
+    try:
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=ENVIRONMENT,
+            text=True, errors="replace", start_new_session=True, **options,
+        ) as program:
+            try:
+                output = program.communicate(timeout=timeout)[0]
+            except subprocess.TimeoutExpired:
+                # With the programs that it started, which would slow down the next test.
+                os.killpg(program.pid, signal.SIGKILL)
+                return None
+    except OSError:
+        return None
+    return output if program.returncode == 0 else None
+
+
+# What is in the way
+
+
+def find_running_update():
+    for unit in UPDATE_UNITS:
+        state = (run(["systemctl", "show", "--property", "ActiveState", "--value", f"{unit}.service"], 10) or "").strip()
+        if state not in ("", "inactive", "failed"):
+            return "Updates are being installed on the machine"
+    try:
+        with open(PACKAGE_LOCK, "r+", encoding="utf-8") as lock:
+            fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return "Packages are being installed on the machine"
+    return None
+
+
+def list_processes():
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            name = read_text(f"/proc/{entry}/comm").strip()
+            if name:
+                yield name, read_text(f"/proc/{entry}/cmdline").split("\0")
+
+
+def find_running_program(processes):
+    for name, arguments in processes:
+        if name == "fio":
+            return "Another test of the disk is running on the machine"
+        # Proxmox backs up in a task that has the name of a task, and the name of its client is cut to that of its servers.
+        if ":vzdump:" in arguments[0] or os.path.basename(arguments[0]) == "proxmox-backup-client":
+            return "A backup is running on the machine (Proxmox)"
+        if name in BACKUP_PROGRAMS and not LASTING_ARGUMENTS.intersection(arguments):
+            return f"A backup is running on the machine ({name})"
+    return None
+
+
+def find_running_backup_unit():
+    # A service that only runs while it backs up is `activating` for that time.
+    units = run(
+        ["systemctl", "list-units", "--type=service", "--state=activating", "--plain", "--no-legend", "*backup*"], 10
+    )
+    return "A backup is running on the machine" if units and units.strip() else None
+
+
+def find_raid_problem(mdstat):
+    if re.search(r"\b(recovery|resync|reshape|check|repair)\s*=", mdstat):
+        return "A RAID array is being rebuilt or checked"
+    if re.search(r"\[U*_[U_]*\]", mdstat):
+        return "A disk is missing from a RAID array"
+    return None
+
+
+def find_pool_problem():
+    if not shutil.which("zpool", path=ENVIRONMENT["PATH"]):
+        return None
+    status = run(["zpool", "status"], 20)
+    if status is None:
+        return "The ZFS pools do not say how they are"
+    if re.search(r"(scrub|resilver) in progress", status):
+        return "A ZFS pool is being rebuilt or checked"
+    if any(state != "ONLINE" for state in re.findall(r"^\s*state:\s*(\S+)", status, re.MULTILINE)):
+        return "A ZFS pool has a problem"
+    return None
+
+
+def find_space_problem(folder):
+    space = os.statvfs(folder)
+    free = space.f_bavail * space.f_frsize
+    # As df counts: what only root may use is not part of it.
+    usable = (space.f_blocks - space.f_bfree + space.f_bavail) * space.f_frsize
+    if free < LEAST_FREE_BYTES:
+        return f"Only {free / GIGABYTE:.1f} GB of the disk are free, and the test needs {LEAST_FREE_BYTES // GIGABYTE} GB"
+    if free < usable * LEAST_FREE_SHARE:
+        return f"Only {int(free * 100 / usable)}% of the disk is free, and the test needs {int(LEAST_FREE_SHARE * 100)}%"
+    return None
+
+
+def find_obstacle():
+    """What does not pass within a minute, or None."""
+    return (
+        find_running_update()
+        or find_running_program(list_processes())
+        or find_running_backup_unit()
+        or find_raid_problem(read_text("/proc/mdstat"))
+        or find_pool_problem()
+        or find_space_problem(DATA_FOLDER)
+    )
+
+
+def read_cpu_times():
+    """All time, time in which something ran or waited for the disk, and time that the host gave to others."""
+    user, nice, system, idle, wait, irq, soft, steal = map(int, read_text("/proc/stat").split("\n", 1)[0].split()[1:9])
+    busy = user + nice + system + wait + irq + soft
+    return busy + idle + steal, busy, steal
+
+
+def percent_between(before, after, place):
+    """From 0 to 100, because the counters can go back after the machine was moved to another host."""
+    total = after[0] - before[0]
+    return min(max(100 * (after[place] - before[place]) / total, 0.0), 100.0) if total > 0 else 0.0
+
+
+def find_load_problem():
+    before = read_cpu_times()
+    time.sleep(LOOK_SECONDS)
+    busy = percent_between(before, read_cpu_times(), 1)
+    load = os.getloadavg()[0]
+    if busy <= MOST_BUSY_PERCENT and load <= MOST_LOAD_PER_THREAD * os.cpu_count():
+        return None
+    return f"The machine is busy: load {load:.2f} on {os.cpu_count()} threads, and the CPU is used {busy:.0f}%"
+
+
+def wait_until_quiet():
+    """An installation or a login right before this is no reason to skip, and its load is gone after some seconds."""
+    until = time.monotonic() + QUIET_WAIT_SECONDS
+    while True:
+        problem = find_load_problem()
+        if not problem:
+            return
+        if time.monotonic() > until:
+            raise Skip(problem)
+
+
+# What it says to Fleet
+
+
+class Report:
+    def __init__(self, folder):
+        self.folder = folder
+        self.state = {"lines": [], "skipped": None, "result": None}
+
+    def save(self, **values):
+        self.state.update(values)
+        path = os.path.join(self.folder, "state.json")
+        with open(f"{path}.new", "w", encoding="utf-8") as file:
+            json.dump(self.state, file)
+        os.replace(f"{path}.new", path)
+
+    def say(self, line):
+        self.state["lines"].append(line)
+        self.save()
+
+
+def end_without_fleet(folder):
+    """Fleet touches `seen` at each look. Without it nobody would stop a test that runs away."""
+    path = os.path.join(folder, "seen")
+    last, since = None, time.monotonic()
+    while True:
+        try:
+            seen = os.stat(path).st_mtime_ns
+        except OSError:
+            seen = None
+        if seen != last:
+            last, since = seen, time.monotonic()
+        elif time.monotonic() - since > LEASE_SECONDS:
+            # The service ends what still runs and deletes the folder.
+            os._exit(1)
+        time.sleep(1)
+
+
+# The tests
+
+
+def read_hash_speed(output):
+    """In MB per second. openssl prints thousands of bytes."""
+    found = re.findall(r"^(?:sha256|evp)\s+([\d.]+)k\s*$", output or "", re.MULTILINE | re.IGNORECASE)
+    return round(float(found[-1]) / 1000, 1) if found else None
+
+
+def measure_cpu():
+    # By the clock. Without -elapsed it counts only the time that it got, and CPU time that others take would not show.
+    command = ["openssl", "speed", "-elapsed", "-seconds", str(CPU_SECONDS), "-bytes", str(CPU_BLOCK_BYTES)]
+    threads = os.cpu_count()
+    limit = CPU_SECONDS * 4
+    return {
+        "oneThread": read_hash_speed(run([*command, "-evp", "sha256"], limit)),
+        "allThreads": read_hash_speed(run([*command, "-multi", str(threads), "-evp", "sha256"], limit)),
+        "threads": threads,
+        "settings": " ".join(command[1:]) + " -evp sha256",
+    }
+
+
+def read_fio(output):
+    try:
+        return json.loads(output[output.index("{"):])["jobs"][0]
+    except (AttributeError, ValueError, LookupError, TypeError):
+        return None
+
+
+def read_mixed(job):
+    if not job:
+        return None
+    # fio gives KiB per second. YABS shows MB, of 1000 times 1000 bytes.
+    megabytes = lambda side: round(job[side]["bw"] * 1024 / 1_000_000, 2)
+    values = {
+        "readOperations": round(job["read"]["iops"]),
+        "writeOperations": round(job["write"]["iops"]),
+        "readMegabytes": megabytes("read"),
+        "writeMegabytes": megabytes("write"),
+    }
+    return values if values["readOperations"] and values["writeOperations"] else None
+
+
+def read_latency(job):
+    try:
+        percentiles = job["read"]["clat_ns"]["percentile"]
+        half, most = (round(percentiles[key] / 1_000_000, 4) for key in ("50.000000", "99.000000"))
+    except (LookupError, TypeError):
+        return None
+    return {"half": half, "most": most}
+
+
+def make_file_without_name():
+    path = os.path.join(DATA_FOLDER, DATA_NAME)
+    if os.path.lexists(path):
+        os.unlink(path)
+    file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+    os.unlink(path)
+    return file
+
+
+def make_test_file():
+    """A file without a name, so that nothing is left of it when the last program that has it open ends, also after a power cut."""
+    try:
+        file = os.open(DATA_FOLDER, os.O_RDWR | os.O_TMPFILE, 0o600)
+    except OSError:
+        file = make_file_without_name()
+    until = time.monotonic() + WRITE_LIMIT_SECONDS
+    try:
+        # Random, because some disks and filesystems do not really store what they can compress.
+        for _ in range(FILE_BYTES // WRITE_BYTES):
+            if os.write(file, os.urandom(WRITE_BYTES)) != WRITE_BYTES or time.monotonic() > until:
+                raise OSError("The disk is full or too slow")
+        os.fsync(file)
+    except OSError:
+        os.close(file)
+        return None
+    return file
+
+
+def measure_disk(say):
+    say("Writing the test file of 2 GB")
+    file = make_test_file()
+    if file is None:
+        say("The test file could not be written, so the disk was not measured")
+        return {"mixed": [], "settings": DISK_SETTINGS}, {"half": None, "most": None, "settings": LATENCY_SETTINGS}
+    try:
+        place = {"pass_fds": (file,), "cwd": RUN_FOLDER}
+        target = [f"--filename=/proc/self/fd/{file}", "--output-format=json"]
+        mixed = []
+        for size in DISK_BLOCK_SIZES:
+            say(f"Disk, half reads and half writes of {size}")
+            command = ["fio", f"--name=rand_rw_{size}", *DISK_SETTINGS.split(), f"--bs={size}", *target]
+            values = read_mixed(read_fio(run(command, DISK_LIMIT_SECONDS, **place)))
+            if values:
+                mixed.append({"blockSize": size, **values})
+        say("Disk, one request at a time")
+        command = ["fio", "--name=latency", *LATENCY_SETTINGS.split(), *target]
+        latency = read_latency(read_fio(run(command, LATENCY_LIMIT_SECONDS, **place)))
+    finally:
+        os.close(file)
+    return (
+        {"mixed": mixed, "settings": DISK_SETTINGS},
+        {**(latency or {"half": None, "most": None}), "settings": LATENCY_SETTINGS},
+    )
+
+
+class CountersLost(Exception):
+    """Nobody knows any more how much traffic was used."""
+
+
+def find_interfaces(routes, routes6):
+    """Those that lead to the internet, and whether over IPv4. What programs send each other on the machine costs nothing."""
+    found = {fields[0] for fields in (line.split() for line in routes.splitlines()[1:]) if fields[1:2] == ["00000000"]}
+    if found:
+        return found, True
+    found = {
+        fields[9]
+        for fields in (line.split() for line in routes6.splitlines())
+        if len(fields) == 10 and fields[0] == "0" * 32 and fields[1] == "00" and fields[9] != "lo"
+    }
+    return found, False
+
+
+def count_bytes(interfaces, counters):
+    """Everything in and out, also of other programs. So the limit holds in every way in which a provider can count."""
+    total = 0
+    missing = set(interfaces)
+    for line in counters.splitlines()[2:]:
+        name, _, values = line.partition(":")
+        if name.strip() in interfaces:
+            missing.discard(name.strip())
+            fields = values.split()
+            total += int(fields[0]) + int(fields[8])
+    if missing:
+        raise CountersLost()
+    return total
+
+
+def read_network_speed(output, was_stopped):
+    """In Mbit per second and the seconds it was measured for, or None. The end that receives counts, as in YABS."""
+    if "error" in output and not was_stopped:
+        return None
+    sums = re.findall(
+        r"^\[SUM\]\s+([\d.]+)-([\d.]+)\s+sec\s+[\d.]+ \wBytes\s+(\d+(?:\.\d+)?) Kbits/sec(.*)$", output, re.MULTILINE
+    )
+    final = [entry for entry in sums if entry[3].strip().endswith("receiver")]
+    if final:
+        start, end, speed, _ = final[-1]
+        return {"speed": round(float(speed) / 1000, 1), "seconds": round(float(end) - float(start), 1)} if float(speed) else None
+    if not was_stopped:
+        return None
+    # It was stopped before its summary. The first second is slow on every connection.
+    seconds = [entry for entry in sums if 0.9 <= float(entry[1]) - float(entry[0]) <= 1.1]
+    counted = seconds[1:] or seconds
+    speeds = [float(entry[2]) for entry in counted]
+    if not speeds or not sum(speeds):
+        return None
+    return {"speed": round(sum(speeds) / len(speeds) / 1000, 1), "seconds": len(speeds)}
+
+
+class LimitReached(Exception):
+    """What one test may use is not enough for one second on this connection."""
+
+
+class Network:
+    def __init__(self, plan, say, last_start):
+        self.plan = plan
+        self.say = say
+        self.last_start = last_start
+        self.interfaces, self.is_ipv4 = self.find_interfaces()
+        self.family = "-4" if self.is_ipv4 else "-6"
+        self.start = self.last = self.count()
+
+    def find_interfaces(self):
+        return find_interfaces(read_text("/proc/net/route"), read_text("/proc/net/ipv6_route"))
+
+    def count(self):
+        """Stops the test when the traffic takes another way or a counter begins again, because the limit would not hold."""
+        if self.find_interfaces()[0] != self.interfaces:
+            raise CountersLost()
+        return count_bytes(self.interfaces, read_text("/proc/net/dev"))
+
+    def used(self):
+        count = self.count()
+        if count < self.last:
+            raise CountersLost()
+        self.last = count
+        return count - self.start
+
+    def transfer(self, place, port, is_inward, seconds, most):
+        """One connection of iperf3, stopped when `most` bytes of the whole run are used."""
+        command = [
+            "iperf3", self.family, "--client", place["host"], "--port", str(port), "--parallel", str(NETWORK_STREAMS),
+            "--time", str(seconds), "--format", "k", "--forceflush", "--connect-timeout", "3000",
+            *(["--reverse"] if is_inward else []),
+        ]
+        began = last_time = time.monotonic()
+        last_used = self.used()
+        was_stopped = False
+        rate = 0
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=ENVIRONMENT,
+            text=True, errors="replace",
+        ) as client:
+            try:
+                while client.poll() is None:
+                    time.sleep(NETWORK_POLL_SECONDS)
+                    now, used = time.monotonic(), self.used()
+                    rate = max((used - last_used) / (now - last_time), rate * 0.8)
+                    last_time, last_used = now, used
+                    was_stopped = used + rate * NETWORK_STOP_SECONDS >= most
+                    if was_stopped or now - began > seconds + NETWORK_GRACE_SECONDS:
+                        break
+            finally:
+                client.kill()
+            output = client.communicate()[0]
+        found = read_network_speed(output, was_stopped)
+        if was_stopped and not found:
+            raise LimitReached()
+        return found
+
+    def measure_direction(self, place, is_inward, tests_left):
+        """What was measured with its port, or None. Another port is tried when one is taken."""
+        ports = range(place["firstPort"], place["lastPort"] + 1)
+        ports = random.sample(ports, min(NETWORK_TRIES, len(ports)))
+        for attempt in range(NETWORK_TRIES):
+            port = ports[attempt % len(ports)]
+            used = self.used()
+            share = used + (self.plan["limitBytes"] - used) / tests_left
+            first = self.transfer(place, port, is_inward, 1, share)
+            time.sleep(1)
+            if not first:
+                continue
+            bytes_per_second = max(self.used() - used, 1)
+            seconds = min(NETWORK_SECONDS, int((share - self.used()) / bytes_per_second))
+            whole = None
+            if seconds >= 1:
+                try:
+                    whole = self.transfer(place, port, is_inward, seconds, share)
+                except LimitReached:
+                    pass
+                time.sleep(1)
+            return {**(whole or first), "port": port}
+        return None
+
+    def measure(self):
+        if not self.interfaces:
+            return self.describe([], "The machine has no route to the internet")
+        places = []
+        problem = None
+        try:
+            self.measure_places(places)
+        except CountersLost:
+            problem = "The way to the internet changed during the test, so Fleet could not count the traffic any more"
+            self.say(problem)
+        return self.describe(places, problem)
+
+    def measure_places(self, places):
+        tests_left = 2 * len(self.plan["places"])
+        for place in self.plan["places"]:
+            self.say(f"Network, {place['name']}")
+            found = {}
+            for key, is_inward in (("out", False), ("in", True)):
+                if time.monotonic() > self.last_start:
+                    self.say("No time is left for the rest of the network test")
+                    return
+                problem = "unavailable"
+                try:
+                    found[key] = self.measure_direction(place, is_inward, tests_left)
+                except LimitReached:
+                    found[key] = None
+                    problem = "not measured, because the traffic limit is too small for this connection"
+                if not found[key]:
+                    self.say(f"{place['name']}, {key}: {problem}")
+                tests_left -= 1
+            pinged = run(["ping", self.family, "-c", "3", "-w", "6", "-q", place["host"]], 10)
+            response = re.search(r"= [\d.]+/([\d.]+)/", pinged or "")
+            milliseconds = float(response[1]) if response else None
+            places.append({"name": place["name"], "host": place["host"], **found, "responseMilliseconds": milliseconds})
+
+    def describe(self, places, problem):
+        return {
+            "places": places,
+            "limitBytes": self.plan["limitBytes"],
+            "usedBytes": self.last - self.start,
+            "problem": problem,
+            "settings": f"iperf3 {self.family} --parallel {NETWORK_STREAMS} --time {NETWORK_SECONDS}",
+        }
+
+
+def read_version(command, pattern):
+    found = re.search(pattern, run(command, 10) or "")
+    return found[1] if found else None
+
+
+def measure(plan, report):
+    last_network_start = time.monotonic() + NETWORK_LAST_START_SECONDS
+    obstacle = find_obstacle()
+    if obstacle:
+        raise Skip(obstacle)
+    report.say("Looking whether the machine is quiet")
+    wait_until_quiet()
+    # Something can have begun during the wait.
+    obstacle = find_obstacle()
+    if obstacle:
+        raise Skip(obstacle)
+    load = os.getloadavg()[0]
+    before = read_cpu_times()
+    report.say("CPU, one thread and all threads")
+    cpu = measure_cpu()
+    disk, latency = measure_disk(report.say)
+    network = Network(plan["network"], report.say, last_network_start).measure() if plan["network"] else None
+    return {
+        "testVersion": TEST_VERSION,
+        "toolVersions": {
+            "fio": read_version(["fio", "--version"], r"fio-(\S+)"),
+            "iperf3": read_version(["iperf3", "--version"], r"iperf (\S+)"),
+            "openssl": read_version(["openssl", "version"], r"OpenSSL (\S+)"),
+        },
+        "loadBefore": round(load, 2),
+        "stealPercent": round(percent_between(before, read_cpu_times(), 2), 2),
+        "cpu": cpu,
+        "disk": disk,
+        "latency": latency,
+        "network": network,
+    }
+
+
+def main(arguments):
+    if arguments == ["check"]:
+        print(json.dumps({"obstacle": find_obstacle() or find_load_problem()}))
+        return 0
+    if arguments != ["run"]:
+        print("Use: fleet-benchmark check | run", file=sys.stderr)
+        return 2
+    threading.Thread(target=end_without_fleet, args=(RUN_FOLDER,), daemon=True).start()
+    report = Report(RUN_FOLDER)
+    with open(os.path.join(RUN_FOLDER, "plan.json"), encoding="utf-8") as file:
+        plan = json.load(file)
+    try:
+        report.save(result=measure(plan, report))
+    except Skip as reason:
+        report.save(skipped=str(reason))
+    # Everything here goes when the service ends, so it waits until Fleet has read it, or until Fleet is gone.
+    while True:
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

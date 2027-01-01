@@ -1,4 +1,130 @@
-import { notBuiltTask, type FleetTask } from '../tasks/task';
+import { eq } from 'drizzle-orm';
+import type { Database, Reader } from '../../server/database/connection';
+import { monitor, monitorLocation, monitorState } from '../../server/database/schema';
+import { groupByMachine } from '../../server/machines/groupByMachine';
+import type { WorkerSettings } from '../../server/settings';
+import { isConfirming } from '../../server/uptime/judgeMonitor';
+import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
+import { rollUp } from '../../server/uptime/rollUp';
+import { saveRound, type MonitorRound } from '../../server/uptime/saveRound';
+import type { PlaceResult } from '../../shared';
+import type { FleetTask } from '../tasks/task';
+import { checkFrom, type CheckedTarget } from './checkFrom';
+import { openPlaces, type OpenPlaces } from './openPlaces';
 
-/** A stand-in until the task is built. */
-export const checkMonitors: FleetTask = notBuiltTask;
+const second = 1000;
+/** The scheduler does not start to the second, and a monitor must not wait for the next look because of that. */
+const toleranceMilliseconds = 5 * second;
+/** For one try from one place, beside the time limit of the monitor: the login, the lookup and starting the programs. */
+const extraMilliseconds = 3 * second;
+
+type Monitor = typeof monitor.$inferSelect;
+
+export const notRegistered = 'The machine that Fleet runs on is not registered yet, so nothing can be checked from it';
+
+/**
+ * Looks every 30 seconds at the monitors whose interval has passed. One that fails is tried again at once from every place, and then at each
+ * look until that is confirmed or over, together with the other monitors of its machine, so that one message can name the whole machine.
+ */
+export const checkMonitors: FleetTask = async (database, settings, signal) => {
+  // Tests and `pnpm dev` ask nothing outside by themselves.
+  if (settings.NODE_ENV !== 'production') return { skipped: 'Fleet checks no monitors while it runs for development' };
+  return checkDueMonitors(database, settings, { signal });
+};
+
+interface RoundOptions {
+  signal: AbortSignal;
+  now?: Date;
+  open?: typeof openPlaces;
+}
+
+export async function checkDueMonitors(
+  database: Database,
+  settings: WorkerSettings,
+  { signal, now = new Date(), open = openPlaces }: RoundOptions,
+) {
+  database.transaction((transaction) => rollUp(transaction, now), { behavior: 'immediate' });
+  const due = listDue(database, now);
+  const placeIds = groupByMonitor(database);
+  const wanted = new Set(due.flatMap(({ id }) => placeIds.get(id) ?? []));
+  const places = due.length > 0 ? open(database, wanted, settings) : undefined;
+  if (places === null) throw new Error(notRegistered);
+  const rounds = places ? await checkAll(places, due, placeIds, signal).finally(places.close) : [];
+  signal.throwIfAborted();
+  // Also without a result: a pause can be over.
+  database.transaction((transaction) => saveRound(transaction, rounds, now), { behavior: 'immediate' });
+}
+
+const groupByMonitor = (database: Reader) =>
+  new Map(
+    [
+      ...groupByMachine(
+        database
+          .select({ machineId: monitorLocation.monitorId, place: monitorLocation.machineId })
+          .from(monitorLocation)
+          .all(),
+      ),
+    ].map(([monitorId, rows]) => [monitorId, rows.map(({ place }) => place)]),
+  );
+
+function listDue(database: Reader, now: Date): Monitor[] {
+  const monitors = database.select().from(monitor).where(eq(monitor.enabled, true)).all();
+  const states = database.select().from(monitorState).all();
+  const statesOf = (id: string) => states.filter(({ monitorId }) => monitorId === id);
+  const confirming = new Set(
+    monitors.filter(({ id }) => statesOf(id).some((state) => isConfirming(state))).map(({ id }) => id),
+  );
+  const machines = new Set(
+    monitors.flatMap(({ id, machineId }) => (confirming.has(id) && machineId !== null ? [machineId] : [])),
+  );
+  // An update of several machines waits for them before it goes on.
+  const updating = findMachineOfRun(database);
+  if (updating !== null) machines.add(updating);
+  return monitors.filter(({ id, intervalSeconds, machineId }) => {
+    if (confirming.has(id) || (machineId !== null && machines.has(machineId))) return true;
+    const checkedAt = Math.max(0, ...statesOf(id).map((state) => state.checkedAt.getTime()));
+    const elapsed = now.getTime() - checkedAt;
+    // The clock was set back. It must not wait until it is that late again.
+    return elapsed < 0 || elapsed >= intervalSeconds * second - toleranceMilliseconds;
+  });
+}
+
+const checkAll = (
+  places: OpenPlaces,
+  due: readonly Monitor[],
+  placeIds: ReadonlyMap<string, string[]>,
+  signal: AbortSignal,
+): Promise<MonitorRound[]> =>
+  Promise.all(
+    due.map(async (target) => {
+      const ids = [places.central.machineId, ...(placeIds.get(target.id) ?? [])];
+      const check = () => checkFromAll(places, ids, target, signal);
+      const first = await check();
+      // A single lost packet must not count, also not as `partial`.
+      const results = first.some(({ ok }) => ok === false) ? await check() : first;
+      return { monitor: target, results };
+    }),
+  );
+
+/** All places at once. One that takes too long holds up nobody: it counts as one that could not check. */
+export async function checkFromAll(
+  places: OpenPlaces,
+  machineIds: readonly string[],
+  target: Omit<CheckedTarget, 'expectedStatus'> & Pick<Monitor, 'expectedStatus'>,
+  signal: AbortSignal,
+): Promise<PlaceResult[]> {
+  const limit = AbortSignal.timeout(target.timeoutSeconds * second + extraMilliseconds);
+  const found = await Promise.all(
+    [...new Set(machineIds)].map(async (machineId) => {
+      const place = places.get(machineId);
+      if (!place) return [];
+      return checkFrom(
+        place,
+        { ...target, expectedStatus: target.expectedStatus ?? [] },
+        { signal, resolver: places.central, limit },
+      );
+    }),
+  );
+  signal.throwIfAborted();
+  return found.flat();
+}
