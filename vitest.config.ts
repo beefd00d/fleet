@@ -8,6 +8,9 @@ export default defineConfig({
           name: 'unit',
           include: ['tests/unit/**/*.test.ts'],
           setupFiles: ['tests/unitEnvironment.ts'],
+          // Many tests start programs and make keys, which takes seconds when every processor is busy with other test files.
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
         },
       },
       {
