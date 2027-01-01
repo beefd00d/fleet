@@ -1,10 +1,15 @@
-# It must never give up, whatever goes wrong. Until Tailscale has the address, it waits here, before it opens anything.
+{% if answers_on_tailnet %}
+# Until Tailscale has the address, it waits here, before it opens anything.
 ExecStartPre=/bin/sh -c 'ip -4 -oneline address show to {{ log_server_address }} | grep -q . || { echo "Tailscale does not have the address {{ log_server_address }} yet"; exit 1; }'
+{% endif %}
+ExecStartPre={% include 'roles/logs/templates/remember-start.j2' %}
+
+# It must never give up, whatever goes wrong.
 Restart=always
 RestartSec=5
-# Only for this machine and the tailnet, whatever the firewall says. Containers of this machine have neither address.
+# Whatever the firewall says. Containers of this machine have neither address.
 IPAddressDeny=any
-IPAddressAllow=localhost 100.64.0.0/10
+IPAddressAllow=localhost{{ ' 100.64.0.0/10' if answers_on_tailnet }}
 UMask=0077
 NoNewPrivileges=true
 CapabilityBoundingSet=
@@ -27,7 +32,9 @@ RestrictSUIDSGID=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
+# The store asks with mincore whether a part of a file is in memory. What else is not listed fails, and does not end the program.
+SystemCallFilter=@system-service mincore
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

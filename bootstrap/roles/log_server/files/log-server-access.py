@@ -21,6 +21,8 @@ GATEWAY_PORT = 9427
 SEND_PATH = "/insert/native?version=v1"
 READ_PATH = "/select/logsql/query?query=*&limit=0&start=1m"
 TOKEN_LINE = re.compile(r"(read|write) ([A-Za-z0-9_-]{32,256})")
+# What the gateway and the store say about themselves, some of it from their memory.
+OWN_PATHS = ("/", "/metrics", "/flags", "/health", "/-/healthy", "/-/reload", "/debug/pprof/", "/debug/pprof/cmdline", "/debug/pprof/heap")
 ANSWER_SECONDS = 10
 START_SECONDS = 90
 LOOK_PAUSE_SECONDS = 2
@@ -113,6 +115,7 @@ def find_problem(address, tokens):
         (READ_PATH, tokens["write"], "answers questions with the token that may only write"),
         (SEND_PATH, None, "takes logs without a token"),
         (READ_PATH, None, "answers questions without a token"),
+        *((path, None, f"answers {path} without a token") for path in OWN_PATHS),
     )
     for path, token, problem in forbidden:
         status = ask(address, path, token)

@@ -11,11 +11,17 @@ User=vlagent
 Group=vlagent
 StateDirectory=vlagent
 StateDirectoryMode=0700
+RuntimeDirectory=vlagent
+RuntimeDirectoryMode=0700
+# What it makes, also the socket, is for itself and root.
+UMask=0077
+{% set started_files = ['/etc/systemd/system/vlagent.service', logs_program, logs_token_folder ~ '/token'] %}
+ExecStartPre={% include 'remember-start.j2' %}
 ExecStartPre=+/usr/local/sbin/fleet-logs prepare {{ logs_buffer }}{% for server in logs_servers %} {{ server }}/insert/native{% endfor %}
 
 # The order of the servers must stay. fleet-logs looks after what waits when it changes all the same.
 ExecStart={{ logs_program }} \
-  -httpListenAddr=127.0.0.1:9429 \
+  -httpListenAddr=unix:/run/vlagent/http.sock \
   -remoteWrite.tmpDataPath=/var/lib/vlagent \
 {% for server in logs_servers %}
   -remoteWrite.url={{ server }}/insert/native \

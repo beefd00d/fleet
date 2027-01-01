@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.123.0 |
+| Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 10:24 CST |
 
 ## The web app
 
@@ -303,6 +303,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/log_server/tests` | The tokens of a log server: what is taken, which paths each gets, and what counts as proof. Starts no log server |
 | `python3 -m unittest discover bootstrap/roles/logs/tests` | `fleet-logs`: the folders of what waits, how far the upload goes back after a crash, and what it counts. Runs no `vlagent` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
@@ -351,14 +352,14 @@ one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool sta
 ## Questions to the log servers
 
 What counts as an error is a question that only VictoriaLogs can run. `tests/logCases.ts` has lines of many loggers, with what Fleet must make of each. `tests/unit/logs.test.ts` fails when a question is not the one that was tried.
-After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the image of `docs/integrations.md` and run:
+After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the program from the archive in `docs/integrations.md` and run:
 
 ```bash
-docker run --rm --name fleet-log-cases --publish 127.0.0.1:9428:9428 victoriametrics/victoria-logs:<version and digest>
+./victoria-logs-prod -storageDataPath="$(mktemp -d)" -httpListenAddr=127.0.0.1:9428 &
 FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
 ```
 
-It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new container each time, because old lines change the answers.
+It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new folder each time, because old lines change the answers.
 
 ## Location lookups in tests
 
@@ -665,10 +666,10 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 ### Logs on real machines
 
-`tests/unit/logServers.test.ts` plays the log servers, Dokploy and the machine. What only shows on real machines, with two log machines and one that sends:
+`tests/unit/logServers.test.ts` plays the log servers and the machine. What only shows on real machines, with two log machines and one that sends:
 
 1. Write numbered lines with a name for the run, such as `echo "run=a n=17"`, slowly and in bursts, in a container and in a service.
-2. Stop both containers of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` at `127.0.0.1:9429/metrics` is 0.
+2. Stop `fleet-log-gateway` and `fleet-log-store` of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` is 0: `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics`.
 3. Compare the **set of numbers** on both servers, not how many lines there are: after a crash some arrive twice.
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.

@@ -1,22 +1,37 @@
-"""Names each unit that runs since before one of its files was changed: <unit>=<file>,<file> ...
+"""Names each unit that runs with other files than those that are there now: <unit>=<file>,<file> ...
 
+Each unit writes down the checksums of its files when it starts: templates/remember-start.j2. Times of files say nothing once the clock was set.
 A handler is lost when a run ends before it, and the next run finds the files as they should be.
 """
+import hashlib
 import os
 import subprocess
 import sys
-import time
 
-for argument in sys.argv[1:]:
-    unit, _, files = argument.partition("=")
-    answer = subprocess.run(
-        ["systemctl", "show", "--property=ActiveState", "--property=ExecMainStartTimestampMonotonic", unit],
-        capture_output=True, text=True, check=True).stdout
-    values = dict(line.split("=", 1) for line in answer.splitlines())
-    if values["ActiveState"] != "active":
-        continue
-    running_seconds = time.monotonic() - int(values["ExecMainStartTimestampMonotonic"]) / 1_000_000
-    # The change time, because a copy can keep the time of its content. One in the future is from before the clock was set back.
-    ages = [time.time() - os.stat(file).st_ctime for file in files.split(",") if os.path.exists(file)]
-    if any(0 <= age < running_seconds for age in ages):
-        print(unit)
+STARTED_FOLDER = "/run/fleet/started"
+
+
+def describe(files):
+    """As sha256sum writes it."""
+    lines = []
+    for path in files:
+        if os.path.exists(path):
+            with open(path, "rb") as file:
+                lines.append(f"{hashlib.file_digest(file, 'sha256').hexdigest()}  {path}\n")
+    return "".join(lines)
+
+
+def read_started(unit):
+    try:
+        with open(f"{STARTED_FOLDER}/{unit}", encoding="utf-8") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+
+
+if __name__ == "__main__":
+    for argument in sys.argv[1:]:
+        unit, _, files = argument.partition("=")
+        is_active = subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False).returncode == 0
+        if is_active and read_started(unit) != describe(files.split(",")):
+            print(unit)

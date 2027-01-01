@@ -1691,6 +1691,8 @@ describe('the sending of logs', () => {
     answered_at: recentMoment as string | null,
     uploaded_until: null,
     journal_gap_at: null,
+    clock_ahead_seconds: null,
+    clock_wrong_at: null,
     suppressed_lines: 0,
     suppressed_at: null,
     suppressed_from: null,
@@ -1756,6 +1758,11 @@ describe('the sending of logs', () => {
       expect.stringContaining('lost before they were sent'),
       expect.stringContaining('12 lines refused so far, last from docker.service'),
     ]);
+    set('services.log_delivery', { ...counted, clock_ahead_seconds: -259_200, clock_wrong_at: lost });
+    check({ keys });
+    expect(values('services_journal_upload')).toContain(
+      `The clock was 72 hours behind the log servers, last seen on ${lost}`,
+    );
     now = new Date(now.getTime() + 8 * 24 * hour);
     check({ keys });
     expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 10:24 CST |
 
 | Service | Client |
 |---|---|
@@ -617,16 +617,25 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 
 | What | Version |
 |---|---|
-| `victoriametrics/victoria-logs` | `v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a` |
-| `victoriametrics/vmauth`, the gateway | `v1.159.0@sha256:67f64c6321c1703cb9c0f80e65c5ba337ff620c2b995c9feb3ccf75281ae3666` |
+| `victoria-logs`, in `victoria-logs-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `f4f6b09eb65ce29570ab80db615c324192069be4eeed80f5db5077bd9ac4273c`, arm64 `896d1f0a13f9c40563e947548b113b842cc9d50e1280478cf85404ff7a02fb9b` |
+| `vmauth`, the gateway, in `vmutils-linux-<amd64 or arm64>-v1.159.0.tar.gz` of the releases of VictoriaMetrics | SHA-256 of the archive: amd64 `e1a46285b8336b9f626a4e4291c8dc51d690f69e2dc7405bc6c14ec052c8715b`, arm64 `314c108d5858f5c8e1d5c3fa21cfb2fb77594374926ad0a9c646b921cdf26b16` |
 | `vlagent`, in `vlutils-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9`, arm64 `df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d` |
+
+### The gateway and the store
+
+- **`vmauth` answers about itself on its own port without a token,** unless `-httpInternalListenAddr` names another place for that. With a socket there, the port answers 401 for every path.
+- `vmauth` cannot reach a store behind a socket, and does not use a name and password in `url_prefix`. A header `Authorization: Basic` works, and only inside each entry of `url_map`.
+- `-httpAuth.password=file://...` of VictoriaLogs covers every path but `/health`.
+- Both end at once when the address to listen on is missing.
+- VictoriaLogs calls `mincore`, which `@system-service` of systemd does not list.
+- It says that it has a line up to 5 seconds before the line is on its disk.
 
 ### Syslog of TrueNAS
 
 Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 
 - **The lines reach the log machine from the tailnet address of TrueNAS itself,** seen with `tcpdump` on `tailscale0` on Debian 13 and Ubuntu 24.04.
-- **`remote_ip` is that address, or one of the log machine itself** when Docker passes the port on and Tailscale started after it: `ts-forward` then marks the packet and `ts-postrouting` replaces the address. So nothing may decide by `remote_ip`.
+- **`remote_ip` is that address,** because no Docker passes the port on. Nothing in Fleet uses it, and nothing may decide by it.
 - **After a restart TrueNAS dials the log servers before its Tailscale app runs,** through its normal network. Where that leads nowhere, the lines of the start waited and arrived 4 minutes after the power was back. Where a router leads to the tailnet, the connection is made and then hangs when Tailscale starts: nothing arrived for 16 minutes, and then what had waited came.
 - The format is RFC 5424. `hostname` is the name in TrueNAS, and `app_name` the program, such as `systemd` or `kernel`.
 - Lines of the audit log have `app_name` `TNAUDIT_MIDDLEWARE`, `TNAUDIT_SYSTEM` and so on, no message, and the fields `TNAUDIT.event`, `.event_data`, `.user`, `.addr`, `.success` and `.sess`.
@@ -651,7 +660,7 @@ Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 
 ### Sending
 
-`systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
+`systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, in a network that only the two have,, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
 
 - **Two servers do not wait for each other.** While one was away, the other got everything, and the first got the rest after its start.
 - **What a server answers decides:** after 401, 403, 413, 429, 502 and 503 `vlagent` tries again, and nothing was lost. **After 400 and 404 it throws the block away.** A missing route of `vmauth` answers 400.

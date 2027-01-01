@@ -62,10 +62,11 @@
     index_var: log_server_index
   when: log_server_installed.results[log_server_index].stat.checksum | default('') != log_server_program[ansible_facts['architecture']].program
 
-- name: Look for vlagent
+- name: Install vlagent
   ansible.builtin.include_role:
     name: logs
     tasks_from: program.yml
+    public: true
 
 # On the machine alone: no token gets into Ansible, its output or its arguments.
 - name: Write who may do what
@@ -116,6 +117,7 @@
       {{ role_path }}/../logs/files/list-outdated.py
       fleet-log-store.service=/etc/systemd/system/fleet-log-store.service,/usr/local/bin/victoria-logs,{{ log_server_access_folder }}/store-password
       fleet-log-gateway.service=/etc/systemd/system/fleet-log-gateway.service,/usr/local/bin/vmauth,{{ log_server_access_folder }}/auth.yml
+      fleet-log-syslog.service=/etc/systemd/system/fleet-log-syslog.service,{{ logs_program }},{{ log_server_access_folder }}/store-password
     executable: python3
   register: log_server_outdated
   changed_when: false

@@ -8,10 +8,16 @@ StartLimitIntervalSec=0
 [Service]
 User=fleet-log-gateway
 Group=fleet-log-gateway
+RuntimeDirectory=fleet-log-gateway
+RuntimeDirectoryMode=0700
 LoadCredential=auth.yml:{{ log_server_access_folder }}/auth.yml
+# What vmauth answers about itself needs no token, so only root and its own user reach that.
 ExecStart=/usr/local/bin/vmauth \
   -auth.config=%d/auth.yml \
-  -httpListenAddr={{ log_server_address }}:9427
+  -httpListenAddr={{ log_server_address }}:9427 \
+  -httpInternalListenAddr=unix:/run/fleet-log-gateway/internal.sock
 MemoryMax=128M
 LimitNOFILE=65536
+{% set answers_on_tailnet = true %}
+{% set started_files = ['/etc/systemd/system/fleet-log-gateway.service', '/usr/local/bin/vmauth', log_server_access_folder ~ '/auth.yml'] %}
 {% include 'hardening.j2' %}

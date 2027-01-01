@@ -380,6 +380,9 @@ const laterChecks = {
     uploaded_until: moment.nullable(),
     /** When the journal had deleted lines that were not sent yet. */
     journal_gap_at: moment.nullable(),
+    /** Against the log servers, when it was more than an hour. Less than 0 when it was behind. */
+    clock_ahead_seconds: z.int().nullable(),
+    clock_wrong_at: moment.nullable(),
     /** Lines that the journal refused, because one service wrote too many in a short time. */
     suppressed_lines: count,
     suppressed_at: moment.nullable(),

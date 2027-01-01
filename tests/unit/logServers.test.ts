@@ -491,6 +491,8 @@ describe('what the page and the installer are told', () => {
         answered_at: null,
         uploaded_until: null,
         journal_gap_at: null,
+        clock_ahead_seconds: null,
+        clock_wrong_at: null,
         suppressed_lines: 0,
         suppressed_at: null,
         suppressed_from: null,

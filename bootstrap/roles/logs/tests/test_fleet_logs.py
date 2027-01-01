@@ -4,6 +4,7 @@
 """
 import importlib.machinery
 import importlib.util
+import io
 import json
 import pathlib
 import subprocess
@@ -287,18 +288,51 @@ strange NaN text
 """
 
 
+class Holes(WithFolders):
+    def check(self, *numbers, series="0a", at=7):
+        self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(1000, at)}\n")
+        (self.folder / "http.sock").touch()
+        entries = "".join(f"__CURSOR={cursor_at(1000, number).replace('s=0a', f's={series}')}\n_BOOT_ID=x\n\n" for number in numbers)
+        process = mock.MagicMock(stdout=io.StringIO(entries))
+        process.__enter__.return_value = process
+        with mock.patch.multiple(logs, VLAGENT_SOCKET=str(self.folder / "http.sock")), mock.patch.object(logs.subprocess, "Popen", return_value=process):
+            logs.check()
+        return "delivery" in logs.read_state()
+
+    def test_a_journal_that_has_everything(self):
+        self.assertFalse(self.check())
+        self.assertFalse(self.check(8, 9, 10))
+
+    def test_lines_that_are_gone_right_after_the_place(self):
+        self.assertTrue(self.check(9, 10))
+
+    def test_lines_that_are_gone_later_because_only_one_user_wrote_them(self):
+        self.assertTrue(self.check(8, 9, 20, 21))
+
+    def test_a_new_journal_begins_with_any_number(self):
+        self.assertFalse(self.check(500, 501, series="0b"))
+
+    def test_without_a_place_or_without_vlagent(self):
+        logs.check()
+        self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(1000, 1)}\n")
+        with mock.patch.object(logs.subprocess, "Popen", side_effect=AssertionError):
+            logs.check()
+
+
 class Looking(WithFolders):
     def setUp(self):
         super().setUp()
         logs.save_state({"urls": [FIRST, SECOND], "buffer_bytes": 1000})
 
-    def look(self, metrics, now=10_000, oldest=None, suppressed=""):
+    ahead = 0
+
+    def look(self, metrics, now=10_000, oldest=None, suppressed="", sends_again=False):
         answer = subprocess.CompletedProcess([], 0, suppressed, "")
         ask = mock.Mock(side_effect=metrics) if isinstance(metrics, Exception) else lambda: logs.read_metrics(metrics)
-        with mock.patch.multiple(logs, ask_vlagent=ask, find_oldest_entry=lambda: oldest, run=lambda *_: answer), \
+        with mock.patch.multiple(logs, ask_vlagent=ask, find_oldest_entry=lambda: oldest, run=lambda *_: answer, ask_clock=lambda _: self.ahead), \
                 mock.patch.object(logs.time, "time", return_value=now), \
                 mock.patch.object(logs.time, "monotonic", return_value=now), mock.patch("builtins.print"):
-            logs.look()
+            logs.look(sends_again)
         return logs.read_state()["delivery"]
 
     def test_what_an_overflow_lost_is_added_up_over_restarts(self):
@@ -372,6 +406,66 @@ class Looking(WithFolders):
         self.assertIsNone(self.look(METRICS % 0, oldest=4000)["journal_gap_at"])
         self.assertEqual(self.look(METRICS % 0, oldest=6000)["journal_gap_at"], "1970-01-01T02:46:40Z")
 
+    def test_a_clock_that_is_wrong(self):
+        self.assertNotIn("clock_wrong_at", self.look(METRICS % 0))
+        self.ahead = 3 * logs.SECONDS_PER_DAY
+        found = self.look(METRICS % 0)
+        self.assertEqual((found["clock_ahead_seconds"], found["clock_wrong_at"]), (259_200, "1970-01-01T02:46:40Z"))
+        self.ahead = 0
+        self.assertEqual(self.look(METRICS % 0, now=20_000)["clock_wrong_at"], "1970-01-01T02:46:40Z")
+        # One log server with a wrong clock says nothing about this machine.
+        answers = iter((90_000, 2))
+        delivery = {"servers": [{"url": "one"}, {"url": "other"}]}
+        with mock.patch.object(logs, "ask_clock", lambda _: next(answers)):
+            logs.look_at_clock(delivery, 1)
+        self.assertNotIn("clock_wrong_at", delivery)
+
+    def test_what_a_server_got_right_before_it_was_away_is_sent_again(self):
+        sent = []
+
+        class Connection:
+            def __init__(self, _timeout):
+                pass
+
+            def request(self, _method, path, body, **_rest):
+                sent.append((path, body))
+
+            def getresponse(self):
+                return mock.Mock(status=200)
+
+            def close(self):
+                pass
+
+        idle = (METRICS % 0).replace("4096", "0")
+        away = (METRICS % 0) + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} 4\n'
+        back = away.replace("4096", "0")
+
+        def look(now, cursor, metrics):
+            self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(cursor)}\n")
+            self.look(metrics, now=now, sends_again=True)
+            return logs.read_state()["unsure"]
+
+        with mock.patch.multiple(logs, VlagentConnection=Connection, read_journal=lambda start, until: (start, until)):
+            self.assertEqual(look(10_000, 9_990, idle), {})
+            part = {"from": cursor_at(9_990), "until": 10_300, "accepted": 0}
+            self.assertEqual(look(10_300, 10_290, away), {SECOND: part})
+            self.assertEqual(look(10_600, 10_590, away), {SECOND: part})
+            self.assertEqual(sent, [])
+            self.assertEqual(look(10_900, 10_890, back), {SECOND: {**part, "sent_to": 1000}})
+            self.assertEqual(sent, [(logs.JOURNAL_PATH, (cursor_at(9_990), 10_300))])
+            # vlagent had it only in its memory, and started again.
+            restarted = idle.replace("seconds 1000", "seconds 11000")
+            self.assertEqual(look(11_200, 11_190, restarted), {SECOND: {**part, "sent_to": 11_000}})
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(look(11_500, 11_490, restarted), {})
+            self.assertEqual(len(sent), 2)
+
+            # Back for a moment between two looks, and away again.
+            counted = restarted + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} %d\n' + \
+                'vlagent_remotewrite_requests_total{url="2:secret-url", status_code="2XX"} %d\n'
+            self.assertEqual(look(11_800, 11_790, counted % (1, 5))[SECOND]["until"], 11_800)
+            self.assertEqual(look(12_100, 12_090, counted % (2, 9))[SECOND]["until"], 12_100)
+
     def test_lines_that_the_journal_refused(self):
         lines = [{"N_DROPPED": "12", "MESSAGE": "Suppressed 12 messages from docker.service"}, {"N_DROPPED": "x"}, [1], {"N_DROPPED": None}]
         delivery = self.look(METRICS % 0, suppressed="\n".join([*map(json.dumps, lines), "{"]))
@@ -383,7 +477,7 @@ class Looking(WithFolders):
             logs.save_state({**logs.read_state(), **changed})
             return {}, {}
 
-        with mock.patch.multiple(logs, ask_vlagent=ask, find_oldest_entry=lambda: None, run=lambda *_: subprocess.CompletedProcess([], 0, "", "")), \
+        with mock.patch.multiple(logs, ask_vlagent=ask, ask_clock=lambda _: 0, find_oldest_entry=lambda: None, run=lambda *_: subprocess.CompletedProcess([], 0, "", "")), \
                 mock.patch("builtins.print"):
             logs.look()
         state = logs.read_state()
@@ -392,7 +486,7 @@ class Looking(WithFolders):
 
     def test_lines_are_counted_later_when_the_journal_could_not_be_read(self):
         logs.save_state({**logs.read_state(), "counted_until": 500})
-        with mock.patch.multiple(logs, ask_vlagent=lambda: ({}, {}), find_oldest_entry=lambda: None,
+        with mock.patch.multiple(logs, ask_vlagent=lambda: ({}, {}), ask_clock=lambda _: 0, find_oldest_entry=lambda: None,
                                  run=lambda *_: subprocess.CompletedProcess([], 1, "", "")), mock.patch("builtins.print"):
             logs.look()
         self.assertEqual(logs.read_state()["counted_until"], 500)

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.68.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 10:24 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -286,16 +286,19 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
 
 **This text was not tried.** The policy of the test machines lets `tag:server` and `tag:fleet` reach every port of `tag:server`, so both ports answered without it (2027-01-01).
 
+- **Without a token nothing answers on 9427,** also not what the gateway says about itself: `/metrics`, `/flags`, `/debug/pprof/` and the rest answer 401. Those are only on a socket for root. No token was in its heap profile. Fleet lists a log server only after it tried these paths.
 - On 9427 stands the gateway `vmauth`, and not VictoriaLogs. One token may only write, and every machine has it. One may only read, and only Fleet has it, in `integrations/log-servers`.
   Tried: each token got a refusal for what the other may do, for deleting and for the page of VictoriaLogs.
 - On 5514 everybody on the tailnet who may reach it can write lines, because syslog has no login. That is TrueNAS, and every program of a machine that is not in a container.
 - **Containers reach neither port,** on the log machine or through the Tailscale of another one. Only Fleet's worker reaches 9427. See "Containers must not use the machine's Tailscale SSH rights".
-- **What reads 5514 can be stopped** with a line that never ends: see `KNOWN_ISSUES.md` 540.
+- **What reads 5514 can be stopped** with a line that never ends. It is a program of its own, so this stops neither VictoriaLogs nor the logs of the machines: see `KNOWN_ISSUES.md` 540.
+- **Nothing may decide by the sender's address** in a line of syslog. A program can write any name into a line.
 - **The audit log of TrueNAS says who logged in, from which address, and what was changed.** It is on both log servers then, for whoever has the token for reading. TrueNAS hides secrets in it. Over the tailnet it is encrypted, but after a restart TrueNAS dials before its Tailscale app runs: see `KNOWN_ISSUES.md` 541.
 - **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line.
-- On each machine, every local program can write to `vlagent` at `127.0.0.1:9429`, as it can to the journal. Containers cannot, unless they use the network of the host.
-- The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Dokploy shows neither. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.
-- A log machine has `net.ipv4.ip_nonlocal_bind=1`, so that Docker can take the address of the tailnet before Tailscale has it. It only lets programs of the machine bind such an address. Without it, a restart in which Docker was faster left the log server without its ports.
+- On each machine only root and the user `vlagent` reach `vlagent`, over a socket. Every other program can write to the journal, and journald adds the service and the user itself, so a line cannot name another one there. The text and `SYSLOG_IDENTIFIER` are the program's own. Root of a machine, and whoever reads its token, can still send any line.
+- On a log machine VictoriaLogs listens on `127.0.0.1:9428` and wants a password from every local program. Only `/health` answers without it. A local program could take port 9427, 5514 or 9428 while the log server is stopped.
+- The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Fleet puts them on a machine in `/run/fleet`, in memory and for root, and removes that file when the role has ended. A worker that is killed in between leaves it there until the next run or restart. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.
+- Before Tailscale has its address the log server does not listen at all. systemd starts it again until the address is there.
 - **Logs can hold secrets** that a program wrote into them. Whoever has the token for reading sees all logs of all machines.
 
 **What Fleet does with lines of logs:**
@@ -490,11 +493,10 @@ and IPv6.
 | Container | Rule |
 |---|---|
 | On another machine | Drops what leaves through `tailscale0` to the port, as for 22 |
-| On the log machine itself | Drops what does not come from `tailscale0` and was sent to the port on an address of the tailnet. Docker has already replaced that address when the packet gets here, so the rule asks the connection for the first one |
+| On the log machine itself | None in this chain: such a packet is for the machine, not passed on. UFW lets in nothing from containers, and the units of the log server answer only to the tailnet and the machine (`IPAddressDeny`), also with a rule of yours in UFW or without UFW. A forged address of the tailnet is dropped by Tailscale |
 
 - **5514 because syslog has no login.** 9427 has one, but no container has a reason to go there: `vlagent` runs outside containers. With the rule, a token that leaked into a container is of no use there.
 - **Fleet's worker may reach 9427,** in the same way as 22 and only from the central machine, because it asks each log server whether it answers and reads the logs there. It may not reach 5514, and `web` reaches neither.
-- On the machine itself only its address of the tailnet is closed. An app that publishes 9427 or 5514 stays open to containers there on the other addresses.
 - A container with `--network host` is not stopped, as with 22.
 - **What else is closed on these two ports:** every service of another tailnet machine for containers, and everything that a machine forwards into the tailnet for other devices, such as a subnet router for a device at home that sends syslog. Port 22 is the same. Such a device has to send to a program on the machine, or be on the tailnet itself.
 

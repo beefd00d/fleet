@@ -1,8 +1,6 @@
 [Unit]
 Description=Keeps the logs of all machines (VictoriaLogs)
 Documentation=https://docs.victoriametrics.com/victorialogs/
-Wants=network-online.target
-After=network-online.target tailscaled.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -11,7 +9,7 @@ Group=fleet-log-store
 StateDirectory=fleet-log-store
 StateDirectoryMode=0700
 LoadCredential=store-password:{{ log_server_access_folder }}/store-password
-# Everything but syslog goes through the gateway, and the password keeps other programs of this machine from going around it.
+# Everything from other machines comes through the gateway and the reader of syslog, and the password keeps other programs of this machine from going around it.
 ExecStart=/usr/local/bin/victoria-logs \
   -storageDataPath=/var/lib/fleet-log-store \
   -retentionPeriod={{ log_server_retention_days }}d \
@@ -20,12 +18,11 @@ ExecStart=/usr/local/bin/victoria-logs \
   -memory.allowedPercent=60 \
   -httpListenAddr=127.0.0.1:9428 \
   -httpAuth.username=fleet \
-  -httpAuth.password=file://%d/store-password \
-  -syslog.listenAddr.tcp={{ log_server_address }}:5514 \
-  -syslog.useLocalTimestamp.tcp \
-  -syslog.useRemoteIP.tcp
+  -httpAuth.password=file://%d/store-password
 MemoryMax={{ log_server_memory }}
 LimitNOFILE=262144
 # It saves what it has in memory first.
 TimeoutStopSec=2min
+{% set answers_on_tailnet = false %}
+{% set started_files = ['/etc/systemd/system/fleet-log-store.service', '/usr/local/bin/victoria-logs', log_server_access_folder ~ '/store-password'] %}
 {% include 'hardening.j2' %}

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 10:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1281,11 +1281,11 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 | The card and the part of the first-run setup | `components/logServers/LogServers.tsx`, from `readLogDelivery`. Everything comes from the database: who sends where is from the last check of each machine |
 | How much space the logs use | Task `log_space`, once a day, into the setting `log_space`. A week after the second server it writes one message |
 
-- **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It writes the tokens to `/etc/fleet/log-server/auth.yml` on the machine over SSH, and gives Dokploy a Compose file without a secret
-  (`composeFile.ts`). It notes the deployments of the service before it starts one, because the answer of Dokploy does not say which one it began. **The server comes into the list only after each token was tried**, also for what it must not do,
-  since `vlagent` throws away what a half-ready server refuses. A second run uses the same service and the same volume `fleet-logs-data`.
+- **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It runs the role `log_server` with the tokens in `/run/fleet/log-server-tokens` and removes that file afterwards
+  (`withSecretFile`). Dokploy has no part in it. **The server comes into the list only after each token was tried**, also for what it must not do, and after nothing answered without a token, since `vlagent` throws away what a half-ready server
+  refuses. A second run keeps the logs.
 - **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
-- **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both containers have `restart: always`, so they come back
+- **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both units are turned on, so they come back
   after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
 - **The central machine** gets a command to copy: `install.sh --logs`.
 

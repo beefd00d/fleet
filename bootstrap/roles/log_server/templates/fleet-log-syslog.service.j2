@@ -1,0 +1,32 @@
+[Unit]
+Description=Takes the logs of systems that send syslog, such as TrueNAS (vlagent)
+Documentation=https://docs.victoriametrics.com/victorialogs/vlagent/
+Wants=network-online.target
+After=network-online.target tailscaled.service fleet-log-store.service
+StartLimitIntervalSec=0
+
+# Apart from the store, because a line without an end fills the memory of whoever reads it. What the store does not take waits on the disk.
+[Service]
+User=fleet-log-syslog
+Group=fleet-log-syslog
+StateDirectory=fleet-log-syslog
+StateDirectoryMode=0700
+RuntimeDirectory=fleet-log-syslog
+RuntimeDirectoryMode=0700
+LoadCredential=store-password:{{ log_server_access_folder }}/store-password
+ExecStart={{ logs_program }} \
+  -httpListenAddr=unix:/run/fleet-log-syslog/http.sock \
+  -syslog.listenAddr.tcp={{ log_server_address }}:5514 \
+  -syslog.useLocalTimestamp.tcp \
+  -syslog.useRemoteIP.tcp \
+  -remoteWrite.tmpDataPath=/var/lib/fleet-log-syslog \
+  -remoteWrite.url=http://127.0.0.1:9428/insert/native \
+  -remoteWrite.basicAuth.username=fleet \
+  -remoteWrite.basicAuth.passwordFile=%d/store-password \
+  -remoteWrite.maxDiskUsagePerURL={{ log_server_syslog_buffer }} \
+  -memory.allowedBytes=32MiB
+MemoryMax=128M
+LimitNOFILE=65536
+{% set answers_on_tailnet = true %}
+{% set started_files = ['/etc/systemd/system/fleet-log-syslog.service', logs_program, log_server_access_folder ~ '/store-password'] %}
+{% include 'hardening.j2' %}

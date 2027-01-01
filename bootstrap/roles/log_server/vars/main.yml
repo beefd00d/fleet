@@ -28,6 +28,8 @@ log_server_access_folder: /etc/fleet/log-server
 log_server_address: "{{ log_server_tailnet.stdout | trim }}"
 
 log_server_retention_days: 30
+# The least that vlagent can do.
+log_server_syslog_buffer: 536871040
 log_server_mebibyte: 1048576
 log_server_disk_percent: 70
 # A disk whose size changes a little, such as a dataset of ZFS, keeps the limit that was worked out before.

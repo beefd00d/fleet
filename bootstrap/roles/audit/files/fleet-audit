@@ -3687,6 +3687,8 @@ def read_log_delivery(path=LOG_DELIVERY_FILE):
         "answered_at": delivery.get("answered_at"),
         "uploaded_until": delivery.get("uploaded_until"),
         "journal_gap_at": delivery.get("journal_gap_at"),
+        "clock_ahead_seconds": delivery.get("clock_ahead_seconds"),
+        "clock_wrong_at": delivery.get("clock_wrong_at"),
         "suppressed_lines": delivery.get("suppressed_lines", 0),
         "suppressed_at": delivery.get("suppressed_at"),
         "suppressed_from": hide_secrets(delivery["suppressed_from"]) if delivery.get("suppressed_from") else None,
