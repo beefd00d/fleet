@@ -238,7 +238,7 @@ The spec's
 ## Schedules and notifications
 
 - **The timezone** is at the top of **Settings > Schedules**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
-- **After the update to this version,** a machine that installs its updates at a set time does so at the old time until you press **Bring it to the machine** on its tab Updates.
+- **After the update to this version,** a machine that installs its updates at a set time does so at the old time until you press **Apply to the machine** on its Updates tab.
   The machine that Fleet runs on is never changed by Fleet: for its own automatic updates, change `fleet_timezone` in that file and run `install.sh` again.
 - **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
 - **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.

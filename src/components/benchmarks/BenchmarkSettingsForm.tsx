@@ -35,7 +35,7 @@ export function BenchmarkSettingsForm() {
     >
       <p className="mb-4">
         Every benchmark with a network test measures the speed to and from these locations. Their servers belong to
-        other people.
+        third parties.
       </p>
       <Form.Item
         name="limitGigabytes"

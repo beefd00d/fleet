@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 1.0.0 |
+| Version | 1.1.0 |
 | Created | 2027-01-01 16:30 CST |
-| Last modified | 2027-01-01 16:30 CST |
+| Last modified | 2027-01-01 17:19 CST |
 
 For every text the owner reads: labels, buttons, messages, findings, output of jobs and the files in `guides/`. The reader is a system administrator and a native speaker. Write
 as a good admin tool does. Do not use "simple English" that no one would say.
@@ -19,7 +19,7 @@ as a good admin tool does. Do not use "simple English" that no one would say.
 - **No contractions,** no "please", no exclamation marks, no emojis. American spelling.
 - **Name a page as the screen does:** "the Checks tab", "the Domains page", "Settings > Backups". `src/shared/pageReferences.ts` turns these into links. Another order is not a link.
 - **An error says what happened, then what to do.** No blame, and no "an error occurred".
-- **Some texts are data.** The `value` and `state` of a finding, `interruptedNote` and the texts of triggers are saved and compared. Changing one changes behavior.
+- **Some texts are data.** The `value` and `state` of a finding, which for updates come from `updateUrgency.ts`, `interruptedNote` and the texts of triggers are saved and compared. Changing one changes behavior.
 
 ## Words
 
@@ -38,6 +38,9 @@ as a good admin tool does. Do not use "simple English" that no one would say.
 | automatically, manually | by itself, by hand | |
 | someone, anyone, no one | somebody, whoever, nobody | |
 | location (of a monitor), external service | place, outside service | |
+| Fill in the defaults | Reset to default | On a form in Settings: it only fills in the fields, and **Save** is still needed |
+| Reset to default | Fill in the defaults | On a schedule: it asks, and then applies the default at once |
+| UTC, daylight saving time | summer time | Schedules are kept in UTC and shown in the chosen timezone |
 
 These stay as they are: Kind, Role, **Fix it**, **This is expected**, **Close public SSH**, Default for machines, On and Off.
 

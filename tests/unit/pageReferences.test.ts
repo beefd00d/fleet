@@ -82,7 +82,7 @@ describe('splitPageReferences', () => {
     ]);
     expect(
       linksOf(
-        'Run its setup again from the Jobs tab, under Addresses, under Hardware, on the page of the machine, the finding about public SSH',
+        'Run its setup again from Jobs, under Addresses, under Hardware, on the page of the machine, the finding about public SSH',
       ),
     ).toEqual([
       ['Jobs', 'tab jobs'],
@@ -99,6 +99,7 @@ describe('splitPageReferences', () => {
       'Update it in TrueNAS, under System and then Update',
       "Check Firewall in the node's panel",
       'Run "Full setup check" first, on its page under Schedules',
+      'Run "Full setup check" first, on that machine under Schedules',
     ]) {
       expect(splitPageReferences(text)).toEqual([{ text, reference: null }]);
     }

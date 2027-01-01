@@ -149,8 +149,8 @@ describe('the addresses', () => {
       'HTTP 504',
       'HTTP 307',
       'not found in DNS',
-      'refuses the connection',
-      'Removed the address',
+      'refused the connection',
+      'Removed the notification address',
       'This was changed after',
     ])
       expect(everything).toContain(part);

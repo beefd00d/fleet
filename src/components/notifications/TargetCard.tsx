@@ -38,7 +38,7 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
     saved: address,
     toTyped,
     save: ({ seen, value }) => saveNotificationTarget({ data: { seen, target: { format, address: value } } }),
-    success: 'Saved. Send a test message to see whether it arrives',
+    success: 'Saved. Send a test message to check that it arrives',
   });
   const [isTesting, setIsTesting] = useState(false);
   const change = useChange();
@@ -82,7 +82,7 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
             label={`Address for ${label}`}
             validateTrigger="onBlur"
             rules={[fieldRule(schema)]}
-            extra={state === 'set' && isChanged && 'Save the address before you send a test message to it.'}
+            extra={state === 'set' && isChanged && 'Save the address before you send a test message.'}
           >
             <Input placeholder={placeholders[format]} inputMode="url" autoComplete="off" spellCheck={false} />
           </Form.Item>

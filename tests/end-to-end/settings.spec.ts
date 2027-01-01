@@ -250,7 +250,7 @@ test('a choice and a schedule are refused when they were changed on another page
   await openSchedule(other);
   await at(page).fill('09:00');
   await saveSchedule(page);
-  await expect(page.getByText('Saved. It works from now on')).toBeVisible();
+  await expect(page.getByText('Saved. The new schedule is active')).toBeVisible();
   await at(other).fill('10:00');
   await saveSchedule(other);
   await expect(other.getByText(refusal)).toBeVisible();

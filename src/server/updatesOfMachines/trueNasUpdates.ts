@@ -10,8 +10,8 @@ export function describeTrueNasUpdates(reading: TrueNasReading | null): TrueNasU
     newVersion: null,
     problem:
       source === 'pulse'
-        ? 'Pulse does not pass on whether there is a newer version'
-        : 'TrueNAS did not say whether there is a newer version',
+        ? 'Pulse does not report whether a newer version is available'
+        : 'TrueNAS did not report whether a newer version is available',
   };
   return { source, version: data.version, newVersion, problem, readAt: formatMoment(readAt), isCurrent };
 }

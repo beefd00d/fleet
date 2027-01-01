@@ -35,10 +35,10 @@ const look: Step = async ({ database, job, log, settings }) => {
   if (result.problem) {
     const notStarted = result.run.machines.filter(({ state }) => state === 'waiting').length;
     throw new StepFailure(
-      `${result.problem}${notStarted > 0 ? `. Fleet stopped here, and did not start with the other ${notStarted}` : ''}`,
+      `${result.problem}${notStarted > 0 ? `. Fleet stopped here and did not start the other ${notStarted}` : ''}`,
     );
   }
-  return succeededWith('All of them are updated');
+  return succeededWith('All machines are updated');
 };
 
 export const updateMachines = {

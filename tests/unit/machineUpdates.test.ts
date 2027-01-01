@@ -385,7 +385,7 @@ describe('what Fleet changes on which machine', () => {
     expect(readMachineUpdates(database, central.id, settings)?.commands).not.toEqual([]);
     expect(readMachineUpdates(database, node.id, settings)?.commands).not.toEqual([]);
     database.update(machine).set({ manageLevel: 'monitor' }).where(eq(machine.id, machineId)).run();
-    expect(problemOf(machineId)).toContain('only watches');
+    expect(problemOf(machineId)).toContain('only monitors');
     expect(database.select().from(job).all()).toEqual([]);
   });
 
@@ -452,7 +452,7 @@ describe('the schedule of automatic updates on the pages of schedules', () => {
     database.update(machine).set({ manageLevel: 'monitor' }).where(eq(machine.id, machineId)).run();
     expect(saveSchedule(database, { ...target(), timing, enabled: false }, actor)).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('only watches') as string,
+      problem: expect.stringContaining('only monitors') as string,
     });
     const keys = listMachineSchedules(database, machineId).map(({ taskKey }) => taskKey);
     expect(keys).toContain('full_check');
@@ -558,8 +558,8 @@ describe('the jobs', () => {
     expect(step).toMatchObject({ status: 'succeeded' });
     const text = `${step?.output} ${step?.error}`;
     expect(text).toContain('Installed:\nrsync:amd64 3.2.8');
-    expect(text).toContain('for a reason that the output can have: openssl.');
-    expect(text).toContain('Left out, because they interrupt more: docker.io, containerd.');
+    expect(text).toContain('The output may show why: openssl.');
+    expect(text).toContain('Skipped, because they are more disruptive: docker.io, containerd.');
     expect(text).toContain('Held back on the machine: curl');
     expect(text).toContain('Fleet has not restarted it');
     expect(readFileSync(join(fakes, 'started'), 'utf8')).not.toMatch(
@@ -573,7 +573,7 @@ describe('the jobs', () => {
   it.each([
     ['full / 120', '120 MB are free'],
     ['locked', 'Another program'],
-    ['', 'cut off'],
+    ['', 'interrupted'],
     ['ended 100', 'Not all updates'],
     ['opening open -A x -j ACCEPT', 'that would open SSH to the internet: -A x -j ACCEPT'],
     ['opening unknown no answer', 'cannot tell whether that opens SSH: no answer'],
@@ -632,7 +632,7 @@ describe('the jobs', () => {
     write('unread', '');
     const step = await install();
     expect(step).toMatchObject({ status: 'succeeded' });
-    expect(step?.output).toContain('nobody has read yet');
+    expect(step?.output).toContain('had not been read yet');
     expect(step?.output.match(/curl:amd64 8\.5\.1/g)).toHaveLength(2);
   });
 

@@ -43,7 +43,7 @@ export function InstallUpdates({ machineId, scope, packages }: Properties) {
         )}
         {leftOut.length > 0 && (
           <p className="break-words">
-            Skipped, because they cause longer interruptions: {leftOut.map(({ name }) => name).join(', ')}. &quot;
+            Skipped, because they are more disruptive: {leftOut.map(({ name }) => name).join(', ')}. &quot;
             {installTitles.all}
             &quot; includes them.
           </p>

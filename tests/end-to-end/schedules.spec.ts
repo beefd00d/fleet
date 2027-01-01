@@ -92,9 +92,9 @@ test('switching a check off warns first and leaves a notice', async ({ page, sta
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('switch', { name: 'On' }).click();
   await expect(dialog.getByText(warning)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Turn it off' }).click();
+  await dialog.getByRole('button', { name: 'Turn off' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Something important is switched off')).toBeVisible();
+  await expect(page.getByText('Something important is turned off')).toBeVisible();
   const check = page.getByTestId('schedule-full_check');
   await expect(check.getByText('Off', { exact: true })).toHaveClass(/ant-tag-warning/);
   const withoutWarning = page.getByTestId('schedule-restart_window').getByText('Off', { exact: true });
@@ -109,7 +109,7 @@ test('switching a check off warns first and leaves a notice', async ({ page, sta
   await page.getByRole('link', { name: 'Full setup check' }).click();
   await page.getByTestId('schedule-full_check').getByRole('button', { name: 'Reset to default' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
-  await expect(page.getByText('Something important is switched off')).toHaveCount(0);
+  await expect(page.getByText('Something important is turned off')).toHaveCount(0);
 });
 
 test('a machine has a schedule of its own, and a task runs when asked', async ({ page, startOwnFleet }) => {
@@ -298,16 +298,16 @@ test.describe('on a device in another timezone', () => {
     const choice = line.getByRole('combobox', { name: 'Timezone' });
     await expect(line).toContainText('America/Phoenix (UTC−07:00)');
     await expectTimesIn('America/Phoenix');
-    await expect(line.getByText('This device is in Asia/Kolkata')).toBeVisible();
+    await expect(line.getByText('This device is set to Asia/Kolkata')).toBeVisible();
     await expect(line.getByRole('button', { name: 'Save' })).toHaveCount(0);
     await expectNoSidewaysScrolling(page);
     await expectReadableText(page);
     await takeScreenshot(page, 'timezone');
 
     await line.getByRole('button', { name: 'Use it' }).click();
-    await expect(page.getByText('Times are shown in Asia/Kolkata now')).toBeVisible();
+    await expect(page.getByText('Times are now shown in Asia/Kolkata')).toBeVisible();
     await expect(line).toContainText('Asia/Kolkata (UTC+05:30)');
-    await expect(line.getByText('This device is in')).toHaveCount(0);
+    await expect(line.getByText('This device is set to')).toHaveCount(0);
     await expectTimesIn('Asia/Kolkata');
 
     await choice.click();

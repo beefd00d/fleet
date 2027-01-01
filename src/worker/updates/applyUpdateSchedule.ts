@@ -20,7 +20,7 @@ const apply: Step = async (context) => {
     const wanted = readWantedUpdates(database, machineId);
     const problem = findUpdatesProblem(database, machineId, settings) ?? wanted.problem;
     if (problem) throw new StepFailure(problem);
-    const when = wanted.time ? `at ${wanted.time} UTC` : 'at the time of the system';
+    const when = wanted.time ? `at ${wanted.time} UTC` : 'at a time chosen by the system';
     log(wanted.isOn ? `Automatic security updates: on, daily ${when}` : 'Automatic security updates: off');
     await runRoles(context, 'automatic_updates');
     if (!findUnappliedReason(database, machineId)) break;
@@ -32,7 +32,7 @@ export const applyUpdateSchedule = {
   steps: { apply_update_schedule: apply },
   end: (transaction: Transaction, { machineId, status }: Job) => {
     if (machineId && status !== 'succeeded') {
-      saveApplyProblem(transaction, machineId, 'The last job that should change it on the machine did not succeed');
+      saveApplyProblem(transaction, machineId, 'The last job to apply it to the machine failed');
     }
   },
 };

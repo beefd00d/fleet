@@ -37,7 +37,11 @@ export function BenchmarksTab({ machineId }: { machineId: string }) {
           <LinkedText text={problem} />. Earlier results are kept here.
         </p>
       )}
-      {runs.length === 0 ? <Empty description="This machine was never measured" /> : <Results metrics={metrics} />}
+      {runs.length === 0 ? (
+        <Empty description="This machine has never been benchmarked" />
+      ) : (
+        <Results metrics={metrics} />
+      )}
       {runs.length > 0 && <RunList runs={runs} />}
     </div>
   );
@@ -78,7 +82,7 @@ function Choices({ machineId, data }: { machineId: string; data: Benchmarks }) {
         machineId={machineId}
         choice="network"
         title="Network test"
-        label="Test the network in a benchmark"
+        label="Include the network test in benchmarks"
         isOn={network.isOn}
         canChange={network.canChange}
       >
@@ -105,9 +109,9 @@ function Choices({ machineId, data }: { machineId: string; data: Benchmarks }) {
         ) : isScheduleOn ? (
           'Fleet does not run benchmarks on a schedule.'
         ) : (
-          'Fleet does not measure by itself, because the schedule is off.'
+          'Fleet does not run benchmarks automatically, because the schedule is off.'
         )}
-        {isProxmoxNode && ' While this node is measured, its guests are slower for about 5 minutes.'}
+        {isProxmoxNode && ' While this node is being benchmarked, its guests are slower for about 5 minutes.'}
       </BenchmarkChoiceSection>
     </>
   );
@@ -144,7 +148,7 @@ const views = ['Charts', 'Table'] as const;
 
 function Results({ metrics }: { metrics: BenchmarkMetric[] }) {
   const [view, setView] = useState<(typeof views)[number]>('Charts');
-  if (metrics.length === 0) return <Empty description="No run has given results yet" />;
+  if (metrics.length === 0) return <Empty description="No results yet" />;
   return (
     <section aria-label="Results">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

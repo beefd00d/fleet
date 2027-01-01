@@ -133,10 +133,10 @@ function PlaceForm({ edited, isOutdated, otherHosts, onKeep, onClose }: PlaceFor
           type="warning"
           showIcon
           title="The locations were changed on another page"
-          description="Close this window and start again. What you have entered is still here, so that you can copy it."
+          description="Close this window and start again. Your entries are still here, so you can copy them."
         />
       )}
-      <p className="mb-4">It is saved with the button Save of the page.</p>
+      <p className="mb-4">Changes here are saved only when you press Save on the page.</p>
       <Form
         form={form}
         name="benchmark-place"
@@ -160,7 +160,7 @@ function PlaceForm({ edited, isOutdated, otherHosts, onKeep, onClose }: PlaceFor
             {
               validator: (_, text: string) =>
                 otherHosts.includes(text.trim().toLowerCase())
-                  ? Promise.reject(new Error('Another location has this server'))
+                  ? Promise.reject(new Error('Another location already uses this server'))
                   : Promise.resolve(),
             },
           ]}
@@ -179,7 +179,7 @@ function PlaceForm({ edited, isOutdated, otherHosts, onKeep, onClose }: PlaceFor
             ({ getFieldValue }) => ({
               validator: (_, text: string) =>
                 toNumber(text) < toNumber(getFieldValue('firstPort') as string)
-                  ? Promise.reject(new Error('The last port is not below the first one'))
+                  ? Promise.reject(new Error('The last port must not be lower than the first'))
                   : Promise.resolve(),
             }),
           ]}

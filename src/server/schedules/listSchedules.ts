@@ -192,7 +192,7 @@ function describeResult({
   skipReason,
 }: Pick<NonNullable<ReturnType<typeof findLastRun>>, 'result' | 'skipReason'>) {
   if (result === 'running') return 'Running now';
-  if (result === 'failed') return 'Failed. The reason is in the log of the worker';
+  if (result === 'failed') return 'Failed. The worker log has the reason';
   return result === 'skipped' ? `Skipped. ${skipReason ?? ''}` : 'Worked';
 }
 
@@ -210,7 +210,7 @@ function summarizeRuns(lastRuns: LastRuns, machines: CheckedMachine[]): LastRun 
     result:
       failed.length > 0
         ? `Failed on ${failed.join(', ')}`
-        : `No failure on ${runs.length} of ${machines.length} machines`,
+        : `Ran without failure on ${runs.length} of ${machines.length} machines`,
     hasFailed: failed.length > 0,
     isRunning: runs.some(({ result }) => result === 'running'),
   };

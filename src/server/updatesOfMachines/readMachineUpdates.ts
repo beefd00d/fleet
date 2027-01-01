@@ -60,10 +60,10 @@ const centralCommands = [
   { title: 'Install the security updates', text: 'sudo apt-get update && sudo unattended-upgrade --verbose' },
   { title: 'Install all updates', text: 'sudo apt-get update && sudo apt-get upgrade --with-new-pkgs' },
   {
-    title: 'Before a restart, look whether it would open SSH. Go on only when this says "closed"',
+    title: 'Before a restart, check whether it would open SSH. Continue only if this says "closed"',
     text: 'sudo fleet-audit --ssh-after-start',
   },
-  { title: 'Restart it. Fleet is away for a few minutes', text: 'sudo systemctl reboot' },
+  { title: 'Restart it. Fleet is unavailable for a few minutes', text: 'sudo systemctl reboot' },
 ];
 /** `pveupgrade` is the command of Proxmox, which its own panel runs too. */
 const proxmoxCommands = [{ title: 'Install the updates on the node', text: 'apt-get update && pveupgrade' }];

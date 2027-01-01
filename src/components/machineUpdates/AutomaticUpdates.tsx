@@ -18,7 +18,7 @@ export function AutomaticUpdates({ machineId, automatic }: { machineId: string; 
       <h3 className="mt-0 mb-2 text-base font-semibold">Automatic security updates</h3>
       <p className="mb-2">
         {wanted.isOn
-          ? `On, daily ${wanted.time ? `at ${shiftTimeOfDay(wanted.time, offsetMinutes)} (${timezone})` : 'at a time that the system chooses'}. `
+          ? `On, daily ${wanted.time ? `at ${shiftTimeOfDay(wanted.time, offsetMinutes)} (${timezone})` : 'at a time chosen by the system'}. `
           : 'Off. Security updates wait until someone installs them. '}
         {wanted.isOn && 'Docker, containerd and Tailscale are excluded, and the machine is never restarted.'}
       </p>

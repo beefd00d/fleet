@@ -49,7 +49,7 @@ function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview
                 ? `${packages.length}: ${packages.join(', ')}.`
                 : 'Fleet knows of no waiting updates. The machine checks again before it installs.'}
             </div>
-            {leftOut.length > 0 && <div>Skipped, because they cause longer interruptions: {leftOut.join(', ')}.</div>}
+            {leftOut.length > 0 && <div>Skipped, because they are more disruptive: {leftOut.join(', ')}.</div>}
             {interruptions.map((text) => (
               <div key={text}>{text}.</div>
             ))}

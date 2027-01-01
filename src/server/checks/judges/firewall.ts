@@ -20,7 +20,7 @@ const isOff = {
   value: 'Off',
   expected: 'On',
   severity: critical,
-  meaning: 'Every program on this machine that listens is open to whoever reaches the machine.',
+  meaning: 'Every listening program on this machine is open to anyone who can reach the machine.',
 };
 
 export const judgeFirewallOn: Judge = (subject) => {
@@ -52,7 +52,7 @@ export const judgeFirewallOn: Judge = (subject) => {
       value: 'Does not start with the machine',
       expected: 'Starts with the machine',
       severity: critical,
-      meaning: 'After the next restart nothing is closed.',
+      meaning: 'After the next restart, the firewall is off and nothing is blocked.',
     });
   }
   return evidence.found(items);
@@ -67,7 +67,7 @@ export const judgeFirewallDefaults: Judge = (subject) => {
     value,
     expected: 'Refused',
     severity: critical,
-    meaning: `${what} is let in although no rule allows it.`,
+    meaning: `${what} is allowed in although no rule allows it.`,
   });
   if (isProxmoxNode(subject.roleCode)) {
     const firewall = evidence.readIfPresent('proxmox.firewall');
@@ -143,7 +143,7 @@ const originOfComment = (comment: string): ItemOrigin | undefined =>
   comment === 'fleet' || comment === 'fleet owner' ? comment : undefined;
 
 const ruleMeaning =
-  'A rule decides who reaches this machine. Somebody or a program changed the firewall without Fleet.';
+  'A rule decides who can reach this machine. Someone or a program changed the firewall outside Fleet.';
 
 const loadedMark = 'Loaded over';
 
@@ -207,7 +207,7 @@ export const judgeFirewallRules: Judge = (subject) => {
     }
     for (const [path, hash] of Object.entries(answer.other_files_sha256)) {
       const { id, value } = itemOfFile(path, hash);
-      add(id, value, 'This file of UFW can hold rules that "ufw status" does not show.');
+      add(id, value, 'This UFW file can contain rules that "ufw status" does not show.');
     }
   } else if (answer === 'missing') evidence.read('firewall.ufw_rules');
 
@@ -222,12 +222,16 @@ export const judgeFirewallRules: Judge = (subject) => {
       const port = /\s--dport (\d+)\s/.exec(rule)?.[1];
       const protocol = /\s-p (tcp|udp)\s/.exec(rule)?.[1] ?? 'tcp';
       const id = port ? portId(protocol, port, 'loaded', text) : makeId('loaded', text);
-      add(id, text, 'What the firewall does now can differ from its files, such as after iptables was used by hand.');
+      add(
+        id,
+        text,
+        'What the firewall does now can differ from its files, for example after iptables was changed manually.',
+      );
     }
   }
   const others = evidence.read('firewall.other_firewalls');
   if (others) {
-    const meaning = 'A second firewall can let in what UFW refuses.';
+    const meaning = 'A second firewall can allow what UFW blocks.';
     others.services
       .filter(({ running, starts_at_boot: startsAtBoot }) => running || startsAtBoot)
       .forEach(({ unit }) => add(makeId('service', unit), `Another firewall: ${showText(unit)}`, meaning));
@@ -266,7 +270,7 @@ export const judgeDockerRules: Judge = (subject) => {
   const isUfwOff = ufw !== null && ufw !== 'missing' && ufw.ipv4?.active === false;
   const rules = evidence.read('firewall.docker_rules');
   const meaning =
-    'Docker opens published ports past UFW. These rules keep them closed, so without them such a port is open to the internet.';
+    'Docker opens published ports without going through UFW. These rules keep them closed. Without them, such a port is open to the internet.';
   const idOf = (fault: DockerFault, family: string) => makeId('docker', fault, family);
   const families = Object.entries(rules ?? {});
   const items: ObservedItem[] = [];
@@ -318,9 +322,9 @@ export const judgePackageGuard: Judge = (subject) => {
       expected: 'In place',
       severity: 'warning',
       meaning:
-        'An update, such as the one of openssh-server at night, can make UFW load its files. A line in them that lets SSH in would then open it to the internet. ' +
+        'An update, such as a nightly update of openssh-server, can make UFW load its files. A line in them that lets SSH in would then open it to the internet. ' +
         (isOverridden
-          ? 'A later file in /etc/apt/apt.conf.d or /etc/apt/apt.conf sets DPkg::Path. Take that line out on the machine.'
+          ? 'A later file in /etc/apt/apt.conf.d or /etc/apt/apt.conf sets DPkg::Path. Remove that line on the machine.'
           : 'Run the setup of this machine again, or press "Fix it".'),
     },
   ]);

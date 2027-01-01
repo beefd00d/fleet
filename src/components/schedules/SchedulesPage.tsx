@@ -15,7 +15,7 @@ export function SchedulesPage() {
       <OffNotice />
       <TimezoneLine timezone={timezone} />
       <Typography.Paragraph type="secondary" className="mt-2">
-        A change works at once. A machine can have a schedule of its own, on its page under Schedules.
+        Changes take effect immediately. A machine can have its own schedule, set on its Schedules tab.
       </Typography.Paragraph>
       <ScheduleList schedules={schedules} />
     </div>

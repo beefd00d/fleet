@@ -280,7 +280,7 @@ describe('schedules of an older Fleet, which were in the timezone of the install
     keepSchedulesInUtc(database);
     expect(read()).toEqual(row);
     const messages = database.select().from(event).all();
-    return { row, isTold: messages.some(({ message }) => message.includes('has no exact form there')) };
+    return { row, isTold: messages.some(({ message }) => message.includes('could not be converted exactly')) };
   }
 
   it.each([

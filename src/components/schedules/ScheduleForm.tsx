@@ -59,7 +59,9 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
       seen: { enabled: seen.enabled, timing: seen.timing },
       value: { enabled: draft.enabled, timing: saved },
     };
-    const message = isKeptByMachine ? 'Saved. Fleet brings it to the machines now' : 'Saved. It works from now on';
+    const message = isKeptByMachine
+      ? 'Saved. Fleet is now applying it to the machines'
+      : 'Saved. The new schedule is active';
     const result = await change(() => saveTaskSchedule({ data }), message);
     setIsSaving(false);
     if (result) onClose();
@@ -68,7 +70,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
     <Modal
       open
       title={title}
-      okText={isTurnedOff ? 'Turn it off' : 'Save'}
+      okText={isTurnedOff ? 'Turn off' : 'Save'}
       okButtonProps={{ danger: isTurnedOff, disabled: !isNewSchedule(seen, draft) }}
       confirmLoading={isSaving}
       onOk={() => void save()}
@@ -100,7 +102,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
               </Form.Item>
             )}
             {draft.repeat === 'month' && (
-              <Form.Item label="Day of the month" htmlFor="schedule-day" extra="Only days that every month has.">
+              <Form.Item label="Day of the month" htmlFor="schedule-day" extra="Only days that exist in every month.">
                 <Select
                   id="schedule-day"
                   value={draft.dayOfMonth}
@@ -125,8 +127,8 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
             {isCalendarDraft(draft) && (
               <p className="mt-0 text-text-secondary">
                 {isInUtc
-                  ? `The day and the times here are in UTC, because this schedule cannot be written in ${seen.timezone}.`
-                  : `In ${seen.timezone}.`}
+                  ? `The day and the times here are in UTC, because this schedule cannot be expressed in ${seen.timezone}.`
+                  : `Times are in ${seen.timezone}.`}
               </p>
             )}
             {dayProblem && <Alert type="error" showIcon title={dayProblem} />}
@@ -134,7 +136,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
               <Form.Item
                 label="Cron expression"
                 htmlFor="schedule-cron"
-                extra="In UTC: minute, hour, day of the month, month and day of the week, such as 30 2 * * 1-5."
+                extra="Five fields in UTC: minute, hour, day of the month, month and day of the week. For example, 30 2 * * 1-5."
               >
                 <Input
                   id="schedule-cron"
@@ -180,8 +182,8 @@ function TimeFields({ draft, hasWindow, mustHaveWindow, withoutWindow, set }: Ti
           htmlFor="schedule-until"
           extra={
             mustHaveWindow
-              ? 'A restart only begins in this time, when an update needs one and nothing is in its way.'
-              : `Spreads the machines over this time. Without it ${withoutWindow}.`
+              ? 'A restart starts only in this window, if an update needs one and nothing prevents it.'
+              : `Spreads the machines over this window. Without one, ${withoutWindow}.`
           }
         >
           <Input
@@ -209,7 +211,7 @@ function Preview({ target, timing }: { target: ScheduleTarget; timing: Timing })
 }
 
 export function RunList({ runs }: { runs: ShownRun[] }) {
-  if (runs.length === 0) return <div>None, because no machine follows this schedule</div>;
+  if (runs.length === 0) return <div>None, because no machine uses this schedule</div>;
   return (
     <ul className="m-0 list-none p-0">
       {runs.map(({ at, machineName }, index) => (

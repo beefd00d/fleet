@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:58 CST |
+| Last modified | 2027-01-01 17:19 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -350,6 +350,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 488 | When more than 500 programs were stopped for lack of memory within 7 days, the event about them can say "As expected again" for some that only had no room | Nothing about disks is affected | None needed |
 | 489 | The errors that a pool or filesystem counts are told again only when the number gains a digit, such as from 9 to 10 or from 10 to 100. This also holds after **This is expected** | Up to ten times as many errors stay without a message. An accepted finding also covers new errors after you cleared the counter between two looks, and as many errors of another ext4 or Btrfs disk that is mounted at the same place. The tab Hardware shows the number | Look at the tab Hardware after you accepted such a finding, or clear the counter after the repair |
 | 563 | On the tab Schedules, tasks that Fleet always skips there are shown as On: benchmark, both self-tests of disks and CPU time on the machine that Fleet runs on, benchmark and self-tests on a machine that Fleet only watches, and the benchmark on a Proxmox node until it is turned on there | The tag says that the schedule is on, and not that the task does something on this machine. The reason is under **Last run** after the first turn | Read the guide behind the icon, which says which machines are left out |
-| 567 | After the update from a version that kept schedules in the timezone, a machine that installs its updates at a set time keeps its old timer. Its tab Updates says that it does not follow its schedule yet, and no job is started by itself | It installs its updates at the old time, which still moves with summer time | Press **Bring it to the machine** on its tab Updates |
+| 567 | After the update from a version that kept schedules in the timezone, a machine that installs its updates at a set time keeps its old timer. Its tab Updates says that it does not use this setting yet, and no job is started by itself | It installs its updates at the old time, which still moves with summer time | Press **Apply to the machine** on its Updates tab |
 | 568 | A schedule on the 28th or the last day of the month can have no form in the timezone that is shown, after the timezone or the season has changed. It is then shown in UTC, and the form is in UTC too | It runs when it should. Only the text is harder to read | Choose another day or another time |
 | 569 | When such a schedule, or a cron expression with a day or a name that cannot move, comes from a version that kept schedules in the timezone, its time is converted and its day is not, or nothing is when the time cannot be read | It can run a day or some hours away from before. An event of the machine or of Fleet says which one | Look at the schedule once and save what you want |
+| 570 | Second part, the texts of `bootstrap/`: its terminal messages are not reworded yet. The worst: "this workstation knows no machine called X", "--build has no use with --machine-only", "the machine would not run a command. Log in by hand once and follow what it says", "nobody knows whether SSH is open to the internet", "lockdown did not happen … nothing else was put back", "The firewall has its files from then too", "these ports answer on the public address and must not", "there is no good suggestion for: X", "Its sessions and its own services go on until you end them" | They are correct but hard to read, and use other words than the screens | `docs/writing.md` has the words of the screens |

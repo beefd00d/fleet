@@ -150,7 +150,7 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   const networkTest = page.getByRole('region', { name: 'Network test' });
   await networkTest.getByRole('button', { name: 'Change' }).click();
   const save = networkTest.getByRole('button', { name: 'Save' });
-  const networkSwitch = networkTest.getByRole('switch', { name: 'Test the network in a benchmark' });
+  const networkSwitch = networkTest.getByRole('switch', { name: 'Include the network test in benchmarks' });
   await expect(save).toBeDisabled();
   await networkSwitch.click();
   await expect(save).toBeEnabled();
@@ -181,11 +181,11 @@ test('measures a Proxmox node on the schedule only after the owner saved that', 
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=benchmarks`);
-  await expect(page.getByText('This machine was never measured')).toBeVisible();
+  await expect(page.getByText('This machine has never been benchmarked')).toBeVisible();
   const schedule = page.getByRole('region', { name: 'Schedule' });
   await expect(schedule).toContainText('Off. Fleet does not measure by itself');
   await schedule.getByRole('button', { name: 'Change' }).click();
-  const isMeasured = schedule.getByRole('switch', { name: 'Measure this node on the schedule' });
+  const isMeasured = schedule.getByRole('switch', { name: 'Benchmark this node on schedule' });
   await isMeasured.click();
   await schedule.getByRole('button', { name: 'Cancel' }).click();
   await schedule.getByRole('button', { name: 'Change' }).click();
@@ -239,11 +239,11 @@ test('changes the limit and the locations of the network test', async ({ page, s
   await expect(dialog.getByText('Enter a hostname, such as speed.example.dev')).toBeVisible();
   await server.fill('speedtest.nyc1.us.leaseweb.net');
   await keep.click();
-  await expect(dialog.getByText('Another location has this server')).toBeVisible();
+  await expect(dialog.getByText('Another location already uses this server')).toBeVisible();
   await server.fill('speed.example.dev');
   await dialog.getByLabel('Last port').fill('1');
   await keep.click();
-  await expect(dialog.getByText('The last port is not below the first one')).toBeVisible();
+  await expect(dialog.getByText('The last port must not be lower than the first')).toBeVisible();
   await dialog.getByLabel('Last port').fill('5209');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await takeScreenshot(page, 'benchmark-location');
@@ -259,7 +259,7 @@ test('changes the limit and the locations of the network test', async ({ page, s
   await expect(limit).toHaveValue('4');
   await expect(locations.getByRole('listitem')).toHaveText([/speed\.example\.dev, ports 5200 to 5209/, /Singapore/]);
 
-  await page.getByRole('button', { name: 'Reset to default' }).click();
+  await page.getByRole('button', { name: 'Fill in the defaults' }).click();
   await expect(locations.getByRole('listitem')).toHaveCount(3);
   await expect(limit).toHaveValue('10');
   await locations.getByRole('button', { name: 'Add a location' }).click();
