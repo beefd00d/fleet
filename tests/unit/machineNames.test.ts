@@ -507,9 +507,9 @@ describe('the preview of the names', () => {
   });
 
   it.each([
-    ['network_device', 'provider', 'A network device gets no names in DNS'],
-    ['sftp', 'provider', 'SFTP storage gets no names in DNS'],
-    ['dedicated', 'home', 'Machines at home get no names in public DNS. Use the Tailscale name'],
+    ['network_device', 'provider', 'Network devices get no DNS names'],
+    ['sftp', 'provider', 'SFTP storage gets no DNS names'],
+    ['dedicated', 'home', 'Machines at home get no public DNS names. Use the Tailscale name'],
   ] as const)('gives the reason why there are none: %s, %s', async (kind, hosting, reason) => {
     database.update(machine).set({ kind, hosting }).run();
     expect(await preview()).toEqual({ state: 'none', reason });

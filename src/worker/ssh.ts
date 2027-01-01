@@ -120,8 +120,8 @@ async function stopWithoutTailscaleSsh(host: string, problem: string, signal: Ab
   const otherProblem = await tryPort(host, fleetSshPort, signal);
   if (otherProblem !== null && otherProblem !== refusedConnection) return;
   throw new StepFailure(
-    `${host} is on the tailnet, but does not answer on port 22. Either the firewall of the central machine keeps Fleet away: ` +
-      'run install.sh for the central machine again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
+    `${host} is on the tailnet, but does not answer on port 22. Either the firewall of the Fleet host blocks Fleet: ` +
+      'run install.sh for the Fleet host again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
       `${centralTag} reach port 22 of ${serverTag}`,
     'tailscale_ssh_blocked',
   );
@@ -496,7 +496,7 @@ async function explainLoginFailure(
       : `does not let Fleet log in to ${host} as root`;
     return new StepFailure(
       `Your Tailscale policy ${fault}. It needs the SSH rule from ${centralTag} to ${serverTag} with the user root and ` +
-        `the action accept. The central machine needs the tag ${centralTag}, and this machine ${serverTag}`,
+        `the action accept. The Fleet host needs the tag ${centralTag}, and this machine ${serverTag}`,
       'tailscale_ssh_refused',
     );
   }

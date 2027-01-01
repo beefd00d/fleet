@@ -309,14 +309,14 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   await page.keyboard.press('Enter');
   await expect(detail(page, 'Renewal date')).toContainText('2027-03-01');
 
-  const resetDay = await edit(page, 'Traffic starts again on day');
-  await resetDay.getByLabel('Traffic starts again on day').fill('40');
+  const resetDay = await edit(page, 'Traffic resets on day');
+  await resetDay.getByLabel('Traffic resets on day').fill('40');
   await page.keyboard.press('Enter');
   await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
-  await resetDay.getByLabel('Traffic starts again on day').fill('5th');
+  await resetDay.getByLabel('Traffic resets on day').fill('5th');
   await page.keyboard.press('Enter');
   await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
-  await expect(resetDay.getByLabel('Traffic starts again on day')).toHaveValue('5th');
+  await expect(resetDay.getByLabel('Traffic resets on day')).toHaveValue('5th');
   await page.keyboard.press('Escape');
 
   const allowance = await edit(page, 'Traffic allowance');

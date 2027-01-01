@@ -37,8 +37,9 @@ export function OutsideMachine() {
       success="Saved. The next check uses it"
     >
       <p className="mb-4">
-        Fleet tries the public IPv4 addresses of your machines from the central machine. It cannot see its own addresses
-        from outside, and it has no IPv6. Choose a rented machine that tries those. It needs IPv6 to try IPv6 addresses.
+        Fleet tries the public IPv4 addresses of your machines from the Fleet host. The Fleet host cannot check its own
+        addresses from outside, and it has no IPv6. Choose a rented machine that checks those. It needs IPv6 itself to
+        check IPv6 addresses.
       </p>
       <p className="mb-4">
         Fleet logs in there as it does for a check, and tries a few ports. Nothing is installed. Without such a machine

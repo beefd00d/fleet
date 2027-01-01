@@ -9,7 +9,7 @@ interface CentralFix {
   commands: string[];
 }
 
-const ownMachine = 'Fleet runs on this machine and never changes it.';
+const ownMachine = 'This is the Fleet host, which Fleet never changes.';
 
 /** Text of the machine goes into a command that the owner copies only when no shell can read more into it. */
 export const isPlainText = (text: string) => /^[A-Za-z0-9_./@:][A-Za-z0-9_./@:-]*$/.test(text);

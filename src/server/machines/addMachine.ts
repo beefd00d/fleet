@@ -67,7 +67,7 @@ export function addMachine(
         return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
       }
       if (mainRole?.code === centralRoleCode) {
-        return { ok: false, problem: `${mainRole.name} is only for the machine that Fleet runs on` };
+        return { ok: false, problem: `${mainRole.name} is only for the Fleet host` };
       }
       const address = 'address' in input ? input.address : null;
       const identifier = 'identifier' in input ? input.identifier : null;

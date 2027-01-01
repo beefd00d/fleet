@@ -15,7 +15,7 @@ const behindGatewayProblem =
 export function findChangeProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return 'This machine no longer exists';
-  if (target.isCentral) return 'Fleet runs on this machine and never changes it. Run the commands on it yourself';
+  if (target.isCentral) return 'This is the Fleet host, which Fleet never changes. Run the commands on it yourself';
   const mainRoleCode = readMainRoleCode(database, machineId);
   if (isProxmoxNode(mainRoleCode))
     return 'Fleet changes nothing on a Proxmox node after its setup. Do it on the node yourself';

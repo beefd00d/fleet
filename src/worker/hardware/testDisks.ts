@@ -98,7 +98,7 @@ async function testDisks(reading: MachineReading, kind: SelfTestKind): ReturnTyp
   if (!target || !isChecked(reading)) return { skipped: notChecked };
   if (target.isCentral) {
     return {
-      skipped: 'Fleet changes nothing on the machine that it runs on. Its page shows the commands under Hardware',
+      skipped: 'Fleet changes nothing on the Fleet host. The commands are on its Hardware tab',
     };
   }
   if (target.manageLevel !== 'manage')

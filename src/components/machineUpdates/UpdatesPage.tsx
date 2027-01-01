@@ -246,7 +246,7 @@ function MachineLink({ row }: { row: MachineUpdatesRow }) {
       <Link to="/machines/$machineId" params={{ machineId: row.id }} search={{ tab: 'updates' }}>
         {machineTitle(row)}
       </Link>{' '}
-      {row.isCentral && <Tag>Central</Tag>}
+      {row.isCentral && <Tag>Fleet host</Tag>}
     </>
   );
 }

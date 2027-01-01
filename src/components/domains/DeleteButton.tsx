@@ -24,10 +24,10 @@ export function useDeleteRecords({ name, records, hasOtherAddress = false }: Ent
     const values = records.map(({ content }) => content).join(' and ');
     const isConfirmed = await modal.confirm({
       title: `Delete ${types} of ${name}?`,
-      content: `Its value is ${values}. It is deleted in DNS. ${
+      content: `Its value is ${values}. This deletes it from DNS. ${
         hasOtherAddress
-          ? 'The tab History can put it back only when the name has no other address, and then as a record that Fleet manages.'
-          : 'The tab History can put it back, as long as nothing else is in the way.'
+          ? 'You can restore it on the History tab only if the name has no other address, and then as a record that Fleet manages.'
+          : 'You can restore it on the History tab, as long as no other record conflicts with it.'
       }`,
       okText: 'Delete',
       okButtonProps: { danger: true },

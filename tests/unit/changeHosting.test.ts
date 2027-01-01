@@ -187,7 +187,7 @@ describe('correcting whether a machine is rented or at home', () => {
       [
         'Fleet on it',
         (id) => database.update(machine).set({ isCentral: true }).where(eq(machine.id, id)).run(),
-        'Fleet runs on',
+        'This is the Fleet host',
       ],
     ];
     it.each(cases)('refuses it after %s, and says what to do', (_, prepare, problem) => {

@@ -22,23 +22,23 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
     setIsSaving(true);
     const isSaved = await change(
       () => saveAccessToTrueNas({ data: { machineId, ...entered } }),
-      'Saved. Fleet asks TrueNAS within a minute',
+      'Saved. Fleet reads TrueNAS within a minute',
     );
     if (isSaved) form.resetFields(['apiKey']);
     setIsSaving(false);
   };
   return (
-    <section aria-label="Extra: a key in Fleet">
-      <h3 className="mt-0 mb-2 text-base font-semibold">Extra: a key in Fleet</h3>
+    <section aria-label="Optional: an API key for Fleet">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Optional: an API key for Fleet</h3>
       <p className="mt-0 mb-3">
-        You do not need this when Pulse reads the system. With a key of its own, Fleet also asks TrueNAS directly, and
-        shows whether a newer version of TrueNAS waits, which processor it has, and replications that are off or never
-        ran. The key then stays in Fleet, which goes beyond the plan of Fleet.{' '}
-        <GuideLink to={guideLinks.trueNasKey}>How to do it</GuideLink>
+        You do not need this if Pulse reads the system. With its own key, Fleet also queries TrueNAS directly, and shows
+        whether a newer version of TrueNAS is available, which processor it has, and replications that are off or never
+        ran. The key is then stored in Fleet, which goes beyond Fleet&apos;s original spec.{' '}
+        <GuideLink to={guideLinks.trueNasKey}>How to do this</GuideLink>
       </p>
       {access.state === 'set' && (
         <p className="mt-0 mb-3 break-words">
-          Fleet asks{' '}
+          Fleet queries{' '}
           <code>
             {access.address}:{access.port}
           </code>{' '}
@@ -50,7 +50,7 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
           className="mb-3"
           type="error"
           showIcon
-          title="The key cannot be opened. Fleet's secret key is missing or has changed. Enter the key again"
+          title="The API key cannot be decrypted. Fleet's secret key is missing or has changed. Enter the API key again"
         />
       )}
       {addresses.length === 0 ? (
@@ -59,11 +59,11 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
           showIcon
           title={
             <>
-              This machine has no IPv4 address yet. Add it on the tab{' '}
+              This machine has no IPv4 address yet. Add one on the{' '}
               <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'addresses' }}>
-                Addresses
+                Addresses{' '}
               </Link>{' '}
-              first
+              tab first
             </>
           }
         />
@@ -85,7 +85,7 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
           <Form.Item
             name="port"
             label="Port"
-            extra="Of its web page over HTTPS."
+            extra="The HTTPS port of its web interface."
             validateTrigger="onBlur"
             rules={[fieldRule(shape.port)]}
           >
@@ -94,7 +94,7 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
           <Form.Item
             name="username"
             label="User"
-            extra="The one that the key belongs to, with only the role Readonly Admin."
+            extra="The user that the key belongs to, with only the Readonly Admin role."
             validateTrigger="onBlur"
             rules={[fieldRule(shape.username)]}
           >
@@ -110,7 +110,7 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
             {access.state === 'set' && (
               <Button
                 loading={isReading}
-                onClick={() => void change(() => readTrueNasNow(), 'Fleet asks TrueNAS within a minute')}
+                onClick={() => void change(() => readTrueNasNow(), 'Fleet reads TrueNAS within a minute')}
               >
                 Read now
               </Button>
@@ -118,11 +118,9 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
             {access.state !== 'missing' && (
               <Popconfirm
                 title="Remove the API key?"
-                description="Fleet forgets what it read too. Delete the key in TrueNAS as well."
+                description="Fleet also deletes the data it read with the key. Delete the key in TrueNAS as well."
                 okText="Remove"
-                onConfirm={() =>
-                  void change(() => removeAccessToTrueNas({ data: { machineId } }), 'The key is removed')
-                }
+                onConfirm={() => void change(() => removeAccessToTrueNas({ data: { machineId } }), 'API key removed')}
               >
                 <Button danger>Remove</Button>
               </Popconfirm>

@@ -19,7 +19,7 @@ const fields = [
     label: 'Jobs at the same time',
     bounds: jobsAtOnce,
     meaning:
-      'How many setups and other jobs run at once, never two on one machine. Each needs about 150 MB of memory on the machine that Fleet runs on.',
+      'How many setups and other jobs run at once, never two on one machine. Each needs about 150 MB of memory on the Fleet host.',
   },
 ] as const;
 

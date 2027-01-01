@@ -72,8 +72,8 @@ function listEffects(machine: MachinePage, hosting: HostingKind, roleCodes: stri
     ...(setupExclusion
       ? []
       : [
-          describe('Names in DNS', 'Made by the setup', 'None. It has only its name on your tailnet'),
-          describe('SSH from the internet', 'Closed by the setup', 'Left to your router'),
+          describe('DNS names', 'Created by the setup', 'None, only its name on your tailnet'),
+          describe('SSH from the internet', 'Closed by the setup', 'Up to your router'),
           ...(roleCodes.some((code) => publicWebRoles.includes(code))
             ? [describe('Web ports 80 and 443', 'Open to the internet', 'Closed')]
             : []),
@@ -83,7 +83,7 @@ function listEffects(machine: MachinePage, hosting: HostingKind, roleCodes: stri
       ? [{ label: 'Detected from IP', before: detectedLocation, after: 'none' }]
       : []),
     ...(isRented({ kind, hosting: 'provider' })
-      ? [describe('Provider, price and renewal', 'Always shown', 'Hidden while they are empty')]
+      ? [describe('Provider, price and renewal', 'Always shown', 'Hidden while empty')]
       : []),
   ];
 }
@@ -130,7 +130,7 @@ function HostingForm({ machine: current, onDone }: { machine: PlacedMachine; onD
       { label: detailLabel('kind'), before: machineKindLabels[details.kind], after: machineKindLabels[kind] },
       { label: 'Location', before: oldLocation ? locationText(oldLocation) : '', after: locationText(location) },
       {
-        label: 'Identifier. The old one is never used again',
+        label: 'Identifier. The old one is never reused',
         before: machine.identifier ?? 'none',
         after: newIdentifier ?? machine.identifier ?? 'none',
       },
@@ -155,8 +155,8 @@ function HostingForm({ machine: current, onDone }: { machine: PlacedMachine; onD
     <Form layout="vertical" onFinish={() => void save()}>
       <p className="mt-0 mb-4">
         {hosting === 'home'
-          ? 'For a machine that was entered as rented by mistake. The setup treats a machine at home differently, so this can only be corrected before it.'
-          : 'For a machine that was entered as one at home by mistake. The setup treats the others differently, so this can only be corrected before it.'}
+          ? 'For a machine that was added as rented by mistake. The setup treats machines at home differently, so this can only be corrected before the setup.'
+          : 'For a machine that was added as a home machine by mistake. The setup treats rented machines differently, so this can only be corrected before the setup.'}
       </p>
       {kinds.length > 1 && (
         <Form.Item label="What is it?" htmlFor="new-kind">

@@ -39,7 +39,7 @@ export function parseReservedNames(text: string): { names: ReservedName[]; probl
     if (!machineNameSchema.safeParse(name).success) {
       problems.push(`${lineNumber}: "${name}" is not a name. Use lowercase letters, digits and hyphens`);
     } else if (rest.length > 0 || (identifier && !machineIdentifierSchema.safeParse(identifier).success)) {
-      problems.push(`${lineNumber}: after the name comes only an identifier, such as app01.nyc`);
+      problems.push(`${lineNumber}: only an identifier, such as app01.nyc, can follow the name`);
     } else if (names.some((known) => known.name === name || (identifier && known.identifier === identifier))) {
       problems.push(`${lineNumber}: this name or identifier is already on the list`);
     } else {

@@ -123,7 +123,7 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   };
 
   // A machine that does not exist yet cannot have a name already.
-  await goToName("I haven't ordered it yet");
+  await goToName('I have not ordered it yet');
   await page.getByLabel('Choose a name').fill('marble');
   await expect(page.getByText('so a machine has it already')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
@@ -175,7 +175,7 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   await expect(central.getByText('Registered as atlas (mgt01.utc)')).toBeVisible();
 });
 
-test('the machine that Fleet runs on takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
+test('the Fleet host takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     prepare: (database) => database.insert(reservedLabel).values({ name: 'marble', identifier: 'mgt07.nyc' }).run(),
   });

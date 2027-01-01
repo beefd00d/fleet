@@ -177,7 +177,7 @@ test('lets the setup start while Porkbun is silent', async ({ page, startOwnFlee
   await saveKeys(fleet);
   porkbun.delayMilliseconds = 60_000;
   await openReview(page, fleet);
-  await expect(names(page)).toContainText('Looking at what is in DNS now');
+  await expect(names(page)).toContainText('Checking the current DNS records');
   await expect(button(page, 'Set up copper')).toBeEnabled();
   await takeScreenshot(page, 'names-loading');
   await expect(names(page)).toContainText('Porkbun does not answer', jobTime);

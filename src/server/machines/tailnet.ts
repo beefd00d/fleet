@@ -130,7 +130,7 @@ async function lookUpNames(
     return { ok: true, names };
   } catch (error) {
     writeLog('warning', 'The names on the tailnet could not be looked up', { error: describeError(error) });
-    return { ok: false, problem: 'Tailscale does not answer on the central machine. Enter the Tailscale address' };
+    return { ok: false, problem: 'Tailscale does not respond on the Fleet host. Enter the Tailscale address' };
   }
 }
 
@@ -168,7 +168,7 @@ function chooseName(
     const target = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get();
     return {
       ok: false,
-      problem: `The central machine sees no machine called ${target?.name} on the tailnet. Try again in a moment. If the machine is in the list of Tailscale, check that it has the tag ${serverTag}`,
+      problem: `The Fleet host sees no machine called ${target?.name} on the tailnet. Try again in a moment. If Tailscale lists the machine, check that it has the tag ${serverTag}`,
     };
   }
   if (others.length > 0) {

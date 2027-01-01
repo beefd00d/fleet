@@ -457,7 +457,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await button(page, 'Check the service').click();
   await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
   await expect(button(page, 'Save without the check')).toBeVisible();
-  // Such as for the machine that Fleet runs on.
+  // Such as for the Fleet host.
   found = {
     lines: [
       { state: 'passed', text: 'copper is healthy. Online, says Pulse', isAboutMachine: true },

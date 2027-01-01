@@ -55,11 +55,11 @@ export function TrueNasSetup({ machineId, addresses, isRead }: TrueNasSetupProps
                   showIcon
                   title={
                     <>
-                      This machine has no IPv4 address yet. Add it on the tab{' '}
+                      This machine has no IPv4 address yet. Add one on the{' '}
                       <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'addresses' }}>
-                        Addresses
+                        Addresses{' '}
                       </Link>{' '}
-                      first
+                      tab first
                     </>
                   }
                 />
@@ -90,10 +90,10 @@ function Setup({ machineId, addresses }: Pick<TrueNasSetupProps, 'machineId' | '
   return (
     <>
       <p className="mt-0 mb-3">
-        Fleet shows every change first and makes none before you agree. It can install the Tailscale app, and give Pulse
-        a user and a key that may only look. At the end it deletes the temporary key from TrueNAS and proves that it no
-        longer works. Sending logs to the log servers is not part of this yet.{' '}
-        <GuideLink to={guideLinks.trueNasTemporaryKey}>How to make the key</GuideLink>
+        Fleet shows every change first and makes none until you agree. It can install the Tailscale app, and give Pulse
+        a user and a key with read-only access. At the end it deletes the temporary key from TrueNAS and verifies that
+        it no longer works. Sending logs to the log servers is not part of this yet.{' '}
+        <GuideLink to={guideLinks.trueNasTemporaryKey}>How to create the key</GuideLink>
       </p>
       <Form<Place>
         name="truenas-place"
@@ -112,7 +112,7 @@ function Setup({ machineId, addresses }: Pick<TrueNasSetupProps, 'machineId' | '
         <Form.Item
           name="port"
           label="Port"
-          extra="Of its web page over HTTPS."
+          extra="The HTTPS port of its web interface."
           validateTrigger="onBlur"
           rules={[fieldRule(shape.port)]}
         >
@@ -146,7 +146,7 @@ function Certificate({ jobId, onConfirm }: { jobId: string; onConfirm: (fingerpr
         className="mt-4"
         type="error"
         showIcon
-        title="Fleet could not read it"
+        title="Fleet could not read the certificate"
         description={<LinkedText text={problem} />}
       />
     );
@@ -156,17 +156,17 @@ function Certificate({ jobId, onConfirm }: { jobId: string; onConfirm: (fingerpr
       className="mt-4"
       type="warning"
       showIcon
-      title="Is this the certificate of your TrueNAS?"
+      title="Is this the certificate of your TrueNAS system?"
       description={
         <>
           <p className="mt-0 mb-1">Its fingerprint (SHA-256):</p>
           <code className="mb-2 block break-all">{look.fingerprint}</code>
           <p className="mt-0 mb-2">
-            Fleet sends the temporary key only to whoever has this certificate.{' '}
-            <GuideLink to={guideLinks.trueNasCertificate}>Where to compare it</GuideLink>
+            Fleet only sends the temporary key to the system that has this certificate.{' '}
+            <GuideLink to={guideLinks.trueNasCertificate}>Where to find the fingerprint</GuideLink>
           </p>
           <Button type="primary" onClick={() => onConfirm(look.fingerprint)}>
-            It is the same
+            The fingerprint matches
           </Button>
         </>
       }
@@ -205,7 +205,7 @@ function KeyAndPreview({ machineId, place, fingerprint }: KeyAndPreviewProps) {
         <Form.Item
           name="username"
           label="Administrator"
-          extra="The user of TrueNAS that the temporary key belongs to."
+          extra="The TrueNAS user that the temporary key belongs to."
           validateTrigger="onBlur"
           rules={[fieldRule(shape.username)]}
         >
@@ -214,7 +214,7 @@ function KeyAndPreview({ machineId, place, fingerprint }: KeyAndPreviewProps) {
         <Form.Item
           name="apiKey"
           label="Temporary key"
-          extra="Fleet deletes this key from TrueNAS at the end, so use one that nothing else needs."
+          extra="Fleet deletes this key from TrueNAS at the end, so use a key that nothing else needs."
           validateTrigger="onBlur"
           rules={[fieldRule(shape.apiKey)]}
         >
@@ -231,7 +231,7 @@ function KeyAndPreview({ machineId, place, fingerprint }: KeyAndPreviewProps) {
 
 function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
   const { data: look = { state: 'looking' } } = useQuery(trueNasLookQuery(jobId));
-  if (look.state === 'looking') return <Looking text="Looking at TrueNAS and Pulse. Nothing is changed yet" />;
+  if (look.state === 'looking') return <Looking text="Checking TrueNAS and Pulse. Nothing has been changed yet" />;
   if (look.state === 'plan')
     return <Approval jobId={jobId} shown={look.plan} temporaryKey={look.temporaryKey} readKey={readKey} />;
   const problem = look.state === 'failed' ? look.problem : 'Start again';
@@ -277,7 +277,9 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
   const allNotes = [
     ...notes,
     ...(tailscale.action === 'install' && !withoutTailscale
-      ? ['The app gets a Tailscale key that works once, for 15 minutes. TrueNAS keeps it in the settings of the app']
+      ? [
+          "The app gets a Tailscale auth key that works once and expires after 15 minutes. TrueNAS keeps it in the app's settings",
+        ]
       : []),
   ];
   return (
@@ -287,7 +289,7 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
           className="mb-3"
           type="error"
           showIcon
-          title="Fleet cannot set it up now"
+          title="Fleet cannot set it up right now"
           description={
             <>
               <p className="mt-0 mb-2 wrap-anywhere">
@@ -309,7 +311,7 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
               <p className="mt-0 mb-2 wrap-anywhere">
                 <LinkedText text={tailscale.problem} />.
               </p>
-              <GuideLink to={guideLinks.trueNasTailscale}>How to install it by hand</GuideLink>
+              <GuideLink to={guideLinks.trueNasTailscale}>How to install it manually</GuideLink>
             </>
           }
         />
@@ -320,14 +322,14 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
           checked={withoutTailscale}
           onChange={({ target }) => setWithoutTailscale(target.checked)}
         >
-          Go on without the Tailscale app
+          Continue without the Tailscale app
         </Checkbox>
       )}
       {shown.unsure.length > 0 && shown.pulse.action !== 'none' && (
         <ConnectionChoice plan={shown} chosenId={replacedConnectionId} onChoose={setReplacedConnectionId} />
       )}
       <p className="mt-0 mb-2">
-        {changes.length > 0 ? 'Fleet makes these changes, and no others:' : 'Everything is there already.'}
+        {changes.length > 0 ? 'Fleet makes only these changes:' : 'Everything is already in place.'}
       </p>
       <ol className="mt-0 mb-3 list-decimal ps-5">
         {changes.map((text) => (
@@ -335,7 +337,7 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
             {text}
           </li>
         ))}
-        <li>In TrueNAS: deletes the temporary key, and tries a login with it that has to fail</li>
+        <li>In TrueNAS: deletes the temporary key, then tries to log in with it, which must fail</li>
       </ol>
       {allNotes.map((text) => (
         <p key={text} className="mt-0 mb-2 wrap-anywhere text-text-secondary">
@@ -375,17 +377,17 @@ function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
       className="mb-3"
       type="warning"
       showIcon
-      title="Does Pulse have this system already?"
+      title="Does Pulse already have this system?"
       description={
         <>
           <p className="mt-0 mb-2 wrap-anywhere">
-            {undecided ?? 'Fleet cannot tell whether one of these connections of Pulse is this system'}. Choose the one
-            that is.
+            {undecided ?? 'Fleet cannot tell whether one of these Pulse connections is this system'}. Choose the
+            matching one.
             {recognised && ` Fleet recognised "${recognised.name}" by its address.`}
           </p>
           <Radio.Group
             vertical
-            aria-label="The connection of this system in Pulse"
+            aria-label="This system's connection in Pulse"
             value={chosenId ?? (undecided ? undefined : assumed)}
             onChange={({ target }) => onChoose(target.value === noConnection ? null : String(target.value))}
             options={[
@@ -397,13 +399,13 @@ function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
                   </span>
                 ),
               })),
-              ...(undecided || recognised ? [] : [{ value: noConnection, label: 'None of them is this system' }]),
+              ...(undecided || recognised ? [] : [{ value: noConnection, label: 'None of these is this system' }]),
             ]}
           />
           {undecided && (
             <p className="mt-2 mb-0">
-              If none of them is, you can delete the key "{pulseKeyName}" in TrueNAS yourself and look again. A
-              connection that needs it stops working then, until you give it a new key in Pulse.
+              If none of these is this system, you can delete the key "{pulseKeyName}" in TrueNAS yourself and check
+              again. A connection that uses that key then stops working until you give it a new key in Pulse.
             </p>
           )}
         </>

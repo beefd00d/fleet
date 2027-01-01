@@ -47,7 +47,7 @@ export async function lookFromOutside(
   const toAsk = (chosen: typeof addresses) =>
     chosen.flatMap(({ address, family }) => ports.map((port) => ({ address, family, port })));
   const here = await tryFromHere(toAsk(addresses.filter(isFromHere)), signal);
-  addAnswers(look, here, 'The central machine');
+  addAnswers(look, here, 'The Fleet host');
 
   const others = addresses.filter((address) => !isFromHere(address));
   if (others.length > 0) await askChosenMachine(reading, target, toAsk(others), look);

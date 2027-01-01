@@ -226,7 +226,7 @@ function describeCentralCheck(auditDirectory: string | undefined, machines: numb
   const next = seenAt && new Date(seenAt.getTime() + centralAuditSeconds * 1000);
   const last = seenAt ? `, last at ${formatMoment(seenAt)}` : '';
   const when = next && next > now ? ` and next at about ${formatMoment(next)}` : '';
-  return `${machines > 1 ? `${checksNow}. ` : ''}The machine that Fleet runs on looks at itself once an hour${last}${when}. Fleet reads that answer now. For a new one, ${newAuditAdvice} again`;
+  return `${machines > 1 ? `${checksNow}. ` : ''}The Fleet host checks itself once an hour${last}${when}. Fleet is reading the latest result. For a new one, ${newAuditAdvice} again`;
 }
 
 /** All that is not right, worst first. */

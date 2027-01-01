@@ -13,8 +13,8 @@ export const Route = createFileRoute('/uptime')({
       title="Uptime"
       content={
         <>
-          Whether your websites and ports answer, checked from your own machines.{' '}
-          <GuideLink to={guideLinks.uptime}>Guide for uptime monitoring</GuideLink>
+          Checks from your own machines whether your websites and ports respond.{' '}
+          <GuideLink to={guideLinks.uptime}>Guide to uptime monitoring</GuideLink>
         </>
       }
     >

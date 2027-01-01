@@ -239,7 +239,7 @@ describe('a machine with a name on the list of reserved names', () => {
     for (const usesReservedName of [true, false]) {
       expect(addMachine(database, reserved({ address: null, usesReservedName }), origin)).toEqual({
         ok: false,
-        problem: expect.stringContaining('so a machine has it already') as string,
+        problem: expect.stringContaining('so another machine already has it') as string,
       });
     }
     expect(list()).toEqual(['marble']);

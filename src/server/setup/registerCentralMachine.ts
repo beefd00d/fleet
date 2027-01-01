@@ -64,7 +64,7 @@ export function registerCentralMachine(
       recordEvent(transaction, {
         machineId,
         type: 'machine_added',
-        message: `Registered as ${name} (${input.identifier}), the machine that Fleet runs on`,
+        message: `Registered as ${name} (${input.identifier}), the Fleet host`,
         actor,
       });
       return { ok: true, machineId };

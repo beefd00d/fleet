@@ -79,7 +79,7 @@ test('shows the use and the traffic of a machine', async ({ page, startOwnFleet 
   await expect(traffic).toContainText('Counting method not confirmed');
   await expect(traffic).toContainText('Counted of 2 TB');
   await expect(traffic).toContainText('1.10 TB (55%)');
-  await expect(traffic).toContainText('Incomplete: some of it was not seen');
+  await expect(traffic).toContainText('Incomplete: part of this period was not recorded');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'usage');
 });

@@ -38,7 +38,7 @@ export function readCpuTime(output: string): CpuTime | undefined {
 /** The counters of the kernel once a day, from which the average steal of a whole day comes. */
 export const readSteal: MachineTask = async ({ database, settings, signal, machineId }) => {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target || target.isCentral) return { skipped: 'Fleet never measures the machine that it runs on' };
+  if (!target || target.isCentral) return { skipped: 'Fleet never measures the Fleet host' };
   const access = findWayIn(database, machineId, settings.FLEET_ADMIN_USER);
   if (!access?.hostKey || !canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
     return { skipped: 'Fleet has no login that works there' };

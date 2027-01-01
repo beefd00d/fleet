@@ -187,7 +187,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
       <Form.Item
         name="placeIds"
         label="Check from"
-        extra={`${choices.centralName ?? 'The machine that Fleet runs on'} always checks. Two or three places far apart are enough.`}
+        extra={`${choices.centralName ?? 'The Fleet host'} always checks. Two or three locations far apart are enough.`}
       >
         <PlacePicker places={choices.places} machines={choices.machines} />
       </Form.Item>

@@ -67,8 +67,8 @@ export function HardwareTab({ machineId }: { machineId: string }) {
       {hardware.testCommands.length > 0 && (
         <Part title="Test the disks yourself">
           <p className="mt-0 mb-2">
-            Fleet changes nothing on the machine that it runs on, so it starts no self-test here. Run one command, and
-            the next one when that test has ended. The result is here a day later.
+            Fleet changes nothing on the Fleet host, so it starts no self-tests here. Run one command at a time, and
+            wait for each test to finish before you start the next. The results appear here a day later.
           </p>
           {hardware.testCommands.map((text) => (
             <Command key={text} where="On this machine" text={text} />

@@ -28,7 +28,7 @@ export function describeDiskKind({ device, type, transport }: Pick<StoredDisk, '
   const connection = transport === 'sata' || transport === 'sas' ? `${transport.toUpperCase()} ` : '';
   if (type === 'ssd') return `${connection}SSD`;
   if (type === 'hdd') return connection ? `${connection}hard disk` : 'Hard disk';
-  return 'Disk of an unknown kind';
+  return 'Disk of unknown type';
 }
 
 const groupKindNames: Record<DiskGroupKind, string> = {

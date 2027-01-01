@@ -95,7 +95,7 @@ async function testLogin(page: Page, { dataDirectory }: RunningFleet, step = don
 }
 
 async function expectGuideAt(page: Page, heading: string) {
-  await button(page, 'Guide for this setup').click();
+  await button(page, 'Guide to this setup').click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: heading, exact: true })).toBeInViewport();
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -532,7 +532,7 @@ test('says why a machine cannot be set up', async ({ page, startOwnFleet }) => {
   await expect(page.getByText("Fleet's SSH keys are not ready yet")).toBeVisible();
 });
 
-test('does not set up the machine that Fleet runs on', async ({ page }) => {
+test('does not set up the Fleet host', async ({ page }) => {
   await openPage(page, '/');
   await page.getByRole('link', { name: 'atlas', exact: true }).locator('visible=true').click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('atlas');

@@ -10,15 +10,15 @@ const linksOf = (text: string) =>
 
 describe('splitPageReferences', () => {
   it('finds several pages in one text, and leaves what is between them', () => {
-    const text = 'Enter it in Settings > Integrations, then look at the page Domains or the tab Storage.';
+    const text = 'Enter it in Settings > Integrations, then look at the Domains page or the Storage tab.';
     expect(splitPageReferences(text)).toEqual([
       { text: 'Enter it in ', reference: null },
       { text: 'Settings > Integrations', reference: { path: '/settings/integrations' } },
-      { text: ', then look at the page ', reference: null },
+      { text: ', then look at the ', reference: null },
       { text: 'Domains', reference: { path: '/domains' } },
-      { text: ' or the tab ', reference: null },
+      { text: ' page or the ', reference: null },
       { text: 'Storage', reference: { tab: 'storage' } },
-      { text: '.', reference: null },
+      { text: ' tab.', reference: null },
     ]);
   });
 
@@ -48,13 +48,20 @@ describe('splitPageReferences', () => {
   });
 
   it('takes only whole names', () => {
-    for (const text of ['Settings > Checksums', 'Settings > Health', 'the page Domainsfoo', 'mypage Domains']) {
+    for (const text of [
+      'Settings > Checksums',
+      'Settings > Health',
+      'the page Domainsfoo',
+      'mypage Domains',
+      'myDomains page',
+      'the Domains pages',
+    ]) {
       expect(linksOf(text)).toEqual([]);
     }
   });
 
-  it('takes "the page Updates" for the one of the menu, and the other for the one of Settings', () => {
-    expect(linksOf('the page Updates, Settings > Updates, the page Schedules')).toEqual([
+  it('takes "the Updates page" for the one of the menu, and the other for the one of Settings', () => {
+    expect(linksOf('the Updates page, Settings > Updates, the Schedules page')).toEqual([
       ['Updates', '/updates'],
       ['Settings > Updates', '/settings/updates'],
       ['Schedules', '/settings/schedules'],
@@ -62,6 +69,17 @@ describe('splitPageReferences', () => {
   });
 
   it('knows the other ways in which a text names a page of a machine', () => {
+    expect(linksOf("On the machine's page, see the public SSH finding")).toEqual([
+      ["machine's page", 'tab overview'],
+      ['public SSH finding', 'tab checks'],
+    ]);
+  });
+
+  it('still knows the wording of saved texts', () => {
+    expect(linksOf('the page Updates, the tab Storage of the machine')).toEqual([
+      ['Updates', '/updates'],
+      ['Storage', 'tab storage'],
+    ]);
     expect(
       linksOf(
         'Run its setup again from Jobs, under Addresses, under Hardware, on the page of the machine, the finding about public SSH',
@@ -105,8 +123,9 @@ const startsWithLink = (text: string, before: string) =>
 describe('the texts in src', () => {
   // Names of an outside service. Whoever adds one adds it to `phrases` in `pageReferences.ts` too.
   const elsewhere = ['Settings > API Tokens'];
-  // Of the page Domains, which shows these texts itself.
-  const tabsOfDomains = ['tab History'];
+  // Of the Domains page, which shows these texts itself.
+  const tabsOfDomains = ['History tab'];
+  const pageNames = [...new Set([mainPages, settingsPages, machineTabNames].flatMap((list) => Object.values(list)))];
 
   it('name only pages of Settings that are on the list', () => {
     const named = findNamed(/Settings > [A-Za-z][\w -]*/g);
@@ -122,18 +141,19 @@ describe('the texts in src', () => {
       ...findNamed(/\bpage [A-Z][\w ]*/g).map((entry) => ({ ...entry, before: 'page ' })),
       ...findNamed(/\btab [A-Z][\w ]*/g).map((entry) => ({ ...entry, before: 'tab ' })),
     ];
-    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter(({ found, before }) => !startsWithLink(found, before))).toEqual([]);
+    // Every capitalised word before "tab" or "page", so that a name that is not on the list is found too.
+    const namedFirst = findNamed(/\bthe (?:[A-Z]\w*|Health limits) (?:tab|page)\b/g);
+    expect(namedFirst.length + named.length).toBeGreaterThan(20);
     expect(
-      named.filter(
-        ({ found, before }) => !startsWithLink(found, before) && !tabsOfDomains.some((name) => found.startsWith(name)),
+      namedFirst.filter(
+        ({ found }) => !startsWithLink(found, 'the ') && !tabsOfDomains.some((name) => found.endsWith(name)),
       ),
     ).toEqual([]);
   });
 
   it('name a tab or page after "from" or "under" only in a way that is on the list', () => {
-    const names = [...new Set([mainPages, settingsPages, machineTabNames].flatMap((list) => Object.values(list)))];
-    const named = findNamed(new RegExp(`\\b(?:from|under) (?:${names.join('|')})\\b`, 'g'));
-    expect(named.length).toBeGreaterThan(5);
+    const named = findNamed(new RegExp(`\\b(?:from|under) (?:${pageNames.join('|')})\\b`, 'g'));
     // The first two are TrueNAS itself, and the last is the tab of a machine that the text cannot know.
     const withoutLink = ['from TrueNAS', 'under System', 'under Schedules'];
     expect(

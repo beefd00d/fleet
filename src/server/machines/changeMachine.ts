@@ -231,7 +231,7 @@ function findAdditionalRoles(
     const found = database.select().from(role).where(eq(role.code, code)).get();
     if (!found) return { problem: `There is no role with the code ${code}` };
     if (found.id === primaryRoleId) return { problem: `${found.name} is already the main role` };
-    if (code === centralRoleCode) return { problem: `${found.name} is only for the machine that Fleet runs on` };
+    if (code === centralRoleCode) return { problem: `${found.name} is only for the Fleet host` };
     ids.push(found.id);
   }
   return { ids };
@@ -321,7 +321,7 @@ export function applyAssignment(
   if (!newRole && !hasNoRole) return { problem: 'Choose what the machine is for' };
   if (!newRole && newIdentifier) return { problem: 'A machine without a role has no identifier' };
   if ((newRole?.code === centralRoleCode) !== target.isCentral) {
-    return { problem: 'The management role belongs to the machine that Fleet runs on, and only to it' };
+    return { problem: 'The management role is the main role of the Fleet host, and only of the Fleet host' };
   }
   if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
     return { problem: 'Neither the role nor the location is different' };

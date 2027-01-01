@@ -722,13 +722,15 @@ describe('a machine that Fleet has set up', () => {
     expect(isFound(refusing('any', { protocol: 'any', from_address: '203.0.113.8' }), rule('8868'))).toBe(true);
   });
 
-  it('says of the machine that Fleet runs on when it looked at itself, and how to get a new answer', () => {
+  it('says of the Fleet host when it looked at itself, and how to get a new answer', () => {
     const auditDirectory = createTemporaryDirectory();
     const ask = () => checkNow(database, { machineId, actor: 'owner@example.dev', auditDirectory });
     expect(ask()).toEqual({ ok: true, message: 'Fleet checks now. This can take 3 minutes' });
     database.update(machine).set({ isCentral: true }).run();
     const never = ask();
-    expect(never).toMatchObject({ message: expect.stringContaining('once an hour. Fleet reads that answer now') });
+    expect(never).toMatchObject({
+      message: expect.stringContaining('once an hour. Fleet is reading the latest result'),
+    });
     expect(never).toMatchObject({ message: expect.stringContaining('sudo systemctl start fleet-audit') });
     const write = (minutes: number) =>
       writeFileSync(

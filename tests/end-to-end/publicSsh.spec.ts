@@ -158,7 +158,7 @@ test('turns off the first login after a question', async ({ page, startOwnFleet 
   await expect(page.locator('.ant-page-header').getByText('Turn off the first login')).toBeVisible();
 });
 
-test('gives the command for the machine that Fleet runs on', async ({ page, startOwnFleet }) => {
+test('gives the command for the Fleet host', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
   await openPage(page, address);
   await page.getByRole('link', { name: 'Continue' }).click();

@@ -13,8 +13,8 @@ const describeTime = (milliseconds: number) =>
 export function NetworkCheck({ machine: { networkCheck } }: { machine: MachinePage }) {
   if (!networkCheck) return null;
   const { isUp, responseMs, pagePort, lastUpAt, problem, readAt } = networkCheck;
-  const state = isUp === null ? 'Not known' : isUp ? 'Online' : 'Offline';
-  const time = responseMs === null ? 'It does not answer a ping' : `It answers in ${describeTime(responseMs)}`;
+  const state = isUp === null ? 'Unknown' : isUp ? 'Online' : 'Offline';
+  const time = responseMs === null ? 'It does not respond to ping' : `It responds in ${describeTime(responseMs)}`;
   return (
     <section aria-label="Network check" className="mb-4">
       <h3 className="mt-0 mb-2 text-base font-semibold">Network check</h3>
@@ -22,12 +22,13 @@ export function NetworkCheck({ machine: { networkCheck } }: { machine: MachinePa
         {state}
         {isUp && `. ${time}`}
         {isUp &&
-          (pagePort ? `. Its ${pagePort === httpsPort ? 'https' : 'http'} page answers` : '. No page of it answers')}
+          (pagePort
+            ? `. Its ${pagePort === httpsPort ? 'https' : 'http'} page responds`
+            : '. It has no web page that responds')}
       </p>
       {problem && <p className="mb-1">{problem}.</p>}
       <p className="mb-0 text-text-secondary">
-        Asked {readAt}
-        {!isUp && lastUpAt && `. It answered last ${lastUpAt}`}
+        Checked {readAt} {!isUp && lastUpAt && `. Last response ${lastUpAt}`}
       </p>
     </section>
   );
@@ -41,14 +42,16 @@ export function HomePorts({ machine: { id: machineId, homePorts } }: { machine: 
     <section aria-label="Open ports at home" className="mb-4">
       <h3 className="mt-0 mb-2 text-base font-semibold">Open ports at home</h3>
       {problem && (
-        <Alert className="mb-2" type="warning" showIcon title={`The last look did not get to its end. ${problem}`} />
+        <Alert className="mb-2" type="warning" showIcon title={`The last check did not finish. ${problem}`} />
       )}
       {checkedAt && openPorts.length === 0 && (
-        <p className="mb-1">None of the {askedPorts} usual ports answers at the public address of this home.</p>
+        <p className="mb-1">
+          None of the {askedPorts} commonly used ports responds at the public address of this home.
+        </p>
       )}
       {openPorts.length > 0 && (
         <>
-          <p className="mb-1">These ports answer at the public address of this home:</p>
+          <p className="mb-1">These ports respond at the public address of this home:</p>
           <ul className="mb-1 list-disc ps-5">
             {openPorts.map(({ port, since }) => (
               <li key={port}>
@@ -57,23 +60,22 @@ export function HomePorts({ machine: { id: machineId, homePorts } }: { machine: 
             ))}
           </ul>
           <p className="mb-1">
-            If you did not open them, look for forwarded ports and UPnP in the settings of your router. When your
-            internet provider shares one address among its customers, they can belong to somebody else.
+            If you did not open them, look for port forwarding and UPnP in your router settings. If your internet
+            provider shares one address among several customers (CGNAT), they can belong to someone else.
           </p>
           <p className="mb-1">
-            Those that you did not accept yet are findings under{' '}
+            Ports that you have not accepted yet are findings on the{' '}
             <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'checks' }}>
               Checks
-            </Link>
-            . Accept there what you opened on purpose.
+            </Link>{' '}
+            tab. Accept the ones you opened on purpose there.
           </p>
         </>
       )}
-      <GuideLink to={guideLinks.openHomePorts}>Guide for the open ports at home</GuideLink>
+      <GuideLink to={guideLinks.openHomePorts}>Guide to open ports at home</GuideLink>
       {checkedAt && (
         <p className="mt-1 mb-0 text-text-secondary">
-          Looked from the central machine {checkedAt}. Fleet asks {askedPorts} ports, not all of them, and only over
-          IPv4.
+          Checked from the Fleet host {checkedAt}. Fleet tries {askedPorts} ports, not all of them, and only over IPv4.
         </p>
       )}
     </section>

@@ -33,7 +33,7 @@ export const isOwnAddress = (database: Database, address: string) =>
     .all()
     .some((own) => normalizeAddress(own.address) === normalizeAddress(address));
 export const describeOwnAddress = (address: string) =>
-  `${address}: not checked, because Fleet runs on this machine itself and does not see what its firewall lets through. ` +
+  `${address}: not checked, because this is the Fleet host, so Fleet cannot see what its firewall allows. ` +
   'Open the site from another device';
 
 export const isWildcard = (name: string) => name.startsWith('*');

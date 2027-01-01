@@ -37,11 +37,11 @@ describe('findSetupProblem', () => {
     expect(find(prepared.addNode({ ...values, identifier: 'pve02.nyc' }).id)).toContain('does not have the settings');
     const trueNas = { name: 'harbor', sequence: 1, lifecycle: 'draft', primaryRoleId: prepared.trueNas.id } as const;
     expect(find(prepared.addMachine({ ...trueNas, identifier: 'nas01.nyc' }).id)).toBe(
-      'Fleet sets up a TrueNAS system only with a temporary key, on its tab TrueNAS',
+      'Fleet sets up a TrueNAS system only with a temporary key, on its TrueNAS tab',
     );
     expect(find(machineId)).toContain('does not have the settings');
     database.update(machine).set({ kind: 'sftp' }).where(eq(machine.id, machineId)).run();
-    expect(find(machineId)).toBe('SFTP storage is only a login, so there is nothing for Fleet to set up');
+    expect(find(machineId)).toBe('SFTP storage is only a login, so there is nothing to set up');
   });
 });
 

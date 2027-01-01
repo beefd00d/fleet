@@ -31,7 +31,7 @@ test('shows the machines, as a table on a computer and as cards on a phone', asy
 
   await expect(shown).toBeVisible();
   await expect(hidden).toBeHidden();
-  for (const text of ['atlas', 'mgt01.nyc', 'Central', 'copper', 'app01.nyc', 'Waiting for IP', 'No name yet']) {
+  for (const text of ['atlas', 'mgt01.nyc', 'Fleet host', 'copper', 'app01.nyc', 'Waiting for IP', 'No name yet']) {
     await expect(shown.getByText(text).first()).toBeVisible();
   }
   await expect(shown.getByText('3.8 GB')).toBeVisible();
@@ -215,7 +215,7 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
   await expect(search).toHaveValue('machine');
   await expect(rows).toHaveCount(manyMachines);
   await search.fill('nothing has this');
-  await expect(page.getByText('No machine fits this search').locator('visible=true')).toBeVisible();
+  await expect(page.getByText('No machines match this search').locator('visible=true')).toBeVisible();
   await page.getByRole('button', { name: 'Show all machines' }).locator('visible=true').click();
   await expect(rows).toHaveCount(manyMachines);
 
@@ -268,7 +268,7 @@ test('closes the menu of a phone when a page is chosen', async ({ page }, { proj
   const menu = page.locator('.ant-drawer').getByRole('menu').first();
   await page.getByRole('button', { name: 'Open the menu' }).tap();
   await menu.getByRole('menuitem', { name: 'Add a machine' }).tap();
-  await expect(page.getByText('Do you have the machine already?')).toBeVisible();
+  await expect(page.getByText('Do you already have the machine?')).toBeVisible();
   await expect(menu).toBeHidden();
 
   // A group opens in the menu and does not close it.

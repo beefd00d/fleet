@@ -125,7 +125,7 @@ const pagesAfterAnUpdate = [
     name: 'a page',
     from: '/',
     open: (page: Page) => menu(page, 'Add a machine'),
-    shows: 'Do you have the machine already?',
+    shows: 'Do you already have the machine?',
   },
   {
     name: 'a page of the same group',
@@ -197,7 +197,7 @@ test('waits for Fleet while it restarts, and then goes on', async ({ page, fleet
   await page.waitForTimeout(settleMilliseconds);
   await expect(errorPage(page)).toBeHidden();
   await fleet.start();
-  await expect(page.getByText('Do you have the machine already?')).toBeVisible();
+  await expect(page.getByText('Do you already have the machine?')).toBeVisible();
   await expect(awayNotice(page)).toBeHidden();
   expect(count.loads).toBeLessThanOrEqual(1);
 

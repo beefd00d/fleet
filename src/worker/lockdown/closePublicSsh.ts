@@ -498,7 +498,9 @@ async function expectSilence(context: JobContext, ports: FamilyPort[], before: A
     );
     const lastAnswer = readLastAnswer(port);
     if (answer === 'no_route') {
-      log(`Fleet's machine has no way to ask ${describePort(port)}, so nobody has seen from outside that it is closed`);
+      log(
+        `The Fleet host has no route to ${describePort(port)}, so nobody has confirmed from outside that it is closed`,
+      );
     } else if (hasAnsweredBefore) log(`From the internet, ${describePort(port)} does not answer any more`);
     else if (lastAnswer) log(`From the internet, ${describePort(port)} does not answer. It last did at ${lastAnswer}`);
     else {

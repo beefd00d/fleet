@@ -170,7 +170,7 @@ describe('the check before a name points at a machine', () => {
     ]);
   });
 
-  it('does not check an address of the machine that Fleet runs on, because it asks from behind the firewall', async () => {
+  it('does not check an address of the Fleet host, because it asks from behind the firewall', async () => {
     const { id } = addMachine({ name: 'atlas', isCentral: true, lifecycle: 'active' });
     database.transaction((transaction) =>
       addAddressTo(transaction, { machineId: id, address: '203.0.113.10', label: null, hosting: 'provider' }),
@@ -179,9 +179,7 @@ describe('the check before a name points at a machine', () => {
     const result = await check({ machineId: id, targets }, { '203.0.113.10': 'open' }, { '203.0.113.10': working });
     expect(result.answers).toEqual({ ipv4: null, ipv6: null });
     expect(linesOf(result, 'passed')).toEqual([]);
-    expect(linesOf(result, 'unchecked').join()).toContain(
-      '203.0.113.10: not checked, because Fleet runs on this machine',
-    );
+    expect(linesOf(result, 'unchecked').join()).toContain('203.0.113.10: not checked, because this is the Fleet host');
   });
 
   it('does not check IPv6 when Fleet has none', async () => {

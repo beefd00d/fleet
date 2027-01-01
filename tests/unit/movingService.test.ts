@@ -943,13 +943,13 @@ describe('a worker that stops in the middle', () => {
   });
 });
 
-it('does not call the site fine at an address of the machine that Fleet runs on', async () => {
+it('does not call the site fine at an address of the Fleet host', async () => {
   database.update(machine).set({ isCentral: true }).where(eq(machine.id, copperId)).run();
   const jobId = point();
   await finish(jobId);
   expect(stepOf(jobId, 'test_site')).toMatchObject({
     state: 'skipped',
-    note: expect.stringContaining('203.0.113.20: not checked, because Fleet runs on this machine') as string,
+    note: expect.stringContaining('203.0.113.20: not checked, because this is the Fleet host') as string,
   });
   expect(askSite).not.toHaveBeenCalled();
 });

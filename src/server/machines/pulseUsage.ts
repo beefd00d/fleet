@@ -64,8 +64,7 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
   const found = findTarget(database, machineId);
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
-  if (target.isCentral)
-    return 'Fleet never changes the machine that it runs on. Your workstation installs the agent there';
+  if (target.isCentral) return 'Fleet never changes the Fleet host. Install the agent there from your workstation';
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
   if (exclusion) return exclusion;
   if (target.lifecycle !== 'active' || target.manageLevel !== 'manage') {

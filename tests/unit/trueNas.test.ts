@@ -430,7 +430,7 @@ describe('the checks', () => {
     trueNas.answers['alert.list'] = [
       replicationAlert,
       { ...degradedAlert, uuid: 'hot', klass: 'DiskTemperatureTooHot', formatted: 'Disk sda is 66 °C' },
-      { ...degradedAlert, uuid: 'calm', klass: 'AppUpdate', level: 'INFO', formatted: 'An update is there' },
+      { ...degradedAlert, uuid: 'calm', klass: 'AppUpdate', level: 'INFO', formatted: 'Update available' },
       { ...degradedAlert, uuid: 'seen', klass: 'UPSOnBattery', dismissed: true },
     ];
     trueNas.answers['auth.me'] = { privilege: { roles: { $set: ['READONLY_ADMIN', 'POOL_WRITE'] } } };

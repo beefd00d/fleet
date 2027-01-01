@@ -15,7 +15,7 @@ export function UsageText({ machine, write }: UsageTextProps) {
   return (
     <>
       <TimedValue timeText={`Read ${usage.readAt}`}>{text}</TimedValue>
-      <div className="text-xs text-text-secondary">Old data</div>
+      <div className="text-xs text-text-secondary">Outdated</div>
     </>
   );
 }

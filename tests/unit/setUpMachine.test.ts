@@ -1451,7 +1451,7 @@ describe('setting up a machine', () => {
       const { id } = database.select().from(job).get() ?? { id: '' };
       await runNext();
       expect(read(id)?.failureReason).toBe('tailscale_ssh_blocked');
-      expect(read(id)?.steps[0]?.note).toContain('install.sh for the central machine again');
+      expect(read(id)?.steps[0]?.note).toContain('install.sh for the Fleet host again');
     });
 
     it('waits two minutes for a machine that is not on the tailnet', async () => {

@@ -44,7 +44,7 @@ export function previewIdentifier(
     return refuse(problem);
   }
   if (mainRole.code === centralRoleCode && central && central.id !== existing?.id) {
-    return refuse(`${mainRole.name} is only for ${central.name ?? 'the machine'}, which Fleet runs on`);
+    return refuse(`${mainRole.name} is only for ${central.name ?? 'the machine'}, the Fleet host`);
   }
   const locationProblem = findLocationProblem(database, place);
   if (locationProblem !== null) return refuse(locationProblem);

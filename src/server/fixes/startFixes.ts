@@ -58,7 +58,7 @@ function closeSshFirst(database: Reader, machineId: string): Resolution {
   const reason = 'Public SSH is not closed on this machine yet. Closing it puts this right too';
   return target?.isCentral
     ? {
-        reason: `${reason}. Fleet runs on this machine, so do it on the workstation that installed it, in the same folder. ${sameOptions}`,
+        reason: `${reason}. This is the Fleet host, so do it on the workstation that installed Fleet, in the same folder. ${sameOptions}`,
         commands: [`./bootstrap/install.sh --lockdown ${target.name ?? '<name>'}`],
       }
     : { reason: `${reason}. Press "Close public SSH" on the page of the machine` };

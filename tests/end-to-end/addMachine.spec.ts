@@ -43,7 +43,7 @@ test('adds a server at home without a public address', async ({ page, startOwnFl
   // A VPS cannot be at home, so the kind changes with the place.
   await expect(page.locator('.ant-select').filter({ hasText: 'Dedicated server' })).toBeVisible();
   await expect(page.getByText('reaches the first machine there over Tailscale')).toBeVisible();
-  await expect(page.getByText('Do you have the machine already?')).toHaveCount(0);
+  await expect(page.getByText('Do you already have the machine?')).toHaveCount(0);
   await page.getByLabel('IP address', { exact: true }).fill('192.168.1');
   await page.getByRole('radio', { name: /Applications/ }).check();
   await button(page, 'Continue').click();
@@ -112,7 +112,7 @@ test('adds a network device, which has no role and is never set up', async ({ pa
   await button(page, 'Add this machine').click();
 
   await expect(page.locator('.ant-page-header-heading')).toContainText('copper');
-  await expect(page.getByText('Fleet never sets up a network device and never changes anything on it')).toBeVisible();
+  await expect(page.getByText('Fleet never sets up or changes a network device')).toBeVisible();
   await expect(button(page, 'Set up')).toHaveCount(0);
   await expect(tabs(page)).toHaveText(['Overview', 'Uptime', 'Costs', 'Addresses', 'Events']);
   await expect(detail(page, 'Product name')).toContainText('Example Router 5');
@@ -129,7 +129,7 @@ test('adds SFTP storage with its costs, and never sets it up', async ({ page, st
   const { address } = await startOwnFleet({ installer: true });
   await openPage(page, `${address}/machines/new`);
   await chooseKind(page, 'SFTP storage');
-  for (const label of ['IP address', 'What is it for?', 'Do you have the machine already?']) {
+  for (const label of ['IP address', 'What is it for?', 'Do you already have the machine?']) {
     await expect(page.getByText(label, { exact: true })).toHaveCount(0);
   }
   await page.getByLabel('Provider', { exact: true }).fill('Example Hosting');
@@ -151,7 +151,7 @@ test('adds SFTP storage with its costs, and never sets it up', async ({ page, st
   await button(page, 'Add this machine').click();
 
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.lon');
-  await expect(page.getByText('SFTP storage is only a login, so there is nothing for Fleet to set up')).toBeVisible();
+  await expect(page.getByText('SFTP storage is only a login, so there is nothing to set up')).toBeVisible();
   await expect(button(page, 'Set up')).toHaveCount(0);
   await expect(tabs(page)).toHaveText(['Overview', 'Checks', 'Storage', 'Uptime', 'Costs', 'Events']);
   await expect(detail(page, 'Provider')).toContainText('Example Hosting');

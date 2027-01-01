@@ -62,7 +62,8 @@ const blockingSeverity = 'blocker';
 const explanations: Readonly<Record<string, string>> = {
   INVALID_API_KEYS: 'Porkbun does not accept this API key and secret',
   INVALID_API_KEYS_001: 'Porkbun does not accept this API key and secret',
-  IP_NOT_ALLOWED: "Porkbun refuses this key from the address of Fleet's machine. Add the address to the key at Porkbun",
+  IP_NOT_ALLOWED:
+    'Porkbun does not accept this key from the address of the Fleet host. Add the address to the key at Porkbun',
   DOMAIN_NOT_ALLOWED: 'This key may not be used for the domain. Add the domain to the key at Porkbun',
   API_ACCESS_DISABLED: 'API access is off for this domain. Turn it on in the settings of the domain at Porkbun',
   INSUFFICIENT_SCOPE: 'This key may not change DNS records. Give it the DNS permission at Porkbun',

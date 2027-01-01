@@ -30,7 +30,7 @@ const startAgain =
 export function findHostingChangeProblem(database: Reader, target: Machine): string | null {
   const { id: machineId, lifecycle, isCentral, tailnetName } = target;
   const place = describeHosting(target).toLowerCase();
-  if (isCentral) return 'Fleet runs on this machine, and only the settings of its installer decide how it is treated';
+  if (isCentral) return 'This is the Fleet host, and only the installer settings decide how it is treated';
   if (lifecycle === 'awaiting_ip') {
     return 'This is the order of a rented machine. Cancel it, and then add the machine at home';
   }

@@ -25,7 +25,7 @@ const diskChecks: readonly string[] = ['hardware_disks', 'hardware_raid', 'hardw
 export function findBenchmarkProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return 'This machine no longer exists';
-  if (target.isCentral) return 'Fleet runs on this machine, and a benchmark would slow down Fleet itself';
+  if (target.isCentral) return 'This is the Fleet host, and a benchmark would slow down Fleet itself';
   const exclusion = findSetupExclusion(target.kind, readMainRoleCode(database, machineId));
   if (exclusion) return exclusion;
   if (!isServer(target.kind)) return 'Only servers have benchmarks';

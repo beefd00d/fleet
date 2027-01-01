@@ -74,7 +74,7 @@ export function findLockdownProblem(database: Reader, machineId: string, setting
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
   if (target.isCentral) {
-    return 'Fleet runs on this machine, and would cut itself off in the middle. Your workstation closes it instead';
+    return 'This is the Fleet host, and Fleet would cut itself off partway. Close it from your workstation instead';
   }
   // UFW would cut off the guests.
   if (isProxmoxNode(mainRoleCode))
@@ -136,7 +136,7 @@ export function findFirstLoginProblem(
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return 'This machine no longer exists';
   if (target.isCentral)
-    return 'Fleet runs on this machine and does not change it. Use the command that install.sh showed';
+    return 'This is the Fleet host, which Fleet never changes. Use the command that install.sh showed';
   const mainRoleCode = readMainRoleCode(database, machineId);
   if (isProxmoxNode(mainRoleCode)) return 'Fleet does not turn off users of a Proxmox node';
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
@@ -255,7 +255,7 @@ function describeState(
   const unproven = addresses.filter(({ address }) => unprovenAddresses.includes(address));
   const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one));
   if (isCentral) {
-    reasons.push('Fleet cannot look from outside at the machine that it runs on.');
+    reasons.push('Fleet cannot check the Fleet host from outside.');
   } else if (unseen.length + unproven.length > 0) {
     const seen = addresses.filter(isSeen);
     const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
@@ -266,7 +266,7 @@ function describeState(
     if (unproven.length > 0) {
       reasons.push(
         `Fleet's connections to ${describeAddresses(unproven)} get no answer, but there is no earlier answer from every port ` +
-          "of SSH there either. So the silence does not show that SSH is closed: the network of Fleet's machine can be the " +
+          'of SSH there either. So the silence does not show that SSH is closed: the network of the Fleet host can be the ' +
           'reason, or SSH was closed there before Fleet first looked.',
       );
     }

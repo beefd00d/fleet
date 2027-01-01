@@ -106,7 +106,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   // Nothing on it can be started.
   await expect(button(page, 'Set up')).toHaveCount(0);
   await expect(
-    page.getByText('Fleet sets up a TrueNAS system only with a temporary key, on its tab TrueNAS.'),
+    page.getByText('Fleet sets up a TrueNAS system only with a temporary key, on its TrueNAS tab.'),
   ).toBeVisible();
   for (const hidden of ['System', 'Disks', 'Schedules', 'Firewall']) {
     await expect(page.getByRole('tab', { name: hidden, exact: true })).toHaveCount(0);
@@ -114,7 +114,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   const machinePage = page.url().split('?')[0] ?? '';
 
   // At home there is no way in without a gateway, and the page says so.
-  const access = page.getByRole('region', { name: 'Extra: a key in Fleet' });
+  const access = page.getByRole('region', { name: 'Optional: an API key for Fleet' });
   const enterKey = async (key: string) => {
     await access.getByLabel('User').fill(trueNasUser);
     await access.getByLabel('API key').fill(key);
@@ -126,7 +126,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await expect(access.getByText('A key of TrueNAS is a number')).toBeVisible();
   await enterKey(trueNasKeyText);
   await button(page, 'Save').click();
-  await expect(page.getByText('Fleet asks TrueNAS now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading TrueNAS')).toBeVisible();
   await look(dataDirectory);
   await expect(page.getByText('No machine at this home is the home gateway', { exact: false })).toBeVisible();
 
@@ -137,14 +137,14 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await access.getByLabel('Port').fill(String(trueNas.port));
   await enterKey(trueNasKeyText);
   await button(page, 'Replace').click();
-  await expect(page.getByText('Fleet asks TrueNAS now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading TrueNAS')).toBeVisible();
   await look(dataDirectory);
   await expect(page.getByText(trueNas.fingerprint)).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-certificate');
   await button(page, 'Trust this certificate').click();
   await button(page, 'Trust it').click();
-  await expect(page.getByText('Saved. Fleet asks TrueNAS within a minute').last()).toBeVisible();
+  await expect(page.getByText('Saved. Fleet reads TrueNAS within a minute').last()).toBeVisible();
   await look(dataDirectory);
   const pools = page.getByRole('region', { name: 'Pools' });
   await expect(pools).toContainText('tank');

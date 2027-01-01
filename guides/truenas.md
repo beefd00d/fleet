@@ -18,7 +18,7 @@ tested_versions:
    - Your Tailscale policy lets the machine of Fleet reach `tag:server`. Pulse runs there.
    - At home, a [home gateway](machines-at-home.md), so that Fleet reaches TrueNAS before it is on your tailnet.
 3. **You:** [make a temporary key](#make-a-temporary-key).
-4. **You:** on the tab **TrueNAS** of the machine, open **Set up with a temporary key** and press **Read the certificate**. Compare every sign with [the one in TrueNAS](#read-the-fingerprint-of-the-certificate), and press **It is the same**.
+4. **You:** on the tab **TrueNAS** of the machine, open **Set up with a temporary key** and press **Read the certificate**. Compare every sign with [the one in TrueNAS](#read-the-fingerprint-of-the-certificate), and press **The fingerprint matches**.
 5. **You:** enter your user of TrueNAS and the temporary key, and press **Show what Fleet would change**.
 6. **You:** read the list, and press **Make these changes**.
 7. **Fleet:** makes the changes, deletes the temporary key, and tries a login with it that must fail. The page of the job says **The temporary key is gone**.
@@ -49,7 +49,7 @@ Start again as often as you want. Fleet looks first, and does only what is missi
 - **"TrueNAS has no pool for apps yet":** open "Apps" in TrueNAS and choose one.
 - **The app did not join your tailnet:** look at its log in TrueNAS. Delete the app there before you start again.
 - **"File exists" when the app is installed:** TrueNAS was turned off during an installation. This try has cleaned that up, so start again once more.
-- **Fleet cannot install the app at all:** [install it by hand](#install-tailscale-by-hand) and start again, or choose **Go on without the Tailscale app**. Pulse must then reach TrueNAS in another way.
+- **Fleet cannot install the app at all:** [install it by hand](#install-tailscale-by-hand) and start again, or choose **Continue without the Tailscale app**. Pulse must then reach TrueNAS in another way.
 - **"Pulse cannot reach TrueNAS":** Pulse runs on the machine of Fleet. Check that your Tailscale policy lets it reach TrueNAS. Fleet has deleted the key that it made for Pulse.
 - **TrueNAS was off or did not answer:** Look under "My API Keys" when it runs again. After a loss of power, a key that was just deleted can be back. Fleet could not take anything back. Look for the key `fleet-pulse` too. The next setup replaces it.
 
@@ -121,7 +121,7 @@ You do not need this, and it goes beyond the plan of Fleet, which keeps no key o
 
 1. **You:** make a second user and key as above, with the name `fleet`. Fleet needs TrueNAS 25.04 or newer.
 2. **You:** at home, first set up a machine there as the [home gateway](machines-at-home.md), unless TrueNAS is on your tailnet.
-3. **You:** on the tab **TrueNAS**, under **Extra: a key in Fleet**, enter the user and the key, and press **Save**. Fleet saves the key encrypted and shows it nowhere.
+3. **You:** on the tab **TrueNAS**, under **Optional: an API key for Fleet**, enter the user and the key, and press **Save**. Fleet saves the key encrypted and shows it nowhere.
 4. **Fleet:** shows the certificate of TrueNAS. It has not sent the key yet.
 5. **You:** compare it as in the next part, and press **Trust this certificate**.
 

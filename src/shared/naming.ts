@@ -46,4 +46,4 @@ export const nameCheckSchema = z.discriminatedUnion('status', [
 export type NameCheck = z.infer<typeof nameCheckSchema>;
 
 export const describeReservedOrder = (name: string) =>
-  `${name} is on your list of reserved names, so a machine has it already. Choose another name for the one that you order`;
+  `${name} is on your list of reserved names, so another machine already has it. Choose a different name for the machine you are ordering`;

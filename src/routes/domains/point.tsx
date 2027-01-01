@@ -64,19 +64,19 @@ function PointPage() {
           className="mb-4"
           type="warning"
           showIcon
-          title="This name was deleted meanwhile, or cannot be edited here any more"
-          description="This form cannot be saved. What you have entered is still here, so that you can copy it."
+          title="This name has been deleted in the meantime, or can no longer be edited here"
+          description="This form cannot be saved. Your input is still here, so you can copy it."
         />
       )}
       {isGone && !edited ? (
-        <p>This name is not in Fleet any more, or cannot be edited here.</p>
+        <p>This name is no longer in Fleet, or cannot be edited here.</p>
       ) : domains.length === 0 && !edited ? (
         <p>
-          Fleet manages no domain yet. Turn on <strong>Managed</strong> for one under{' '}
+          Fleet does not manage any domains yet. Turn on <strong>Managed</strong> for a domain on the{' '}
           <Link to="/domains" search={{ tab: 'domains' }}>
-            Domains
-          </Link>
-          .
+            Domains{' '}
+          </Link>{' '}
+          tab.
         </p>
       ) : (
         <PointName domains={domains} edited={edited ?? null} targets={targets} suggested={suggested} />

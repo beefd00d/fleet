@@ -365,7 +365,7 @@ async function findPlaceForPulse(
   }
   throw new StepFailure(
     places.length > 0
-      ? 'Pulse cannot reach TrueNAS. Pulse runs on the machine of Fleet, so check that your tailnet lets that machine reach TrueNAS'
+      ? 'Pulse cannot reach TrueNAS. Pulse runs on the Fleet host, so check that your tailnet lets the Fleet host reach TrueNAS'
       : 'Fleet knows no address at which Pulse could reach TrueNAS. At home it has to be on your tailnet first',
   );
 }

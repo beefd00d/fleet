@@ -70,7 +70,7 @@ test('corrects a machine at home that was entered as rented', async ({ page, sta
   await place.click();
   await place.fill('Lond');
   await pick(page, 'London, LND, GB (lon)');
-  await expect(drawer.getByText('Take the new one:')).toBeVisible();
+  await expect(drawer.getByText('Use the new one:')).toBeVisible();
   await expect(drawer.getByTestId('identifier')).toHaveText('app01.lon');
   await takeScreenshot(page, 'change-hosting');
   await drawer.getByRole('button', { name: 'Review changes' }).click();
@@ -81,8 +81,8 @@ test('corrects a machine at home that was entered as rented', async ({ page, sta
     'app01.lon',
     'In your home network',
     'Newark, US',
-    'None. It has only its name on your tailnet',
-    'Left to your router',
+    'None, only its name on your tailnet',
+    'Up to your router',
     'Web ports 80 and 443',
   ]) {
     await expect(question.getByText(text, { exact: false }).first()).toBeVisible();
@@ -144,7 +144,7 @@ test('warns about a private address that another machine has', async ({ page, st
   await page.getByLabel('IP address', { exact: true }).fill('192.168.1.5');
   await page.getByRole('radio', { name: /Applications/ }).check();
   await button(page, 'Continue').click();
-  const warning = page.getByRole('dialog', { name: 'copper has the address 192.168.1.5 too' });
+  const warning = page.getByRole('dialog', { name: 'copper also has the address 192.168.1.5' });
   await expect(warning).toContainText('different networks');
   await takeScreenshot(page, 'same-private-address');
   await warning.getByRole('button', { name: 'Change the address' }).click();

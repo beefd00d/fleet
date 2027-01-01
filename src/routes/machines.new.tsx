@@ -30,8 +30,8 @@ function NewMachinePage() {
       title="Add a machine"
       content={
         <div className="flex flex-wrap gap-x-4">
-          <GuideLink to={guideLinks.addVps}>Guide for a VPS or a dedicated server</GuideLink>
-          <GuideLink to={guideLinks.addNode}>Guide for a Proxmox node</GuideLink>
+          <GuideLink to={guideLinks.addVps}>Guide to adding a VPS or dedicated server</GuideLink>
+          <GuideLink to={guideLinks.addNode}>Guide to adding a Proxmox node</GuideLink>
         </div>
       }
     >

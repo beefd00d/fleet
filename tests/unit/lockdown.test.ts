@@ -445,7 +445,7 @@ describe('closing public SSH', () => {
     answers.probe = (host) => (host === tailnetAddress ? 'open' : 'no_route');
     expect(stepOf(await lockDown())).toMatchObject({
       state: 'succeeded',
-      output: expect.stringContaining(`has no way to ask port 22 of ${publicAddress}`),
+      output: expect.stringContaining(`has no route to port 22 of ${publicAddress}`),
     });
   });
 
@@ -1357,7 +1357,7 @@ describe('closing public SSH', () => {
   });
 
   it.each([
-    [{ isCentral: true }, 'Fleet runs on this machine'],
+    [{ isCentral: true }, 'This is the Fleet host'],
     [{ kind: 'network_device' }, 'does not manage SSH on this kind'],
     [{ lifecycle: 'failed' }, 'Set the machine up first'],
   ] as const)('refuses %o', (values, problem) => {
@@ -1581,7 +1581,7 @@ describe('closing public SSH', () => {
     expect(read('inventory')).toMatch(/"fleet_home_network": ""/);
   });
 
-  it('shows the command for the machine that Fleet runs on', () => {
+  it('shows the command for the Fleet host', () => {
     changeMachine({ isCentral: true });
     saveLockdownState(database, machineId, { isLockedDown: false, since: null });
     expect(publicSsh()).toMatchObject({

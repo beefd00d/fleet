@@ -12,7 +12,7 @@ import { formatTerabytes, unknownText } from './machineText';
 
 const bytesPerGigabyte = 1024 ** 3;
 const hundredPercent = 100;
-const installerCommand = './bootstrap/install.sh --pulse root@<address of the central machine>';
+const installerCommand = './bootstrap/install.sh --pulse root@<address of the Fleet host>';
 
 const usedText = (used: number | null, total: number | null) => {
   const size = (bytes: number) => (bytes / bytesPerGigabyte).toFixed(1);
@@ -28,15 +28,19 @@ export function MachineUsage({ machineId }: { machineId: string }) {
   const { usage, pulse } = data;
   return (
     <div className="flex flex-col gap-6 pt-2">
-      {usage ? <CurrentUsage usage={usage} /> : <p className="m-0">Pulse has told nothing about this machine yet.</p>}
+      {usage ? (
+        <CurrentUsage usage={usage} />
+      ) : (
+        <p className="m-0">Pulse has not reported anything about this machine yet.</p>
+      )}
       <ConnectToPulse machineId={machineId} data={data} />
       <Traffic data={data} />
       {pulse.address && (
         <p className="m-0">
           <a href={pulse.address} target="_blank" rel="noreferrer">
-            Open Pulse
+            Open Pulse{' '}
           </a>{' '}
-          for the history and the containers.
+          for history and containers.
         </p>
       )}
     </div>
@@ -55,8 +59,8 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
     ['Last report', reportedAt ?? unknownText],
   ];
   return (
-    <section aria-label="Use now">
-      <h3 className="mt-0 mb-2 text-base font-semibold">Use now</h3>
+    <section aria-label="Current usage">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Current usage</h3>
       {!isCurrent && <Alert className="mb-3" type="warning" showIcon title={`Old data, read from Pulse ${readAt}`} />}
       <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {values.map(([label, text]) => (
@@ -67,7 +71,7 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
         ))}
       </dl>
       {alerts.length > 0 && (
-        <ul aria-label="Alerts of Pulse" className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+        <ul aria-label="Pulse alerts" className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
           {alerts.map(({ id, severity, message, since }) => (
             <li key={id} className="break-words">
               <Tag color={severity === 'critical' ? 'error' : 'warning'}>
@@ -150,9 +154,9 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
     return usage ? null : (
       <div>
         <p className="mt-0 mb-2">
-          Fleet never changes the machine that it runs on. This installs Pulse and its agent there:
+          Fleet never changes the Fleet host. This command installs Pulse and its agent there:
         </p>
-        <Command where="On your workstation, in the folder of Fleet" text={installerCommand} />
+        <Command where="On your workstation, in the Fleet folder" text={installerCommand} />
       </div>
     );
   }
@@ -168,8 +172,8 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
       <InstallButton machineId={machineId} isProxmoxNode={isProxmoxNode} isAgain={Boolean(usage)} />
       <p className="mt-2 mb-0 text-text-secondary">
         {isProxmoxNode
-          ? 'Pulse reads the node and its guests through the account that can only look. Nothing is installed on the node.'
-          : 'The agent only reports and takes no commands. To see the containers it is in the group of Docker, which could do as much as root.'}
+          ? 'Pulse reads the node and its guests through the read-only account. Nothing is installed on the node.'
+          : 'The agent only reports and accepts no commands. To see containers, it is in the docker group, which is as powerful as root.'}
       </p>
     </div>
   );
@@ -178,11 +182,11 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
 const describeCounting = ({ traffic: { counting, resetDay, isUnmetered } }: PulseUsage): string[] => [
   ...(isUnmetered ? ['No limit'] : []),
   counting === 'unknown'
-    ? 'Counting method not confirmed. In and out together are compared with the allowance, because that is the strictest way'
+    ? 'Counting method not confirmed. Inbound and outbound traffic together are compared with the allowance, because that is the strictest method'
     : `Counted: ${trafficCountingLabels[counting]}`,
   resetDay === null
-    ? 'Day of the reset not confirmed, so these are calendar months'
-    : `The count starts again on day ${resetDay} of the month`,
+    ? 'Reset day not confirmed, so these are calendar months'
+    : `The count resets on day ${resetDay} of the month`,
 ];
 
 function Traffic({ data }: { data: PulseUsage }) {
@@ -190,10 +194,10 @@ function Traffic({ data }: { data: PulseUsage }) {
   const { periods, allowanceTb } = traffic;
   if (isAtHome) return null;
   const emptyText = isProxmoxNode
-    ? 'Pulse does not say how much a Proxmox node sends and receives.'
+    ? 'Pulse does not report the traffic of a Proxmox node.'
     : usage
-      ? 'Nothing was counted yet.'
-      : 'Counted once Pulse knows the machine.';
+      ? 'No traffic counted yet.'
+      : 'Traffic is counted once Pulse knows the machine.';
   return (
     <section aria-label="Traffic">
       <h3 className="mt-0 mb-2 text-base font-semibold">Traffic</h3>
@@ -202,9 +206,9 @@ function Traffic({ data }: { data: PulseUsage }) {
       ) : (
         <>
           <p className="mt-0 mb-3">
-            An estimate of Fleet from the counters of the machine
-            {countedInterfaces.length > 0 && ` (${countedInterfaces.join(', ')})`}. The meter of the provider is what
-            you pay for.
+            Estimated by Fleet from the machine&apos;s network counters
+            {countedInterfaces.length > 0 && ` (${countedInterfaces.join(', ')})`}. You are billed by the
+            provider&apos;s own measurement.
           </p>
           <ul className="mt-0 mb-3 list-disc ps-5">
             {describeCounting(data).map((text) => (
@@ -225,7 +229,9 @@ function Traffic({ data }: { data: PulseUsage }) {
                     {start} to {end}
                     {isRunning && <Tag className="ms-2">Now</Tag>}
                     {!isComplete && (
-                      <div className="text-xs text-text-secondary">Incomplete: some of it was not seen</div>
+                      <div className="text-xs text-text-secondary">
+                        Incomplete: part of this period was not recorded
+                      </div>
                     )}
                   </>
                 ),

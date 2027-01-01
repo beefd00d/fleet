@@ -81,7 +81,7 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
     .get();
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
-  if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
+  if (target.isCentral) return 'This is the Fleet host. The installer sets it up';
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
   if (exclusion) return exclusion;
   const isActive = target.lifecycle === 'active';
@@ -91,7 +91,7 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
   if (!settings.FLEET_SECRET_KEY || !settings.FLEET_ADMIN_USER || settings.FLEET_ADMIN_SSH_KEYS.length === 0) {
-    return 'Fleet does not have the settings for this yet. Run install.sh for the central machine again';
+    return 'Fleet does not have the settings for this yet. Run install.sh for the Fleet host again';
   }
   if (!readFleetPublicKeys(database)) return "Fleet's SSH keys are not ready yet. Try again in a minute";
   return null;

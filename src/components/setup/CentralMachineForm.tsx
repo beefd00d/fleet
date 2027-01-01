@@ -64,7 +64,9 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
 
   return (
     <Form layout="vertical" onFinish={() => void register()}>
-      <p className="mb-4">Fleet runs on this machine, so it is the first one in the list. Check the details.</p>
+      <p className="mb-4">
+        Fleet runs on this machine, so it is the Fleet host and the first machine in your list. Check the details.
+      </p>
       <Form.Item
         label="Name"
         htmlFor="central-name"

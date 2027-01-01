@@ -10,7 +10,7 @@ import { useChange } from '../common/useChange';
 import { IntegrationCard, type IntegrationStatus } from './IntegrationCard';
 import { fieldRule, useIsEntered } from './savedKeys';
 
-const installerCommand = './bootstrap/install.sh --pulse root@<address of the central machine>';
+const installerCommand = './bootstrap/install.sh --pulse root@<address of the Fleet host>';
 
 const addressFields = [
   { name: 'address', label: 'Address for Fleet', help: 'Where Fleet itself reaches Pulse.' },
@@ -55,8 +55,8 @@ function PulseForm() {
     <div className="flex flex-col gap-4">
       <div>
         <p className="mt-0 mb-2">
-          Pulse watches CPU, RAM, disks, traffic and containers. The installer puts it on the central machine and gives
-          Fleet its access, so there is nothing to enter here. It asks for an API key of your Dokploy panel:
+          Pulse watches CPU, RAM, disks, traffic and containers. The installer sets it up on the Fleet host and gives
+          Fleet access, so you do not need to enter anything here. It asks for an API key from your Dokploy panel:
         </p>
         <Command where="On your workstation, in the folder of Fleet" text={installerCommand} />
       </div>

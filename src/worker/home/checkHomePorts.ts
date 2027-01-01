@@ -262,7 +262,7 @@ async function lookAtHome(
     const before = await readHomeAddress(database, ask, name);
     if ('problem' in before) return before;
     const openPorts = await findOpenPorts(before.address, asked, signal);
-    if (openPorts === null) return { problem: 'The central machine could not connect to the internet' };
+    if (openPorts === null) return { problem: 'The Fleet host could not connect to the internet' };
     // The provider can have given the address to a stranger meanwhile, whose ports these would be.
     const after = await readHomeAddress(database, ask, name);
     if ('problem' in after) return after;

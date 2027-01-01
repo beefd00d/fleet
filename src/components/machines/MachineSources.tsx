@@ -2,7 +2,7 @@ import type { MachinePage } from '../../server/machines/readMachine';
 
 const describe = ({ isUp, age }: MachinePage['sources'][number]) => {
   const state = isUp === null ? 'does not say whether it is online' : isUp ? 'online' : 'offline';
-  if (age === 'old') return `${state} (old data)`;
+  if (age === 'old') return `${state} (outdated)`;
   return age === 'off' ? `${state} (no longer read)` : state;
 };
 

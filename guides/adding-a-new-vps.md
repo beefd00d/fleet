@@ -20,7 +20,7 @@ This is for an empty machine, also for a rented dedicated server without Proxmox
 
 ## If you have not ordered it yet
 
-1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Say what it is, choose **I haven't ordered it yet**, say what it is for, choose the location, press the button that begins with **Confirm**, choose a name and press **Reserve this name**.
+1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Say what it is, choose **I have not ordered it yet**, say what it is for, choose the location, press the button that begins with **Confirm**, choose a name and press **Reserve this name**.
 2. **Fleet:** shows a card with what the order form asks for: the hostname, the label, Fleet's SSH key and the system.
 3. **You:** copy these into the order form. With Fleet's key on the machine you need no password.
 4. **You:** when the provider sends the address, press **I have its IP address** on the page of the machine and enter it. Continue with [Connect it](#connect-it).

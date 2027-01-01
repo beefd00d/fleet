@@ -8,10 +8,10 @@ import { RecordType } from '../domains/RecordType';
 
 const outcomes: Record<RecordOutcome, { text: string; color: TagProps['color'] }> = {
   create: { text: 'New', color: 'success' },
-  change: { text: 'Changes', color: 'processing' },
+  change: { text: 'Changed', color: 'processing' },
   remove: { text: 'Removed', color: 'warning' },
-  stay: { text: 'Stays', color: 'default' },
-  conflict: { text: 'In the way', color: 'error' },
+  stay: { text: 'Unchanged', color: 'default' },
+  conflict: { text: 'Conflict', color: 'error' },
 };
 
 interface NamesPreviewProps {
@@ -31,7 +31,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
     <>
       <p className="mt-0 mb-2">{text}</p>
       <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-        Look again
+        Check again
       </Button>
     </>
   );
@@ -43,18 +43,18 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
         showIcon
         title={
           <LinkedText
-            text={`${preview?.state === 'unknown' ? preview.problem : 'Fleet does not answer'}, so what is in DNS now is not known`}
+            text={`${preview?.state === 'unknown' ? preview.problem : 'Fleet does not respond'}, so the current DNS records are unknown`}
           />
         }
         description={explain(
-          'You can go on. Fleet looks again before it changes anything, and never overwrites a record that it did not make.',
+          'You can continue. Fleet checks again before it changes anything, and never overwrites a record that it did not create.',
         )}
       />
     );
   } else if (!preview) {
     content = (
       <div className="flex items-center gap-2 text-text-secondary">
-        <Spin size="small" /> Looking at what is in DNS now
+        <Spin size="small" /> Checking the current DNS records
       </div>
     );
   } else if (preview.state === 'none') {
@@ -77,7 +77,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
             className="mb-3"
             type="error"
             showIcon
-            title="A record is in the way, so Fleet changes nothing in DNS"
+            title="An existing record conflicts, so Fleet changes nothing in DNS"
             description={explain(consequence)}
           />
         )}
@@ -96,7 +96,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
     );
   }
   return (
-    <section aria-label="Names in DNS" aria-busy={isFetching}>
+    <section aria-label="DNS names" aria-busy={isFetching}>
       {content}
     </section>
   );

@@ -29,7 +29,7 @@ const extraMilliseconds = 13 * second;
 
 type Monitor = typeof monitor.$inferSelect;
 
-export const notRegistered = 'The machine that Fleet runs on is not registered yet, so nothing can be checked from it';
+export const notRegistered = 'The Fleet host is not registered yet, so nothing can be checked from it';
 
 /**
  * Looks every 30 seconds at the monitors whose interval has passed. One that fails is tried again at once from every place, and then at each

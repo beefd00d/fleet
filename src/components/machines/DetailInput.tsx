@@ -56,7 +56,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           readOnly={isReadOnly}
           value={draft[field] ?? ''}
           placeholder={
-            field === 'productName' && draft.kind === 'network_device' ? 'Its brand and model' : linePlaceholders[field]
+            field === 'productName' && draft.kind === 'network_device' ? 'Brand and model' : linePlaceholders[field]
           }
           onChange={({ target }) => onChange({ [field]: target.value })}
         />
@@ -81,7 +81,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           autoSize={{ minRows: 3, maxRows: 20 }}
           value={draft[field] ?? ''}
           placeholder={
-            field === 'notes' ? 'Markdown' : 'Rules for what may run here, such as: Keep free for client work'
+            field === 'notes' ? 'Markdown' : 'Rules for what may run here, for example: Keep free for client work'
           }
           onChange={({ target }) => onChange({ [field]: target.value })}
         />
@@ -118,7 +118,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           onOpenChange={setIsListOpen}
           optionFilterProp="label"
           value={draft.additionalRoleCodes}
-          placeholder="Only if it has more than one role"
+          placeholder="Only if the machine has more than one role"
           options={roles
             .filter(({ id, code }) => id !== machine?.primaryRoleId && code !== centralRoleCode && !isHostRole(code))
             .map(({ code, name, summary }) => ({ value: code, label: summary ? `${name}: ${summary}` : name }))}
@@ -179,7 +179,8 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
             onChange={(isHomeGateway) => onChange({ isHomeGateway })}
           />
           <div className="mt-1 text-text-secondary">
-            Fleet reaches the machines and network devices at the same location through it. Set it up with Fleet first.
+            Fleet reaches the other machines and network devices at this location through it. Set it up with Fleet
+            first.
           </div>
         </div>
       );
@@ -191,9 +192,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
             checked={draft.acceptsNewServices}
             onChange={(acceptsNewServices) => onChange({ acceptsNewServices })}
           />
-          <div className="mt-1 text-text-secondary">
-            Told to AI agents as a fact. Fleet itself does nothing with it.
-          </div>
+          <div className="mt-1 text-text-secondary">Information for AI agents. Fleet itself does not act on it.</div>
         </div>
       );
     case 'trafficUnmetered':
@@ -268,14 +267,14 @@ function NumberInput({ inputProps, value, ignoredCharacters = /\s/g, onChange }:
 }
 
 const linePlaceholders = {
-  purpose: 'One line about what it does',
-  productName: 'Exactly as the provider writes it',
-  providerLabel: 'What it is called there',
+  purpose: 'What it does, in one line',
+  productName: 'Exactly as the provider spells it',
+  providerLabel: "Its name in the provider's dashboard",
 };
 
 const numberTexts = {
   termMonths: { suffix: 'months', placeholder: '1, 12 or 24' },
   networkGbps: { suffix: 'Gbit/s', placeholder: 'As advertised' },
-  trafficAllowanceTb: { suffix: 'TB a month', placeholder: 'Unknown' },
+  trafficAllowanceTb: { suffix: 'TB per month', placeholder: 'Unknown' },
   trafficResetDay: { placeholder: 'Unknown' },
 };

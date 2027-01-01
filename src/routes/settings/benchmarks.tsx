@@ -8,7 +8,7 @@ export const Route = createFileRoute('/settings/benchmarks')({
   component: () => (
     <PageContainer
       title="Benchmarks"
-      content="The network test of every benchmark. Its servers belong to other people."
+      content="The network test used in every benchmark. Its servers belong to third parties."
     >
       <BenchmarkSettingsForm />
     </PageContainer>
