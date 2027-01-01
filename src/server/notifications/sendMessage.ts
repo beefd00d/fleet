@@ -22,11 +22,11 @@ export interface Message {
 
 /**
  * `failed` when it surely did not arrive, so that it can be sent again. `unknown` when the connection was open and no answer came: it can
- * have arrived. The problem never has the address in it.
+ * have arrived. `isMessageRefused` when the target works and does not take this one message. The problem never has the address in it.
  */
 export type SendOutcome =
   | { status: 'delivered' }
-  | { status: 'failed'; problem: string; pauseMilliseconds: number | null }
+  | { status: 'failed'; problem: string; pauseMilliseconds: number | null; isMessageRefused?: boolean }
   | { status: 'unknown'; problem: string };
 
 interface SendOptions {
@@ -138,11 +138,13 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
     const body = Buffer.from(JSON.stringify(content));
     let wasConnected = false;
     let lastMoment: NodeJS.Timeout | undefined;
-    const fail = (problem: string, pauseMilliseconds: number | null = null): SendOutcome => ({
-      status: 'failed',
-      problem,
-      pauseMilliseconds,
-    });
+    const fail = (
+      problem: string,
+      {
+        pauseMilliseconds = null,
+        isMessageRefused = false,
+      }: { pauseMilliseconds?: number | null; isMessageRefused?: boolean } = {},
+    ): SendOutcome => ({ status: 'failed', problem, pauseMilliseconds, isMessageRefused });
     const request = (isEncrypted ? requestHttps : requestHttp)(url, {
       method: 'POST',
       // A connection of its own, because one that is kept can end just when it is used again.
@@ -203,15 +205,21 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
           problem: `A server in between had no answer in time (HTTP ${status}), so Fleet does not know whether the message arrived`,
         };
       }
-      if (status !== tooManyRequests) return fail(`The server answered with HTTP ${status}`);
+      if (status !== tooManyRequests) {
+        return fail(`The server answered with HTTP ${status}`, {
+          isMessageRefused: refusalsOfMessage.includes(status),
+        });
+      }
       const pause = Number(retryAfter ?? Number.NaN) * millisecondsPerSecond;
-      return fail(
-        'The server asks Fleet to send less often (HTTP 429)',
-        Number.isFinite(pause) && pause >= 0 ? Math.min(pause, longestPauseMilliseconds) : null,
-      );
+      return fail('The server asks Fleet to send less often (HTTP 429)', {
+        pauseMilliseconds: Number.isFinite(pause) && pause >= 0 ? Math.min(pause, longestPauseMilliseconds) : null,
+      });
     }
   });
 }
+
+/** The form of the message is wrong, it is too large, or what is in it is not accepted. Others are about the address or the server. */
+const refusalsOfMessage: readonly number[] = [400, 413, 422];
 
 /** A proxy passed the message on and then waited too long: the standard one, and that of Cloudflare. */
 const answersOfProxies: readonly number[] = [504, 524];

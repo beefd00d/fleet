@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.106.0 |
+| Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:39 CST |
+| Last modified | 2027-01-01 01:25 CST |
 
 ## The web app
 
@@ -127,6 +127,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
+| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers for it and for the real script, which must agree |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
@@ -616,6 +617,11 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - A page with 500, a redirect to `http://169.254.169.254/`, a certificate that nobody signed: all down, and the target of the redirect is never asked.
 - Open the port of a monitor that expects it closed.
 - Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
+- Stop a website behind a redirect that only the central machine checks. The message must come.
+- Take Fleet's key from a place and end its SSH sessions, then stop the service: one refused login in the log of the place, one event, and the message comes.
+- Drop port 53 on two places: both `unknown`, and no message. Let the name server of the target answer with an error: down.
+- Make a machine with two monitors and a port that should be closed vanish: one message.
+- 200 monitors that hang, from two places: all `down` after two rounds, none `partial`. Look at the memory of the worker and the places meanwhile.
 - Stop both containers and ask the API of healthchecks.io for the state of the check.
 
 ### SFTP storage

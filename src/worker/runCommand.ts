@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { Readable, Writable } from 'node:stream';
+import { Readable, type Writable } from 'node:stream';
 
 /** Less than the 10 seconds after which Docker kills the worker. Ansible needs some of it to end its own processes. */
 export const killAfterMilliseconds = 7000;
@@ -15,7 +15,8 @@ export interface CommandOptions {
   environment: Record<string, string>;
   signal: AbortSignal;
   directory?: string;
-  input?: string;
+  /** A stream for a program that gets more while it runs. */
+  input?: string | Readable;
   /** Comes in on file descriptor 3, so that it is in no list of processes and no environment. */
   secret?: string;
   onLine?: (line: string) => void;
@@ -115,7 +116,8 @@ export function runCommand(command: string, parameters: string[], options: Comma
 
     // A program that ends without reading closes its side, which is no failure of ours.
     [child.stdin, secretInput].forEach((stream) => stream.on('error', () => undefined));
-    child.stdin.end(input);
+    if (input instanceof Readable) input.pipe(child.stdin);
+    else child.stdin.end(input);
     secretInput.end(secret);
   });
 }

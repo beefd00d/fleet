@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
-import type { Database, Reader } from '../../server/database/connection';
+import type { Database, Reader, Transaction } from '../../server/database/connection';
 import { monitor, monitorLocation, monitorState } from '../../server/database/schema';
+import { describeError, writeLog } from '../../server/log';
 import { groupByMachine } from '../../server/machines/groupByMachine';
+import { notify } from '../../server/notifications/notify';
 import type { WorkerSettings } from '../../server/settings';
 import { isConfirming } from '../../server/uptime/judgeMonitor';
 import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
@@ -9,14 +11,19 @@ import { rollUp } from '../../server/uptime/rollUp';
 import { saveRound, type MonitorRound } from '../../server/uptime/saveRound';
 import type { PlaceResult } from '../../shared';
 import type { FleetTask } from '../tasks/task';
-import { checkFrom, type CheckedTarget } from './checkFrom';
+import { checkFrom, type CheckedTarget, type CheckOptions } from './checkFrom';
 import { openPlaces, type OpenPlaces } from './openPlaces';
 
 const second = 1000;
+/** Of a date such as 2026-12-31. */
+const dayCharacters = 10;
 /** The scheduler does not start to the second, and a monitor must not wait for the next look because of that. */
 const toleranceMilliseconds = 5 * second;
-/** For one try from one place, beside the time limit of the monitor: the login, the lookup and starting the programs. */
-const extraMilliseconds = 3 * second;
+/**
+ * For one try from one place, beside the time limit of the monitor: the login, the 9 seconds that a name server without an answer takes, and
+ * starting the programs for some hundred monitors at once. Only a place that is silent uses all of it.
+ */
+const extraMilliseconds = 13 * second;
 
 type Monitor = typeof monitor.$inferSelect;
 
@@ -49,10 +56,43 @@ export async function checkDueMonitors(
   const wanted = new Set(due.flatMap(({ id }) => placeIds.get(id) ?? []));
   const places = due.length > 0 ? open(database, wanted, settings) : undefined;
   if (places === null) throw new Error(notRegistered);
-  const rounds = places ? await checkAll(places, due, placeIds, signal).finally(places.close) : [];
+  const faults = new Map<string, string>();
+  const onFault = ({ name }: Monitor, error: unknown) => {
+    if (!faults.has(name)) logFault(error);
+    faults.set(name, describeError(error));
+  };
+  const rounds = places ? await checkAll(places, due, placeIds, { signal, onFault }).finally(places.close) : [];
   signal.throwIfAborted();
-  // Also without a result: a pause can be over.
-  database.transaction((transaction) => saveRound(transaction, rounds, now), { behavior: 'immediate' });
+  database.transaction(
+    (transaction) => {
+      // Also without a result: a pause can be over.
+      saveRound(transaction, rounds, now);
+      if (faults.size > 0) announceFault(transaction, faults, now);
+    },
+    { behavior: 'immediate' },
+  );
+  if (faults.size > 0) throw new Error(describeFault(faults));
+}
+
+/** With the place in the code, and only in the log. */
+export const logFault = (error: unknown) =>
+  writeLog('error', 'Fleet itself failed while it checked a monitor', {
+    error: error instanceof Error ? error.stack : String(error),
+  });
+
+const describeFault = (faults: ReadonlyMap<string, string>) =>
+  `Fleet itself failed while it checked ${[...faults.keys()].join(', ')}: ${[...faults.values()][0]}`;
+
+/** Once a day, because nobody hears about an outage of these monitors until Fleet is repaired. */
+function announceFault(transaction: Transaction, faults: ReadonlyMap<string, string>, now: Date) {
+  notify(transaction, {
+    dedupeKey: `monitor-fault:${now.toISOString().slice(0, dayCharacters)}`,
+    kind: 'finding',
+    severity: null,
+    machineId: null,
+    title: 'Fleet cannot check some of your monitors',
+    body: `${describeFault(faults)}. This is a fault of Fleet and not of your sites. Until it is repaired, no outage of these monitors is sure to be reported`,
+  });
 }
 
 const groupByMonitor = (database: Reader) =>
@@ -93,12 +133,12 @@ const checkAll = (
   places: OpenPlaces,
   due: readonly Monitor[],
   placeIds: ReadonlyMap<string, string[]>,
-  signal: AbortSignal,
+  { signal, onFault }: { signal: AbortSignal; onFault: (target: Monitor, error: unknown) => void },
 ): Promise<MonitorRound[]> =>
   Promise.all(
     due.map(async (target) => {
       const ids = [places.central.machineId, ...(placeIds.get(target.id) ?? [])];
-      const check = () => checkFromAll(places, ids, target, signal);
+      const check = () => checkFromAll(places, ids, target, { signal, onFault: (error) => onFault(target, error) });
       const first = await check();
       // A single lost packet must not count, also not as `partial`.
       const results = first.some(({ ok }) => ok === false) ? await check() : first;
@@ -111,7 +151,7 @@ export async function checkFromAll(
   places: OpenPlaces,
   machineIds: readonly string[],
   target: Omit<CheckedTarget, 'expectedStatus'> & Pick<Monitor, 'expectedStatus'>,
-  signal: AbortSignal,
+  { signal, onFault }: Pick<CheckOptions, 'signal' | 'onFault'>,
 ): Promise<PlaceResult[]> {
   const limit = AbortSignal.timeout(target.timeoutSeconds * second + extraMilliseconds);
   const found = await Promise.all(
@@ -121,7 +161,7 @@ export async function checkFromAll(
       return checkFrom(
         place,
         { ...target, expectedStatus: target.expectedStatus ?? [] },
-        { signal, resolver: places.central, limit },
+        { signal, resolver: places.central, limit, onFault },
       );
     }),
   );

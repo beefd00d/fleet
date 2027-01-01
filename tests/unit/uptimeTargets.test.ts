@@ -212,7 +212,6 @@ describe('the script for another machine', () => {
       { number: 1, probe: { type: 'tcp', address: '127.0.0.1', port, timeoutMilliseconds: 2000 } },
       { number: 2, probe: { type: 'tcp', address: '127.0.0.1', port: 1, timeoutMilliseconds: 2000 } },
       { number: 3, lookup: '127.0.0.1' },
-      { number: 4, lookup: 'nothing.invalid' },
     ]);
     expect(answers).toContainEqual({
       number: 1,
@@ -220,8 +219,7 @@ describe('the script for another machine', () => {
     });
     expect(answers).toContainEqual({ number: 2, answer: { kind: 'failed', reason: 'The connection was refused' } });
     expect(answers).toContainEqual({ number: 3, address: { address: '127.0.0.1', family: 'ipv4', route: 'own' } });
-    expect(answers).toContainEqual({ number: 4, isLastAddress: true });
-    expect(answers.some((line) => line.number === 4 && 'address' in line)).toBe(false);
+    expect(answers).toContainEqual({ number: 3, lookup: 'found', isWithoutIpv6: false });
   });
 
   it('refuses to send anything that a shell or curl could take for more than a target', () => {

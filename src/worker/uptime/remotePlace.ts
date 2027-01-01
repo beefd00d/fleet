@@ -2,24 +2,33 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { Database } from '../../server/database/connection';
+import { writeLog } from '../../server/log';
 import type { WorkerSettings } from '../../server/settings';
 import type { Access } from '../../server/ssh/access';
 import { loginWithFleetKey } from '../setUpMachine/login';
-import { commandEnvironment, runSsh, writeKnownSshFiles } from '../ssh';
+import { commandEnvironment, rememberRefusal, runSsh, writeKnownSshFiles } from '../ssh';
 import { runCommand } from '../runCommand';
 import { batchCommand, readAnswerLine, writeBatchInput, type Question } from './batchScript';
-import { PlaceProblem, type Place, type ProbeAnswer, type SeenAddress } from './place';
+import {
+  cannotLookUp,
+  PlaceProblem,
+  type Lookup,
+  type Place,
+  type Probe,
+  type ProbeAnswer,
+  type SeenAddress,
+} from './place';
 
 const gatherMilliseconds = 40;
-/** SSH servers allow 10 over one connection, and a batch is over before the next ones are needed. */
-const mostBatchesAtOnce = 6;
 const loginMilliseconds = 10_000;
-/** For what is not the question itself: the way there, and starting the programs. */
-const extraMilliseconds = 3000;
-const lookupMilliseconds = 11_000;
+/** Longer than the longest question: the 10 seconds of a monitor, and what a machine with much to do needs on top. */
+const silenceMilliseconds = 14_000;
+const longestRoundMilliseconds = 5 * 60_000;
 const closeMilliseconds = 2000;
-/** Of one batch, and of one name. More than any real answer, so that the machine cannot fill the memory of the worker. */
-const mostOutputBytes = 1_000_000;
+/** Of one round, and of one name. More than any real answer, so that the machine cannot fill the memory of the worker. */
+const mostOutputBytes = 4_000_000;
 const mostAddresses = 50;
 const noAnswer = 'This machine gave no answer in time';
 
@@ -37,21 +46,29 @@ function connectionFileOf({ id, host, port, username, hostKey }: Access): string
 
 type Settle = {
   addresses: SeenAddress[];
-  resolve: (answer: SeenAddress[] | ProbeAnswer) => void;
-  reject: (reason: Error) => void;
+  resolve: (answer: Lookup | ProbeAnswer) => void;
+  reject: (reason: unknown) => void;
 };
 
-/** Asks from another machine, over one SSH connection that stays open. What is asked at the same moment goes in one command. */
+/** The program on the other machine, which answers all questions of a round over one session. SSH servers allow only 10 of them at once. */
+interface Channel {
+  input: PassThrough;
+  open: Map<number, Settle>;
+  stop: AbortController;
+  silence: NodeJS.Timeout | undefined;
+}
+
+/** Asks from another machine, over one SSH connection that stays open. What is asked at the same moment goes in together. */
 export function createRemotePlace(
   machine: Pick<Place, 'machineId' | 'name' | 'ownAddresses'>,
   access: Access,
-  settings: WorkerSettings,
+  { database, settings }: { database: Database; settings: WorkerSettings },
 ): Place {
   const directory = mkdtempSync(join(tmpdir(), 'fleet-uptime-keys-'));
   const sharedConnection = connectionFileOf(access);
-  const waiting: { question: Question; settle: Settle; limit: number }[] = [];
+  const waiting: { question: Question; settle: Settle }[] = [];
   let timer: NodeJS.Timeout | undefined;
-  let running = 0;
+  let current: Channel | undefined;
   let nextNumber = 1;
   let login: Promise<void> | undefined;
   let isClosed = false;
@@ -59,7 +76,7 @@ export function createRemotePlace(
   const logIn = async (signal: AbortSignal) => {
     const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
     // One command before all others, so that they find the connection and do not each open one.
-    const { code, gatewayProblem } = await runSsh({ directory, signal }, access, files, {
+    const { code, problems, gatewayProblem } = await runSsh({ directory, signal }, access, files, {
       command: 'true',
       loginWith: loginWithFleetKey,
       timeoutMilliseconds: loginMilliseconds,
@@ -67,7 +84,12 @@ export function createRemotePlace(
     });
     if (code !== 0) {
       await forgetConnection();
-      throw new PlaceProblem(gatewayProblem ?? 'Fleet could not log in to this machine');
+      if (gatewayProblem) throw new PlaceProblem(gatewayProblem);
+      const log = (text: string) =>
+        writeLog('warning', 'A machine refused the login for the monitors', { machine: machine.name, error: text });
+      const refusal = await rememberRefusal({ database, signal, log }, access, problems, loginWithFleetKey);
+      // At once and until the owner has repaired it, so that it does not hold back an alert of the others.
+      throw new PlaceProblem(refusal ?? 'Fleet could not log in to this machine', refusal !== null);
     }
   };
 
@@ -80,54 +102,79 @@ export function createRemotePlace(
     rmSync(sharedConnection, { force: true });
   };
 
-  const sendNext = (signal: AbortSignal) => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (waiting.length === 0 || running >= mostBatchesAtOnce) return;
-    running += 1;
-    void runBatch(waiting.splice(0), signal).finally(() => {
-      running -= 1;
-      sendNext(signal);
-    });
+  /** Nothing came back for too long. Every later command would wait for the same dead connection. */
+  const watch = (channel: Channel) => {
+    clearTimeout(channel.silence);
+    if (channel.open.size > 0) channel.silence = setTimeout(() => channel.stop.abort(), silenceMilliseconds);
   };
 
-  const runBatch = async (batch: typeof waiting, signal: AbortSignal) => {
-    const open = new Map(batch.map((entry) => [entry.question.number, entry.settle]));
-    const failAll = (reason: Error) => open.forEach(({ reject }) => reject(reason));
+  const readLine = (channel: Channel, line: string) => {
+    const read = readAnswerLine(line);
+    const settle = read && channel.open.get(read.number);
+    if (!settle) return;
+    if ('address' in read) {
+      if (settle.addresses.length < mostAddresses) settle.addresses.push(read.address);
+      return;
+    }
+    channel.open.delete(read.number);
+    watch(channel);
+    if ('answer' in read) settle.resolve(read.answer);
+    else if (read.lookup === 'silent') settle.reject(new PlaceProblem(cannotLookUp));
+    else {
+      const { lookup, isWithoutIpv6 } = read;
+      settle.resolve({ addresses: settle.addresses, isAnswered: lookup !== 'broken', isWithoutIpv6 });
+    }
+  };
+
+  const runChannel = async (channel: Channel, signal: AbortSignal) => {
+    let reason: unknown = new PlaceProblem(noAnswer);
     try {
       login ??= logIn(signal);
       await login;
       // Writing the keys again would leave them behind.
-      if (isClosed) throw new PlaceProblem(noAnswer);
+      if (isClosed) return;
       const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
-      const { hasTimedOut, code } = await runSsh({ directory, signal }, access, files, {
+      watch(channel);
+      await runSsh({ directory, signal: AbortSignal.any([signal, channel.stop.signal]) }, access, files, {
         command: batchCommand,
-        input: writeBatchInput(batch.map(({ question }) => question)),
+        input: channel.input,
         loginWith: loginWithFleetKey,
-        timeoutMilliseconds: Math.max(...batch.map(({ limit }) => limit)) + extraMilliseconds,
+        timeoutMilliseconds: longestRoundMilliseconds,
         sharedConnection,
         mostOutputBytes,
-        onLine: (line) => {
-          const read = readAnswerLine(line);
-          const settle = read && open.get(read.number);
-          if (!settle) return;
-          if ('address' in read) {
-            if (settle.addresses.length < mostAddresses) settle.addresses.push(read.address);
-            return;
-          }
-          open.delete(read.number);
-          settle.resolve('answer' in read ? read.answer : settle.addresses);
-        },
+        onLine: (line) => readLine(channel, line),
       });
-      if (open.size > 0) failAll(new PlaceProblem(noAnswer));
-      if (hasTimedOut || code !== 0) await forgetConnection();
+      await forgetConnection();
     } catch (error) {
-      failAll(error instanceof Error ? error : new PlaceProblem(noAnswer));
+      if (!channel.stop.signal.aborted) reason = error;
+      else if (!isClosed) await forgetConnection();
+    } finally {
+      clearTimeout(channel.silence);
+      if (current === channel) current = undefined;
+      channel.open.forEach(({ reject }) => reject(reason));
+      channel.open.clear();
     }
   };
 
-  const send = <Answer extends SeenAddress[] | ProbeAnswer>(
-    question: { lookup: string } | { probe: Parameters<Place['ask']>[0] },
+  const sendWaiting = (signal: AbortSignal) => {
+    timer = undefined;
+    const questions = waiting.splice(0);
+    if (!current) {
+      current = { input: new PassThrough(), open: new Map(), stop: new AbortController(), silence: undefined };
+      void runChannel(current, signal);
+    }
+    const channel = current;
+    try {
+      channel.input.write(writeBatchInput(questions.map(({ question }) => question)));
+      questions.forEach(({ question, settle }) => channel.open.set(question.number, settle));
+      if (channel.silence) watch(channel);
+    } catch (error) {
+      questions.forEach(({ settle }) => settle.reject(error));
+    }
+  };
+
+  const send = <Answer extends Lookup | ProbeAnswer>(
+    question: { lookup: string } | { probe: Probe },
     signal: AbortSignal,
   ) =>
     new Promise<Answer>((resolve, reject) => {
@@ -136,21 +183,21 @@ export function createRemotePlace(
         reject(new PlaceProblem(noAnswer));
         return;
       }
-      const limit = 'probe' in question ? question.probe.timeoutMilliseconds : lookupMilliseconds;
       const settle: Settle = { addresses: [], resolve: (answer) => resolve(answer as Answer), reject };
-      waiting.push({ question: { number: nextNumber, ...question }, settle, limit });
+      waiting.push({ question: { number: nextNumber, ...question }, settle });
       nextNumber += 1;
-      timer ??= setTimeout(() => sendNext(signal), gatherMilliseconds);
+      timer ??= setTimeout(() => sendWaiting(signal), gatherMilliseconds);
     });
 
   return {
     ...machine,
-    resolve: (lookup, signal) => send<SeenAddress[]>({ lookup }, signal),
+    resolve: (lookup, signal) => send<Lookup>({ lookup }, signal),
     ask: (probe, signal) => send<ProbeAnswer>({ probe }, signal),
     close: () => {
       isClosed = true;
       clearTimeout(timer);
       waiting.splice(0).forEach(({ settle }) => settle.reject(new PlaceProblem(noAnswer)));
+      current?.stop.abort();
       rmSync(directory, { recursive: true, force: true });
     },
   };

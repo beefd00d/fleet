@@ -3,6 +3,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import {
   certificateWarningDays,
   uptimeDays,
+  wordOutage,
   type AddressFamily,
   type MonitorSettings,
   type ShownFamily,
@@ -380,17 +381,17 @@ export const listUnsureMonitors = (database: Reader, machineId: string, since: D
     ? database
         .select({ name: monitor.name, state: monitorState })
         .from(monitor)
-        .innerJoin(monitorState, eq(monitorState.monitorId, monitor.id))
+        .leftJoin(monitorState, eq(monitorState.monitorId, monitor.id))
         .where(and(eq(monitor.enabled, true), eq(monitor.machineId, machineId)))
         .orderBy(asc(monitor.name))
         .all()
-        .filter(({ state }) => state.checkedAt <= since || isConfirming(state))
+        .filter(({ state }) => state === null || state.checkedAt <= since || isConfirming(state))
     : [];
 
 /** For the status of a machine, as short sentences. */
 export const listMonitorWarnings = (database: Reader): { machineId: string; text: string }[] =>
   database
-    .select({ machineId: monitor.machineId, name: monitor.name, state: monitorState.state })
+    .select({ machineId: monitor.machineId, name: monitor.name, expect: monitor.expect, state: monitorState.state })
     .from(monitorState)
     .innerJoin(monitor, eq(monitorState.monitorId, monitor.id))
     .where(and(eq(monitor.enabled, true), or(eq(monitorState.state, 'down'), eq(monitorState.state, 'partial'))))
@@ -398,8 +399,13 @@ export const listMonitorWarnings = (database: Reader): { machineId: string; text
     .groupBy(monitor.id, monitorState.state)
     .orderBy(asc(monitor.name))
     .all()
-    .flatMap(({ machineId, name, state }) =>
+    .flatMap(({ machineId, name, expect, state }) =>
       machineId === null
         ? []
-        : [{ machineId, text: state === 'down' ? `${name} is down` : `${name} does not work from every place` }],
+        : [
+            {
+              machineId,
+              text: `${name} ${state === 'down' ? wordOutage({ expect }).is : 'does not work from every place'}`,
+            },
+          ],
     );

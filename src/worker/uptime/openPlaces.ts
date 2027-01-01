@@ -1,5 +1,5 @@
 import { and, eq, ne } from 'drizzle-orm';
-import type { Reader } from '../../server/database/connection';
+import type { Database } from '../../server/database/connection';
 import { machine, machineAddress } from '../../server/database/schema';
 import { listBusyMachines, listCheckedMachines } from '../../server/machines/checkedMachines';
 import { normalizeAddress } from '../../server/machines/addressScope';
@@ -30,7 +30,7 @@ const closedPlace = (
 
 /** Null while the machine that Fleet runs on is not registered, because every result belongs to a machine. */
 export function openPlaces(
-  database: Reader,
+  database: Database,
   machineIds: ReadonlySet<string>,
   settings: WorkerSettings,
 ): OpenPlaces | null {
@@ -58,7 +58,7 @@ export function openPlaces(
       return closedPlace(described, 'Fleet has no login that works there', access?.status !== 'unreachable');
     }
     if (access.route.kind === 'blocked') return closedPlace(described, access.route.problem);
-    return createRemotePlace(described, access, settings);
+    return createRemotePlace(described, access, { database, settings });
   };
   const machines = database.select().from(machine).all();
   const centralMachine = machines.find(({ isCentral }) => isCentral);

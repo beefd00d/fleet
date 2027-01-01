@@ -289,6 +289,37 @@ describe('a message that cannot be sent', () => {
     expect(receiver.received.map(({ content }) => content.title)).toEqual(['refused', 'fine', 'refused']);
   });
 
+  it('holds up no other one when it is refused again and again', async () => {
+    await useTargets('webhook');
+    addFinding({ title: 'refused' });
+    receiver.answer = (response) =>
+      answerWith(receiver.received.at(-1)?.content.title === 'refused' ? 400 : 200)(response);
+    for (let count = 0; count < 6; count += 1) {
+      await expect(send()).rejects.toThrow('HTTP 400');
+      passTime(16 * minute);
+    }
+    await expect(send()).rejects.toThrow('HTTP 400');
+    receiver.received.length = 0;
+    addFinding({ title: 'fine' });
+    await send();
+    expect(receiver.received.map(({ content }) => content.title)).toEqual(['fine']);
+  });
+
+  it('goes before a later one when the target was away', async () => {
+    await useTargets('webhook');
+    receiver.answer = answerWith(503);
+    addFinding({ title: 'is down' });
+    await expect(send()).rejects.toThrow('HTTP 503');
+    passTime(2 * minute);
+    addFinding({ title: 'works again' });
+    await expect(send()).rejects.toThrow('HTTP 503');
+    passTime(20 * minute);
+    receiver.answer = answerWith(200);
+    receiver.received.length = 0;
+    await send();
+    expect(receiver.received.map(({ content }) => content.title)).toEqual(['is down', 'works again']);
+  });
+
   it('is given up after a day', async () => {
     await useTargets('webhook');
     receiver.answer = answerWith(500);

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.120.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:13 CST |
+| Last modified | 2027-01-01 01:25 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -289,6 +289,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
 | 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |
 | 448 | While a chosen place cannot be reached, an outage that the only other place sees shows as `partial` and sends no message. It is on the dashboard as a warning | One place alone cannot tell its own fault from one of the target | Choose two places beside the central machine, or remove one that stays away |
+| 449 | When the DNS server of a place answers only over TCP or through a program of its own, and not over UDP as in `/etc/resolv.conf`, Fleet cannot ask why a name has no address | The place counts as one that could not check, also when the name does not exist. Names that have an address are not affected | Leave the place out |
+| 490 | On a place with curl older than 7.75, such as Debian 11, curl does not say how a request ended. Fleet then knows only from the time whether there was no answer | A website that sends its headers and cuts the connection before the page counts as working from there. A refused connection is told as "No usable answer" | Choose a newer machine as a place |
 | 450 | SFTP storage: Fleet logs in only with the method `password` or a key. A server that offers only "keyboard-interactive" refuses the password | The storage shows a refused login although the password is right | Use Fleet's key |
 | 451 | SFTP storage: some servers report the whole disk of the provider and not the share of the account, and the size cannot be entered by hand then | The storage looks emptier than it is, so the alert for a full one does not come | Look at the provider's panel |
 | 452 | SFTP storage: programs that keep the time of a file, such as `rsync -a`, make new backups look old | Fleet says that no new files come | Watch a folder in which each backup writes something new, such as its logs |

@@ -349,6 +349,12 @@ export interface UptimePage {
 /** From this many days before its end on, a certificate should have been renewed. */
 export const certificateWarningDays = 14;
 
+/** How its outage is told. A port that should be closed is not down when it is open. */
+export const wordOutage = ({ expect }: Pick<MonitorSettings, 'expect'>) =>
+  expect === 'closed'
+    ? { label: 'Open', is: 'is open, and it should be closed', isOver: 'is closed again', lasted: 'open' }
+    : { label: 'Down', is: 'is down', isOver: 'works again', lasted: 'down' };
+
 /** What is checked, in one line. */
 export function describeMonitorTarget({
   type,

@@ -1,13 +1,16 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import { jobParametersSchema, saveJobParameters } from '../../src/server/jobs/jobParameters';
-import { machine } from '../../src/server/database/schema';
+import type { Database } from '../../src/server/database/connection';
+import { incident, location, machine, monitor, monitorState, role } from '../../src/server/database/schema';
 import type { PlaceResult } from '../../src/shared';
 import { succeeded, type Step } from '../../src/worker/jobContext';
 import {
   expect,
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
+  expectReadableText,
   openPage,
   openTab,
   pick,
@@ -108,6 +111,74 @@ test('a machine shows its own monitors, with the state of each address family', 
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'uptime-tab');
+});
+
+const longName = 'a-monitor-with-the-longest-name-'.repeat(4).slice(0, 100);
+
+/** A machine with the longest name of a monitor and a certificate that ends soon, and with a port that should be closed. */
+function addHardMonitors(database: Database) {
+  const now = new Date();
+  database.transaction((transaction) => {
+    const { id: machineId } = transaction
+      .insert(machine)
+      .values({
+        name: 'harbor',
+        identifier: 'app01.nyc',
+        sequence: 1,
+        kind: 'vps',
+        lifecycle: 'active',
+        isCentral: true,
+        primaryRoleId: transaction.select().from(role).where(eq(role.code, 'app')).get()?.id,
+        locationId: transaction.select().from(location).where(eq(location.unlocode, 'US NYC')).get()?.id,
+      })
+      .returning()
+      .get();
+    const shared = { machineId, reach: 'internet' } as const;
+    const add = (values: typeof monitor.$inferInsert) =>
+      transaction.insert(monitor).values(values).returning().get().id;
+    const website = add({ ...shared, name: longName, type: 'http', target: 'https://shop.example.dev/' });
+    const port = add({ ...shared, name: 'Database', type: 'tcp', target: '192.0.2.10', port: 5432, expect: 'closed' });
+    const state = { addressFamily: 'ipv4', checkedAt: now, stateSince: now } as const;
+    const cause = 'Port 5432 is open, and it should be closed';
+    transaction
+      .insert(monitorState)
+      .values([
+        { ...state, monitorId: website, state: 'down', certificateExpiresAt: new Date(now.getTime() + 86_400_000) },
+        { ...state, monitorId: port, state: 'down', locationsFailing: ['harbor'] },
+      ])
+      .run();
+    transaction
+      .insert(incident)
+      .values({ monitorId: port, addressFamily: 'ipv4', startedAt: now, locationsFailing: ['harbor'], cause })
+      .run();
+  });
+}
+
+test('the longest name, a certificate that ends soon and an open port fit and can be read', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({ installer: true, prepare: addHardMonitors });
+  const look = async () => {
+    await expect(page.getByText('Renew it soon')).toBeVisible();
+    await expectReadableText(page);
+    await expectNoSidewaysScrolling(page);
+    await expectCardsToHoldTheirContent(page);
+  };
+  await openPage(page, `${address}/uptime`);
+  await look();
+  const card = page.getByRole('region', { name: 'Database' });
+  await expect(card.getByText('Open', { exact: true })).toBeVisible();
+  await card.getByText('Past incidents (1)').click();
+  await expect(card.getByText('still open, for')).toBeVisible();
+  await openPage(page, `${address}/`);
+  await expectNoSidewaysScrolling(page);
+  await page.getByRole('link', { name: 'harbor', exact: true }).locator('visible=true').first().click();
+  await expect(page.getByText(`${longName} is down`).locator('visible=true').first()).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await openTab(page, 'Uptime');
+  await look();
+  await takeScreenshot(page, 'uptime-long-name');
 });
 
 test('the address of the heartbeat is entered in the setup, tested and removed', async ({ page, startOwnFleet }) => {

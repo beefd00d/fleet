@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { addressFamilyLabels, describeMonitorTarget, idSchema } from '../../shared';
+import { addressFamilyLabels, describeMonitorTarget, idSchema, wordOutage } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { incident, job, machine, monitor, monitorState } from '../database/schema';
 import { listBusyMachines } from '../machines/checkedMachines';
@@ -111,10 +111,12 @@ function followAnnouncement(
   if (lasting.length === 0) {
     const duration = describeDuration(Math.max(...ended) - startedAt);
     const partly = listPartial(transaction, announcement.monitorIds);
+    const [first] = announcement.monitorIds.flatMap((id) => byId.get(id) ?? []);
+    const { isOver, lasted } = wordOutage(first ?? { expect: 'up' });
     tell(
       'up',
-      `${subject} ${machineId === null ? 'works' : 'work'} again`,
-      `Down for ${duration}.${partly.length > 0 ? ` It still fails from ${partly.join(', ')}` : ''}`,
+      `${subject} ${machineId === null ? isOver : 'work again'}`,
+      `${lasted === 'open' ? 'Open' : 'Down'} for ${duration}.${partly.length > 0 ? ` It still fails from ${partly.join(', ')}` : ''}`,
     );
     return [];
   }
@@ -170,10 +172,11 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
   const isConfirmingNow = ({ id }: Monitor) =>
     states.some((state) => state.monitorId === id && isConfirming(state)) && incidentsOf(id).length === 0;
   const added: Announcement[] = [];
-  const announce = (covered: Monitor[], machineId: string | null) => {
+  const announce = (covered: Monitor[], machineId: string | null, isEvery = true) => {
     const incidents = covered.flatMap(({ id }) => incidentsOf(id));
     const [first] = incidents;
-    if (!first) return;
+    const [target] = covered;
+    if (!first || !target) return;
     const startedAt = Math.min(...incidents.map((one) => one.startedAt.getTime()));
     added.push({
       key: first.id,
@@ -187,19 +190,23 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
       kind: 'finding',
       // None, so that it is sent at once. A machine is only at `warning` for it, and a warning would wait for the daily summary.
       severity: null,
-      machineId: covered[0]?.machineId ?? null,
+      machineId: target.machineId,
       title: machineId
-        ? `All ${covered.length} monitors of ${nameOfMachine(transaction, machineId)} are down`
-        : `${covered[0]?.name} is down`,
+        ? `All ${covered.length} monitors of ${nameOfMachine(transaction, machineId)}${isEvery ? '' : ' that expect an answer'} are down`
+        : `${target.name} ${wordOutage(target).is}`,
       body: covered.map((one) => describeOutage(one, incidentsOf(one.id), machineId !== null)).join('\n'),
     });
   };
   for (const machineId of new Set(fresh.map((one) => one.machineId))) {
-    const ownFresh = fresh.filter((one) => one.machineId === machineId);
-    const siblings = machineId === null ? [] : loud.filter((one) => one.machineId === machineId);
+    const isOwn = (one: Monitor) => one.machineId === machineId;
+    // A port that should be closed is fine on a machine that is gone, so it says nothing about the whole machine.
+    const isForAnswer = ({ expect }: Monitor) => expect !== 'closed';
+    fresh.filter((one) => isOwn(one) && !isForAnswer(one)).forEach((one) => announce([one], null));
+    const ownFresh = fresh.filter((one) => isOwn(one) && isForAnswer(one));
+    const siblings = machineId === null ? [] : loud.filter((one) => isOwn(one) && isForAnswer(one));
     const others = siblings.filter((one) => !ownFresh.includes(one));
     if (machineId !== null && ownFresh.length > 1 && others.length === 0) {
-      announce(ownFresh, machineId);
+      announce(ownFresh, machineId, loud.filter(isOwn).every(isForAnswer));
       continue;
     }
     const age = (one: Monitor) =>
