@@ -134,7 +134,10 @@ export function orderServers(found: readonly ServerLines[], journalId: string, n
 }
 
 /** Why no server has lines of the machine. */
-export const describeNoLines = (found: readonly ServerLines[]) =>
-  found.some((one) => 'problem' in one)
-    ? 'The log server that answered has no line of this machine, and another did not answer'
-    : `No line of this machine has arrived in the last ${errorCountHours} hours`;
+export function describeNoLines(found: readonly ServerLines[]): string {
+  const problems = found.flatMap((one) => ('problem' in one ? [one.problem] : []));
+  if (problems.length === 0) return `No line of this machine has arrived in the last ${errorCountHours} hours`;
+  return problems.length === found.length
+    ? `No log server answered. The first: ${problems[0]}`
+    : 'The log server that answered has no line of this machine, and another did not answer';
+}

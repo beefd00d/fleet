@@ -86,10 +86,7 @@ export const countLogErrors: FleetTask = async (database, settings, signal) => {
 
   const now = new Date();
   const found = await readServerLines(access, { journalIds: known.map(({ journalId }) => journalId), now, signal });
-  const [first] = found;
-  if (first && 'problem' in first && found.every((one) => 'problem' in one)) {
-    throw new VictoriaLogsError(`No log server answered. The first: ${first.problem}`);
-  }
+  if (found.every((one) => 'problem' in one)) throw new VictoriaLogsError(describeNoLines(found));
   const waiting = [...known];
   const work = async () => {
     for (let next = waiting.shift(); next; next = waiting.shift()) {

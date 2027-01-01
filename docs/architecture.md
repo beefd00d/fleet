@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.120.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 08:27 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1553,6 +1553,8 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 - The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
 
 **Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
+
+**A line that is stored twice counts once.** After a crash or a new address a machine sends lines again, and a log server keeps both. The questions count different `_time`, container and text (`countLines`), not lines: the journal gives each line a time of its own in microseconds. Never use `count()` for lines there.
 
 | Work | What it does |
 |---|---|

@@ -48,10 +48,13 @@ const exampleLines = [
   example(2, 2 * hour, { ...shop, _msg: 'no level' }),
   example(3, 2 * hour, { SYSLOG_IDENTIFIER: 'backup', PRIORITY: '3', _msg: 'copy to 192.0.2.9 failed' }),
 ];
+// As after a crash of the machine, when it sends its lines again.
+const sentTwice = exampleLines.slice(-100);
 await send([
   ...cases.map(({ journalId, fields }) => ({ _MACHINE_ID: journalId, _time: momentOf(hour), ...fields })),
   ...exampleLines,
 ]);
+await send(sentTwice);
 // VictoriaLogs shows new lines after a second.
 await new Promise((resolve) => setTimeout(resolve, 3000));
 

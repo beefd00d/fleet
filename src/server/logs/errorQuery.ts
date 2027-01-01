@@ -198,6 +198,12 @@ const describeRule = ({ pattern, service }: IgnoreRule) =>
   `(group_text:=${quote(pattern)}${service === null ? '' : ` service:=${quote(service)}`})`;
 const isHiddenBy = (rules: readonly IgnoreRule[]) => `(${rules.map(describeRule).join(' or ')})`;
 
+/**
+ * After a crash a machine sends lines again, and a log server keeps both. The journal gives each line a time of its own in microseconds,
+ * so a line with the same time and text is the same line.
+ */
+const countLines = 'count_uniq_hash(_time, CONTAINER_ID, _msg)';
+
 const join = (...parts: string[]) => parts.join('\n| ');
 
 /** One row with `found`, which is all errors, `hidden` of them, and `unclassified`. `rules` are those for this machine. */
@@ -208,9 +214,9 @@ export const countQuery = (journalId: string, rules: readonly IgnoreRule[]) =>
     // Groups cost time, and only rules need them.
     ...(rules.length > 0 ? findGroup : []),
     `stats ${[
-      `count() if (${isError}) as found`,
-      ...(rules.length > 0 ? [`count() if (${isError} ${isHiddenBy(rules)}) as hidden`] : []),
-      `count() if (${isUnclassified}) as unclassified`,
+      `${countLines} if (${isError}) as found`,
+      ...(rules.length > 0 ? [`${countLines} if (${isError} ${isHiddenBy(rules)}) as hidden`] : []),
+      `${countLines} if (${isUnclassified}) as unclassified`,
     ].join(', ')}`,
   );
 
@@ -223,7 +229,7 @@ export const groupQuery = (journalId: string, rules: readonly IgnoreRule[], most
     ...findGroup,
     ...(rules.length > 0 ? [`filter !${isHiddenBy(rules)}`] : []),
     `extract_regexp ${quote(`^(?P<sample>(?s:.{0,${longestGroupText}}))`)} from _msg`,
-    'stats by (service, group_text) count() as entries, min(_time) as first, max(_time) as last, row_max(_time, sample) as latest',
+    `stats by (service, group_text) ${countLines} as entries, min(_time) as first, max(_time) as last, row_max(_time, sample) as latest`,
     'unpack_json from latest fields (sample)',
     'fields service, group_text, entries, first, last, sample',
     'sort by (last desc, service, group_text)',
@@ -238,7 +244,7 @@ export const knownGroupsQuery = (journalId: string, groups: readonly { service: 
     `filter ${isError}`,
     ...findGroup,
     `filter ${isHiddenBy(groups.map((group) => ({ ...group, machineId: null })))}`,
-    'stats by (service, group_text) count() as entries',
+    `stats by (service, group_text) ${countLines} as entries`,
   );
 
 const streamsOf = (journalIds: readonly string[]) => `{_MACHINE_ID in (${listOf(journalIds)})}`;

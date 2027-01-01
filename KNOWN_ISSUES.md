@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.132.0 |
+| Version | 0.133.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 08:27 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -348,7 +348,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 522 | Monitors for the domains in Dokploy are suggested with `https://`, because Fleet saves only the names and not whether the domain has a certificate | The monitor of a site without HTTPS fails at once | Press **Try it** before you save, and change the address to `http://` |
 | 523 | When a job that prepares a machine for Dokploy fails after it has changed the machine, the next check has critical findings about the key, the group `docker` and the ports. They stay after a later success, because they are older than it. The same holds for a machine that was already prepared by hand, and after a setup that gave up waiting while Dokploy went on | They say that somebody may have broken in | Compare them with the list in "After a job of Fleet" in `docs/architecture.md`, and press **This is expected** |
 | 524 | The image of Dokploy's agent is not pinned (`dokploy/agent:latest`). Dokploy always takes the newest one | It runs on every prepared machine and can read much of it | None. Dokploy has no setting for it |
-| 525 | After a crash, a power failure or a forced stop, lines can be in the logs twice. During the outage of a log server that is everything since the outage began | Counts of lines are too high for that time | None needed. Nothing is missing |
+| 525 | After a crash, a power failure or a forced stop, lines can be in the logs twice. During the outage of a log server that is everything since the outage began | Your own questions to a log server count such lines twice. The errors that Fleet shows do not: it counts each line once | None needed. Nothing is missing |
 | 526 | Lines above 256 KB arrive without their text | The line is there with its time and service, and its message is empty | Write shorter lines |
 | 527 | journald refuses lines of one service above 10,000 in 30 seconds, and more on a disk with much free space, before anything can send them. Fleet shows how many, and for which service | They are in no log at all | Give the service its own `LogRateLimitBurst=` |
 | 528 | Containers that use another log driver than journald, set in their Compose file, are not in the journal | Their logs are on no log server | Take `logging:` out of the Compose file |

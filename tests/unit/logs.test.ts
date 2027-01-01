@@ -155,6 +155,14 @@ describe('the questions', () => {
 });
 
 describe('counting', () => {
+  it('never count lines themselves, because a line can be stored twice', () => {
+    const counting = Object.entries(listQuestions(errorQuery)).filter(([name]) => name !== 'lineTimes');
+    for (const [, query] of counting) {
+      expect(query).toContain('count_uniq_hash(_time, CONTAINER_ID, _msg)');
+      expect(query).not.toContain('count()');
+    }
+  });
+
   it('shows errors, hidden ones and lines without a level apart', async () => {
     const atlas = addMachine('atlas', exampleJournalId);
     database.insert(logIgnoreRule).values({ machineId: atlas, service: null, pattern: 'known' }).run();
@@ -430,7 +438,10 @@ describe('reading the latest errors', () => {
     await read(atlas);
     setServers({ machineId: atlas, ...nowhere });
     expect((await read(atlas))?.status).toBe('failed');
-    expect(describeOf(atlas)).toMatchObject({ isReading: false, readProblem: expect.any(String) as string });
+    expect(describeOf(atlas)).toMatchObject({
+      isReading: false,
+      readProblem: expect.stringContaining('No log server answered') as string,
+    });
     expect(describeOf(atlas).reading?.groups).toHaveLength(3);
   });
 

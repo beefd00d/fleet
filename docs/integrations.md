@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 08:27 CST |
 
 | Service | Client |
 |---|---|
@@ -640,7 +640,7 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 - **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
 - **A `vlagent` that is killed loses what was in its memory:** 628 of 30,000 lines without a remedy. Blocks that are being sent are in no file and in no number of what waits, and while a server is away they stay there. See "fleet-logs" in `docs/bootstrap.md`.
 - `systemd-journal-upload` got stuck on none of 13 strange entries, such as fields with binary data, empty ones, a name of 64 letters and lines of 10 MB. A line above 256 KB arrives without its text.
-- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice.
+- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice, with the same `_time` and fields. `count_uniq_hash(_time, CONTAINER_ID, _msg)` counts it once, and took 5.0 instead of 4.6 seconds over 3 million lines.
 - The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
 - `vmauth` answers `/metrics` to both tokens, with its own numbers. Those of VictoriaLogs are at `/store/metrics` for the token that reads: `vl_data_size_bytes`, `vl_max_disk_space_usage_bytes`, `vl_free_disk_space_bytes`, `vl_partitions` (one for each day) and `vl_storage_is_read_only`.
 - `/insert/native` needs `?version=v1`. Without a body it answers 200 and saves nothing, which shows whether a token is accepted.
