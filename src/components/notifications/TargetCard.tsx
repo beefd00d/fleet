@@ -9,7 +9,7 @@ import {
 import { notificationAddressSchemas, notificationFormatLabels, type NotificationFormat } from '../../shared';
 import { useChange } from '../common/useChange';
 import { IntegrationCard } from '../integrations/IntegrationCard';
-import { describeStatus, fieldRule } from '../integrations/savedKeys';
+import { describeStatus, fieldRule, useIsEntered } from '../integrations/savedKeys';
 
 const explanations: Readonly<Record<NotificationFormat, string>> = {
   webhook:
@@ -28,6 +28,7 @@ const placeholders: Readonly<Record<NotificationFormat, string>> = {
 export function TargetCard({ target: { format, state, problem, testedAt } }: { target: ShownTarget }) {
   const label = notificationFormatLabels[format];
   const [form] = Form.useForm<{ address: string }>();
+  const isEntered = useIsEntered(form);
   const [busyWith, setBusyWith] = useState<'save' | 'test' | null>(null);
   const change = useChange();
   const save = async ({ address }: { address: string }) => {
@@ -71,7 +72,12 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
             <Input.Password placeholder={placeholders[format]} autoComplete="new-password" visibilityToggle={false} />
           </Form.Item>
           <Space wrap>
-            <Button type="primary" htmlType="submit" loading={busyWith === 'save'} disabled={busyWith === 'test'}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={busyWith === 'save'}
+              disabled={!isEntered || busyWith === 'test'}
+            >
               {state === 'missing' ? 'Test and save' : 'Test and replace'}
             </Button>
             {state === 'set' && (

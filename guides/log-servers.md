@@ -25,7 +25,7 @@ Each of the two gets a full copy, so you can lose one without losing a log. Choo
 ./bootstrap/install.sh --logs root@<address of the central machine>
 ```
 
-7. **You:** choose **Test** for one log server, and then for the other. Fleet stops it for 3 minutes, writes lines meanwhile, and shows that none is missing afterwards.
+7. **You:** choose **Test** for one log server, and then for the other. Fleet stops it for 3 minutes, writes lines meanwhile, and shows that none is missing afterwards. TrueNAS may leave a gap.
 8. **Fleet:** tells you a week later how much space the logs use, and whether the disks are large enough.
 
 A machine that you add later sends its logs from its setup on.
@@ -34,7 +34,7 @@ A machine that you add later sends its logs from its setup on.
 
 The other one goes on. What is missing waits on each machine: up to 2 GB for each log server, or 5% of the disk where that is less, but never under 500 MB. **Settings > Integrations** says how long that lasts. After that the oldest lines are thrown away, and the page **Checks** says so.
 
-TrueNAS keeps nothing: what it sends while the whole log machine is off is only on the other one.
+TrueNAS keeps nothing: what it sends while a log server is away is only on the other one.
 
 ## Two machines with one ID
 

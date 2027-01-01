@@ -21,7 +21,6 @@ import {
   describeValues,
   findTargetProblem,
   findTimingProblem,
-  isExactTime,
   type ScheduleValues,
 } from './changeSchedules';
 import { countFrom, findLastRun, isTarget, readLastRuns, type Schedule } from './schedules';
@@ -112,7 +111,7 @@ function describeSchedule(
   const usual = machineId === null ? first : byDefault;
   const { enabled, intervalSeconds, cronExpression, windowStart, windowEnd } = values;
   const isForAll = isMachineTask(taskKey) && machineId === null;
-  const isOwnTime = machineId !== null && isExactTime(taskKey, values) && rows.has(machineId);
+  const hasOwn = machineId !== null && rows.has(machineId);
   const ownMachines = isForAll ? machines.filter(({ id }) => rows.has(id)).map(({ id, name }) => ({ id, name })) : [];
   const lastRuns = isMachineTask(taskKey)
     ? readLastRuns(
@@ -127,8 +126,8 @@ function describeSchedule(
     enabled,
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
     description: describeValues(values),
-    /** What Reset to default brings back. Null when the schedule is that already. */
-    usual: areSameValues(values, usual) && !isOwnTime ? null : describeValues(usual),
+    /** What Reset to default brings back. Null when the schedule is that already. One of its own can be the same, and does not follow. */
+    usual: areSameValues(values, usual) && !hasOwn ? null : describeValues(usual),
     offWarning: offWarning ?? null,
     minimumSeconds,
     maximumSeconds: maximum?.seconds ?? null,

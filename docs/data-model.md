@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 08:41 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
-filled: see "First data". No code fills these yet: `log_ignore_rule`,
+filled: see "First data". No code fills these yet:
 `guide_progress`, `provider_key`, `certificate` and `certificate_target`.
 
 ## What this file holds
@@ -81,7 +81,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `containers` has the containers that Pulse sees on a machine, with `fetched_at` as the time when the machine reported them. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, when ZFS and Btrfs were last verified, and every array, pool and disk with SMART that was seen (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`). `sftp` is what the last looks at SFTP storage found (`sftpSnapshotSchema` in `src/shared/sftp.ts`), and goes with its login. `cpu_time` has the last two daily readings of the CPU counters, for the steal | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `log_counts`, `log_errors` (for one hour), `log_server` and `log_absence` are in "Errors in the logs" of `docs/architecture.md`. `containers` has the containers that Pulse sees on a machine, with `fetched_at` as the time when the machine reported them. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, when ZFS and Btrfs were last verified, and every array, pool and disk with SMART that was seen (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`). `sftp` is what the last looks at SFTP storage found (`sftpSnapshotSchema` in `src/shared/sftp.ts`), and goes with its login. `cpu_time` has the last two daily readings of the CPU counters, for the steal | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -101,7 +101,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Table | Holds | Relations |
 |---|---|---|
 | `service` | Cache of what runs on a machine | `machine`. The services of Dokploy (`dokploy`, by their ID there) and the apps of TrueNAS (`truenas`, by name). Containers that nothing manages have no row. `running_state` is filled for TrueNAS only; `container_count`, `cpu_percent` and `ram_mb` are empty, because the live state is worked out when a page is read (`listServices.ts`). `placed_at` is when Dokploy was last asked where it runs. `dokploy_server_id` null means Dokploy's own server only when `placed_at` is set |
-| `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
+| `log_ignore_rule` | Messages that the owner hid: the exact text of a group, for a service or all when null | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
 | `monitor_state` | How each monitor is now, one row for each address family. Lists and the dashboard read this and not the results | `monitor` |
 | `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour. Each is of one address family | `monitor`, `machine` |
@@ -535,7 +535,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `dokploy_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check` and `log_space`.. Reserved for Phase 4: `log_counts` and `log_silence`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `dokploy_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`, and `log_space`, `log_counts` and `log_silence` for the logs. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |

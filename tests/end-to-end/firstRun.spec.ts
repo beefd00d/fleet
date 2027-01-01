@@ -39,9 +39,9 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   const reserved = page.getByTestId('reserved_names');
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nNot a name!');
   await expect(reserved.getByText('Line 2')).toBeVisible();
-  await expect(reserved.getByRole('button', { name: 'Save names' })).toBeDisabled();
+  await expect(reserved.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nmarble');
-  await reserved.getByRole('button', { name: 'Save names' }).click();
+  await reserved.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Skip Tailscale' }).click();
   await page.getByRole('button', { name: 'Skip Porkbun' }).click();
   await page.getByRole('button', { name: 'Skip Dokploy' }).click();

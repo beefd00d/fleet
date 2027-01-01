@@ -104,7 +104,7 @@ test('a machine has a schedule of its own, and a task runs when asked', async ({
   await page.getByRole('tab', { name: 'Schedules' }).click();
   const check = page.getByTestId('schedule-full_check');
   await expect(check.getByText('Every 6 hours')).toBeVisible();
-  await expect(check.getByText('Differs from the default')).toHaveCount(0);
+  await expect(check.getByText('Own schedule')).toHaveCount(0);
   await check.getByRole('button', { name: 'Change' }).click();
   await chooseRepeat(page, 'Daily, at a set time');
   const dialog = page.getByRole('dialog');
@@ -113,7 +113,7 @@ test('a machine has a schedule of its own, and a task runs when asked', async ({
   await expect(dialog.getByTestId('next-runs').getByRole('listitem').first()).toContainText(/[2-4]:\d\d AM/);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(check.getByText('Daily, between 02:00 and 05:00')).toBeVisible();
-  await expect(check.getByText('Differs from the default')).toBeVisible();
+  await expect(check.getByText('Own schedule')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectReadableText(page);
   await takeScreenshot(page, 'machine-schedules');

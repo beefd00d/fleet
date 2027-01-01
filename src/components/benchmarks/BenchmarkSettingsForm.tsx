@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Button, Card, Form, Input, Space, type FormRule } from 'antd';
-import { useState } from 'react';
+import { Button, Form, Input, type FormRule } from 'antd';
 import type { ZodType } from 'zod';
 import { benchmarkSettingsQuery, saveSettingsOfBenchmarks } from '../../functions/benchmarks';
 import {
@@ -11,7 +10,7 @@ import {
   type BenchmarkSettings,
 } from '../../shared';
 import { numberRule, toNumber } from '../common/numberFields';
-import { useChange } from '../common/useChange';
+import { SettingCard } from '../common/SettingCard';
 
 interface Typed {
   limitGigabytes: string;
@@ -44,82 +43,55 @@ const textRule = (schema: ZodType): FormRule => ({
 /** For all machines. Whether a machine has a network test is decided on its own page. */
 export function BenchmarkSettingsForm() {
   const { data: settings } = useSuspenseQuery(benchmarkSettingsQuery());
-  const [form] = Form.useForm<Typed>();
-  const [isSaving, setIsSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const change = useChange();
-  const save = async (typed: Typed) => {
-    const { data, error } = benchmarkSettingsSchema.safeParse(toSettings(typed));
-    setProblem(error?.issues[0]?.message ?? null);
-    if (!data) return;
-    setIsSaving(true);
-    await change(() => saveSettingsOfBenchmarks({ data }), 'Saved');
-    setIsSaving(false);
-  };
   return (
-    <Card className="max-w-3xl">
-      <Form
-        form={form}
-        name="benchmarks"
-        layout="vertical"
-        initialValues={toTyped(settings)}
-        onFinish={(typed) => void save(typed)}
+    <SettingCard
+      name="benchmarks"
+      saved={settings}
+      toTyped={toTyped}
+      toValue={toSettings}
+      schema={benchmarkSettingsSchema}
+      first={firstBenchmarkSettings}
+      save={(data) => saveSettingsOfBenchmarks({ data })}
+    >
+      <Form.Item
+        name="limitGigabytes"
+        label="Most traffic of one run"
+        extra="In and out together. A machine with a smaller allowance uses at most 1% of it."
+        rules={[numberRule(limitGigabytesSchema)]}
       >
-        <Form.Item
-          name="limitGigabytes"
-          label="Most traffic of one run"
-          extra="In and out together. A machine with a smaller allowance uses at most 1% of it."
-          rules={[numberRule(limitGigabytesSchema)]}
-        >
-          <Input inputMode="numeric" autoComplete="off" suffix="GB" className="max-w-40" />
-        </Form.Item>
-        <Form.List name="places">
-          {(places, { add, remove }) => (
-            <>
-              {places.map(({ key, name }) => (
-                <fieldset key={key} className="mb-4 rounded-lg border border-border p-3">
-                  <legend className="px-1">Location {name + 1}</legend>
-                  <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                    <Form.Item name={[name, 'name']} label="Name" rules={[textRule(placeFields.name)]}>
-                      <Input autoComplete="off" />
-                    </Form.Item>
-                    <Form.Item name={[name, 'host']} label="Server of iperf3" rules={[textRule(placeFields.host)]}>
-                      <Input autoComplete="off" />
-                    </Form.Item>
-                    <Form.Item
-                      name={[name, 'firstPort']}
-                      label="First port"
-                      rules={[numberRule(placeFields.firstPort)]}
-                    >
-                      <Input inputMode="numeric" autoComplete="off" />
-                    </Form.Item>
-                    <Form.Item name={[name, 'lastPort']} label="Last port" rules={[numberRule(placeFields.lastPort)]}>
-                      <Input inputMode="numeric" autoComplete="off" />
-                    </Form.Item>
-                  </div>
-                  <Button onClick={() => remove(name)} disabled={places.length === 1}>
-                    Remove location {name + 1}
-                  </Button>
-                </fieldset>
-              ))}
-              <Button className="mb-4" onClick={() => add(emptyPlace)} disabled={places.length >= mostPlaces}>
-                Add a location
-              </Button>
-            </>
-          )}
-        </Form.List>
-        {problem && (
-          <p role="alert" className="text-error">
-            {problem}
-          </p>
+        <Input inputMode="numeric" autoComplete="off" suffix="GB" className="max-w-40" />
+      </Form.Item>
+      <Form.List name="places">
+        {(places, { add, remove }) => (
+          <>
+            {places.map(({ key, name }) => (
+              <fieldset key={key} className="mb-4 rounded-lg border border-border p-3">
+                <legend className="px-1">Location {name + 1}</legend>
+                <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                  <Form.Item name={[name, 'name']} label="Name" rules={[textRule(placeFields.name)]}>
+                    <Input autoComplete="off" />
+                  </Form.Item>
+                  <Form.Item name={[name, 'host']} label="Server of iperf3" rules={[textRule(placeFields.host)]}>
+                    <Input autoComplete="off" />
+                  </Form.Item>
+                  <Form.Item name={[name, 'firstPort']} label="First port" rules={[numberRule(placeFields.firstPort)]}>
+                    <Input inputMode="numeric" autoComplete="off" />
+                  </Form.Item>
+                  <Form.Item name={[name, 'lastPort']} label="Last port" rules={[numberRule(placeFields.lastPort)]}>
+                    <Input inputMode="numeric" autoComplete="off" />
+                  </Form.Item>
+                </div>
+                <Button onClick={() => remove(name)} disabled={places.length === 1}>
+                  Remove location {name + 1}
+                </Button>
+              </fieldset>
+            ))}
+            <Button className="mb-4" onClick={() => add(emptyPlace)} disabled={places.length >= mostPlaces}>
+              Add a location
+            </Button>
+          </>
         )}
-        <Space wrap>
-          <Button type="primary" htmlType="submit" loading={isSaving}>
-            Save
-          </Button>
-          <Button onClick={() => form.setFieldsValue(toTyped(firstBenchmarkSettings))}>Fill in the first values</Button>
-        </Space>
-      </Form>
-    </Card>
+      </Form.List>
+    </SettingCard>
   );
 }

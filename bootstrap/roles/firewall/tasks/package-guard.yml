@@ -1,0 +1,43 @@
+---
+# Also included by the roles that install packages on a closed machine, or let it do that by itself. See docs/bootstrap.md, "What loads the files".
+- name: Look for UFW
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: firewall_guarded_ufw
+
+- name: Keep the installation of packages from opening SSH
+  when: firewall_guarded_ufw.stat.exists
+  block:
+    - name: Install what looks at the rules for it
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../audit/files/fleet-audit"
+        dest: /usr/local/sbin/fleet-audit
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create its folder
+      ansible.builtin.file:
+        path: /usr/local/lib/fleet/package-guard
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install it
+      ansible.builtin.copy:
+        src: package-guard
+        dest: /usr/local/lib/fleet/package-guard/ufw
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Let apt use it
+      ansible.builtin.copy:
+        content: |
+          // Installed by Fleet's firewall role. Its "ufw" looks at what UFW would load before a package makes it do so.
+          DPkg::Path "/usr/local/lib/fleet/package-guard:/usr/sbin:/usr/bin:/sbin:/bin";
+        dest: /etc/apt/apt.conf.d/99fleet-package-guard
+        owner: root
+        group: root
+        mode: "0644"

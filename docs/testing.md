@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:44 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 ## The web app
 
@@ -139,6 +139,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/dokployDomains.test.ts` | The records and monitors that the domains in Dokploy suggest: wildcards, aliases, a move, a CDN, a domain that is not managed |
 | `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
 | `tests/unit/services.test.ts` | What runs on the machines: the poll of Dokploy with incomplete, missing and planted answers, the containers of Pulse from `tests/recorded/pulseContainers.json`, which state follows from which source, and 5000 containers on one machine |
+| `tests/unit/logs.test.ts` | Counting, reading, hiding and silence of logs, with servers that are away, broken or behind, and answers recorded in `tests/recorded/victoriaLogs.json`. That no text of a line leaves the saved reading |
+| `tests/end-to-end/logErrors.spec.ts` | The tab Errors with hostile lines, hiding and showing again, a failed reading, and the column of the dashboard |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
@@ -170,6 +172,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once when nothing is set, a busy machine, polls, the outbox |
 | `tests/unit/changeSchedules.test.ts` | What the pages of schedules show and save: own schedules, reset, minimums, **Run now**, the notice, and that the next runs are those that the scheduler starts, also when the clocks change |
 | `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
+| `tests/end-to-end/settings.spec.ts`, `tests/unit/settingForms.test.ts` | On every page of Settings: nothing is saved by changing a control, **Save** is disabled until something differs, and no entry of the breadcrumb is a link. A form that is open on two pages |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
@@ -345,6 +348,18 @@ one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool sta
 
 **To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.
 
+## Questions to the log servers
+
+What counts as an error is a question that only VictoriaLogs can run. `tests/logCases.ts` has lines of many loggers, with what Fleet must make of each. `tests/unit/logs.test.ts` fails when a question is not the one that was tried.
+After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the image of `docs/integrations.md` and run:
+
+```bash
+docker run --rm --name fleet-log-cases --publish 127.0.0.1:9428:9428 victoriametrics/victoria-logs:<version and digest>
+FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
+```
+
+It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new container each time, because old lines change the answers.
+
 ## Location lookups in tests
 
 `tests/locationDatabase.ts` builds a small file in the format of DB-IP, from records in `tests/recorded/`, so that example
@@ -449,6 +464,8 @@ before each test and compare them after it.
 | On a closed machine: a jump to `ufw-user-limit-accept` in `user6.rules`, then a rule for IPv4 in the tab Firewall. A chain in quotes in `before.rules`, then `install.sh` again with something to change | Refused, nothing armed, and a second machine never gets an answer on 22 or the port of SSH, over IPv4 and IPv6 |
 | The same lines, loaded by hand, then a change and a login that is cut off | The undo runs, and the job says that SSH is open to the internet, with the rule |
 | `export DEFAULT_INPUT_POLICY=ACCEPT` in `/etc/default/ufw`, or a script of your own in `/etc/ufw/before.init` with the right to run | Refused, with the line. After `sudo fleet-rollback load` the script is known |
+| A line for port 5822 in `user.rules`, a rule with a profile (`ufw allow OpenSSH` with a source), an older `openssh-server`, then `systemctl start apt-daily-upgrade.service` with nobody logged in | The package is updated, nothing is loaded, `journalctl -t fleet` names the line. Watch port 5822 from a second machine |
+| A script in `after.init` that opens 5822 and then sleeps, and `kill -9` of `fleet-rollback load` during it | Port 5822 never answers from outside. The chain `fleet-load` is there until the next `load` |
 | `IPV6=no` in `/etc/default/ufw`, `ufw reload`, then the role `firewall` | IPv6 is on again, and the role does not take the two rules for `lo` for another firewall. The same with `IPV6=yes` written back and not loaded, where `ufw status` and each change of a rule fail until the role has run `ufw reload` |
 | A unit that runs `sshd -D -f /etc/ssh/second.conf` with `Port 2322`, enabled and not started | Fails, and names the unit and the port |
 | A socket on 443 that starts `systemd-socket-proxyd 127.0.0.1:5822`, with 443 open in UFW | Fails and names 443. The page says "open, on port 443" |
@@ -505,7 +522,8 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
 | From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
-| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers on IPv4, and the exception in `fleet-tailnet` counts |
+| On a log machine and on another one, from `dokploy-network`, the default bridge and a network of your own: open 9427 of the log machine and send a line to 5514. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine | No answer, and the line is not in the log server. From both machines themselves 9427 answers 401 and the line arrives. Look for the line: `nc` says "sent" too early. After a restart look first that the log server runs, or "no answer" proves nothing |
+| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` 22 and 9427 answer on IPv4, 5514 does not, and the exceptions in `fleet-tailnet` count |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
@@ -625,7 +643,7 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 - Delete the key in use, and look at the page: the text, and the pools from before.
 - The setup with a temporary key needs a pool for apps, a Pulse on another machine that may reach `tag:server`, and a real tailnet. Compare users, groups, keys, apps and services before and after. Then stop the worker with `kill -9`, cancel, revoke the key and turn TrueNAS off in each step. After each, ask TrueNAS for the key, and search the data folder and the log of the worker for it.
 - The logs need two log servers. Do it with none, one and two servers of your own in TrueNAS: yours must be the same afterwards. Cancel, kill the worker and cut the power in the step `truenas_logs`. About 20 logins in a minute are refused, so wait a minute between two runs.
-- Send a line of 1 MB and one that never ends to port 5514 **from a test machine.** Look with `docker stats` and `docker inspect` (`RestartCount`) which container ends: only `fleet-logs-syslog` may. Log in to TrueNAS meanwhile, and look for the ID of that session on the log server.
+- Send a line of 1 MB and one that never ends to port 5514 **from a test machine.** Look which program ends, and how often. Log in to TrueNAS meanwhile, and look for the ID of that session on the log server.
 - Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
 
 ### Uptime monitors on real machines
@@ -655,7 +673,7 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
-- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut.
+- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut. **These runs used the role before the fixes of its review** (`KNOWN_ISSUES.md` 530).
 - For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage

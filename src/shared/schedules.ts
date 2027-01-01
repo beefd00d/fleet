@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formChangeSchema } from './formChange';
 import { idSchema } from './formats';
 
 // What Fleet does on a schedule. The table `schedule` decides when, so nothing outside this file has a time of its own.
@@ -263,7 +264,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(5 * minute),
     minimumSeconds: minute,
     minimumReason: 'Each time a log server reads the lines of a whole day',
-    isBuilt: false,
     integration: 'logs',
   },
   log_silence: {
@@ -271,7 +271,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(5 * minute),
     minimumSeconds: minute,
     minimumReason: 'A machine is silent after 15 minutes, so more often finds nothing more',
-    isBuilt: false,
     integration: 'log_silence',
     offWarning: 'Fleet does not notice when the logs of a machine stop arriving',
   },
@@ -468,8 +467,9 @@ export const scheduleTargetSchema = z.strictObject({
 export type ScheduleTarget = z.infer<typeof scheduleTargetSchema>;
 
 export const previewScheduleSchema = scheduleTargetSchema.extend({ timing: timingSchema });
-export const saveScheduleSchema = previewScheduleSchema.extend({ enabled: z.boolean() });
-export type ScheduleChange = z.infer<typeof saveScheduleSchema>;
+const scheduleValuesSchema = z.strictObject({ enabled: z.boolean(), timing: timingSchema });
+export const saveScheduleSchema = scheduleTargetSchema.extend(formChangeSchema(scheduleValuesSchema).shape);
+export type ScheduleChange = ScheduleTarget & z.infer<typeof scheduleValuesSchema>;
 
 const runsThatMayFail = 3;
 const shortestLimitSeconds = 5 * minute;

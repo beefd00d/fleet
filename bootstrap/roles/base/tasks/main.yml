@@ -68,6 +68,30 @@
   community.general.timezone:
     name: "{{ base_machine_timezone }}"
 
+- name: Make the upgrade safe for a machine whose public SSH is closed
+  when: fleet_is_locked_down | bool
+  block:
+    # A package can make UFW load its files.
+    - name: Keep the installation of packages from opening SSH
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: package-guard
+
+    - name: Look whether the files of UFW would open SSH
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../audit/files/fleet-audit --ssh-after-load"
+        executable: /usr/bin/python3 -I
+      register: base_ssh_after_load
+      changed_when: false
+      check_mode: false
+
+    - name: Say what waits in them
+      ansible.builtin.debug:
+        msg: >-
+          Careful: with the files of UFW as they are, the next load can open SSH to the internet: {{ base_ssh_after_load.stdout_lines | first }}.
+          Fleet installs the packages without such a load. Take that out of its file
+      when: base_ssh_after_load.stdout_lines | first != 'closed'
+
 - name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist

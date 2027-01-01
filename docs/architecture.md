@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:44 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -219,7 +219,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
-`/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
+`/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
@@ -577,7 +577,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `register_in_dokploy` | `dokploy` | `registerInDokploy` in `src/worker/dokploy/registerInDokploy.ts`, the same as in a setup |
 | `send_logs` | `logs` | `sendLogs` in `src/worker/logServers/sendLogs.ts`. See "Sending logs" |
 | `deploy_log_server`, `test_log_servers` | The same name | `deployLogServer.ts` and `testLogServers.ts` in the same folder |
-| `read_log_errors` | The same name | Not built, and nothing starts it. See "Where each package plugs in" |
+| `read_log_errors` | `read_log_errors` | `readLogErrors` in `src/worker/logs/readLogErrors.ts`. Belongs to no machine. See "Errors in the logs" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -992,7 +992,6 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
 - **100 monitored machines** take about 130 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
 - The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
-- **Not there yet:** the column for errors.
 
 `listWarnings` in `warnings.ts` finds what is wrong without any service:
 
@@ -1195,7 +1194,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
   same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
-- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
+- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). On a machine whose public SSH is closed the machine itself looks once more in the moment before the restart (`readOpening` in `src/worker/updates/askAboutSsh.ts`), and does not restart when that would open SSH or nobody can tell. In the window the job is then skipped with the reason. It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
 
@@ -1256,17 +1255,17 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
 | 3d, benchmarks | Built. See "Benchmarks" | |
 
-- **Phase 4** has its foundation: names without work behind them (`isBuilt: false`, `isNotBuilt`, `isNotJudged`), the columns and the clients. Each package replaces its own files:
+- **The packages of Phase 4:**
 
 | Package | Where its work goes | Keys and types |
 |---|---|---|
 | 4A, services | Built. See "What runs on the machines" | `listServices`, `readContainerReadings`, `saveDokployList` |
 | 4B, Dokploy in the setup | Built. See "Dokploy" | Jobs `test_dokploy_keys`, `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | Built. See "Sending logs" | `readLogServers`, `logServerAccess`, `readLogDelivery` |
+| 4D, reading logs | Built. See "Errors in the logs" | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent`; tab `errors` |
 | 4E, logs of TrueNAS | Built. See "The setup of a TrueNAS system" | Step `truenas_logs`; `planLogs`, `findTrueNasLogsProblem` |
-| 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
 
-  Both tabs are hidden in `MachinePage` until they are built. A page, a card or a column is added together with its work, never before.
+  A page, a card or a column is added together with its work, never before.
 - The checks of Phase 3 are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
@@ -1285,8 +1284,6 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 - **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It writes the tokens to `/etc/fleet/log-server/auth.yml` on the machine over SSH, and gives Dokploy a Compose file without a secret
   (`composeFile.ts`). It notes the deployments of the service before it starts one, because the answer of Dokploy does not say which one it began. **The server comes into the list only after each token was tried**, also for what it must not do,
   since `vlagent` throws away what a half-ready server refuses. A second run uses the same service and the same volume `fleet-logs-data`.
-- **Syslog has a container of its own on the log machine,** `fleet-logs-syslog`: a `vlagent` that reads port 5514 and passes everything on to the store, with at most 128 MiB of memory and its own volume for what waits. A line without an end fills the
-  memory of whoever reads it, so that must not be VictoriaLogs. A test of a log server does not stop it.
 - **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
 - **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both containers have `restart: always`, so they come back
   after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
@@ -1465,7 +1462,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The others that stay unsure, and those of this system that do not work and stay as they are, are named where the key is deleted. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - **The step `truenas_logs`** (`sendTrueNasLogs.ts`) adds the log servers of Fleet to those in TrueNAS. TrueNAS overwrites its whole list, so `addLogServers` reads it in the same login and sends every entry back as it was. What cannot be done is
-  in `logs.problem` of the plan: it is shown, and changes nothing about the approval. Afterwards Fleet logs in up to four times and looks on each log server for the line of the audit log with the ID of that session, and not for an address, because Docker can replace it. **A line that does not come
+  in `logs.problem` of the plan: it is shown, and changes nothing about the approval. Afterwards Fleet logs in up to four times and looks on each log server for the line of the audit log with the ID of that session, and not for an address, because what a log server sees can be another one. **A line that does not come
   is no failure,** because the step after it deletes the key of the administrator.
 - With nothing left to change, a setup still deletes the temporary key.
 
@@ -1546,6 +1543,42 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 - **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. The oldest message goes first. One that an address itself refuses (400, 413 or 422) is marked `refused` in `deliveries`, goes behind the others, and has a pause of its own (`next_attempt_at`) while the address gets the others.
   Any other error of the server (`blame: 'unclear'`) can come from the address or from the message. After the third one for the same message, up to 5 others are tried right behind it, those first that were tried least. When one arrives, those that failed are marked `refused` and tried once more at once. The oldest is always tried first, so the order stays when the address was away. Only when it comes back between two of these requests, or fails at random, one message can overtake another. After 24 hours Fleet gives a message up.
 - **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
+
+## Errors in the logs
+
+The worker asks the log servers, and `web` only reads what it saved. `src/server/logs/` has the questions, the rules and what is saved, and `src/worker/logs/` asks.
+
+**What is an error** is in LogsQL, in `errorQuery.ts` and nowhere else. VictoriaLogs runs it, so no pattern of Fleet ever runs over the text of a log.
+
+- **A line of a container** is an error by the level that the app wrote: a field of JSON, then `key=value`, then a word near the start of the line. The priority that Docker gives is never read: it is 3 for all that an app writes to its error stream.
+- A line without a level is **unclassified** and never an error. So are the lines of a stack trace after the first.
+- **A line of the system** is an error with priority 0 to 3, and only when it comes from no container.
+- Docker cuts a line at 16 KB. Only the first part counts.
+- The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
+
+**Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
+
+**A line that is stored twice counts once.** After a crash or a new address a machine sends lines again, and a log server keeps both. The questions count different `_time`, container, program and text (`countLines`), not lines. Two equal lines of one program in the same microsecond count once, which is rare and never makes a count 0. Never use `count()` for lines there.
+
+| Work | What it does |
+|---|---|
+| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
+| `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
+| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine. Judges `logs_silent` |
+
+**Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
+
+**Which machine.** By `_MACHINE_ID`, which is `id` of `system.machine_id` in the saved `fleet-audit`. Without it, or when two machines have the same, Fleet says so and counts nothing.
+
+**Silence.**
+
+- Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
+- A server that does not answer for 15 minutes is one finding, on the machine that it runs on. Findings about other machines stay as they are meanwhile, and no new ones come. Nothing is judged there in its first 15 minutes after it is back, because it first gets what waited.
+- A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, that was away at a look in the last 15 minutes (`log_absence` in `snapshot`), or on which a job worked in the last 15 minutes, gives no new finding.
+
+**Hiding.** A rule in `log_ignore_rule` has the exact text of a group, for a service on a machine, a machine, or all. The server takes only a text that is in the saved reading, so nobody types a pattern. The page leaves out the group at once, and the counts are made again.
+
+**No text of a line** goes into an event, the output of a job, a message or the log of Fleet.
 
 ## Checks
 
@@ -1810,7 +1843,7 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts`, and in `src/worker/setUpProxmoxNode/index.ts` for a node, with a function that gets the
+**A step of a job.** Give it in `src/worker/setUpMachine/index.ts`, and in `src/worker/setUpProxmoxNode/index.ts` for a node, a function that gets the
 `JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new step of a setup, add:
 
 - its key to the list of its job type in `jobStepKeys`, and a title to `jobStepTitles`, in `src/shared/jobs.ts`,
@@ -1963,6 +1996,18 @@ update `web` is stopped and cuts off what a button started.
 **A setting that the owner changes.** Write its schema with its bounds in `src/shared/`, and a file like `src/server/workLimits.ts`, which reads it with `readSavedSetting`, gives the first
 value when there is none, and saves it with `writeSavedSetting` and an event. No migration is needed. Read it when it is used and never once at the start, so that a change needs no restart. Add its key to the list in
 `docs/data-model.md`.
+
+Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsForm`. Give it the saved value, the fields, the two conversions between the value and what the fields hold, and the
+schema of the server. It makes the card, the form and the button:
+
+- **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
+  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+- **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
+  saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
+- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
+- **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
+- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
+- Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
 `bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched

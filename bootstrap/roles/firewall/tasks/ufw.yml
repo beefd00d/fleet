@@ -47,6 +47,9 @@
 - name: Install the undo tool
   ansible.builtin.include_tasks: undo-tool.yml
 
+- name: Keep packages from opening SSH
+  ansible.builtin.include_tasks: package-guard.yml
+
 - name: Look for what the comparison needs
   ansible.builtin.stat:
     path: "{{ item }}"

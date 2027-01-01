@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:00 CST |
+| Last modified | 2027-01-01 08:51 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -242,6 +242,8 @@ The spec's
 - **Benchmark** runs on the 1st of each month between 02:00 and 05:00, one machine after the other. It loads the CPU and the disk for about 4 minutes, and the network test uses at most 10 GB for each machine (**Settings > Benchmarks**). A machine that is busy, or whose turn did not come, is skipped, with the reason on its tab Benchmarks. When its turn did not come, Fleet tries again the next night.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
+- **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
+- **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. Its grace time at the outside service must be longer than an update of Fleet takes, so 5 minutes.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Given up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
@@ -360,7 +362,9 @@ What does not work:
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
 | `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
-| "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards. Run it again after each change of the script |
+| "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards, and who else is let in. Run it again after each change of the script |
+| "Fleet has left out "ufw app update all" while packages are installed" | In the output of an update or in `journalctl -t fleet`. A line in a file of UFW would open SSH with the next load. The packages are installed. Take the line that it names out of its file |
+| "Fleet did not restart the machine. UFW loads its files when the machine starts" | The same line. Take it out, then restart again |
 | "is not a plain setting of UFW" | The line is in `/etc/default/ufw` or `/etc/ufw/ufw.conf`, which a shell reads. Write it as `NAME=value` or `NAME="value"`, or take it out |
 | "The undo ran, and SSH is open to the internet" | A file of UFW had a line that lets SSH in, already before the change. `sudo fleet-audit --ssh-now` names it. Take it out of its file, run `sudo ufw reload`, then close public SSH again |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
@@ -477,7 +481,7 @@ Two machines with the role `log` keep the logs of all machines, each a full copy
 
 | Seen | What to do |
 |---|---|
-| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. `fleet-logs-syslog` is only for TrueNAS. What waits arrives afterwards by itself |
+| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. What waits arrives afterwards by itself |
 | A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
 | A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `curl -s 127.0.0.1:9429/metrics | grep pending_data` shows what waits |

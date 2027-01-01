@@ -1,8 +1,8 @@
 ---
 title: First-run setup
-version: 1.4.0
+version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 03:42 CST
+modified: 2027-01-01 08:51 CST
 tested:
 tested_versions:
 ---
@@ -22,7 +22,7 @@ These come afterwards, each on a page of its own:
 
 ## Reserved names
 
-**You:** when you have machines with names already, enter them, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save names**.
+**You:** when you have machines with names already, enter them, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save**.
 
 ```text In Fleet, under Reserved names
 copper app01.nyc

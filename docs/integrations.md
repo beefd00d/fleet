@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:44 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 | Service | Client |
 |---|---|
@@ -619,7 +619,6 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 |---|---|
 | `victoriametrics/victoria-logs` | `v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a` |
 | `victoriametrics/vmauth`, the gateway | `v1.159.0@sha256:67f64c6321c1703cb9c0f80e65c5ba337ff620c2b995c9feb3ccf75281ae3666` |
-| `victoriametrics/vlagent`, for syslog on a log machine | `v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1` |
 | `vlagent`, in `vlutils-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9`, arm64 `df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d` |
 
 ### Syslog of TrueNAS
@@ -627,12 +626,12 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 
 - **The lines reach the log machine from the tailnet address of TrueNAS itself,** seen with `tcpdump` on `tailscale0` on Debian 13 and Ubuntu 24.04.
-- **What the container sees, and so `remote_ip`, is that address or the gateway of its own Docker network,** such as `172.19.0.1`. It depends on which chain of `FORWARD` is first. After Docker started last, its chain accepts the packet and the address stays. After Tailscale started last, such as after a restart of the machine, `ts-forward` is first: it marks the packet, and `ts-postrouting` replaces the address. So nothing may decide by `remote_ip`.
+- **`remote_ip` is that address, or one of the log machine itself** when Docker passes the port on and Tailscale started after it: `ts-forward` then marks the packet and `ts-postrouting` replaces the address. So nothing may decide by `remote_ip`.
 - **After a restart TrueNAS dials the log servers before its Tailscale app runs,** through its normal network. Where that leads nowhere, the lines of the start waited and arrived 4 minutes after the power was back. Where a router leads to the tailnet, the connection is made and then hangs when Tailscale starts: nothing arrived for 16 minutes, and then what had waited came.
 - The format is RFC 5424. `hostname` is the name in TrueNAS, and `app_name` the program, such as `systemd` or `kernel`.
 - Lines of the audit log have `app_name` `TNAUDIT_MIDDLEWARE`, `TNAUDIT_SYSTEM` and so on, no message, and the fields `TNAUDIT.event`, `.event_data`, `.user`, `.addr`, `.success` and `.sess`.
 - Logs of apps do not come.
-- **TrueNAS keeps nothing for a log machine that is off:** of 90 seconds without power nothing came afterwards, and new lines did within 4 minutes. While only VictoriaLogs was stopped for a minute, nothing was missing, because `fleet-logs-syslog` kept it.
+- **TrueNAS keeps nothing for a log machine that is off:** of 90 seconds without power nothing came afterwards, and new lines did within 4 minutes.
 - **A line without an end** filled the memory of VictoriaLogs 1.57.0 (1 GB) after 254 MB, and the kernel killed it. `vlagent` with 128 MiB stopped after 8 to 48 MB, six times, and was back each time within seconds, while the lines of TrueNAS went on arriving.
 - A line of 1 MB or 20 MB does not arrive in either, and the lines after it do.
 
@@ -642,7 +641,13 @@ Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 
 - **A text in a question goes through `quoteForLogsQl`.** The form of JSON is what LogsQL reads too: a line with `" or * | x \ end` was found by its exact text, and `a" or *` found nothing.
 - A question that cannot be read answers 400 and repeats the question. So Fleet never shows that text.
-- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`.
+- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`. It knows UUIDs, IPv4 addresses, dates and times. It does not know IPv6 and MAC addresses, e-mail addresses, IDs of letters and digits, or `10MB`, so Fleet has patterns of its own for these. Names stay as they are.
+- `decolorize` takes no `if`. A question with one is refused.
+- `row_max` gives a text of JSON with the wanted field in it. Counts are texts too.
+- An empty line is saved as `missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field`. So is a line of 10 MB in the journal: its text is lost, and its priority stays.
+- VictoriaLogs adds a field `level` from the priority. Fleet does not use it, because for a container it says nothing.
+- Lines of a container have `CONTAINER_ID`, `CONTAINER_NAME`, and for a cut line `CONTAINER_PARTIAL_ORDINAL` from 1.
+- **Time,** on 4 processors: counting 3,000,000 lines took 3.4 seconds, and grouping 3.9. 100,000 different errors took 0.2 and 2.3.
 
 ### Sending
 
@@ -653,7 +658,7 @@ Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 - **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
 - **A `vlagent` that is killed loses what was in its memory:** 628 of 30,000 lines without a remedy. Blocks that are being sent are in no file and in no number of what waits, and while a server is away they stay there. See "fleet-logs" in `docs/bootstrap.md`.
 - `systemd-journal-upload` got stuck on none of 13 strange entries, such as fields with binary data, empty ones, a name of 64 letters and lines of 10 MB. A line above 256 KB arrives without its text.
-- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice.
+- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice, with the same `_time` and fields. `count_uniq_hash(_time, CONTAINER_ID, SYSLOG_IDENTIFIER, _msg)` counts it once, and took 5.2 instead of 4.6 seconds over 3 million lines.
 - The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
 - `vmauth` answers `/metrics` to both tokens, with its own numbers. Those of VictoriaLogs are at `/store/metrics` for the token that reads: `vl_data_size_bytes`, `vl_max_disk_space_usage_bytes`, `vl_free_disk_space_bytes`, `vl_partitions` (one for each day) and `vl_storage_is_read_only`.
 - `/insert/native` needs `?version=v1`. Without a body it answers 200 and saves nothing, which shows whether a token is accepted.

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openDatabase, type Database } from '../server/database/connection';
+import { forgetOldLogErrors } from '../server/logs/logSnapshots';
 import { countPendingMigrations } from '../server/database/migrate';
 import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
@@ -153,6 +154,8 @@ async function workUntilStopped(
       await pause();
       continue;
     }
+    // Here and not in a task, because the owner can turn off every task, and the lines can hold passwords.
+    await saveWhenPossible(() => forgetOldLogErrors(database), stopping.signal);
     await runDueTasks(database, settings, { signal: stopping.signal, besideLoop });
     // Once after each start, and not only daily: Fleet may detect more after an update, and after a restart of the
     // machine the first answer of fleet-audit comes some minutes later.

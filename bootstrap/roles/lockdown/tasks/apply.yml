@@ -12,6 +12,11 @@
     name: firewall
     tasks_from: undo-tool
 
+- name: Keep the installation of packages from opening SSH
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: package-guard
+
 # The firewall role arms the undo by itself when it has work to do, but the sshd role does not.
 - name: Close it, with the undo armed first
   vars:

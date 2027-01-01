@@ -7,7 +7,7 @@ import { pulseAccessSchema, type PulseAccess } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { IntegrationCard, type IntegrationStatus } from './IntegrationCard';
-import { fieldRule } from './savedKeys';
+import { fieldRule, useIsEntered } from './savedKeys';
 
 const installerCommand = './bootstrap/install.sh --pulse root@<address of the central machine>';
 
@@ -35,6 +35,7 @@ function PulseForm() {
   const { access, health } = usePulseState();
   const { state, source, address, agentAddress } = access;
   const [form] = Form.useForm<PulseAccess>();
+  const isEntered = useIsEntered(form);
   const [busyWith, setBusyWith] = useState<'save' | 'read' | null>(null);
   const change = useChange();
   const save = async (entered: PulseAccess) => {
@@ -109,7 +110,12 @@ function PulseForm() {
           </Form.Item>
         ))}
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={busyWith === 'save'} disabled={busyWith === 'read'}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={busyWith === 'save'}
+            disabled={!isEntered || busyWith === 'read'}
+          >
             {state === 'missing' ? 'Save' : 'Replace'}
           </Button>
           {state === 'set' && (

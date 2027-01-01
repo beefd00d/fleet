@@ -21,7 +21,7 @@ export function IntegrationCard({ title, name, status, testedAt, children }: Int
     <Card
       title={title}
       data-testid={name}
-      className="max-w-3xl"
+      className="max-w-settings"
       extra={
         <span className="flex flex-wrap items-center justify-end gap-x-2">
           {testedAt && <Typography.Text type="secondary">Tested {testedAt}</Typography.Text>}

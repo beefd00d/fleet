@@ -647,10 +647,8 @@ describe('jobs', () => {
     'change_records',
     'point_name',
     'try_monitor',
+    'read_log_errors',
   ];
-
-  /** Nothing starts these yet. The one that builds a job takes it out of here. */
-  const notBuilt = ['read_log_errors'];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
@@ -695,7 +693,6 @@ describe('jobs', () => {
       'test_sftp_login',
       // Asks only Dokploy.
       'test_dokploy_keys',
-      ...notBuilt,
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(

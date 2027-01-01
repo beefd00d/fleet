@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -496,19 +496,19 @@ describe('what is left out of the automatic updates', () => {
 });
 
 /**
- * Stands in for a machine: each script that Fleet sends is told apart by what is in it. `look` is what the machine says about the
+ * Stands in for a machine: each script that Fleet sends is told apart by what is in it. Those with the whole of `fleet-audit` in them come first. `look` is what the machine says about the
  * installation, and `running` what runs before and, with `running-after`, after it.
  */
 const fakeSsh = `for command; do :; done
 input=$(cat)
 case "$input" in
-  *'systemctl list-units'*) n=$(cat "$here/lists" 2> /dev/null || echo 0); echo $((n + 1)) > "$here/lists"
-    if [ "$n" -gt 0 ] && [ -e "$here/running-after" ]; then cat "$here/running-after"; else cat "$here/running"; fi; echo done ;;
   *'cat > /run/fleet-updates/install.sh'*) printf '%s' "$input" > "$here/started"
     if [ -e "$here/busy" ]; then rm "$here/busy"; echo state=busy; elif [ -e "$here/unread" ]; then rm "$here/unread"; echo state=unread; else echo state=started; fi ;;
+  *'systemctl reboot'*) if [ -e "$here/packages-busy" ]; then echo state=busy; elif [ -e "$here/opening" ]; then echo state=refused; cat "$here/opening"; else echo boot=aaaa-1; echo state=restarting; touch "$here/restarted"; fi ;;
+  *'systemctl list-units'*) n=$(cat "$here/lists" 2> /dev/null || echo 0); echo $((n + 1)) > "$here/lists"
+    if [ "$n" -gt 0 ] && [ -e "$here/running-after" ]; then cat "$here/running-after"; else cat "$here/running"; fi; echo done ;;
   *'output='*) if [ -e "$here/away" ]; then rm "$here/away"; exit 255; fi; from=$(printf '%s' "$input" | sed -nE 's/^tail -n \\+([0-9]+) .*/\\1/p')
     cat "$here/look"; tail -n "+$from" "$here/log" | head -n 500 > "$here/part"; echo "count=$(wc -l < "$here/part")"; echo output=; cat "$here/part" ;;
-  *'systemctl reboot'*) if [ -e "$here/packages-busy" ]; then echo state=busy; else echo boot=aaaa-1; echo state=restarting; touch "$here/restarted"; fi ;;
   *boot_id*) if [ -e "$here/away" ]; then rm "$here/away"; exit 255; fi; echo boot=bbbb-2 ;;
 esac`;
 
@@ -570,10 +570,31 @@ describe('the jobs', () => {
     ['locked', 'Another program'],
     ['', 'cut off'],
     ['ended 100', 'Not all updates'],
+    ['opening open -A x -j ACCEPT', 'that would open SSH to the internet: -A x -j ACCEPT'],
+    ['opening unknown no answer', 'cannot tell whether that opens SSH: no answer'],
   ])('fails with the reason when the machine ends with "%s"', async (result, reason) => {
     look(result);
     const step = await install('all');
     expect(step).toMatchObject({ status: 'failed', error: expect.stringContaining(reason) as string });
+  });
+
+  it('installs them and names a line that waits in the files of UFW', async () => {
+    look('ended 0', ['opening open -A x -j ACCEPT (in /etc/ufw/user.rules, line 3, loaded at the next start)']);
+    const step = await install();
+    expect(step).toMatchObject({ status: 'succeeded' });
+    expect(`${step?.output} ${step?.error}`).toContain('did not load its files with them, because that would open SSH');
+    const script = readFileSync(join(fakes, 'started'), 'utf8');
+    expect(script.indexOf('fleet-audit --ssh-after-load')).toBeLessThan(script.indexOf('apt-get -o APT::Update'));
+  });
+
+  it('does not restart when the machine says at that moment that it opens SSH', async () => {
+    write('opening', 'opening=open -A x -j ACCEPT (in /etc/ufw/user.rules, line 3, loaded at the next start)\n');
+    startRestart(database, machineId, options());
+    expect(await run()).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('would open SSH to the internet: -A x -j ACCEPT') as string,
+    });
+    expect(existsSync(join(fakes, 'restarted'))).toBe(false);
   });
 
   it('shows every line of a long output', async () => {

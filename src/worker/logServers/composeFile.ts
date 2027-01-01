@@ -6,10 +6,6 @@ const storeImage =
 const gatewayImage =
   'victoriametrics/vmauth:v1.159.0@sha256:67f64c6321c1703cb9c0f80e65c5ba337ff620c2b995c9feb3ccf75281ae3666';
 
-/** The same program as on every machine, here with its receiver for syslog. */
-const syslogImage =
-  'victoriametrics/vlagent:v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1';
-
 export const storeContainer = 'fleet-logs-store';
 export const gatewayContainer = 'fleet-logs-gateway';
 /** Only root can read it. The tokens are only there, and in no part of Dokploy. */
@@ -24,9 +20,6 @@ const freeShareOfDisk = 0.05;
 const memoryShare = 0.5;
 const smallestMemory = 512 * mebibyte;
 const gatewayMemory = 128 * mebibyte;
-const syslogMemory = 128 * mebibyte;
-/** Lines wait there while the store is away. The program takes no less than a little over 512 MiB. */
-const syslogBufferBytes = 640 * mebibyte;
 
 export interface LogMachineSize {
   /** The address on the tailnet. */
@@ -53,11 +46,6 @@ export function describeCompose({ address, diskBytes, memoryBytes }: LogMachineS
     `-storage.minFreeDiskSpaceBytes=${freeBytes}`,
     '-memory.allowedPercent=60',
     `-httpListenAddr=:${storePort}`,
-  ];
-  const syslogOptions = [
-    '-remoteWrite.tmpDataPath=/data',
-    `-remoteWrite.url=http://store:${storePort}/insert/native`,
-    `-remoteWrite.maxDiskUsagePerURL=${syslogBufferBytes}`,
     `-syslog.listenAddr.tcp=:${logSyslogPort}`,
     '-syslog.useLocalTimestamp.tcp',
     '-syslog.useRemoteIP.tcp',
@@ -79,21 +67,9 @@ services:
 ${list(storeOptions)}
     volumes:
       - data:/data
-    mem_limit: ${storeMemory}
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-  # Apart from the store, because a line of syslog without an end fills the memory of whoever reads it.
-  syslog:
-    image: ${syslogImage}
-    container_name: fleet-logs-syslog
-    restart: always
-    command:
-${list(syslogOptions)}
-    volumes:
-      - syslog:/data
     ports:
       - ${quoted(`${address}:${logSyslogPort}:${logSyslogPort}`)}
-    mem_limit: ${syslogMemory}
+    mem_limit: ${storeMemory}
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
   gateway:
@@ -117,8 +93,6 @@ ${list(gatewayOptions)}
 volumes:
   data:
     name: fleet-logs-data
-  syslog:
-    name: fleet-logs-syslog
 `;
 }
 

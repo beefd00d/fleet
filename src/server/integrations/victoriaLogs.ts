@@ -127,11 +127,15 @@ export async function queryFirstLogs(
   servers: readonly LogServer[],
   readToken: string,
   question: LogQuestion,
+  /** Throws a `VictoriaLogsError` for an answer that is of no use, and then the next server is asked. */
+  check: (answer: LogAnswer) => void = () => undefined,
 ): Promise<LogAnswer & { server: LogServer; problems: { server: LogServer; problem: string }[] }> {
   const problems: { server: LogServer; problem: string }[] = [];
   for (const server of servers) {
     try {
-      return { ...(await queryLogs(server, readToken, question)), server, problems };
+      const answer = await queryLogs(server, readToken, question);
+      check(answer);
+      return { ...answer, server, problems };
     } catch (error) {
       if (!(error instanceof VictoriaLogsError)) throw error;
       problems.push({ server, problem: error.message });

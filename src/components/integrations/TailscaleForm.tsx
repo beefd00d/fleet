@@ -12,7 +12,7 @@ import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from './IntegrationCard';
-import { describeStatus, fieldRule } from './savedKeys';
+import { describeStatus, fieldRule, useIsEntered } from './savedKeys';
 import { TailscaleRule } from './TailscaleRule';
 
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
@@ -22,6 +22,7 @@ export function TailscaleForm() {
   const { data: access } = useSuspenseQuery(tailscaleQuery());
   const { state, clientId, source, check } = access;
   const [form] = Form.useForm<TailscaleClient>();
+  const isEntered = useIsEntered(form);
   const [busyWith, setBusyWith] = useState<'save' | 'test' | null>(null);
   const change = useChange();
   const save = async (client: TailscaleClient) => {
@@ -99,7 +100,12 @@ export function TailscaleForm() {
           <Input.Password placeholder="tskey-client-..." autoComplete="new-password" visibilityToggle={false} />
         </Form.Item>
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={busyWith === 'save'} disabled={busyWith === 'test'}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={busyWith === 'save'}
+            disabled={!isEntered || busyWith === 'test'}
+          >
             {state === 'missing' ? 'Test and save' : 'Test and replace'}
           </Button>
           {state === 'set' && (

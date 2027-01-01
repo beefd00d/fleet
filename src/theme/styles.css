@@ -19,6 +19,8 @@
   --font-mono: var(--ant-font-family-code);
   --spacing: var(--ant-size-unit);
   --radius-lg: var(--ant-border-radius-lg);
+  /* The cards on the pages of Settings, without the list of Diagnostics. */
+  --container-settings: 48rem;
   /* antd's names for screen widths, so that both switch at the same width. */
   --breakpoint-*: initial;
   --breakpoint-sm: 576px;

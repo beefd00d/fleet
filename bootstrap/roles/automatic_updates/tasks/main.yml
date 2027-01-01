@@ -29,6 +29,13 @@
     cache_valid_time: 3600
     lock_timeout: "{{ automatic_updates_apt_lock_seconds }}"
 
+# They run with nobody there, and a package can make UFW load its files.
+- name: Keep the installation of packages from opening SSH
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: package-guard
+  when: fleet_is_locked_down | bool
+
 - name: Turn automatic security updates on or off
   ansible.builtin.template:
     src: "{{ item }}.j2"

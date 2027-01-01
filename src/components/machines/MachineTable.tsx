@@ -11,6 +11,7 @@ import {
   diskText,
   firewallText,
   lastSeenText,
+  logErrorsText,
   machineTitle,
   memoryText,
   notApplicableText,
@@ -149,6 +150,13 @@ const columns: MachineColumn[] = [
     width: 120,
     sorter: byText(firewallText),
     render: (_, machine) => firewallText(machine),
+  },
+  {
+    title: '24h errors',
+    key: 'logErrors',
+    width: 115,
+    sorter: byNumber(({ logErrors }) => (logErrors === 'not_collected' ? null : (logErrors?.count ?? null))),
+    render: (_, machine) => logErrorsText(machine),
   },
   {
     title: 'Last seen',

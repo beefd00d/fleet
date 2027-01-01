@@ -112,6 +112,23 @@ export interface SftpLook {
   foldersWithClosedParts: readonly string[];
 }
 
+/** What the log servers say about the lines of a machine. */
+export interface LogLook {
+  /** Each that gets logs, in the order in which they are asked. */
+  servers: {
+    machineId: string;
+    name: string;
+    /** In the last day, or null when there was none. */
+    lastLineAt: string | null;
+    /** Why this server says nothing about the machine now, or null. */
+    notChecked: string | null;
+  }[];
+  /** Why none of them can say anything about the machine, or null. */
+  notChecked: string | null;
+  /** Null when this machine is no log server. Otherwise when it last answered, if it does not answer now. */
+  ownServer: { silentSince: string | null } | null;
+}
+
 /** Everything that the checks of one machine are judged from. */
 export interface Subject {
   machine: typeof machine.$inferSelect;
@@ -154,6 +171,8 @@ export interface Subject {
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;
+  /** Null in every check but that of the logs, and when the machine does not send any. */
+  logs: LogLook | null;
   /** What earlier looks at the hardware add. Null in every other check. */
   hardware: HardwareHistory | null;
   /** Null for everything that is no SFTP storage. */

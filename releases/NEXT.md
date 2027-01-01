@@ -20,12 +20,17 @@
 - **A change of the firewall no longer opens SSH by accident.** UFW loads its files with most changes, also a line that somebody put there by hand. On a machine whose public SSH is closed, Fleet now refuses such a change, or shows no
   command for it, and names the line. The installer, a new setup and a repair of the settings of SSH stop in the same way. When SSH opens all the same, the job takes the change back at once.
   Fleet tries the files in a place of their own first, so it also finds lines that look harmless. When it cannot tell what a file does, as with a script of your own in `/etc/ufw/before.init`, it refuses and says what to run.
+- **Fleet looks again right before it restarts a machine,** and does not restart it when that would open SSH.
+- **Updates of packages no longer open SSH.** A package such as `openssh-server` can make UFW load its files, also at night. On a machine whose public SSH is closed, Fleet now looks first. When a line in the files would open SSH, the update is installed and UFW loads nothing. The output of the job and the journal of the machine name the line.
+- **`sudo fleet-rollback load` keeps SSH closed while it loads** a script of your own, and says who else is let in, such as a private network.
 - **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
 - **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
   The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
+- **Errors in logs.** With log servers, the dashboard shows the errors of each machine in the last 24 hours, and the new tab **Errors** the latest ones, each message once with its count. An error is what the app itself calls one, not what it writes to its error stream.
+  You can hide a message. Fleet warns when the logs of a machine stop arriving. **Lines of logs can hold passwords:** Fleet reads them only when you ask and keeps them for an hour.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 - **Dokploy is connected.** Enter two keys of Dokploy in **Settings > Integrations**. A setup then also prepares the machine for Dokploy, and **Prepare for Dokploy** on the page of a machine does it later. When Dokploy is down, the setup still closes public SSH, and both pages say what is missing. Ports 80 and 443 stay closed
@@ -41,11 +46,16 @@
 - **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
   A form that was open while a job changed its record is not saved, and says so. When the record was deleted, what you had entered stays on the screen.
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
+- **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
+  same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
 
 ## To do by hand
 
 - **Run `install.sh` again on the machine that Fleet runs on** before you connect Dokploy. Fleet learns from it where Dokploy is.
+- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.
 - **For the logs of the machine that Fleet runs on,** run `install.sh --logs` from your workstation once both log servers are installed. Settings > Integrations shows the command.
+- **Run the setup of each machine with containers again before you install log servers,** so that containers cannot reach them. For a machine that Fleet set up, open its last setup on the tab **Jobs** and press **Run again**.
+  When that setup had not ended well, this repeats only what was missing: press **Run again** once more after it ended. For the machine that Fleet runs on, and for one that you set up with `install.sh`, run `install.sh` again.

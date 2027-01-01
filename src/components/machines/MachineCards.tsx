@@ -5,6 +5,7 @@ import { AppsText } from '../services/AppsText';
 import {
   diskText,
   lastSeenText,
+  logErrorsText,
   machineTitle,
   memoryText,
   providerText,
@@ -58,6 +59,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
                 { key: 'updates', label: 'Updates', children: updatesText(machine) },
                 { key: 'apps', label: 'Apps', children: <AppsText machine={machine} /> },
                 { key: 'firewall', label: 'Firewall', children: firewallText(machine) },
+                { key: 'logErrors', label: '24h errors', children: logErrorsText(machine) },
                 { key: 'lastSeen', label: 'Last seen', children: lastSeenText(machine) },
               ]}
             />
