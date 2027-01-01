@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.105.0 |
+| Version | 0.106.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:25 CST |
+| Last modified | 2026-12-31 23:58 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -478,3 +478,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 572 | Arrays and pools are known by their UUID and GUID, and no longer by level and name | The level does not tell two arrays apart, so a lost one was hidden by another that only got a new number |
 | 573 | A filesystem that becomes read-only again after it was writable again is a new critical message each time, without a pause | It does not become writable by itself: somebody mounted it again, and then it failed again. That is what the owner has to know |
 | 574 | `fleet-audit` reads the messages of the kernel for at most 20 seconds, the newest first, and Fleet adds what the looks before saw | A machine can write millions of them in a week. An option with the time of the last look would not work on the central machine, where a timer runs the program |
+| 580 | A judge that misses what its check is about says so (`notThere`), and `saveResults` alone decides what that means. An open finding stays until the owner accepts it, and the check is unknown | A rule for each judge was forgotten in nine of them, so whoever took away UFW or a program ended a critical finding. The owner can end it with **This is expected** |
+| 581 | A check without open findings goes away at once when another check says that UFW or Docker is gone. Otherwise it is unknown for 90 days | One message that UFW is not installed is enough. For ever would leave a warning that nobody can end, because there is nothing to accept |
+| 582 | `firewall_on` and the checks of services still replace what was open by "not installed", with the event "As expected again" about the old finding | The same check then has a finding that is as bad or worse, so nothing is hidden. Two findings about one program would only be accepted together |
+| 583 | A pool of TrueNAS that is missing in its list keeps its finding. A disk ends it when it is not in a pool any more, and a replication when it is not listed any more | A pool that is lost is worse than one with a fault. A disk that was replaced and a replication that was deleted are the work of the owner, and TrueNAS says so by leaving them out |
+| 584 | When the owner removes the key, the login or the address, or unlinks TrueNAS from Pulse, its findings still end, now with the event "Not checked any more" | That is a decision of the owner. Before, they vanished without a trace |

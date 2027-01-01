@@ -145,7 +145,7 @@ export interface Subject {
   sftp: SftpLook | null;
 }
 
-/** Null when the check does not apply, by what the owner or Fleet decided. What the machine says is never a reason for it: that is `NotThere`. */
+/** Null when the check does not apply, by what the owner or Fleet decided. That the machine does not have something is `NotThere`, never null. */
 export type Judge = (subject: Subject) => Observation | NotThere | null;
 
 const longestShownText = 1000;

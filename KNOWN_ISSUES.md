@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.113.0 |
+| Version | 0.114.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:35 CST |
+| Last modified | 2026-12-31 23:58 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -304,3 +304,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 472 | When two disks with the same serial number are there and the names change at a restart, Fleet can take one for the other | It can name the wrong one as gone, or show new errors on the other one | Compare the disks with the labels |
 | 473 | A pool that got a new GUID with `zpool reguid`, or a new pool with the name of an old one, is reported as gone | A false critical finding | Press **This is expected** |
 | 474 | When a disk with an open finding disappears, the events say "As expected again" about that finding, beside the new one that the disk is gone | The list of events reads as if the disk had recovered. The message and the page are right | None |
+| 480 | After you remove UFW or Docker yourself, findings that were open about its rules, ports or containers stay open and unknown | A critical finding about something that you removed | Press **This is expected** for each check |
+| 481 | After you export or delete a pool of TrueNAS that had a finding, the finding stays open | A warning about a pool that you removed | Press **This is expected** |
+| 482 | When a program with an open finding disappears, the events say "As expected again" about that finding, beside the new one that the program is not installed | The list of events reads as if it had been repaired. The page is right | None |

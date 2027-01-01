@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:35 CST |
+| Last modified | 2026-12-31 23:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1416,7 +1416,8 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 
 1. `readMachine` has the audit, or the reason why there is none. `lookFromOutside` then tries the public addresses, also after a failed login, because everybody else may still reach the machine.
 2. The reader `readers/checks.ts` calls `saveResults` in the transaction of the audit. It asks one **judge** for each key of `checkDefinitions` (`judges/`), which gives an `Observation`: the items that are there, why something could not be read (`problem`), and
-   what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, and its row goes away.
+   what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, by what the owner or Fleet decided, and its row goes away.
+   One that misses what the check is about gives `notThere`.
 3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
 4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks. The history of the machine gets `check_changed`.
 
@@ -1427,6 +1428,9 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 
 **`ok` is said only when everything was read and nothing is open.** What follows from that:
 
+- **What was there before and is not there now is unknown, never fine.** Who breaks in could take away UFW, a program or a unit to end a finding. `settle` in `saveResults.ts` is the one place that decides what `notThere` means: without an earlier result nothing, and with one the check is unknown and its
+  open findings stay until the owner accepts them. Where nothing was open, the row goes after 90 days, or at once when another check says that the thing is gone (`saidBy`, such as `firewall_on` for the rules of UFW). `saidBy` does not count when `fleet-audit` does not look for the thing at all.
+- **Checks end only with `endChecks`.** It writes the event "Not checked any more" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
 - A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
   `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
 - After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
@@ -1516,7 +1520,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 - **The `value` of a finding has no number that changes.** The value is part of its identity, so a count there would report it again each time. Counts are in `meaning`. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
 - **What disappears is a finding.** What fails completely is not in the answer at all. The snapshot has every array, every ZFS pool, and every disk **that once said something about its health** (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. A disk without SMART, such as one of a virtual machine, is not kept and never reported as gone.
 - **What makes a thing the same one:** the UUID of an array and the GUID of a pool, and the serial number of a disk. `assignReferences` takes each known disk once, the one with the same name first, so that two disks with the same serial number count as two. A disk that sleeps may also be found by its name. One without SMART may not, because a USB stick can take the name of a disk that died.
-- **What could be read before and cannot be read now is unknown, never fine.** `readAgain` in `judges/hardware.ts` makes a problem of an absent part that was there in the last 90 days (`readAt`), so that open findings stay. A judge that gives null deletes its result. When that had open findings, `saveResults` writes the event "Not checked any more".
+- **What could be read before and cannot be read now is unknown, never fine.** `readAgain` in `judges/hardware.ts` makes a problem of an absent part that was there in the last 90 days (`readAt`), so that open findings stay. These checks have this rule of their own beside `notThere`, because their findings also come from what earlier looks saw.
 - **A command on a page has every name from a machine through `shellQuote`** (`src/shared/shellQuote.ts`), and is left out when `showText` would change the name.
 - **A machine with very many messages:** `fleet-audit` stops after 20 seconds and says from when on it read all of them (`kernel.messages_read`). `addMessages` keeps what each look saw, without overlap, and `completeMessages` adds it up. When a time of the last 7 days was left out, the answer stays `partial`, so nothing that is open ends.
 - **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
