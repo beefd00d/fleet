@@ -124,6 +124,18 @@ describe('the addresses', () => {
     removeTarget(database, settings, 'ntfy', actor);
     await expect(send()).rejects.toThrow('Webhook: The server answered with a redirect');
     answers.push(listMessages(database));
+    // Node names the server in the errors of these.
+    const { host } = new URL(receiver.address);
+    let seen = targets().webhook.address;
+    const testAddress = async (address: string) => {
+      expect(save({ format: 'webhook', address }, seen)).toEqual({ ok: true });
+      seen = address;
+      answers.push(await testTarget(database, settings, 'webhook'), readTargetState(database, 'webhook'));
+    };
+    await testAddress(`https://${host}${secretPath}`);
+    await testAddress(`https://no-such-name.invalid${secretPath}`);
+    await receiver.stop();
+    await testAddress(`http://${host}${secretPath}`);
 
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['notifications']);
@@ -132,9 +144,17 @@ describe('the addresses', () => {
       .filter((entry) => entry.isFile())
       .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'latin1'));
     const everything = [...files, JSON.stringify([log.mock.calls, answers])].join('\n');
-    for (const part of ['HTTP 500', 'HTTP 504', 'HTTP 307', 'Removed the address', 'This was changed after'])
+    for (const part of [
+      'HTTP 500',
+      'HTTP 504',
+      'HTTP 307',
+      'not found in DNS',
+      'refuses the connection',
+      'Removed the address',
+      'This was changed after',
+    ])
       expect(everything).toContain(part);
-    for (const secret of ['secret-part', 'example-topic', 'example-Token_1', receiver.address]) {
+    for (const secret of ['secret-part', 'example-topic', 'example-Token_1', host, 'no-such-name']) {
       expect(everything).not.toContain(secret);
     }
   });

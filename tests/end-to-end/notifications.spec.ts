@@ -106,6 +106,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
 
   const answers: Promise<string>[] = [];
   page.on('response', (response) => answers.push(response.text().catch(() => '')));
+  const documents: string[] = [];
   for (const path of [
     '/',
     '/checks',
@@ -113,10 +114,12 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
     '/settings/integrations',
     '/settings/schedules',
     '/settings/diagnostics',
-  ])
-    await openPage(page, `${address}${path}`);
-  const elsewhere = [...(await Promise.all(answers)), output()].join('\n');
-  expect(elsewhere).toContain('Notifications');
+  ]) {
+    const opened = await openPage(page, `${address}${path}`);
+    documents.push((await opened?.text()) ?? '');
+  }
+  for (const text of documents) expect(text).toContain('</html>');
+  const elsewhere = [...documents, ...(await Promise.all(answers)), output()].join('\n');
   for (const secret of ['very-secret', 'hook/edited', 'example-topic', 'example-Token_1'])
     expect(elsewhere).not.toContain(secret);
 });
