@@ -24,6 +24,7 @@ import {
   noTrueNasLogs,
   pulseKeyName,
   pulseUsername,
+  reachesLogServers,
   tailscaleApp,
   type JobStepKey,
   type PulseAccess,
@@ -49,7 +50,7 @@ import {
   type PulsePlan,
 } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
-import { addLogServers, findServersWithoutLine, planLogs } from './sendTrueNasLogs';
+import { addLogServers, lookForLines, planLogs } from './sendTrueNasLogs';
 import {
   checkTemporaryKey,
   idOfKey,
@@ -79,6 +80,7 @@ const lateKeyPauseMilliseconds = 3000;
 /** Longer in all than the minute in which TrueNAS counts logins, because it refuses all of them after too many. */
 const proofPauses = [0, 3000, 15_000, 45_000];
 
+const noLogServers = 'There are no log servers yet';
 const isDifferent = 'Something is different since you approved the changes. Look again';
 
 /** Throws unless the owner has approved each of these changes. */
@@ -96,9 +98,10 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
     problems: [],
     notes: [],
   };
-  const other = listTrueNasChanges({ ...nothing, ...now }, { withoutTailscale }).find(
-    (change) => !approved.includes(change),
-  );
+  // Without the app on the list there were no logs on it either, also when the app was repaired since then.
+  const isWithLogs = !plan || reachesLogServers(plan, { withoutTailscale });
+  const planned = { ...nothing, ...now, ...(!isWithLogs && { logs: noTrueNasLogs }) };
+  const other = listTrueNasChanges(planned, { withoutTailscale }).find((change) => !approved.includes(change));
   if (other) throw new StepFailure(`${isDifferent}. New: ${other}`);
   // Its text has no ID, and two connections can have the same name.
   if (now.pulse?.action === 'update' && !(plan?.pulse.action === 'update' && plan.pulse.id === now.pulse.id)) {
@@ -442,29 +445,33 @@ const connectPulse: Step = async (context) => {
 const sendLogs: Step = async (context) => {
   const { database, job, log } = context;
   const { plan: approved, withoutTailscale = false } = readTrueNasJob(database, job.id);
-  const tailscale = approved?.tailscale ?? { action: 'none' as const };
-  const logs = await withTemporaryKey(context, async (client) => {
+  if (approved && !reachesLogServers(approved, { withoutTailscale })) {
+    return skipped(findTrueNasLogsProblem(approved, { withoutTailscale }) ?? noLogServers);
+  }
+  const { servers, problem } = await withTemporaryKey(context, async (client) => {
     const now = await planLogs(client, database);
-    const isLeftOut = now.servers.length === 0 || (withoutTailscale && tailscale.action !== 'none');
-    if (isLeftOut)
-      return { ...now, servers: [], problem: findTrueNasLogsProblem({ tailscale, logs: now }, { withoutTailscale }) };
     requireApproval(context, { logs: now });
     await addLogServers(client, now);
     return now;
   });
-  const { servers, problem } = logs;
-  if (servers.length === 0) return skipped(problem ?? 'There are no log servers yet');
-  const names = servers.map(({ name }) => name).join(' and ');
-  log(`TrueNAS sends its logs to ${names}. Waiting until a line arrives`);
-  const without = await findServersWithoutLine(context, servers);
-  const left = problem ? `. ${problem}` : '';
-  if ('problem' in without) return succeededWith(`TrueNAS sends its logs to ${names}. ${without.problem}${left}`);
-  if (without.names.length === 0) return succeededWith(`A line of TrueNAS arrived on ${names}${left}`);
-  // No failure, because the temporary key would stay then, and TrueNAS goes on trying by itself.
-  return succeededWith(
-    `TrueNAS is set to send its logs to ${names}, but nothing arrived on ${without.names.join(' and ')} yet. ` +
-      `Your Tailscale policy has to let tag:server reach tag:server on port ${logSyslogPort}${left}`,
-  );
+  if (servers.length === 0) return skipped(problem ?? noLogServers);
+  const names = servers.map(({ name }) => name);
+  log(`TrueNAS sends its logs to ${names.join(' and ')}. Waiting until a line arrives`);
+  const { silent, unknown } = await lookForLines(context, servers);
+  const isProven = silent.length === 0 && unknown.length === 0;
+  const sentences = [
+    isProven
+      ? `A line of TrueNAS arrived on ${names.join(' and ')}`
+      : `TrueNAS is set to send its logs to ${names.join(' and ')}`,
+    ...(silent.length > 0
+      ? [
+          `Nothing arrived on ${silent.join(' and ')} yet. Your Tailscale policy has to let tag:server reach tag:server on port ${logSyslogPort}`,
+        ]
+      : []),
+    ...unknown,
+    ...(problem ? [problem] : []),
+  ];
+  return succeededWith(sentences.join('. '));
 };
 
 /**
@@ -541,7 +548,7 @@ export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up
     explainCutOff(transaction, {
       jobId,
       key: 'truenas_logs',
-      text: 'TrueNAS can send to the log servers already. "System > Advanced Settings" there shows it under "Syslog". A new setup goes on from there\n',
+      text: 'If TrueNAS was changed already, "System > Advanced Settings" there shows the log servers under "Syslog". A new setup goes on from there\n',
     });
     explainCutOff(transaction, {
       jobId,

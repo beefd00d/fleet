@@ -112,7 +112,7 @@ interface SetupChoice {
 }
 
 /** The log servers answer only on the tailnet, which TrueNAS reaches through the app. */
-const reachesLogServers = ({ tailscale }: Pick<TrueNasPlan, 'tailscale'>, { withoutTailscale }: SetupChoice) =>
+export const reachesLogServers = ({ tailscale }: Pick<TrueNasPlan, 'tailscale'>, { withoutTailscale }: SetupChoice) =>
   tailscale.action === 'none' || (tailscale.action === 'install' && !withoutTailscale);
 
 /** Why not every log server gets the logs of this system, or null. */
