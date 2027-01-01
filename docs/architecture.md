@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -82,6 +82,7 @@ What an update does to work that is running:
 | `restore <name>` | Puts a backup in the place of the database | Nothing | **Must be stopped** |
 | `copy-damaged` | Copies the files as they are, with the `-wal` file, as `damaged-<time>.sqlite` | The file name | **Must be stopped** |
 | `check-idle` | Looks for a job that is `running` | `busy` or `idle` | May run |
+| `log-delivery` | Reads the list of log servers and the token for sending. For `install.sh --logs` | `server <address>` for each, then `token <token>` | Keeps running |
 
 - Exit code 0, or 1 with the reason on stderr, also for wrong arguments. `busy` is exit code 0.
 - Use only small letters and hyphens in `<reason>`, at most 40. The command does not check this, but the list of backups,
@@ -557,7 +558,9 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
-| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
+| `register_in_dokploy`, `read_log_errors` | `dokploy` for the first, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
+| `send_logs` | `logs` | `sendLogs` in `src/worker/logServers/sendLogs.ts`. See "Sending logs" |
+| `deploy_log_server`, `test_log_servers` | The same name | `deployLogServer.ts` and `testLogServers.ts` in the same folder |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -640,7 +643,8 @@ copy in `/app/bootstrap`.
 | `finalize` | Makes the machine active |
 | `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
 | `pulse` | Installs the agent, or adds the Proxmox node to Pulse. Skipped until Pulse is connected to Fleet and Tailscale is set up. See "Pulse and traffic" |
-| `logs`, `dokploy` | Always skipped with a note. Not built yet |
+| `logs` | Skipped without a log server. It is also skipped, with the reason, when it fails: a log server that is away must not keep public SSH open. See "Sending logs" |
+| `dokploy` | Always skipped with a note. Not built yet |
 
 **A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
 machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
@@ -1221,12 +1225,32 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 |---|---|---|
 | 4A, services | `worker/services/`, `components/services/ServicesTab` | Task `dokploy_read`; tab `services`; `connectToDokploy`, `dokployReadAccess` |
 | 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
-| 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
+| 4C, sending logs | Built. See "Sending logs" | `readLogServers`, `logServerAccess`, `readLogDelivery` |
 | 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
 
   Both tabs are hidden in `MachinePage` until they are built. A page, a card or a column is added together with its work, never before.
 - The checks of Phase 3 are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
+
+## Sending logs
+
+How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read and write in "The log servers" in `docs/security.md`.
+
+| Part | Where |
+|---|---|
+| The list of log servers, in their order | Setting `log_servers`, `readLogServers`. Null means that it cannot be read, which is not the same as none. `saveLogServer` keeps the place of each and adds a new one at the end |
+| The two tokens, made once for both | `logServerAccess`, the file `integrations/log-servers` |
+| Why a job may not start | `src/server/logServers/findLogProblem.ts`, asked when it is started, run again, and by the job itself |
+| The card and the part of the first-run setup | `components/logServers/LogServers.tsx`, from `readLogDelivery`. Everything comes from the database: who sends where is from the last check of each machine |
+| How much space the logs use | Task `log_space`, once a day, into the setting `log_space`. A week after the second server it writes one message |
+
+- **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It writes the tokens to `/etc/fleet/log-server/auth.yml` on the machine over SSH, and gives Dokploy a Compose file without a secret
+  (`composeFile.ts`). It notes the deployments of the service before it starts one, because the answer of Dokploy does not say which one it began. **The server comes into the list only after each token was tried**, also for what it must not do,
+  since `vlagent` throws away what a half-ready server refuses. A second run uses the same service and the same volume `fleet-logs-data`.
+- **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
+- **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both containers have `restart: always`, so they come back
+  after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
+- **The central machine** gets a command to copy: `install.sh --logs`.
 
 ## Uptime
 

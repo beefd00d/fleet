@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -286,6 +286,11 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
 - On 9427 stands the gateway `vmauth`, and not VictoriaLogs. One token may only write, and every machine has it. One may only read, and only Fleet has it, in `integrations/log-servers`.
   Tried: each token got a refusal for what the other may do, for deleting and for the page of VictoriaLogs.
 - On 5514 everybody on the tailnet who may reach it can write lines, because syslog has no login.
+- **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line.
+- On each machine, every local program can write to `vlagent` at `127.0.0.1:9429`, as it can to the journal. Containers cannot, unless they use the network of the host.
+- The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Dokploy shows neither. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.
+- A log machine has `net.ipv4.ip_nonlocal_bind=1`, so that Docker can take the address of the tailnet before Tailscale has it. It only lets programs of the machine bind such an address. Without it, a restart in which Docker was faster left the log server without its ports.
+- **Logs can hold secrets** that a program wrote into them. Whoever has the token for reading sees all logs of all machines.
 
 ## Proxmox nodes
 

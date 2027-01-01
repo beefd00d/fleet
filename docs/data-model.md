@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -533,7 +533,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. Reserved for Phase 4: `dokploy_read`, `log_counts`, `log_silence` and `log_space`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. and `log_space`. Reserved for Phase 4: `dokploy_read`, `log_counts` and `log_silence`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |

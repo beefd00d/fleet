@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 ## The web app
 
@@ -292,13 +292,14 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/logs/tests` | `fleet-logs`: the folders of what waits, how far the upload goes back after a crash, and what it counts. Runs no `vlagent` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, the parts of the installer that the files `test_install_*.py` and `test_preflight.py` are named after, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `automatic_updates`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
-`dokploy_remote`, `pulse_agent`, those for Proxmox nodes except the rules of the firewall, and the tasks of `tailnet_services`, `firewall_rules` and `remove_access`, and of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
+`dokploy_remote`, `pulse_agent`, `logs`, those for Proxmox nodes except the rules of the firewall, and the tasks of `tailnet_services`, `firewall_rules` and `remove_access`, and of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
 The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes, and
 the three playbooks are named one by one: a new playbook has to be added to the command in `ci.yml` and here.
 The scripts of the roles have no file ending, so a search for `*.sh` misses them.
@@ -629,6 +630,18 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - Make a machine with two monitors and a port that should be closed vanish: one message.
 - 200 monitors that hang, from two places: all `down` after two rounds, none `partial`. Look at the memory of the worker and the places meanwhile.
 - Stop both containers and ask the API of healthchecks.io for the state of the check.
+
+### Logs on real machines
+
+`tests/unit/logServers.test.ts` plays the log servers, Dokploy and the machine. What only shows on real machines, with two log machines and one that sends:
+
+1. Write numbered lines with a name for the run, such as `echo "run=a n=17"`, slowly and in bursts, in a container and in a service.
+2. Stop both containers of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` at `127.0.0.1:9429/metrics` is 0.
+3. Compare the **set of numbers** on both servers, not how many lines there are: after a crash some arrive twice.
+
+- **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
+- Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case.
+- For a full buffer: `-e '{"logs_largest_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage
 

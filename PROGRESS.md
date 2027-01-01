@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 04:40 CST |
 
 ## Standing rules for everyone working on this
 
@@ -130,6 +130,7 @@ Open points:
 | Part | State |
 |---|---|
 | Foundation | Built: the migration `0010_services_and_certificates` for 4 and 4b, the clients of Dokploy and VictoriaLogs, and the places where each package adds its work. Both clients were tried against the real programs or with their recorded answers. No page shows anything of it |
+| 4C: log servers and the sending of logs | Built by its author on the branch `p4-logs`. The proofs on test machines are in `docs/testing.md`. Not yet tried by a second agent |
 
 ## Next
 

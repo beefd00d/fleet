@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.116.0 |
+| Version | 0.117.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -520,6 +520,21 @@ Choices made where the spec left room, with the reason. Newest last.
 | 617 | The access to an outside service that needs no more than a locked file is made by `defineSealedAccess` | Dokploy has two and the log servers one, and each was the same code. The older ones stay as they are |
 | 618 | `0010_services_and_certificates` has all columns of the Phases 4 and 4b and no check beside them | One migration for both phases. See "Migrations" in `docs/data-model.md` for why a check cannot be in it |
 | 619 | The jobs, tasks and checks of Phase 4b get their keys with Phase 4b | A key that nothing uses for a whole phase is noise in every list and test |
+| 640 | `vlagent` is a program with a checksum and a unit of systemd, and not a container | It has to send the last lines before Docker stops, and works on Proxmox nodes and machines without Docker. Dokploy would show its token |
+| 641 | After an end that was not in order, the journal is sent again from where each log server has everything for sure. That can repeat hours of lines on both servers | `vlagent` holds the blocks that it is sending only in memory, and while a server is away they are as old as the outage. A kill during an outage lost 459 of 3,000 lines. Twice is better than never, and the spec asks that nothing is lost |
+| 642 | `fleet-logs` gives the folders of waiting lines new names when the order or the list of log servers changes | `vlagent` deletes the others. Fleet never changes the order, but a log server that is added, taken away or put in by hand must not cost what waits |
+| 643 | The limit of journald for `docker.service` is 100,000 lines in 30 seconds | By default one noisy container silences every other container on the machine. Without any limit, one could push out the whole journal in minutes |
+| 644 | The role refuses a log server that answers anything but 200, and waits for one that is silent | Lines sent to a server that answers 400 or 404 are thrown away at once, and lines for a silent one wait |
+| 645 | In the setup of a machine a failure of the step `logs` is shown as skipped, with the reason | The steps after it close public SSH. A log server that is away must not keep a machine open to the internet |
+| 646 | The gateway keeps its tokens in a file on the log machine that only root can read, and Dokploy gets a Compose file without a secret | Dokploy shows environment variables and Compose files to everybody with a login or key, and keeps them in its database |
+| 647 | A log server comes into the list only after both tokens were tried, also for what each must not do | A server that is half ready loses what it is sent |
+| 648 | `net.ipv4.ip_nonlocal_bind=1` on log machines | Docker tries a port once. When it starts before Tailscale has its address, the containers stay without their ports. Waiting for Tailscale in `docker.service` would stop all apps when Tailscale has a problem |
+| 649 | "Test" stops one log server for 3 minutes, and the log machine starts it again by itself | The guide says a few minutes. A worker that ends in the middle must leave nothing stopped. The proof with 30 minutes was made by hand |
+| 650 | The central machine is connected with `install.sh --logs`, run on the workstation. The spec names a `sudo fleet` command on the machine | The installer runs the roles and knows their settings, as for `--pulse`. The `fleet` program runs no Ansible. Nothing but addresses of the tailnet with port 9427 is accepted from Fleet, and the owner sees them before they are saved |
+| 651 | Two machines with the same `/etc/machine-id` are a finding, and Fleet does not repair it | Logs of both look like those of one. A new ID needs a restart, and some programs keep the old one |
+| 652 | How much space the logs need is told once, a week after the second log server, from the larger one, with half as much on top | The spec wants a week of real logs first. A day with trouble has many more lines |
+| 653 | A machine that never sent its logs is no finding. The card of the log servers lists it | It would be one finding for each machine on the day of the first log server. Silence of one that did send is the work of package 4D |
+| 654 | Loss of lines is shown for 7 days after it happened, as a finding that does not go away sooner | The counters say nothing about now, and a loss that the owner cannot repair must not stay for ever |
 | 705 | Dokploy is asked with the read-only key, also for the server and the domains of a service. The owner has not confirmed this. | A key that can change everything does not belong in a request each minute. Version 0.32.1 sends such a key `[redacted]` in the place of secrets, which was tried on 2027-01-01. Fleet does not rely on that (610) |
 | 706 | Whether a service runs comes from Pulse. Without Pulse it comes from the last list of containers of `fleet-audit`, with its age, and without both Fleet says that it cannot tell. The owner has not confirmed this. | Until the rule in `TODO.md` 12 exists, Pulse knows only the central machine |
 | 707 | A gateway (`vmauth`, by the makers of VictoriaLogs) stands in front of each log server. One token may only write and one may only read. The owner has not confirmed this. | Otherwise every machine that sends logs, and whoever takes one over, can read the logs of all. The policy of Tailscale cannot tell reading from writing on one port. The spec does not name this program |

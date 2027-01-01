@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -37,7 +37,7 @@ The role sections below are in the order in which the roles run.
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
 | 8b | `tailnet_services` | | Yes | Tells Fleet where Dokploy is. Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
-| 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. `logs` is empty |
+| 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. See "Role: logs" |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
 | 11b | `benchmark` | Only by name | | Installs what a benchmark of Fleet uses. The setup of a machine does not need it |
@@ -885,13 +885,54 @@ machine and record `tests/recorded/pulse.json` again. An older agent goes on wor
 
 Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
 
-- `fleet_log_servers` and `fleet_log_write_token_file` are settings of the role `logs`, which is empty today. The port 9429 is kept free for it.
 - `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
 - **It first connects to Pulse from the machine,** for at most 25 seconds, and stops before it installs anything when the tailnet does not let it through. Only when that works it asks a question, with 60 seconds for each answer, because Tailscale can need long for its first certificate. Without the first look a setup waited 4 minutes here for nothing. On the central machine, where the agent is there already, it leaves it as it is and goes on.
 - One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
 - The token is copied to `/etc/pulse-agent/token`, readable by root and the agent. Fleet puts the source into `/run`, so it is gone after a restart, and a run without it keeps the copy.
 - With Docker on the machine, the unit gives the agent the group `docker`. Its user is not a member in `/etc/group`. When Docker is installed later, run the role again.
 - A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.
+
+## Role: logs
+
+Keeps the journal on the disk, and sends a full copy of it to each log server. Runs on every machine, also on Proxmox nodes (`proxmox.yml`).
+
+```
+containers (journald log driver), services ─► journal ─► systemd-journal-upload ─► vlagent on 127.0.0.1:9429 ─► log server 1
+                                                                                            └► a buffer for each ─► log server 2
+```
+
+- **Always:** a journal on the disk of at most 1 GB, and room for 100,000 lines in 30 seconds for all containers together. Docker sends them as one service, and with the default of journald one noisy
+  container silenced all others for the rest of the 30 seconds. systemd gives a limit to journald only when a service starts, so the handler also writes the two links in `/run/systemd/units` that journald
+  reads. Docker is not restarted.
+- **Without a log server** the rest is off: with `fleet_log_servers: []` the role says so and changes nothing. After you take the servers away, the units stop and what still waits stays on the disk.
+- `fleet_log_servers` has one or two addresses such as `http://192.0.2.10:9427`. `fleet_log_write_token_file` is a file on the machine with the token that may only send. The role copies it to `/etc/vlagent/token`,
+  and a later run without the file keeps the copy. The token is in no unit and in no argument.
+- **It asks every server before it changes anything,** with the token and without a line. One that refuses stops the role, because `vlagent` throws away what is answered with 400 or 404. One that is silent is
+  allowed when the other answers, or when the machine sent its logs before.
+- **The buffer** of each server is 5% of the disk, but at least 512 MiB, which is the least that `vlagent` can do, and at most 2 GiB. When it is full, the oldest lines go.
+- `vlagent` is one program with a checksum for the archive and one for the program, as the user `vlagent`, with at most 512 MB of memory. The receivers that come with the package `systemd-journal-remote` are off.
+- `systemd-journal-upload` is started again every 5 seconds for ever. Left alone, systemd waits longer each time and can give up.
+- A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.
+
+### fleet-logs
+
+`/usr/local/sbin/fleet-logs` is run by the units and keeps its state in `/var/lib/fleet/logs/state.json`. `vlagent` alone loses lines without a word in these cases:
+
+| Case | What `vlagent` does | What `fleet-logs` does |
+|---|---|---|
+| The order of the servers changes, or one is added or taken away | It deletes each folder of waiting lines whose position and address are not both in its list | `prepare` gives each folder the new position of its address before `vlagent` starts |
+| It is killed, or the machine loses power | What it held in memory is gone. That is what came in the last seconds, and **the blocks that it was sending. While a server is away it holds the same blocks until the server is back, so they can be hours old** | `prepare` sets the upload of the journal back to where each server has everything for sure. Lines after that arrive twice, and a log server keeps both |
+| The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
+
+- **Up to where a server has everything** is worked out every 5 minutes. When nothing waits and no block had to be tried again since the look before, everything arrived that had been uploaded at that look.
+- `sign` writes the line "This machine sends its logs" every 5 minutes, as `fleet-log-sign`. `logSignText` in `src/shared/logs.ts` has the same text.
+- `look` also runs each time that `vlagent` stops in order, or its counters would be lost.
+
+### install.sh --logs
+
+Fleet never changes its own machine, so the installer does it: `./bootstrap/install.sh --logs root@<address>`. `remote/logs.sh ask` runs `log-delivery` of "The database command" in `docs/architecture.md` in the container of Fleet,
+keeps the answer in `/run/fleet`, readable by root, and prints only the addresses. It takes nothing but `http://100.64.0.0/10:9427`, so Fleet can name no other address. After a yes, `remote/logs.sh save` writes `fleet_log_servers` and
+`fleet_log_write_token_file` into `/etc/fleet/bootstrap.yml` and the token to `/etc/fleet/log-write-token`. Later runs need no option.
 
 ## Roles: firewall_rules, remove_access
 
@@ -1210,7 +1251,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `updates` | `apt-cache policy` with the lists that are there, the log and the stamp of unattended-upgrades, `/run/reboot-required`, the kernels in `/boot`, and `/usr/share/distro-info` |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
-| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until their role exists, under unit names that it must keep or change here |
+| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until a log server exists. `log_delivery` is what `fleet-logs` counted, from its state file, and `not installed` without one |
 | `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
 | `kernel` | `/proc/self/mountinfo` and `/etc/fstab`, the messages of the kernel of the last 7 days from the journal, the counters of `/sys/devices/system/edac`, the sensors in `/sys/class/hwmon`, the error counters of ext4 in `/sys/fs/ext4`, of `btrfs device stats` and of `zpool status`, and the last start |
 | `health` | `smartctl` for each disk, `/proc/mdstat` with `/sys/block/md*/md`, and when `zpool` and `btrfs` say that the data was last verified |
@@ -1360,6 +1401,8 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `tailscale.connection` | `connected`, `state`, `tags`, `key_expires_at`, `addresses` (`ipv4`, `ipv6`) |
 | `tailscale.name`, `tailscale.ssh` | `full_name`; `on` |
 | `services.fail2ban`, `docker`, `pulse_agent`, `vlagent`, `journal_upload` | A unit |
+| `services.log_delivery` | `servers` with `address`, `waiting_bytes`, `waiting_since`, `bytes_per_day` (null in the first hour), `overflow_bytes`, `overflow_at`, `refused_blocks`, `refused_at`; `buffer_bytes`, `looked_at`, `answered_at`, `uploaded_until`, `journal_gap_at`, `suppressed_lines`, `suppressed_at`, `suppressed_from` |
+| `system.machine_id` | `id`, from `/etc/machine-id` |
 | `services.automatic_updates` | `turned_on`, `units` (a unit or null, by its name) |
 | `services.time_sync` | The name of the program's unit in `unit`, and the fields of a unit |
 | `services.clock` | `synchronized`: whether the system says that its clock is synchronized |

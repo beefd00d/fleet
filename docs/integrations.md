@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 | Service | Client |
 |---|---|
@@ -612,8 +612,11 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 `systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
 
 - **Two servers do not wait for each other.** While one was away, the other got everything, and the first got the rest after its start.
-- **What a server answers decides:** after 401 and 502 `vlagent` tries again, and nothing was lost. **After 400 it throws the block away.** A missing route of `vmauth` answers 400.
+- **What a server answers decides:** after 401, 403, 413, 429, 502 and 503 `vlagent` tries again, and nothing was lost. **After 400 and 404 it throws the block away.** A missing route of `vmauth` answers 400.
 - **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
-- While `vlagent` was away for 100 seconds, `systemd-journal-upload` was started again and again by systemd, and then sent everything. A line can arrive twice. A longer time was not tried.
+- **A `vlagent` that is killed loses what was in its memory:** 628 of 30,000 lines without a remedy. Blocks that are being sent are in no file and in no number of what waits, and while a server is away they stay there. See "fleet-logs" in `docs/bootstrap.md`.
+- `systemd-journal-upload` got stuck on none of 13 strange entries, such as fields with binary data, empty ones, a name of 64 letters and lines of 10 MB. A line above 256 KB arrives without its text.
+- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice.
 - The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
-- `vmauth` answers `/metrics` to both tokens.
+- `vmauth` answers `/metrics` to both tokens, with its own numbers. Those of VictoriaLogs are at `/store/metrics` for the token that reads: `vl_data_size_bytes`, `vl_max_disk_space_usage_bytes`, `vl_free_disk_space_bytes`, `vl_partitions` (one for each day) and `vl_storage_is_read_only`.
+- `/insert/native` needs `?version=v1`. Without a body it answers 200 and saves nothing, which shows whether a token is accepted.

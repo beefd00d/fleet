@@ -73,9 +73,8 @@ export function findDeployProblem(
   if (servers.length >= mostLogServers && !servers.some((server) => server.machineId === machineId)) {
     return `There are ${mostLogServers} log servers already. Each has all logs, so another one would only cost space`;
   }
-  const tokens = logServerAccess.read(settings).state;
-  // New ones would shut out every machine that sends its logs already.
-  if (tokens === 'unreadable' || (tokens === 'missing' && servers.length > 0)) return unreadableTokens;
+  // Without the file the job makes new ones, which is how the owner replaces them. Machines with the old one wait and lose nothing.
+  if (logServerAccess.read(settings).state === 'unreadable') return unreadableTokens;
   if (dokploySetupAccess.read(settings).state !== 'set') {
     return 'Dokploy is not connected to Fleet yet. See Settings > Integrations';
   }

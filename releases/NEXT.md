@@ -23,9 +23,14 @@
   The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
+- **Logs of all machines in one place.** Fleet installs up to two log servers on machines with the role Logs, through Dokploy, and every machine sends its logs to both. When one is away, each
+  machine keeps the lines and sends them later. They are kept for 30 days or until the disk is 70% full. The guide "Log servers" has the steps, and **Settings > Integrations** the buttons.
+  A page to read and search them comes later.
+- **Fleet warns when logs were lost,** because a log server was away for too long or a program wrote too much at once.
 
 ## To do by hand
 
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.
+- **For the logs of the machine that Fleet runs on,** run `install.sh --logs` from your workstation once both log servers are installed. Settings > Integrations shows the command.

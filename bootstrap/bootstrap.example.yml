@@ -74,6 +74,7 @@ fleet_access_to_remove: {}
 # --- Services that may not exist yet. Empty skips the step with a note
 
 # Addresses of the log servers, such as http://192.0.2.10:9427. At most two, and each gets everything.
+# For the machine that Fleet runs on, install.sh --logs fills in both settings.
 fleet_log_servers: []
 # File on the machine that holds the token that may only send logs.
 fleet_log_write_token_file: ""

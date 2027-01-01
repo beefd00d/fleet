@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 04:31 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -333,5 +333,13 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 489 | The errors that a pool or filesystem counts are told again only when the number gains a digit, such as from 9 to 10 or from 10 to 100. This also holds after **This is expected** | Up to ten times as many errors stay without a message. An accepted finding also covers new errors after you cleared the counter between two looks, and as many errors of another ext4 or Btrfs disk that is mounted at the same place. The tab Hardware shows the number | Look at the tab Hardware after you accepted such a finding, or clear the counter after the repair |
 | 510 | A read-only key of Dokploy does not see a server that has no SSH key in Dokploy | Fleet cannot list it, and a service on it has a server without a name | Give the server its SSH key in Dokploy |
 | 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
-| 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400, such as a wrong address behind the gateway. With 401 and 502 it waits and tries again | Logs are missing on that server and nothing looks broken | Set up the server first and the machines after it |
+| 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400 or 404, such as a wrong address behind the gateway. With every other answer it waits and tries again | Logs are missing on that server. Fleet counts the blocks and shows them as a finding | Set up the server first and the machines after it |
 | 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |
+| 525 | After a crash, a power failure or a forced stop, lines can be in the logs twice. During the outage of a log server that is everything since the outage began | Counts of lines are too high for that time | None needed. Nothing is missing |
+| 526 | Lines above 256 KB arrive without their text | The line is there with its time and service, and its message is empty | Write shorter lines |
+| 527 | journald refuses lines of one service above 10,000 in 30 seconds, and more on a disk with much free space, before anything can send them. Fleet shows how many, and for which service | They are in no log at all | Give the service its own `LogRateLimitBurst=` |
+| 528 | Containers that use another log driver than journald, set in their Compose file, are not in the journal | Their logs are on no log server | Take `logging:` out of the Compose file |
+| 529 | The same token for sending is on every machine | Whoever takes over one machine can write lines in the name of others. It cannot read or delete any | "New tokens for the log servers" in `docs/operations.md` |
+| 530 | TrueNAS sends syslog, which does not wait for a log server that is away | Lines of that time are missing on that server. The other one has them | None |
+| 531 | In the journal more than 1 GB can come together while `vlagent` is stopped for long. The oldest lines then go before they were sent. Fleet says so | Lines are missing on both log servers | Start `vlagent` again soon |
+| 532 | Only one address of each log server is used. After a log machine joined the tailnet again with a new address, nothing reaches it | The logs have one copy until then, and Fleet says that they wait | Choose **Install again** for it, then **Send from all machines** |

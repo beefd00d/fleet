@@ -227,11 +227,14 @@ describe('which machine can do what', () => {
     expect(problemOf('deploy_log_server', first)).toMatch(/2 log servers already/);
   });
 
-  it('makes no new tokens while machines send with the old ones', () => {
+  it('makes new tokens only after the old ones were deleted', () => {
     addServers([first, firstAddress]);
     settings = { ...settings, FLEET_SECRET_KEY: 'c3'.repeat(32) };
     expect(problemOf('deploy_log_server', second)).toMatch(/cannot be opened/);
     expect(problemOf('send_logs', sender)).toMatch(/cannot be opened/);
+    logServerAccess.remove(settings);
+    dokploySetupAccess.save(settings, dokploy.setupAccess);
+    expect(problemOf('deploy_log_server', second)).toBeNull();
   });
 
   it('tests only with two log servers, and only one at a time', () => {

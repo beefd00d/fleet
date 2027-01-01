@@ -22,9 +22,11 @@ import {
   machineAddress,
   notification,
   role,
+  snapshot,
   updateState,
 } from '../../src/server/database/schema';
 import { listEvents } from '../../src/server/events/events';
+import { saveLogServer } from '../../src/server/logServers/logServers';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
@@ -1531,5 +1533,97 @@ describe('a machine that was in Fleet before', () => {
     expect(page.checks[0]).toMatchObject({ key: 'ssh_logins', state: 'changed' });
     expect(page.checks.some(({ state }) => state === 'ok')).toBe(false);
     expect(page.history[0]?.message).toContain('Login as root');
+  });
+});
+
+describe('the sending of logs', () => {
+  const [first, second] = ['http://100.64.0.21:9427', 'http://100.64.0.22:9427'];
+  const sending = {
+    address: first,
+    waiting_bytes: 0,
+    waiting_since: null,
+    bytes_per_day: null,
+    overflow_bytes: 0,
+    overflow_at: null,
+    refused_blocks: 0,
+    refused_at: null,
+  };
+  const counted = {
+    servers: [sending],
+    buffer_bytes: 1_000_000,
+    looked_at: null,
+    answered_at: null,
+    uploaded_until: null,
+    journal_gap_at: null,
+    suppressed_lines: 0,
+    suppressed_at: null,
+    suppressed_from: null,
+  };
+  const running = { running: true, starts_at_boot: true, active_state: 'active', enabled_state: 'enabled' };
+  const keys: CheckKey[] = ['services_vlagent', 'services_journal_upload'];
+  const values = (key: CheckKey) => read(key).differences.map(({ actual }) => actual);
+  const minutesAgo = (minutes: number) => new Date(now.getTime() + 6 * hour - minutes * 60_000).toISOString();
+  beforeEach(() => {
+    set('services.vlagent', running);
+    set('services.journal_upload', running);
+    set('services.log_delivery', counted);
+    const server = { machineId, address: '100.64.0.21', port: 9427 };
+    database.transaction((transaction) => saveLogServer(transaction, server));
+  });
+
+  it('is as expected, also with a log server that is away for now', () => {
+    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: minutesAgo(60) };
+    set('services.log_delivery', { ...counted, servers: [waiting] });
+    check({ keys });
+    expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);
+  });
+
+  it('is a finding when vlagent stopped or sends to another list', () => {
+    set('services.vlagent', { ...running, running: false, active_state: 'failed' });
+    set('services.log_delivery', { ...counted, servers: [sending, { ...sending, address: second }] });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(
+      expect.arrayContaining([expect.stringContaining('failed'), `Sends to ${first} and ${second}`]),
+    );
+  });
+
+  it('tells what was lost for 7 days, and a loss on another day again', () => {
+    const lose = (overflowAt: string) =>
+      set('services.log_delivery', {
+        ...counted,
+        servers: [{ ...sending, overflow_bytes: 5_000_000, overflow_at: overflowAt }],
+        journal_gap_at: overflowAt,
+        suppressed_lines: 12,
+        suppressed_at: overflowAt,
+        suppressed_from: 'docker.service',
+      });
+    const lost = minutesAgo(5);
+    lose(lost);
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([expect.stringContaining(`never got to ${first}`)]);
+    expect(values('services_journal_upload')).toEqual([
+      expect.stringContaining('deleted unsent'),
+      expect.stringContaining('12 lines refused so far, last from docker.service'),
+    ]);
+    now = new Date(now.getTime() + 8 * 24 * hour);
+    check({ keys });
+    expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);
+  });
+
+  it('names the other machine with the same ID', () => {
+    const payload = {
+      schema_version: 1,
+      sections: { system: { machine_id: { status: 'known', value: { id: 'a1'.repeat(16) } } } },
+    };
+    const { primaryRoleId, locationId } = database.select().from(machine).get() ?? {};
+    const other = { name: 'basalt', kind: 'vps', lifecycle: 'active', primaryRoleId, locationId } as const;
+    const { id } = database.insert(machine).values(other).returning().get();
+    database.insert(snapshot).values({ machineId: id, integration: 'fleet_audit', payload, fetchedAt: now }).run();
+    set('system.machine_id', { id: 'a1'.repeat(16) });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(['The same /etc/machine-id as basalt']);
+    set('system.machine_id', { id: 'a2'.repeat(16) });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([]);
   });
 });
