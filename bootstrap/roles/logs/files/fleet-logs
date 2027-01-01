@@ -311,7 +311,7 @@ def prove_delivery(state, metrics, started, now):
     stuck, so everything arrived that vlagent had got before it."""
     checkpoint = state.get("checkpoint") or {}
     # The counters begin again with each start of vlagent, and what was in its memory may be lost.
-    if not checkpoint or checkpoint["started"] != started:
+    if "at" not in checkpoint or checkpoint.get("started") != started:
         checkpoint = {}
     elif now - checkpoint["at"] < PROOF_SECONDS:
         return {}, checkpoint

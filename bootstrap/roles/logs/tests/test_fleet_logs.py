@@ -338,6 +338,13 @@ class Looking(WithFolders):
         self.assertEqual(look(11_500, 600, restarted), [400, 100])
         self.assertEqual(look(11_800, 700, restarted), [600, 600])
 
+    def test_a_checkpoint_of_another_version_is_left_out(self):
+        for checkpoint in ({"at": 1, "cursor": cursor_at(1), "tries": {}}, {"started": 1000}, {}):
+            with self.subTest(checkpoint=checkpoint):
+                logs.save_state({**logs.read_state(), "checkpoint": checkpoint})
+                self.look(METRICS % 0)
+                self.assertEqual(logs.read_state()["checkpoint"]["started"], 1000)
+
     def test_how_much_a_day_makes(self):
         soon_after_a_start = (METRICS % 0).replace("seconds 1000", "seconds 86000")
         self.assertNotIn("bytes_per_day", self.look(soon_after_a_start, now=86_400)["servers"][0])
