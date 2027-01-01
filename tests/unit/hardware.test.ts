@@ -1179,9 +1179,9 @@ describe('the messages of the kernel over several looks', () => {
   });
 
   it('keeps a finding while a new beginning has not come to its messages again', async () => {
-    await goOn([message('disk_error', 'sdb', 4)]);
+    const seenAt = Date.now();
+    await goOn([message('disk_error', 'sdb', 4, seenAt)]);
     const told = everythingTold();
-    const seenAt = Date.now() - 60_000;
     const anew = { after: null, lost_since: iso(Date.now()), first_at: '2026-12-20T00:00:00Z' };
     await goOn([], { ...anew, is_behind: true, until: '2026-12-28T00:00:00Z' });
     await goOn([message('disk_error', 'sdb', 2, seenAt)], { is_behind: true, until: iso(seenAt) });
