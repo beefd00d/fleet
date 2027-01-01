@@ -110,7 +110,8 @@ async function resolveHost(host: string, signal: AbortSignal): Promise<Lookup> {
   const found = await findAddresses(host, signal);
   signal.throwIfAborted();
   const { unanswered } = found;
-  if (unanswered.length === addressFamilies.length) {
+  // Also with one answer, which can come from the memory of a name server that has lost its connection.
+  if (found.addresses.length === 0 && unanswered.length > 0) {
     const proof = await askNameServer(createUnusedName(), signal, proofMilliseconds);
     if (proof.unanswered.length === addressFamilies.length) throw new PlaceProblem(cannotLookUp);
   }

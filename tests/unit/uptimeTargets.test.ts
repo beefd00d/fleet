@@ -221,7 +221,12 @@ describe('the script for another machine', () => {
     expect(answers).toContainEqual({ number: 3, address: { address: '127.0.0.1', family: 'ipv4', route: 'own' } });
     expect(answers).toContainEqual({
       number: 3,
-      lookup: { unanswered: [], canLookUpOthers: true, isWithoutIpv6: expect.any(Boolean) as boolean },
+      lookup: {
+        unanswered: [],
+        canLookUpOthers: true,
+        isWithoutIpv6: expect.any(Boolean) as boolean,
+        hasHiddenIpv6: false,
+      },
     });
   });
 

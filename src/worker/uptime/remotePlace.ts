@@ -8,7 +8,6 @@ import { writeLog } from '../../server/log';
 import type { WorkerSettings } from '../../server/settings';
 import type { Access } from '../../server/ssh/access';
 import { loginWithFleetKey } from '../setUpMachine/login';
-import { addressFamilies } from '../../shared';
 import { commandEnvironment, rememberRefusal, runSsh, writeKnownSshFiles } from '../ssh';
 import { runCommand } from '../runCommand';
 import { batchCommand, readAnswerLine, writeBatchInput, type Question } from './batchScript';
@@ -127,7 +126,8 @@ export function createRemotePlace(
       const { addresses } = settle;
       // The name server told of an address after it, or the machine contradicts itself.
       const unanswered = found.unanswered.filter((family) => !addresses.some((entry) => entry.family === family));
-      if (unanswered.length === addressFamilies.length && !canLookUpOthers) {
+      const hasNothing = addresses.length === 0 && !found.hasHiddenIpv6;
+      if (hasNothing && unanswered.length > 0 && !canLookUpOthers) {
         settle.reject(new PlaceProblem(cannotLookUp));
       } else settle.resolve({ ...found, addresses, unanswered });
     }

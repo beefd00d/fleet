@@ -1,7 +1,6 @@
 import { normalizeAddress } from '../../server/machines/addressScope';
 import { findAddressProblem } from '../../server/uptime/targetAddress';
 import {
-  addressFamilies,
   addressFamilyLabels,
   hostOf,
   isExpectedStatus,
@@ -129,18 +128,19 @@ interface FamilyOptions extends Pick<CheckOptions, 'signal' | 'resolver'> {
 }
 
 const withoutIpv6 = 'This machine has no IPv6';
-/** No name server of this name answers anything, so visitors cannot open it. */
-const isWithoutNameServer = ({ unanswered }: Lookup) => unanswered.length === addressFamilies.length;
-/** The name servers work, but this answer got lost. That says nothing about the name. */
-const isUnclear = (family: AddressFamily, seen: Lookup) =>
-  seen.unanswered.includes(family) && !isWithoutNameServer(seen);
+const hasAddress = ({ addresses, hasHiddenIpv6 }: Lookup) => addresses.length > 0 || hasHiddenIpv6 === true;
+/**
+ * The name has the other address, and this answer got lost. That says nothing about the name. Without any address no visitor can open it, also
+ * when the word that there is no other one still comes from the memory of a name server.
+ */
+const isUnclear = (family: AddressFamily, seen: Lookup) => seen.unanswered.includes(family) && hasAddress(seen);
 
 function describeMissing(host: string, family: AddressFamily, seen: Lookup) {
   const label = addressFamilyLabels[family];
-  if (isWithoutNameServer(seen)) return `The name servers of ${host} give no answer`;
-  return isUnclear(family, seen)
+  if (!seen.unanswered.includes(family)) return `${host} has no ${label} address`;
+  return hasAddress(seen)
     ? `The name servers of ${host} do not say whether it has an ${label} address`
-    : `${host} has no ${label} address`;
+    : `The name servers of ${host} give no answer`;
 }
 
 /** The address to ask, or what there is to say without asking. */
@@ -156,9 +156,8 @@ function chooseAddress(
     if (family === 'ipv6' && seen.isWithoutIpv6) return excluded(withoutIpv6);
     if (isUnclear(family, seen)) return unknown(text);
     if (addressFamily !== 'both') return failed(text);
-    if (seen.addresses.length > 0) return excluded(text, 'name');
-    const isOtherUnclear = addressFamilies.some((other) => isUnclear(other, seen));
-    return family === 'ipv6' || isOtherUnclear ? unknown(text) : failed(text);
+    if (hasAddress(seen)) return excluded(text, 'name');
+    return family === 'ipv6' ? unknown(text) : failed(text);
   }
   const problem = own.map(({ address }) => findAddressProblem(address, reach)).find((text) => text !== null);
   if (problem) return failed(problem);

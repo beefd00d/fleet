@@ -333,6 +333,64 @@ describe('the monitors of one machine', () => {
   });
 });
 
+describe('an outage that nobody was told', () => {
+  const lose = () => {
+    throw new PlaceProblem('This machine refused the login', true);
+  };
+
+  it('ends when the only place that can still look says that it works', async () => {
+    const { copper, harbor } = addMachines();
+    const { id } = addMonitor({ addressFamily: 'ipv4', placeIds: [copper.id, harbor.id] });
+    pauseAlerts(database, { monitorId: id, machineId: null, hours: 1 }, actor, new Date(now));
+    answers = { atlas: () => silent, copper: () => silent, harbor: () => silent };
+    await look(6);
+    expect(states()).toEqual(['down']);
+    answers = {};
+    lookups = { copper: lose, harbor: lose };
+    await look(130);
+    expect(messages()).toEqual([]);
+    expect(states()).toEqual(['up']);
+    expect(database.select().from(incident).all()).toMatchObject([{ endedAt: expect.any(Date) as Date }]);
+  });
+
+  it('is not told while no place can look, and is told when one sees it again', async () => {
+    addMachines();
+    const { id } = addMonitor({ addressFamily: 'ipv4' });
+    pauseAlerts(database, { monitorId: id, machineId: null, hours: 1 }, actor, new Date(now));
+    answers = { atlas: () => silent };
+    await look(6);
+    lookups = { atlas: lose };
+    await look(130);
+    expect(messages()).toEqual([]);
+    lookups = {};
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+  });
+});
+
+it('looks at the usual interval when no place is left after one failure, and then forgets it', async () => {
+  addMachines();
+  addMonitor({ addressFamily: 'ipv4', intervalSeconds: 3600 });
+  answers = { atlas: () => silent };
+  await look();
+  let looks = 0;
+  lookups = {
+    atlas: () => {
+      looks += 1;
+      throw new PlaceProblem('This machine gave no answer in time');
+    },
+  };
+  await look(100);
+  // Some minutes of looking soon again, and no more.
+  expect(looks).toBeLessThan(13);
+  lookups = {};
+  now += 3600 * second;
+  await look();
+  expect(messages()).toEqual([]);
+  await look();
+  expect(messages()).toEqual(['Shop is down']);
+});
+
 describe('a pause', () => {
   it('holds back the alert until it is over, and the checks go on', async () => {
     addMachines();
@@ -963,6 +1021,24 @@ describe('a port that should be closed', () => {
 });
 
 describe('the name servers of a website', () => {
+  it.each([
+    ['ipv4', 'both', ['ipv4']],
+    ['ipv4', 'ipv4', ['ipv4']],
+    ['ipv6', 'ipv6', ['ipv6']],
+    ['ipv4', 'both', ['ipv6']],
+  ] as const)(
+    'that fall silent are an outage over %s of a monitor for %s, also while one answer is remembered (silent: %s)',
+    async (family, addressFamily, silentFamilies) => {
+      const { copper } = addMachines();
+      addMonitor({ placeIds: [copper.id], addressFamily });
+      names = {};
+      unanswered.set('shop.example.dev', silentFamilies);
+      await look(6);
+      expect(messages()).toEqual(['Shop is down']);
+      expect(database.select().from(incident).all()).toMatchObject([{ addressFamily: family }]);
+    },
+  );
+
   it('that give no answer to most places are an outage', async () => {
     const { copper } = addMachines();
     addMonitor({ placeIds: [copper.id] });
@@ -977,18 +1053,24 @@ describe('the name servers of a website', () => {
   });
 });
 
-it('does not end an outage over IPv6 when the name has no address at all any more', async () => {
-  addMachines();
-  names['shop.example.dev'] = usable(address, '2001:db8::1');
-  addMonitor();
-  answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
-  await look(4);
-  expect(messages()).toEqual(['Shop is down']);
-  names = {};
-  unanswered.set('shop.example.dev', ['ipv4', 'ipv6']);
-  await look(6);
-  expect(messages()).toEqual(['Shop is down']);
-});
+it.each([['ipv4', 'ipv6'], ['ipv4']] as const)(
+  'does not end an outage over IPv6 when the name has no address at all any more (%s)',
+  async (...silentFamilies) => {
+    addMachines();
+    names['shop.example.dev'] = usable(address, '2001:db8::1');
+    addMonitor();
+    answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+    names = {};
+    unanswered.set('shop.example.dev', silentFamilies);
+    await look(6);
+    expect(messages()).toEqual(['Shop is down']);
+    expect(database.select().from(incident).where(eq(incident.addressFamily, 'ipv6')).get()).toMatchObject({
+      endedAt: null,
+    });
+  },
+);
 
 describe('an outage over IPv6', () => {
   const both = usable(address, '2001:db8::1');

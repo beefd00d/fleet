@@ -13,7 +13,8 @@ const mostLineCharacters = 1500;
  *
  * - `A <number> <usable|own|no_route> <address>` for each address, and `E <number> <IPv4> <IPv6> <others> <way>` after the last one, each `yes` or `no`: whether
  *   there is an answer for IPv4 and for IPv6, also that the name has no such address, whether there is one for other names, which is only asked
- *   for a name without an address, and whether the machine has a way to the internet over IPv6
+ *   for a name without an address, and whether the machine has a way to the internet over IPv6.
+ *   `hidden` for IPv6: there is an address, and the system of a machine without IPv6 does not give it out
  * - `T <number> <open|refused|silent|unreachable> <milliseconds>`
  * - `P <number> <what ping said, in one line>`
  * - `H <number> <status> <seconds> <exit code of curl, or - before curl 7.75> <bytes of the page> <bytes of the headers> <seconds in all> <limit in seconds> <address of the redirect>`
@@ -94,13 +95,15 @@ show_addresses() {
   done < <(RES_OPTIONS='timeout:2 attempts:1' timeout 4 getent "ahostsv$3" "$2")
   echo "$family"
 }
-# Gives back the family when the name server says something about it, and \`lost\` when it has an address that this machine does not get.
+# Gives back the family when the name server says something about it, and \`lost\` or \`hidden\` when it has an address that this machine does not get.
 explain_missing() {
   local family
   case "$(ask_with_search "$2" "$3")" in
     none|missing) echo "$3" ;;
     # getent only got no answer a moment ago.
-    records) family=$(show_addresses "$1" "$2" "$3"); echo "\${family:-lost}" ;;
+    records)
+      family=$(show_addresses "$1" "$2" "$3")
+      case "$family $3 $has_ipv6" in ' 6 no') echo hidden ;; *) echo "\${family:-lost}" ;; esac ;;
   esac
 }
 find_addresses() {
@@ -120,7 +123,7 @@ find_addresses() {
     wait
   )
   case "$answered" in *4*) four=yes ;; esac
-  case "$answered" in *6*) six=yes ;; esac
+  case "$answered" in *6*) six=yes ;; *hidden*) six=hidden ;; esac
   # The name server works for a name that is lost, so this machine is at fault.
   case "$answered" in *lost*) ;; *others*) others=yes ;; esac
   echo "E $1 $four $six $others $has_ipv6"
@@ -296,10 +299,18 @@ export function readAnswerLine(line: string): AnswerLine | undefined {
   const [, kind, digits, rest = ''] = /^([AETPHM]) (\d{1,9})(?: (.*))?$/.exec(line) ?? [];
   const number = Number(digits);
   if (kind === 'E') {
-    const words = /^(yes|no) (yes|no) (yes|no) (yes|no)$/.exec(rest)?.slice(1);
+    const words = /^(yes|no) (yes|no|hidden) (yes|no) (yes|no)$/.exec(rest)?.slice(1);
     if (!words) return undefined;
     const unanswered = addressFamilies.filter((_family, index) => words[index] === 'no');
-    return { number, lookup: { unanswered, canLookUpOthers: words[2] === 'yes', isWithoutIpv6: words[3] === 'no' } };
+    return {
+      number,
+      lookup: {
+        unanswered,
+        canLookUpOthers: words[2] === 'yes',
+        isWithoutIpv6: words[3] === 'no',
+        hasHiddenIpv6: words[1] === 'hidden',
+      },
+    };
   }
   if (kind === 'M')
     return { number, answer: { kind: 'excluded', reason: 'The program for it is not on this machine' } };

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:44 CST |
+| Last modified | 2027-01-01 03:03 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -292,6 +292,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 490 | On a place with curl older than 7.75, such as Debian 11, curl does not say how a request ended. Fleet then knows only from the time whether there was no answer | A website that sends its headers and cuts the connection before the page counts as working from there. A refused connection is told as "No usable answer" | Choose a newer machine as a place |
 | 491 | An outage stays open when every place that saw it is gone for good, and its state is then `unknown`, or `down` while fewer others say that it works | Nobody can say whether it is over. The message "works again" comes only after a place could check again | Repair the place or choose another. Changing the address family, or switching the monitor off, ends the outage without a message |
 | 492 | While all waiting messages are such on which the address fails with an error such as 500, a new message waits for the pause of the address, at most 15 minutes, and longer behind more than 5 of them, because each run tries only 5 others | Behind 20 bad ones it took less than 45 minutes in a test. After the new one has arrived, the bad ones hold up nothing | Look at what the receiver says about the message |
+| 493 | A short name is not found on a place whose first name server is dead and that has several search domains. Each domain costs 2 seconds, and `getent` is stopped after 4 | Only for a name that the machine of Fleet does not know either. The place counts as one that could not check | Enter the whole name, or repair the name server of the place |
 | 450 | SFTP storage: Fleet logs in only with the method `password` or a key. A server that offers only "keyboard-interactive" refuses the password | The storage shows a refused login although the password is right | Use Fleet's key |
 | 451 | SFTP storage: some servers report the whole disk of the provider and not the share of the account, and the size cannot be entered by hand then | The storage looks emptier than it is, so the alert for a full one does not come | Look at the provider's panel |
 | 452 | SFTP storage: programs that keep the time of a file, such as `rsync -a`, make new backups look old | Fleet says that no new files come | Watch a folder in which each backup writes something new, such as its logs |

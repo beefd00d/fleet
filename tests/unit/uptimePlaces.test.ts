@@ -502,7 +502,10 @@ describe('a name without an address', () => {
   it('has none when the name server says so', async () => {
     answer = () => 'missing';
     const { line, own } = await lookUpBoth();
-    expect(line).toEqual({ number: 1, lookup: { unanswered: [], canLookUpOthers: true, isWithoutIpv6 } });
+    expect(line).toEqual({
+      number: 1,
+      lookup: { unanswered: [], canLookUpOthers: true, isWithoutIpv6, hasHiddenIpv6: false },
+    });
     expect(own).toEqual({ addresses: [], unanswered: [], isWithoutIpv6 });
     expect(asked).toContain(host);
   });
@@ -510,14 +513,20 @@ describe('a name without an address', () => {
   it.each(['broken', 'silent'] as const)('is at fault when only its own name servers are %s', async (outcome) => {
     answer = (name) => (name === host ? outcome : 'missing');
     const { line, own } = await lookUpBoth();
-    expect(line).toEqual({ number: 1, lookup: { unanswered: neither, canLookUpOthers: true, isWithoutIpv6 } });
+    expect(line).toEqual({
+      number: 1,
+      lookup: { unanswered: neither, canLookUpOthers: true, isWithoutIpv6, hasHiddenIpv6: false },
+    });
     expect(own).toEqual({ addresses: [], unanswered: neither, isWithoutIpv6 });
   });
 
   it.each(['broken', 'silent'] as const)('says nothing when every answer is %s', async (outcome) => {
     answer = () => outcome;
     const { line, own } = await lookUpBoth();
-    expect(line).toEqual({ number: 1, lookup: { unanswered: neither, canLookUpOthers: false, isWithoutIpv6 } });
+    expect(line).toEqual({
+      number: 1,
+      lookup: { unanswered: neither, canLookUpOthers: false, isWithoutIpv6, hasHiddenIpv6: false },
+    });
     expect(own).toMatchObject({ message: 'This machine cannot look up names now' });
   });
 
@@ -540,6 +549,39 @@ describe('a name without an address', () => {
     expect(lines.at(-1)).toMatchObject({ number: 1, lookup: { unanswered } });
     expect(lines[0]).toMatchObject({ address: { family: other } });
     expect(own).toMatchObject({ addresses: [{ family: other }], unanswered });
+  });
+
+  it.each(['silent', 'broken'] as const)(
+    'is an outage while one answer is remembered and the other is %s',
+    async (outcome) => {
+      answer = (name, family) => (name === host && family === 'ipv4' ? outcome : 'empty');
+      const { line, own } = await lookUpBoth();
+      expect(line).toMatchObject({ lookup: { unanswered: ['ipv4'], canLookUpOthers: true } });
+      expect(own).toMatchObject({ addresses: [], unanswered: ['ipv4'] });
+      expect(await check('/', { target: `http://${host}/`, addressFamily: 'both' })).toMatchObject({
+        ok: false,
+        error: `The name servers of ${host} give no answer`,
+      });
+    },
+  );
+
+  it('says nothing when a machine remembers one answer and gets no other one', async () => {
+    answer = (name, family) => (name === host && family === 'ipv6' ? 'empty' : 'silent');
+    const { line, own } = await lookUpBoth();
+    expect(line).toMatchObject({ lookup: { unanswered: ['ipv4'], canLookUpOthers: false } });
+    expect(own).toBeInstanceOf(PlaceProblem);
+  });
+
+  it('is no failure of a website with only IPv6 on a machine without IPv6', async () => {
+    answer = (_name, family) => (family === 'ipv6' ? 'found' : 'empty');
+    const change = findInSystem({});
+    const [line] = await runScript([{ number: 1, lookup: host }], (command) =>
+      change(command).replaceAll('has_ipv6=yes', 'has_ipv6=no'),
+    );
+    const lookup = { unanswered: [], hasHiddenIpv6: true, isWithoutIpv6: true };
+    expect(line).toMatchObject({ lookup });
+    const other = { ...central, resolve: () => Promise.resolve({ ...lookup, addresses: [] }) };
+    expect(await check('/', { addressFamily: 'both' }, other)).toMatchObject({ ok: null, excludedBy: 'name' });
   });
 
   it('does not say that there is no address when only the system of the machine lost it', async () => {

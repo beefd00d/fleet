@@ -18,6 +18,8 @@ export interface Lookup {
   unanswered: readonly AddressFamily[];
   /** Then a missing IPv6 address says nothing about the name. */
   isWithoutIpv6?: boolean;
+  /** The name has an IPv6 address, which the system of a machine without IPv6 does not give out. */
+  hasHiddenIpv6?: boolean;
 }
 
 /**

@@ -37,6 +37,9 @@ type Incident = typeof incident.$inferSelect;
 const readAnnouncements = (database: Reader) =>
   readSavedSetting(database, settingKey, z.array(announcementSchema)) ?? [];
 
+export const isAnnounced = (database: Reader, incidentId: string) =>
+  readAnnouncements(database).some(({ incidentIds }) => incidentIds.includes(incidentId));
+
 /** The machines whose monitors raise no alert now, because Fleet itself works on them. */
 function listQuietMachines(database: Reader, now: Date): Set<string> {
   const quiet = listBusyMachines(database);
@@ -168,13 +171,18 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
   const known = new Set(going.flatMap(({ monitorIds }) => monitorIds));
   const loud = monitors.filter((one) => findPause(one) === null);
   const incidentsOf = (id: string) => open.filter(({ monitorId }) => monitorId === id);
-  const fresh = loud.filter(({ id }) => !known.has(id) && incidentsOf(id).length > 0);
   const states = transaction.select().from(monitorState).all();
+  // One that no place can see any more is not told for the first time.
+  const isDownNow = ({ monitorId, addressFamily }: Incident) =>
+    states.some(
+      (state) => state.monitorId === monitorId && state.addressFamily === addressFamily && state.state === 'down',
+    );
+  const fresh = loud.filter(({ id }) => !known.has(id) && incidentsOf(id).some(isDownNow));
   const isConfirmingNow = ({ id }: Monitor) =>
     states.some((state) => state.monitorId === id && isConfirming(state)) && incidentsOf(id).length === 0;
   const added: Announcement[] = [];
   const announce = (covered: Monitor[], machineId: string | null, isEvery = true) => {
-    const incidents = covered.flatMap(({ id }) => incidentsOf(id));
+    const incidents = covered.flatMap(({ id }) => incidentsOf(id).filter(isDownNow));
     const [first] = incidents;
     const [target] = covered;
     if (!first || !target) return;
@@ -195,7 +203,9 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
       title: machineId
         ? `All ${covered.length} monitors of ${nameOfMachine(transaction, machineId)}${isEvery ? '' : ' that expect an answer'} are down`
         : `${target.name} ${wordOutage(target).is}`,
-      body: covered.map((one) => describeOutage(one, incidentsOf(one.id), machineId !== null)).join('\n'),
+      body: covered
+        .map((one) => describeOutage(one, incidentsOf(one.id).filter(isDownNow), machineId !== null))
+        .join('\n'),
     });
   };
   for (const machineId of new Set(fresh.map((one) => one.machineId))) {
