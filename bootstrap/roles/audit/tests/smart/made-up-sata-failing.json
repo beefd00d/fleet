@@ -1,0 +1,205 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "exit_status": 24
+ },
+ "device": {
+  "name": "/dev/sda",
+  "info_name": "/dev/sda",
+  "type": "sat",
+  "protocol": "ATA"
+ },
+ "smart_support": {
+  "available": true,
+  "enabled": true
+ },
+ "model_name": "Example Disk 4TB",
+ "serial_number": "EXAMPLE-SATA-0001",
+ "rotation_rate": 7200,
+ "smart_status": {
+  "passed": false
+ },
+ "ata_smart_data": {
+  "self_test": {
+   "status": {
+    "value": 249,
+    "string": "in progress, 90% remaining",
+    "remaining_percent": 90
+   }
+  },
+  "capabilities": {
+   "self_tests_supported": true
+  }
+ },
+ "ata_smart_attributes": {
+  "table": [
+   {
+    "id": 5,
+    "name": "Reallocated_Sector_Ct",
+    "value": 4,
+    "worst": 4,
+    "thresh": 36,
+    "when_failed": "now",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": true
+    },
+    "raw": {
+     "value": 1288,
+     "string": "1288"
+    }
+   },
+   {
+    "id": 9,
+    "name": "Power_On_Hours",
+    "value": 60,
+    "worst": 60,
+    "thresh": 0,
+    "when_failed": "",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": false
+    },
+    "raw": {
+     "value": 35040,
+     "string": "35040"
+    }
+   },
+   {
+    "id": 187,
+    "name": "Reported_Uncorrect",
+    "value": 80,
+    "worst": 80,
+    "thresh": 0,
+    "when_failed": "",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": false
+    },
+    "raw": {
+     "value": 20,
+     "string": "20"
+    }
+   },
+   {
+    "id": 190,
+    "name": "Airflow_Temperature_Cel",
+    "value": 40,
+    "worst": 40,
+    "thresh": 45,
+    "when_failed": "now",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": false
+    },
+    "raw": {
+     "value": 60,
+     "string": "60"
+    }
+   },
+   {
+    "id": 197,
+    "name": "Current_Pending_Sector",
+    "value": 90,
+    "worst": 90,
+    "thresh": 0,
+    "when_failed": "",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": false
+    },
+    "raw": {
+     "value": 281470681743368,
+     "string": "8 (65535 0)"
+    }
+   },
+   {
+    "id": 198,
+    "name": "Offline_Uncorrectable",
+    "value": 90,
+    "worst": 90,
+    "thresh": 0,
+    "when_failed": "",
+    "flags": {
+     "value": 51,
+     "string": "PO--CK ",
+     "prefailure": false
+    },
+    "raw": {
+     "value": 8,
+     "string": "8"
+    }
+   }
+  ]
+ },
+ "power_on_time": {
+  "hours": 35040
+ },
+ "temperature": {
+  "current": 41,
+  "op_limit_max": 60
+ },
+ "ata_smart_error_log": {
+  "summary": {
+   "revision": 1,
+   "count": 17
+  }
+ },
+ "ata_smart_self_test_log": {
+  "standard": {
+   "revision": 1,
+   "count": 3,
+   "table": [
+    {
+     "type": {
+      "value": 2,
+      "string": "Extended offline"
+     },
+     "status": {
+      "value": 249,
+      "string": "Self-test routine in progress",
+      "remaining_percent": 90
+     },
+     "lifetime_hours": 35040
+    },
+    {
+     "type": {
+      "value": 1,
+      "string": "Short offline"
+     },
+     "status": {
+      "value": 121,
+      "string": "Completed: read failure",
+      "passed": false
+     },
+     "lifetime_hours": 35010,
+     "lba": 123456
+    },
+    {
+     "type": {
+      "value": 1,
+      "string": "Short offline"
+     },
+     "status": {
+      "value": 0,
+      "string": "Completed without error",
+      "passed": true
+     },
+     "lifetime_hours": 34000
+    }
+   ]
+  }
+ }
+}

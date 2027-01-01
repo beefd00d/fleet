@@ -1,0 +1,663 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import {
+  checkResult,
+  diskHealth,
+  event,
+  job,
+  machine,
+  notification,
+  sshAccess,
+  taskRequest,
+} from '../../src/server/database/schema';
+import { describeHardware, readHardwareNow } from '../../src/server/hardware/describeHardware';
+import { writeDailySummary } from '../../src/server/notifications/dailySummary';
+import { planSelfTest } from '../../src/server/hardware/selfTests';
+import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
+import { parseAudit } from '../../src/shared';
+import { checkHardware } from '../../src/worker/hardware/checkHardware';
+import { checkKernel } from '../../src/worker/hardware/checkKernel';
+import { startScript, testDisksShort } from '../../src/worker/hardware/testDisks';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+interface Recording {
+  generated_at: string;
+  sections: Record<string, Record<string, { status: string; value?: unknown; reason?: string }>>;
+}
+const readRecording = (name: string) =>
+  JSON.parse(readFileSync(`tests/recorded/fleetAudit/${name}.json`, 'utf8')) as Recording;
+/** From a test machine with a disk image with errors, an array without one disk, and a mount that became read-only. */
+const damaged = readRecording('hardware-damaged');
+/** Made up, because no test machine has failing hardware. */
+const failing = readRecording('made-up-failing-hardware');
+const { signal } = new AbortController();
+const hour = 60 * 60 * 1000;
+
+let database: Database;
+let settings: WorkerSettings;
+let fakes: string;
+let machineId: string;
+let audit: Recording;
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T04:00:00Z') });
+  audit = structuredClone(damaged);
+  database = await createDatabase();
+  fakes = createTemporaryDirectory();
+  settings = parseWorkerSettings({
+    NODE_ENV: 'test',
+    FLEET_DATA_DIRECTORY: join(fakes, 'data'),
+    FLEET_SECRET_KEY: 'a'.repeat(64),
+    FLEET_ADMIN_USER: 'alex',
+  });
+  mkdirSync(join(fakes, 'data'));
+  await makeMissingFleetKeys(database, settings);
+  machineId = prepareMachines(database).addMachine({
+    name: 'atlas',
+    lifecycle: 'active',
+    manageLevel: 'manage',
+    hosting: 'provider',
+    alwaysOn: true,
+  }).id;
+  database
+    .insert(sshAccess)
+    .values({
+      machineId,
+      host: '100.64.0.9',
+      port: 5822,
+      username: 'alex',
+      method: 'fleet_key',
+      hostKey: 'ssh-ed25519 AAAAexample',
+      status: 'working',
+    })
+    .run();
+  vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+/** Stands in for the program of this name. What starts a test is the only input without the text of fleet-audit. */
+function answer(recording: Recording | null = audit, started = 'state=started') {
+  const file = join(fakes, 'ssh');
+  writeFileSync(join(fakes, 'audit.json'), JSON.stringify(recording));
+  writeFileSync(
+    file,
+    `#!/bin/sh\ncat > "${fakes}/input"\nif grep -q END_OF_PROGRAM "${fakes}/input"; then cp "${fakes}/input" "${fakes}/test"; echo ${started}; ` +
+      `else ${recording ? `cat "${fakes}/audit.json"` : 'echo "Connection refused" >&2; exit 255'}; fi\n`,
+  );
+  chmodSync(file, 0o755);
+}
+const reading = () => ({ database, settings, signal, machineId });
+const look = async (recording: Recording | null = audit) => {
+  answer(recording);
+  const outcomes = [await checkKernel(reading()), await checkHardware(reading())];
+  return outcomes.filter(Boolean);
+};
+const laterBy = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
+const change = (name: string, value: unknown) => {
+  const [section = '', check = ''] = name.split('.');
+  audit.sections[section] = { ...audit.sections[section], [check]: { status: 'known', value } };
+};
+/** One entry of a list in the answer, to change it. */
+interface Entry {
+  name: string;
+  errors: number;
+  work_percent: number;
+  health: { reallocated: number; self_test: { is_running: boolean } };
+}
+const listIn = (name: string) => {
+  const [section = '', check = ''] = name.split('.');
+  return audit.sections[section]?.[check]?.value as Entry[];
+};
+const entryIn = (check: string, name: string) => {
+  const entry = listIn(check).find((candidate) => candidate.name === name);
+  if (!entry) throw new Error(`The recording has no ${name}`);
+  return entry;
+};
+const findings = () =>
+  Object.fromEntries(
+    database
+      .select()
+      .from(checkResult)
+      .all()
+      .map(({ checkKey, status, differences }) => [
+        checkKey.replace('hardware_', ''),
+        differences?.length ? differences.map(({ severity, actual }) => `${severity}: ${actual}`) : status,
+      ]),
+  );
+const meaningOf = (key: string) =>
+  database
+    .select()
+    .from(checkResult)
+    .where(eq(checkResult.checkKey, key))
+    .get()
+    ?.differences?.map(({ meaning }) => meaning)
+    .join('\n');
+const everythingTold = () =>
+  JSON.stringify([database.select().from(event).all(), database.select().from(notification).all()]);
+
+describe('what a real machine with damage says', () => {
+  it('reports the disk image with errors, the array without a disk and the read-only mount as critical', async () => {
+    expect(await look()).toEqual([]);
+    expect(findings()).toMatchObject({
+      filesystems: expect.arrayContaining(['critical: Errors on /mnt/ext', 'critical: Errors on tank']) as string[],
+      raid: ['critical: md0 (raid5) is not complete'],
+      read_only: ['critical: /mnt/ro became read-only', 'critical: /mnt/em became read-only'],
+      disk_errors: ['critical: Repeated errors on dm-0'],
+      crashes: ['warning: python3 was stopped for lack of memory, at a limit of its own'],
+      scrubs: 'ok',
+    });
+    // Nothing there says anything about disks, memory and heat.
+    expect(Object.keys(findings())).not.toEqual(expect.arrayContaining(['disks']));
+    expect(Object.keys(findings())).not.toEqual(expect.arrayContaining(['memory']));
+    for (const key of ['hardware_filesystems', 'hardware_raid', 'hardware_read_only', 'hardware_disk_errors']) {
+      expect(meaningOf(key)).toContain('Check your backup first.');
+    }
+    expect(meaningOf('hardware_raid')).toContain('2 of 3 disks work. It is being rebuilt');
+    expect(database.select().from(notification).all()).toHaveLength(2);
+  });
+
+  it('says that the provider manages the hardware of a virtual machine', async () => {
+    await look();
+    expect(describeHardware(database, machineId)).toMatchObject({
+      owner: { title: 'Hardware is managed by the provider' },
+      unseen: [expect.stringContaining('ext4 and XFS do not verify')],
+    });
+    database.update(machine).set({ hosting: 'home' }).run();
+    expect(describeHardware(database, machineId)?.owner?.title).toContain('the machine that this one runs on');
+  });
+
+  it('reports nothing again while it stays, also when the numbers grow', async () => {
+    await look();
+    const events = database.select().from(event).all().length;
+    laterBy(hour);
+    listIn('kernel.filesystem_errors').forEach((entry) => {
+      if (entry.errors > 0) entry.errors += 1;
+    });
+    entryIn('health.arrays', 'md0').work_percent = 90;
+    await look();
+    expect(database.select().from(event).all()).toHaveLength(events);
+    expect(database.select().from(notification).all()).toHaveLength(2);
+    expect(meaningOf('hardware_raid')).toContain('90% done');
+  });
+
+  it('ends the findings when it is repaired', async () => {
+    await look();
+    change('kernel.mounts', []);
+    change('kernel.messages', []);
+    change('kernel.filesystem_errors', [
+      { name: 'tank', type: 'zfs', device: null, errors: 0, last_error_at: null, lost_files: 0, state: 'ONLINE' },
+    ]);
+    change('health.arrays', [{ ...entryIn('health.arrays', 'md0'), working_members: 3, work: null }]);
+    await look();
+    expect(findings()).toEqual({
+      read_only: 'ok',
+      disk_errors: 'ok',
+      filesystems: 'ok',
+      crashes: 'ok',
+      raid: 'ok',
+      scrubs: 'ok',
+    });
+  });
+
+  it('keeps what is open while the machine does not answer, and says nothing new', async () => {
+    answer(null);
+    await expect(checkKernel(reading())).rejects.toThrow('atlas: ');
+    expect(findings()).toEqual({});
+    await look();
+    const before = findings();
+    answer(null);
+    await expect(checkKernel(reading())).rejects.toThrow('atlas: ');
+    await expect(checkHardware(reading())).rejects.toThrow('atlas: ');
+    expect(findings()).toMatchObject({ raid: before.raid, read_only: before.read_only });
+  });
+
+  it('takes a mount for read-only only when it should not be', async () => {
+    const mount = {
+      mount_point: '/data',
+      type: 'ext4',
+      device: 'sda2',
+      wanted_read_only: true,
+      is_read_only: true,
+      is_stopped: false,
+    };
+    change('kernel.messages', []);
+    change('kernel.mounts', [mount, { ...mount, mount_point: '/image', wanted_read_only: null }]);
+    await look();
+    expect(findings().read_only).toBe('ok');
+    // Older kernels tell only by a message that a filesystem stopped itself. Before the last start the name was of another disk.
+    const message = {
+      kind: 'filesystem_stopped',
+      subject: 'sda2',
+      count: 1,
+      first_at: '2027-01-01T03:20:00Z',
+      last_at: '2027-01-01T03:20:00Z',
+      last_message: 'EXT4-fs (sda2): Remounting filesystem read-only',
+    };
+    change('kernel.mounts', [{ ...mount, wanted_read_only: false, is_read_only: false }]);
+    change('kernel.messages', [message]);
+    await look();
+    expect(findings().read_only).toEqual(['critical: /data became read-only']);
+    change('kernel.messages', [{ ...message, last_at: '2026-12-31T00:00:00Z' }]);
+    await look();
+    expect(findings().read_only).toBe('ok');
+  });
+});
+
+describe('failing hardware', () => {
+  beforeEach(() => {
+    audit = structuredClone(failing);
+  });
+
+  it('judges disks, memory and heat', async () => {
+    await look();
+    expect(findings()).toMatchObject({
+      disks: [
+        'critical: sda is failing',
+        'critical: nvme0 is failing',
+        'warning: sdb is worn',
+        'warning: nvme0 is worn',
+      ],
+      disk_tests: ['critical: sda failed its self-test', 'critical: nvme0 failed its self-test'],
+      raid: ['warning: The disks of md0 (raid1) differ'],
+      disk_errors: ['critical: Repeated errors on sda'],
+      memory: ['warning: New errors of the memory, all corrected'],
+      temperature: ['warning: nvme, Composite is too hot', 'warning: The processor was too hot'],
+    });
+    expect(meaningOf('hardware_disks')).toContain('Example Disk 4TB');
+  });
+
+  it('writes no serial number into events, messages and logs', async () => {
+    const log = vi.spyOn(process.stdout, 'write');
+    await look();
+    // After a day the critical findings are in the summary too.
+    laterBy(25 * hour);
+    database.transaction((transaction) => writeDailySummary(transaction));
+    expect(everythingTold()).toContain('sda is failing');
+    expect(everythingTold()).toContain('sdb is worn');
+    expect(everythingTold()).toContain('Example Disk 4TB');
+    expect(everythingTold()).not.toMatch(/EXAMPLE-/);
+    expect(log.mock.calls.join('')).not.toMatch(/EXAMPLE-/);
+  });
+
+  it('writes a message for the provider with the serial numbers, and none for a machine at home', async () => {
+    await look();
+    const message = describeHardware(database, machineId)?.providerMessage;
+    expect(message).toContain('sda: Example Disk 4TB, serial number EXAMPLE-SATA-0001, replaced sectors: 1,288');
+    expect(message).toContain('critical medium error, dev sda');
+    database.update(machine).set({ hosting: 'home' }).run();
+    expect(describeHardware(database, machineId)).toMatchObject({ providerMessage: null, owner: null });
+  });
+
+  it('goes by what changed in the last 7 days, and not by old errors', async () => {
+    const disk = entryIn('health.disks', 'sdc');
+    change('health.disks', [disk]);
+    await look();
+    expect(findings().disks).toBe('ok');
+    laterBy(24 * hour);
+    disk.health.reallocated += 8;
+    await look();
+    expect(findings().disks).toEqual(['warning: sdc has new errors']);
+    expect(meaningOf('hardware_disks')).toContain('8 more replaced sectors, now 16');
+    expect(database.select().from(diskHealth).all()).toMatchObject([
+      { checkedOn: '2026-12-31', reallocated: 8, serial: 'EXAMPLE-SAS-0001' },
+      { checkedOn: '2027-01-01', reallocated: 16 },
+    ]);
+    laterBy(8 * 24 * hour);
+    await look();
+    expect(findings().disks).toBe('ok');
+  });
+
+  it('reports a disk that disappeared, and shows its serial number only on the page', async () => {
+    const disks = listIn('health.disks');
+    await look();
+    change(
+      'health.disks',
+      disks.filter(({ name }) => !['sda', 'sdb', 'sdd'].includes(name)),
+    );
+    await look();
+    expect(findings().disks).toEqual(expect.arrayContaining(['critical: sda is gone', 'warning: sdb is gone']));
+    expect(findings().disks).not.toContain('critical: sdd is gone');
+    expect(everythingTold()).not.toMatch(/EXAMPLE-/);
+    const page = describeHardware(database, machineId);
+    expect(page?.disks[0]).toMatchObject({
+      name: 'sda',
+      serial: 'EXAMPLE-SATA-0001',
+      note: expect.any(String) as string,
+    });
+    expect(page?.providerMessage).toContain('sda, which is gone: Example Disk 4TB, serial number EXAMPLE-SATA-0001');
+    // It is no other disk when it has another name, or when it gives no answer.
+    const renamed = disks.map((disk) => (disk.name === 'sda' ? { ...disk, name: 'sdz' } : disk));
+    change('health.disks', renamed);
+    await look();
+    expect(findings().disks).toContain('critical: sdz is failing');
+    expect(String(findings().disks)).not.toContain('is gone');
+    change(
+      'health.disks',
+      renamed.map((disk) =>
+        disk.name === 'sdb' ? { ...disk, state: 'unreadable', serial: 'another', health: null } : disk,
+      ),
+    );
+    await look();
+    expect(String(findings().disks)).not.toContain('is gone');
+  });
+
+  it('reports an array and a pool that disappeared, and no array that only has another number', async () => {
+    const array = entryIn('health.arrays', 'md0');
+    const pool = {
+      name: 'tank',
+      type: 'zfs',
+      device: null,
+      errors: 0,
+      last_error_at: null,
+      lost_files: 0,
+      state: 'ONLINE',
+    };
+    change('kernel.filesystem_errors', [pool]);
+    change('health.arrays', [array]);
+    await look();
+    change('health.arrays', [{ ...array, name: 'md127', mismatches: 0 }]);
+    await look();
+    expect(findings().raid).toBe('ok');
+    change('health.arrays', []);
+    audit.sections.kernel = {
+      ...audit.sections.kernel,
+      filesystem_errors: { status: 'partial', value: [], problems: ['ZFS: timed out'] } as never,
+    };
+    await look();
+    expect(findings().raid).toEqual(['critical: md127 (raid1) is gone']);
+    expect(findings().filesystems).toBe('unknown');
+    change('kernel.filesystem_errors', []);
+    await look();
+    expect(findings().filesystems).toEqual(['critical: tank is gone']);
+  });
+
+  it('says when an array has lost more disks than it can', async () => {
+    const array = entryIn('health.arrays', 'md0');
+    change('health.arrays', [
+      { ...array, mismatches: 0, level: 'raid5', expected_members: 3, working_members: 1 },
+      { ...array, mismatches: 0, name: 'md1', is_running: false, is_broken: true },
+    ]);
+    await look();
+    expect(findings().raid).toEqual([
+      'critical: md0 (raid5) has lost too many disks',
+      'critical: md1 (raid1) has lost too many disks',
+    ]);
+    expect(meaningOf('hardware_raid')).not.toContain('still there');
+  });
+
+  it('judges memory and heat when the messages of the kernel cannot be read', async () => {
+    audit.sections.kernel = {
+      ...audit.sections.kernel,
+      messages: { status: 'unknown', reason: 'timed out' },
+      memory_errors: { status: 'known', value: { corrected: 0, uncorrected: 5 } },
+    };
+    await look();
+    expect(findings()).toMatchObject({
+      memory: ['critical: Errors of the memory that could not be corrected'],
+      temperature: ['warning: nvme, Composite is too hot'],
+      disk_errors: 'unknown',
+    });
+  });
+
+  it('takes the limit that counts for each sensor, and ends the finding only when it is clearly cooler', async () => {
+    const sensor = { chip: 'spd5118', label: 'temp1', degrees: 57, high: 55, critical: 85 };
+    const loose = { chip: 'nct6775', label: 'AUXTIN0', degrees: 108, high: 80, critical: null };
+    change('kernel.messages', []);
+    const isHot = async (degrees: number) => {
+      change('kernel.temperatures', [{ ...sensor, degrees }, loose]);
+      await look();
+      return findings().temperature !== 'ok';
+    };
+    expect(await isHot(57)).toBe(false);
+    expect(await isHot(84)).toBe(false);
+    expect(await isHot(85)).toBe(true);
+    expect(await isHot(81)).toBe(true);
+    expect(await isHot(79)).toBe(false);
+  });
+
+  it('reports a disk that was reset repeatedly', async () => {
+    const message = {
+      kind: 'disk_reset',
+      subject: 'ata1',
+      count: 2,
+      first_at: '2026-12-31T00:00:00Z',
+      last_at: '2026-12-31T00:00:00Z',
+      last_message: 'ata1: hard resetting link',
+    };
+    change('kernel.messages', [message]);
+    await look();
+    expect(findings().disk_errors).toBe('ok');
+    change('kernel.messages', [{ ...message, count: 3 }]);
+    await look();
+    expect(findings().disk_errors).toEqual(['warning: ata1 did not answer repeatedly']);
+  });
+
+  it('tells two disks with the same serial number apart', async () => {
+    const disk = entryIn('health.disks', 'sdc');
+    change('health.disks', [disk, { ...disk, name: 'sdx', health: { ...disk.health, reallocated: 0 } }]);
+    await look();
+    laterBy(hour);
+    await look();
+    expect(findings().disks).toBe('ok');
+  });
+
+  it('says why nothing is known about the disks of a physical machine', async () => {
+    audit.sections.health = { ...audit.sections.health, disks: { status: 'unknown', reason: 'not installed' } };
+    await look();
+    expect(describeHardware(database, machineId)?.unseen.join()).toContain('sudo apt install smartmontools');
+  });
+
+  it('does not wake a disk, and keeps what is known about it', async () => {
+    const disks = listIn('health.disks');
+    await look();
+    change(
+      'health.disks',
+      disks.map((disk) => (disk.name === 'sda' ? { ...disk, state: 'asleep', health: null } : disk)),
+    );
+    await look();
+    expect(findings().disks).toContain('critical: sda is failing');
+    expect(findings().disk_tests).toContain('critical: sda failed its self-test');
+  });
+
+  it('counts corrected errors of the memory from zero after a start', async () => {
+    change('kernel.messages', []);
+    await look();
+    expect(findings().memory).toBe('ok');
+    change('kernel.boot', { id: 'another', started_at: '2026-12-31T11:00:00Z', stopped_in_order: false });
+    change('kernel.memory_errors', { corrected: 1, uncorrected: 0 });
+    laterBy(hour);
+    await look();
+    expect(findings().memory).toEqual(['warning: New errors of the memory, all corrected']);
+    change('kernel.memory_errors', { corrected: 1, uncorrected: 1 });
+    await look();
+    expect(findings().memory).toEqual([
+      'critical: Errors of the memory that could not be corrected',
+      'warning: New errors of the memory, all corrected',
+    ]);
+  });
+});
+
+describe('restarts and scrubs', () => {
+  const restart = (id: string, isInOrder: boolean | null) => {
+    laterBy(hour);
+    audit.generated_at = new Date().toISOString();
+    change('kernel.boot', {
+      id,
+      started_at: new Date(Date.now() - hour / 2).toISOString(),
+      stopped_in_order: isInOrder,
+    });
+  };
+  beforeEach(() => change('kernel.messages', []));
+
+  it('reports a restart that Fleet did not start, for 7 days', async () => {
+    await look();
+    expect(findings().crashes).toBe('ok');
+    restart('second', false);
+    await look();
+    expect(findings().crashes).toEqual([expect.stringContaining('warning: Stopped suddenly and started again, ')]);
+    laterBy(8 * 24 * hour);
+    await look();
+    expect(findings().crashes).toBe('ok');
+  });
+
+  it('reports none while a job worked on the machine, and none of a machine that is not always on', async () => {
+    await look();
+    restart('second', true);
+    const at = new Date(Date.now() - hour / 2);
+    database
+      .insert(job)
+      .values({ machineId, type: 'restart_machine', status: 'succeeded', startedAt: at, finishedAt: at })
+      .run();
+    await look();
+    expect(findings().crashes).toBe('ok');
+    database.update(machine).set({ alwaysOn: false }).run();
+    restart('third', false);
+    await look();
+    expect(findings().crashes).toBe('ok');
+  });
+
+  it('wants a scrub every 35 days, and remembers the last one when a rebuild took its place', async () => {
+    const scrub = { name: 'tank', type: 'zfs', state: 'finished', finished_at: '2026-12-20T00:00:00Z', errors: 0 };
+    change('health.scrubs', [scrub]);
+    await look();
+    expect(findings().scrubs).toBe('ok');
+    change('health.scrubs', [{ ...scrub, state: 'replaced', finished_at: null, errors: null }]);
+    await look();
+    expect(findings().scrubs).toBe('ok');
+    laterBy(30 * 24 * hour);
+    await look();
+    expect(findings().scrubs).toEqual(['warning: tank was not verified in the last 35 days']);
+  });
+});
+
+describe('the central machine and old programs', () => {
+  it('reads the file of the central machine, and says when its program is too old', async () => {
+    const directory = createTemporaryDirectory();
+    settings = { ...settings, FLEET_AUDIT_DIRECTORY: directory };
+    database.update(machine).set({ isCentral: true }).run();
+    audit.generated_at = new Date().toISOString();
+    writeFileSync(join(directory, 'latest.json'), JSON.stringify(audit));
+    expect(await look(null)).toEqual([]);
+    expect(findings().raid).toEqual(['critical: md0 (raid5) is not complete']);
+    const { kernel: _, health: __, ...sections } = audit.sections;
+    writeFileSync(join(directory, 'latest.json'), JSON.stringify({ ...audit, sections }));
+    expect(await look(null)).toEqual([
+      { skipped: expect.stringContaining('too old') as string },
+      { skipped: expect.stringContaining('too old') as string },
+    ]);
+  });
+
+  it('asks for both looks', () => {
+    expect(readHardwareNow(database, { machineId, actor: 'alex' })).toMatchObject({ ok: true });
+    expect(
+      database
+        .select()
+        .from(taskRequest)
+        .all()
+        .map(({ taskKey }) => taskKey)
+        .sort(),
+    ).toEqual(['hardware_check', 'kernel_check']);
+    expect(describeHardware(database, machineId)?.isReading).toBe(true);
+  });
+});
+
+describe('self-tests', () => {
+  /** One disk that can be tested now. */
+  const makeTestable = (changes: Record<string, unknown> = {}) => {
+    audit = structuredClone(failing);
+    const disk = entryIn('health.disks', 'sdb');
+    change('health.disks', [{ ...disk, ...changes }]);
+  };
+  const plan = () => {
+    const parsed = parseAudit(audit);
+    return parsed && planSelfTest(parsed);
+  };
+  const wasStarted = () => existsSync(join(fakes, 'test'));
+  beforeEach(() => makeTestable());
+
+  it('starts the test and logs out', async () => {
+    answer();
+    expect(await testDisksShort(reading())).toBeUndefined();
+    const script = readFileSync(join(fakes, 'test'), 'utf8');
+    expect(script).toContain(`short '[{"device":"/dev/sdb","type":null}]'`);
+    answer(audit, 'state=busy');
+    expect(await testDisksShort(reading())).toMatchObject({
+      skipped: expect.stringContaining('still being tested') as string,
+    });
+    answer(audit, 'failed');
+    await expect(testDisksShort(reading())).rejects.toThrow('atlas: ');
+  });
+
+  it('starts none on the central machine and none where Fleet only watches', async () => {
+    answer();
+    database.update(machine).set({ manageLevel: 'monitor' }).run();
+    expect(await testDisksShort(reading())).toMatchObject({ skipped: expect.any(String) as string });
+    database.update(machine).set({ manageLevel: 'manage', isCentral: true }).run();
+    expect(await testDisksShort(reading())).toMatchObject({ skipped: expect.any(String) as string });
+    expect(existsSync(join(fakes, 'input'))).toBe(false);
+    settings = { ...settings, FLEET_AUDIT_DIRECTORY: fakes };
+    writeFileSync(join(fakes, 'latest.json'), JSON.stringify({ ...audit, generated_at: new Date().toISOString() }));
+    await checkHardware(reading());
+    expect(describeHardware(database, machineId)?.testCommands).toEqual(['sudo smartctl -t short /dev/sdb']);
+  });
+
+  it('starts none while a test runs or an array is rebuilt', async () => {
+    const array = entryIn('health.arrays', 'md0');
+    change('health.arrays', [{ ...array, work: 'recovery', work_percent: 3 }]);
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('array') as string });
+    answer();
+    expect(await testDisksShort(reading())).toMatchObject({ skipped: expect.any(String) as string });
+    expect(wasStarted()).toBe(false);
+    change('health.arrays', []);
+    change('health.scrubs', [{ name: 'tank', type: 'zfs', state: 'rebuilding', finished_at: null, errors: null }]);
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('pool') as string });
+    audit = structuredClone(failing);
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('runs already') as string });
+    audit.sections.health = { ...audit.sections.health, arrays: { status: 'unknown', reason: 'timed out' } };
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('does not say') as string });
+  });
+
+  it.each([
+    { device: `/dev/sdb'; reboot; '` },
+    { device: '/dev/sdb\n/dev/sdc' },
+    { device: '-X' },
+    { device: '/dev/$HOME' },
+    { device: '/dev/../etc/passwd' },
+    { device_type: 'megaraid,0 -X' },
+    { device_type: '$(reboot)' },
+  ])('puts no name into a command that could mean something else: %j', (changes) => {
+    makeTestable(changes);
+    expect(plan()).toMatchObject({ skipped: expect.any(String) as string });
+  });
+
+  it('wakes no disk and puts no load on one that fails', () => {
+    makeTestable({ state: 'asleep', health: null });
+    expect(plan()).toMatchObject({ skipped: expect.any(String) as string });
+    const sdb = listIn('health.disks');
+    audit = structuredClone(failing);
+    const sda = entryIn('health.disks', 'sda');
+    change('health.disks', [
+      { ...sda, health: { ...sda.health, self_test: { ...sda.health.self_test, is_running: false } } },
+      ...sdb,
+    ]);
+    expect(plan()).toMatchObject({ skipped: expect.any(String) as string });
+  });
+
+  it('is a program that Python understands, and that never stops a test', () => {
+    const script = startScript('long', [{ device: '/dev/bus/0', device_type: 'megaraid,8' }]);
+    const program = /<< 'END_OF_PROGRAM'\n(.*?)\nEND_OF_PROGRAM/s.exec(script)?.[1] ?? '';
+    expect(program).toContain('smartctl');
+    // systemd replaces what follows a dollar sign.
+    expect(program).not.toContain('$');
+    expect(program).not.toMatch(/"-X"|force|--abort/);
+    execFileSync('python3', ['-IBc', 'import ast, sys; ast.parse(sys.stdin.read())'], { input: program });
+    execFileSync('sh', ['-n'], { input: script });
+  });
+});

@@ -1,0 +1,283 @@
+{
+  "schema_version": 1,
+  "script_version": "1.8.0",
+  "generated_at": "2026-12-31T12:00:00Z",
+  "duration_milliseconds": 900,
+  "sections": {
+    "kernel": {
+      "mounts": {
+        "status": "known",
+        "value": [
+          {
+            "mount_point": "/",
+            "type": "ext4",
+            "device": "md0",
+            "wanted_read_only": false,
+            "is_read_only": false,
+            "is_stopped": false
+          }
+        ]
+      },
+      "messages": {
+        "status": "known",
+        "value": [
+          {
+            "kind": "disk_error",
+            "subject": "sda",
+            "count": 12,
+            "first_at": "2026-12-30T09:00:00Z",
+            "last_at": "2026-12-31T11:00:00Z",
+            "last_message": "critical medium error, dev sda, sector 4096 op 0x0:(READ) flags 0x0"
+          },
+          {
+            "kind": "hardware_corrected",
+            "subject": "memory",
+            "count": 2,
+            "first_at": "2026-12-30T09:00:00Z",
+            "last_at": "2026-12-31T10:00:00Z",
+            "last_message": "EDAC MC0: 1 CE memory read error on CPU_SrcID#0"
+          },
+          {
+            "kind": "overheating",
+            "subject": "processor",
+            "count": 4,
+            "first_at": "2026-12-30T09:00:00Z",
+            "last_at": "2026-12-31T10:00:00Z",
+            "last_message": "mce: CPU3: Core temperature is above threshold, cpu clock is throttled (total events = 1)"
+          }
+        ]
+      },
+      "memory_errors": {
+        "status": "known",
+        "value": {
+          "corrected": 2,
+          "uncorrected": 0
+        }
+      },
+      "temperatures": {
+        "status": "known",
+        "value": [
+          {
+            "chip": "coretemp",
+            "label": "Package id 0",
+            "degrees": 88.0,
+            "high": 80.0,
+            "critical": 100.0
+          },
+          {
+            "chip": "nvme",
+            "label": "Composite",
+            "degrees": 84.5,
+            "high": 81.8,
+            "critical": 84.8
+          }
+        ]
+      },
+      "filesystem_errors": {
+        "status": "known",
+        "value": [
+          {
+            "name": "/",
+            "type": "ext4",
+            "device": "md0",
+            "errors": 0,
+            "last_error_at": null,
+            "lost_files": 0,
+            "state": null
+          }
+        ]
+      },
+      "boot": {
+        "status": "known",
+        "value": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "started_at": "2026-12-01T00:00:00Z",
+          "stopped_in_order": true
+        }
+      }
+    },
+    "health": {
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "none",
+          "is_container": false
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "sda",
+            "device": "/dev/sda",
+            "device_type": null,
+            "model": "Example Disk 4TB",
+            "serial": "EXAMPLE-SATA-0001",
+            "size_bytes": 4000787030016,
+            "state": "read",
+            "problem": null,
+            "kind": "hdd",
+            "health": {
+              "passed": false,
+              "failing": ["Reallocated_Sector_Ct"],
+              "warnings": [],
+              "wear_percent": null,
+              "media_errors": 20,
+              "reallocated": 1288,
+              "pending": 8,
+              "temperature": 41,
+              "temperature_limit": 60,
+              "power_on_hours": 35040,
+              "error_log_count": 17,
+              "self_test": {
+                "can_test": true,
+                "is_running": true,
+                "remaining_percent": 90,
+                "last": {
+                  "kind": "Short offline",
+                  "result": "failed",
+                  "power_on_hours": 35010
+                }
+              }
+            }
+          },
+          {
+            "name": "sdb",
+            "device": "/dev/sdb",
+            "device_type": null,
+            "model": "Example SSD 1TB",
+            "serial": "EXAMPLE-SSD-0001",
+            "size_bytes": 4000787030016,
+            "state": "read",
+            "problem": null,
+            "kind": "ssd",
+            "health": {
+              "passed": true,
+              "failing": [],
+              "warnings": [],
+              "wear_percent": 83,
+              "media_errors": null,
+              "reallocated": 0,
+              "pending": null,
+              "temperature": 30,
+              "temperature_limit": null,
+              "power_on_hours": 20000,
+              "error_log_count": null,
+              "self_test": {
+                "can_test": true,
+                "is_running": false,
+                "remaining_percent": null,
+                "last": {
+                  "kind": "Short offline",
+                  "result": "stopped",
+                  "power_on_hours": 19000
+                }
+              }
+            }
+          },
+          {
+            "name": "sdc",
+            "device": "/dev/sdc",
+            "device_type": null,
+            "model": "EXAMPLE SAS 8TB",
+            "serial": "EXAMPLE-SAS-0001",
+            "size_bytes": 4000787030016,
+            "state": "read",
+            "problem": null,
+            "kind": "hdd",
+            "health": {
+              "passed": true,
+              "failing": [],
+              "warnings": [],
+              "wear_percent": null,
+              "media_errors": 4,
+              "reallocated": 8,
+              "pending": 2,
+              "temperature": 35,
+              "temperature_limit": 65,
+              "power_on_hours": 9000,
+              "error_log_count": null,
+              "self_test": {
+                "can_test": true,
+                "is_running": true,
+                "remaining_percent": null,
+                "last": {
+                  "kind": "Background short",
+                  "result": "passed",
+                  "power_on_hours": 8990
+                }
+              }
+            }
+          },
+          {
+            "name": "sdd",
+            "device": "/dev/sdd",
+            "device_type": null,
+            "model": null,
+            "serial": null,
+            "size_bytes": 4000787030016,
+            "state": "asleep",
+            "problem": null,
+            "kind": null,
+            "health": null
+          },
+          {
+            "name": "nvme0",
+            "device": "/dev/nvme0",
+            "device_type": null,
+            "model": "Example NVMe 1TB",
+            "serial": "EXAMPLE-NVME-0001",
+            "size_bytes": 4000787030016,
+            "state": "read",
+            "problem": null,
+            "kind": "nvme",
+            "health": {
+              "passed": false,
+              "failing": [],
+              "warnings": ["spare", "read_only"],
+              "wear_percent": 103,
+              "media_errors": 12,
+              "reallocated": null,
+              "pending": null,
+              "temperature": 46,
+              "temperature_limit": 82,
+              "power_on_hours": 41000,
+              "error_log_count": 340,
+              "self_test": {
+                "can_test": true,
+                "is_running": true,
+                "remaining_percent": 70,
+                "last": {
+                  "kind": "Extended",
+                  "result": "failed",
+                  "power_on_hours": 40990
+                }
+              }
+            }
+          }
+        ]
+      },
+      "arrays": {
+        "status": "known",
+        "value": [
+          {
+            "name": "md0",
+            "level": "raid1",
+            "is_running": true,
+            "expected_members": 2,
+            "working_members": 2,
+            "failed": [],
+            "work": null,
+            "work_percent": null,
+            "mismatches": 128,
+            "is_broken": false
+          }
+        ]
+      },
+      "scrubs": {
+        "status": "known",
+        "value": []
+      }
+    }
+  }
+}

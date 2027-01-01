@@ -8,6 +8,7 @@ import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
 import { FirewallTab } from '../firewall/FirewallTab';
+import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
 import { StorageTab } from '../sftp/StorageTab';
@@ -90,8 +91,8 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     {
       key: 'hardware',
       label: 'Hardware',
-      children: null,
-      isHidden: true,
+      children: <HardwareTab key={machine.id} machineId={machine.id} />,
+      isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
     },
     {
       key: 'storage',

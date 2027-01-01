@@ -1,0 +1,72 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   4
+  ],
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/sdc",
+  "info_name": "/dev/sdc",
+  "type": "scsi",
+  "protocol": "SCSI"
+ },
+ "smart_support": {
+  "available": true,
+  "enabled": true
+ },
+ "scsi_model_name": "EXAMPLE SAS 8TB",
+ "serial_number": "EXAMPLE-SAS-0001",
+ "rotation_rate": 7200,
+ "smart_status": {
+  "passed": true
+ },
+ "temperature": {
+  "current": 35,
+  "drive_trip": 65
+ },
+ "power_on_time": {
+  "hours": 9000
+ },
+ "scsi_grown_defect_list": 8,
+ "scsi_pending_defects": {
+  "count": 2
+ },
+ "scsi_error_counter_log": {
+  "read": {
+   "total_uncorrected_errors": 3
+  },
+  "write": {
+   "total_uncorrected_errors": 1
+  }
+ },
+ "scsi_self_test_0": {
+  "code": {
+   "value": 1,
+   "string": "Background short"
+  },
+  "result": {
+   "value": 15,
+   "string": "Self test in progress ..."
+  },
+  "self_test_in_progress": true
+ },
+ "scsi_self_test_1": {
+  "code": {
+   "value": 1,
+   "string": "Background short"
+  },
+  "result": {
+   "value": 0,
+   "string": "Completed"
+  },
+  "power_on_time": {
+   "hours": 8990
+  }
+ }
+}
