@@ -216,6 +216,10 @@ test('records and monitors are suggested for the domains in Dokploy, and nothing
         .values({ domainId, type: 'A', name: 'blog', content: '192.0.2.30', owner: 'external' })
         .run();
       database
+        .insert(dnsRecord)
+        .values({ domainId, type: 'CNAME', name: 'www', content: 'blog.example.com', owner: 'external' })
+        .run();
+      database
         .insert(service)
         .values({
           machineId: copper,
@@ -223,7 +227,7 @@ test('records and monitors are suggested for the domains in Dokploy, and nothing
           externalId: 'application-1',
           name: 'site',
           type: 'application',
-          domains: ['blog.example.com', 'shop.example.com'],
+          domains: ['blog.example.com', 'shop.example.com', 'www.example.com'],
           lastSeenAt: now,
         })
         .run();
@@ -231,8 +235,10 @@ test('records and monitors are suggested for the domains in Dokploy, and nothing
     },
   });
   await openPage(page, `${address}/domains`);
-  await expect(page.getByText('2 names in Dokploy do not lead to the machine of the service')).toBeVisible();
+  await expect(page.getByText('3 names in Dokploy do not lead to the machine of the service')).toBeVisible();
   await expect(page.getByText('blog.example.com points at silver, but site runs on copper')).toBeVisible();
+  await expect(page.getByText('It is an alias')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Point www.example.com at copper' })).toHaveCount(0);
   await expectNoSidewaysScrolling(page);
   await expectReadableText(page);
   await takeScreenshot(page, 'domains-dokploy');

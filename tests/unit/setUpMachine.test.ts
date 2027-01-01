@@ -6,16 +6,18 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
-  expectedState,
+  dnsRecord,
+  domain,
   event,
+  expectedState,
   fleetKey,
   job,
   jobStep,
   machine,
   machineAddress,
   role,
-  sshAccess,
   snapshot,
+  sshAccess,
 } from '../../src/server/database/schema';
 import { previewMachineNames } from '../../src/server/dns/machineNames';
 import { dokployReadAccess, dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
@@ -1959,6 +1961,25 @@ describe('preparing a machine for Dokploy', () => {
     expect(problem()).toBeNull();
   }, 30_000);
 
+  it('ends the setup when another program has a web port, and says which', async () => {
+    connect();
+    const reason = 'Dokploy needs ports 80 and 443 of the machine, and nginx has one of them';
+    writeFileSync(
+      join(fakes, 'ansible-playbook'),
+      `#!/bin/sh\nhere=$(dirname "$0")\n${programs['ansible-playbook']}\n` +
+        `[ "$4" != dokploy_remote ] || echo '{"_event":"v2_runner_on_ok","task":{"name":"Say"},"hosts":{"atlas":{"action":"debug","msg":"Skipped: ${reason}"}}}'\n`,
+    );
+    const id = await setUp(passwordLogin);
+    expect(read(id)).toMatchObject({ state: 'succeeded', withoutSteps: [{ key: 'dokploy', problem: reason }] });
+    expect(readDokployOfMachine(database, machineId, settings)).toMatchObject({
+      registeredAt: null,
+      setupProblem: reason,
+    });
+    expect(dokploy.state.servers).toEqual([]);
+    dokploySetupAccess.remove(settings);
+    expect(readDokployOfMachine(database, machineId, settings)?.setupProblem).toBeNull();
+  });
+
   it('asks Dokploy only after public SSH is closed', () => {
     const { set_up_machine: steps } = jobStepKeys;
     expect(steps.indexOf('dokploy')).toBeGreaterThan(steps.indexOf('lockdown'));
@@ -2046,6 +2067,30 @@ describe('preparing a machine for Dokploy', () => {
     server.ipAddress = publicAddress?.address ?? '';
     expect(read(await prepare())?.state).toBe('succeeded');
     expect(dokploy.state.servers).toMatchObject([{ serverId: 'server-9', ipAddress: '100.64.0.9' }]);
+  });
+
+  it('recognises a server that was entered with a name that leads to the machine', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const { id: domainId } = database
+      .insert(domain)
+      .values({ name: 'example.dev', provider: 'porkbun', managed: true })
+      .returning()
+      .get();
+    database
+      .insert(dnsRecord)
+      .values({ domainId, type: 'A', name: 'box', content: '100.64.0.9', owner: 'external' })
+      .run();
+    const own = { name: 'by hand', ipAddress: 'Box.example.dev', port: fleetSshPort, username: adminUser };
+    dokploy.state.servers.push({
+      serverId: 'server-9',
+      sshKeyId: null,
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+      ...own,
+    });
+    expect(noteOf(await prepare())).toContain('uses Box.example.dev. Change it there to 100.64.0.9');
+    expect(dokploy.state.servers).toHaveLength(1);
   });
 
   it('leaves alone a server that the owner adds while the role runs', async () => {

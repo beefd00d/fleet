@@ -4,7 +4,8 @@ import type { Database } from '../../server/database/connection';
 import { machine, service } from '../../server/database/schema';
 import { dokployReadAccess } from '../../server/dokploy/dokployAccess';
 import { isHostFor, normalizeHost } from '../../server/dokploy/hostNames';
-import { findDokployExclusion, findTailnetAddress, readRegistration } from '../../server/dokploy/registration';
+import { readOwnAddresses } from '../../server/dokploy/ownAddresses';
+import { findDokployExclusion, readRegistration } from '../../server/dokploy/registration';
 import { connectToDokploy, DokployError } from '../../server/integrations/dokploy';
 import type { AccessSettings } from '../../server/integrations/sealedAccess';
 
@@ -44,13 +45,13 @@ export async function findDomainInDokploy(
   const dokploy = connectToDokploy(access.access, AbortSignal.any([signal, AbortSignal.timeout(limitMilliseconds)]));
   try {
     const { servers, unreadable: unreadableServers } = await dokploy.listServers();
-    const address = findTailnetAddress(database, machineId);
+    const { own } = readOwnAddresses(database, machineId);
     const registered = readRegistration(database, machineId)?.serverId;
     // Null is Dokploy's own server.
     const serverIds: readonly (string | null)[] = target?.isCentral
       ? [null]
       : servers
-          .filter(({ serverId, ipAddress }) => serverId === registered || ipAddress === address)
+          .filter(({ serverId, ipAddress }) => serverId === registered || own.has(ipAddress.toLowerCase()))
           .map(({ serverId }) => serverId);
     if (serverIds.length === 0) {
       if (unreadableServers > 0) return unknown('Fleet could not read every server there');

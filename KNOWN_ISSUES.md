@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.127.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:42 CST |
+| Last modified | 2027-01-01 04:51 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -334,7 +334,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
 | 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400, such as a wrong address behind the gateway. With 401 and 502 it waits and tries again | Logs are missing on that server and nothing looks broken | Set up the server first and the machines after it |
 | 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |
+| 520 | After a setup that went on without Dokploy, the page of the machine says so until a job prepares it or the keys are removed. It cannot be dismissed, for example where another program keeps port 80 | A warning stays on a machine that is meant to be so | None |
 | 521 | When the SSH key `Fleet` is deleted in Dokploy, Fleet makes another one, and the line of the old one stays in `authorized_keys` of the machines. `remove_access` refuses to take it, because it cannot know whether Dokploy still uses it | Whoever has the old private key can still log in over the tailnet. Dokploy had the only copy | Take the line out by hand |
 | 522 | Monitors for the domains in Dokploy are suggested with `https://`, because Fleet saves only the names and not whether the domain has a certificate | The monitor of a site without HTTPS fails at once | Press **Try it** before you save, and change the address to `http://` |
-| 523 | When a job that prepares a machine for Dokploy fails after it has changed the machine, the next check has critical findings about the key, the group `docker` and the ports. They stay after a later success, because they are older than it. The same holds for a machine that was already prepared by hand | They say that somebody may have broken in | Compare them with the list in "After a job of Fleet" in `docs/architecture.md`, and press **This is expected** |
+| 523 | When a job that prepares a machine for Dokploy fails after it has changed the machine, the next check has critical findings about the key, the group `docker` and the ports. They stay after a later success, because they are older than it. The same holds for a machine that was already prepared by hand, and after a setup that gave up waiting while Dokploy went on | They say that somebody may have broken in | Compare them with the list in "After a job of Fleet" in `docs/architecture.md`, and press **This is expected** |
 | 524 | The image of Dokploy's agent is not pinned (`dokploy/agent:latest`). Dokploy always takes the newest one | It runs on every prepared machine and can read much of it | None. Dokploy has no setting for it |

@@ -104,14 +104,13 @@ export function readDokployOfMachine(database: Reader, machineId: string, settin
   }
   const registration = readRegistration(database, machineId);
   const address = findTailnetAddress(database, machineId);
+  const setup = readOptionalStepProblem(database, machineId, { stepKey: 'dokploy', ownType: 'register_in_dokploy' });
   return {
     registeredAt: registration?.address ?? null,
     /** The address that the machine has now, when Dokploy still has another one. */
     newAddress: registration && address !== null && registration.address !== address ? address : null,
     problem: findRegistrationProblem(database, machineId, settings),
-    /** Why the last setup went on without it. */
-    setupProblem:
-      readOptionalStepProblem(database, machineId, { stepKey: 'dokploy', ownType: 'register_in_dokploy' })?.problem ??
-      null,
+    /** Why the last setup went on without it. Null without keys, because the owner does not use Dokploy then. */
+    setupProblem: describeKeys(settings) === 'missing' ? null : (setup?.problem ?? null),
   };
 }

@@ -1,10 +1,10 @@
+import { isIP } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
-import { and, eq, inArray } from 'drizzle-orm';
-import { dnsRecord, domain, machine, machineAddress } from '../../server/database/schema';
-import { machineNamePurpose } from '../../server/dns/machineNames';
-import { wholeName } from '../../server/dns/planRecords';
+import { eq } from 'drizzle-orm';
+import { machine } from '../../server/database/schema';
 import { dokploySetupAccess } from '../../server/dokploy/dokployAccess';
 import { unreadableKeysProblem } from '../../server/dokploy/dokployKeys';
+import { readOwnAddresses } from '../../server/dokploy/ownAddresses';
 import {
   findTailnetAddress,
   offTailnetNote,
@@ -34,33 +34,12 @@ const publicKeyPattern = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+) [A-Za-z0-9+
 const lookPauseMilliseconds = 5000;
 /** After its setup a container of Dokploy can need a moment. */
 const looksAfterSetup = 3;
-/** When the setup did not end in time. Dokploy goes on with it. */
-const looksWhileSettingUp = 60;
+/** When the setup did not end in time. Dokploy goes on with it. By the clock, because one look can take a minute. */
+const lookMilliseconds = 5 * 60_000;
 const cannotLogInStatus = 400;
 
 const nameServers = (servers: readonly DokployServer[]) =>
   servers.map(({ name, ipAddress }) => `${name || 'one without a name'} (${ipAddress})`).join(' and ');
-
-/** What this machine is called in an address: its own ones, also earlier ones that no other machine has now, and its names. */
-function readOwnAddresses(database: JobContext['database'], machineId: string) {
-  const rows = database
-    .select()
-    .from(machineAddress)
-    .where(inArray(machineAddress.scope, ['public', 'tailnet']))
-    .all();
-  const ofOthers = new Set(
-    rows.filter((row) => row.machineId !== machineId && row.status === 'active').map(({ address }) => address),
-  );
-  const own = rows.filter((row) => row.machineId === machineId && !ofOthers.has(row.address));
-  const names = database
-    .select({ record: dnsRecord, domainName: domain.name })
-    .from(dnsRecord)
-    .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
-    .where(and(eq(dnsRecord.machineId, machineId), eq(dnsRecord.purpose, machineNamePurpose)))
-    .all()
-    .map(({ record, domainName }) => wholeName(domainName, record));
-  return { ofOthers, own: new Set([...own.map(({ address }) => address), ...names]) };
-}
 
 /**
  * The server that is this machine: with one of its addresses or names, or the one that Fleet registered before. Also one that a job
@@ -71,7 +50,7 @@ function findServer({ database, job }: JobContext, servers: readonly DokployServ
   const savedId = readRegistration(database, machineId)?.serverId;
   const { own, ofOthers } = readOwnAddresses(database, machineId);
   const isSaved = ({ serverId, ipAddress }: DokployServer) => serverId === savedId && !ofOthers.has(ipAddress);
-  const isHere = ({ ipAddress }: DokployServer) => own.has(ipAddress) || own.has(ipAddress.toLowerCase());
+  const isHere = ({ ipAddress }: DokployServer) => own.has(ipAddress.toLowerCase());
   const found = servers.filter((server) => isHere(server) || isSaved(server));
   if (found.length > 1) {
     throw new StepFailure(
@@ -148,9 +127,10 @@ async function look(dokploy: Dokploy, serverId: string) {
 async function setUp({ log, signal }: JobContext, dokploy: Dokploy, { serverId, ipAddress }: DokployServer) {
   log('Dokploy prepares the machine. This takes about a minute');
   const isEnded = (await dokploy.setUpServer(serverId)) === 'ended';
-  const looks = isEnded ? looksAfterSetup : looksWhileSettingUp;
+  const lastLookAt = Date.now() + lookMilliseconds;
+  const mayLookAgain = (count: number) => (isEnded ? count < looksAfterSetup : true) && Date.now() < lastLookAt;
   let missing = await look(dokploy, serverId);
-  for (let count = 1; count < looks && (missing instanceof DokployError || missing?.length !== 0); count += 1) {
+  for (let count = 1; mayLookAgain(count) && (missing instanceof DokployError || missing?.length !== 0); count += 1) {
     await wait(lookPauseMilliseconds, undefined, { signal });
     missing = await look(dokploy, serverId);
   }
@@ -184,11 +164,14 @@ async function register(context: JobContext, dokploy: Dokploy, address: string) 
   if (skipNote) throw new StepFailure(skipNote);
 
   // Asked again, because the role takes minutes.
-  let server = findServer(context, await dokploy.listServers(), target);
-  if (server?.sshKeyId && server.sshKeyId !== sshKeyId) {
+  const servers = await dokploy.listServers();
+  let server = findServer(context, servers, target);
+  if (server?.sshKeyId && server.sshKeyId !== (present?.sshKeyId ?? sshKeyId)) {
     throw new StepFailure(`The server ${server.name} got another SSH key in Dokploy meanwhile. Run this again`);
   }
   if (!server) {
+    const named = servers.filter(({ ipAddress }) => isIP(ipAddress) === 0);
+    if (named.length > 0) log(`Fleet does not know which machines these servers are: ${nameServers(named)}`);
     server = await dokploy.createServer({
       name,
       address,

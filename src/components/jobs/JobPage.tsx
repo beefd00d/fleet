@@ -95,9 +95,10 @@ export function JobPage({ jobId }: { jobId: string }) {
               <span className="wrap-anywhere">{problem}. </span>
               {job.machineId && (
                 <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
-                  Do it later on the page of the machine
+                  The page of the machine
                 </Link>
               )}
+              {job.machineId && ' says whether it was done since.'}
             </>
           }
         />

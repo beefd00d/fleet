@@ -50,7 +50,8 @@ export const testDokployKeys: Step = async ({ database, settings, job, signal, l
   const place = readDokployPlace(settings);
   if (!place) throw new StepFailure(noPlaceProblem);
   const entered = readQueuedDokployKeys(settings, job);
-  const keys = entered ?? readSavedKeys(settings);
+  const before = readSavedKeys(settings);
+  const keys = entered ?? before;
   if (!keys) throw new StepFailure(unreadableKeysProblem);
   protectSecret(keys.readKey);
   protectSecret(keys.setupKey);
@@ -62,7 +63,7 @@ export const testDokployKeys: Step = async ({ database, settings, job, signal, l
   // The owner can have cancelled the job, or removed or replaced the saved keys meanwhile.
   signal.throwIfAborted();
   const now = readSavedKeys(settings);
-  if (!entered && (now?.readKey !== keys.readKey || now.setupKey !== keys.setupKey)) {
+  if (now?.readKey !== before?.readKey || now?.setupKey !== before?.setupKey) {
     throw new StepFailure('The keys were changed while Fleet tested them. Nothing was saved');
   }
   log('The read-only key can look and change nothing, and the key for setups can add servers');

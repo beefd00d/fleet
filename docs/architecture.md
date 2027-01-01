@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.114.0 |
+| Version | 0.115.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:42 CST |
+| Last modified | 2027-01-01 04:51 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -582,7 +582,7 @@ added a step, **Run again** does this:
 | Had succeeded | A new job with the steps of today, so the new step runs |
 | Had failed, was cancelled or interrupted | The same job goes on with its old rows. The new step is not added, not run and not shown, and the job can still end as `succeeded`. Run it once more after that, which makes a new job |
 | Has a step that no longer exists | That step fails with "There is no step ..." |
-| A failed setup from 0.2.0 or older | It runs `pulse` before `lockdown`, as it was queued. A failure of `pulse` still goes on to `lockdown`, but cancelling the job during `pulse` leaves public SSH open until it is run again |
+| A failed setup that was queued before `pulse` or `dokploy` came after `lockdown` | It runs that step before `lockdown`, as it was queued. A failure of it still goes on to `lockdown`, but cancelling the job during that step leaves public SSH open until it is run again |
 
 ### Running a command on a machine
 
@@ -643,7 +643,8 @@ copy in `/app/bootstrap`.
 | `finalize` | Makes the machine active |
 | `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
 | `pulse` | Installs the agent, or adds the Proxmox node to Pulse. Skipped until Pulse is connected to Fleet and Tailscale is set up. See "Pulse and traffic" |
-| `logs`, `dokploy` | Always skipped with a note. Not built yet |
+| `dokploy` | Makes the machine a server of Dokploy. Skipped without its keys and without the tailnet. See "Dokploy" |
+| `logs` | Always skipped with a note. Not built yet |
 
 **A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
 machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.

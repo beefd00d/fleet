@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, job, jobStep } from '../../src/server/database/schema';
+import { dokployReadAccess, dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
 import { describeDokploy, isDokployReady, readSavedKeys, removeKeys } from '../../src/server/dokploy/dokployKeys';
 import { startKeyTest } from '../../src/server/dokploy/startKeyTest';
 import { runJobAgain } from '../../src/server/jobs/changeJobs';
@@ -102,23 +103,32 @@ describe('the keys of Dokploy', () => {
     expect(isDokployReady(database, settings)).toBe(true);
   }, 30_000);
 
-  it('do not come back when they were removed during their test, and are tested once at a time', async () => {
+  it('are tested once at a time, and not removed meanwhile', async () => {
     await test(keys);
     expect(startKeyTest(database, settings, { keys: null, actor })).toMatchObject({ ok: true });
     expect(startKeyTest(database, settings, { keys, actor })).toMatchObject({
       ok: false,
       problem: expect.stringContaining('at the moment') as string,
     });
-    const claimed = claimJob(database, ['test_dokploy_keys']);
-    if (!claimed) throw new Error('There is no job');
-    const answer = dokploy.answers.get('server.all');
-    dokploy.answers.set('server.all', (response, body) => {
-      removeKeys(database, settings, actor);
-      answer?.(response, body);
-    });
-    await runJob(claimed, { database, settings, definitions: jobDefinitions, stopping: new AbortController().signal });
-    expect(state().state).toBe('missing');
+    expect(removeKeys(database, settings, actor)).toMatchObject({ ok: false });
+    expect(state().state).toBe('set');
   });
+
+  it.each([null, { readKey: readOnlyKey, setupKey }])(
+    'are not saved when they went away during a test of %o',
+    async (entered) => {
+      await test(keys);
+      dokploy.answers.set('server.all', (response) => {
+        dokploySetupAccess.remove(settings);
+        dokployReadAccess.remove(settings);
+        response.writeHead(200, { 'Content-Type': 'application/json' }).end('[]');
+      });
+      const { status, note } = await test(entered);
+      expect(status).toBe('failed');
+      expect(note).toContain('The keys were changed while Fleet tested them');
+      expect(state().state).toBe('missing');
+    },
+  );
 
   it('show a warning when a saved one does not work any more', async () => {
     await test(keys);

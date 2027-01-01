@@ -1,3 +1,4 @@
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   dokployCheckSchema,
   type ChangeResult,
@@ -7,6 +8,7 @@ import {
   type SavedKeysState,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
+import { job } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import type { AccessSettings } from '../integrations/sealedAccess';
@@ -81,7 +83,21 @@ export function saveCheck(database: Pick<Database, 'insert'>, problems: string[]
   writeSavedSetting(database, checkKey, check);
 }
 
+/** Whether a job tests keys now. It saves them at its end. */
+export const isTestingKeys = (database: Reader): boolean =>
+  database
+    .select({ id: job.id })
+    .from(job)
+    .where(and(eq(job.type, 'test_dokploy_keys'), inArray(job.status, ['queued', 'running'])))
+    .get() !== undefined;
+
 export function removeKeys(database: Database, settings: AccessSettings, actor: string): ChangeResult {
+  if (isTestingKeys(database)) {
+    return {
+      ok: false,
+      problem: 'Fleet tests keys of Dokploy at the moment. Try again when that has ended, or cancel that job first',
+    };
+  }
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
