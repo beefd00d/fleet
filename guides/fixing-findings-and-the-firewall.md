@@ -1,8 +1,8 @@
 ---
 title: Fixing findings and changing the firewall
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-31 13:32 CST
-modified: 2026-12-31 17:03 CST
+modified: 2026-12-31 19:05 CST
 tested:
 tested_versions:
 ---
@@ -13,12 +13,14 @@ tested_versions:
 
 1. **You:** open the page of the machine, choose **Checks**, and press **Fix it** at the finding.
 2. **Fleet:** asks the machine what would change, and lists it. Nothing is changed yet.
-3. **You:** read the list. When it is what you want, press **Make this change**. When the finding is something you did yourself, close the window and press **This is expected** instead.
+3. **You:** read the list. When it is what you want, press **Make this change**. When the finding is something you did yourself, close the window, press **This is expected** instead, and say why. Fleet wants a reason.
 4. **Fleet:** opens the page of the job. It logs in twice, looks once more whether the machine would still do the same, makes the change, logs in again over Tailscale, and only then confirms it. A check follows, and the finding is gone.
 
 Fleet deletes no user, no key file and no container. It locks the user, takes the key out of the file, and stops the container.
 
-For some findings Fleet shows commands instead. It says why, such as that the machine is the one Fleet runs on, or that you or Fleet log in with the key.
+For some findings **Fix it** changes nothing by itself. It opens the tab that has the button for it, such as **Updates**, or the window names the button that you have to press, such as **Close public SSH**.
+
+For others Fleet shows commands instead. It says why, such as that the machine is the one Fleet runs on, or that you or Fleet log in with the key.
 
 ## Change a rule of the firewall
 

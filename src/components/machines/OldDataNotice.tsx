@@ -7,7 +7,8 @@ export function OldDataNotice() {
   const { data: services } = useSuspenseQuery(serviceHealthQuery());
   return services
     .filter(
-      ({ isEnabled, isOutdated, lastSuccessAt, problem }) => isOutdated || (isEnabled && !lastSuccessAt && problem),
+      ({ isEnabled, isSetUp, isOutdated, lastSuccessAt, problem }) =>
+        isOutdated || (isEnabled && isSetUp && !lastSuccessAt && problem),
     )
     .map(({ key, label, lastSuccessAt, problem }) => (
       <Alert

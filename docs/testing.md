@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.96.0 |
+| Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:13 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 ## The web app
 
@@ -79,7 +79,7 @@ Code of the worker that reads a variable which only `web` has fails on a real ma
 | `tests/end-to-end/addMachine.spec.ts` | Adding a server at home, a network device and SFTP storage, and what their pages leave out. A rented server and an order are in `roles.spec.ts` |
 | `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines take under 500 ms |
-| `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, Settings > Health limits |
+| `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, no alert for services without an access, Settings > Health limits |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
@@ -323,6 +323,15 @@ with the real file: the made-up one has only the names that the test expects.
 
 Tailscale, the firewall and lockdown are tested on disposable virtual machines, never with mocks alone.
 A test must only ever connect to machines it created itself, and must check that before every connection.
+
+### The keys of Tailscale and Porkbun in a test
+
+Enter them as the owner does, in **Settings > Integrations** or **Settings > Setup** of the test Fleet, by hand or with a Playwright script on `https://<name>.<tailnet>.ts.net:8443`. The browser must be on a computer in the tailnet that is signed in as the owner, because a tagged machine gets 401.
+
+- **Tailscale:** an OAuth client with **Auth Keys: Write** for the tag `tag:server` and **Devices, Core: Read**. Instead of the page, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` in `/etc/fleet/bootstrap.yml` work too, before a run of the installer.
+- **Porkbun:** a key with the DNS permission, for a domain that is only for tests. There is no setting for it in the installer. A limit to an address at Porkbun has to allow the test machine; the page shows its address.
+- **A script reads the keys from stdin or a file that only you can read,** never from its arguments, and prints none. Take no screenshot while they are in the fields.
+- **Afterwards** press **Remove** for both, and delete the records in DNS and the devices in the tailnet that the test made.
 
 ### The installer on a new VM, with nobody present
 

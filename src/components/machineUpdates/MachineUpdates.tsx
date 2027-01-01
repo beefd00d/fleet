@@ -127,7 +127,8 @@ function Waiting({ found }: { found: Found }) {
   );
 }
 
-function Restart({ found: { restartNeeded, restartNeededSince, restartReasons } }: { found: Found }) {
+function Restart({ found }: { found: Found }) {
+  const { restartNeeded, restartNeededSince, restartReasons, hasRestartWindow } = found;
   if (!restartNeeded) return null;
   return (
     <Alert
@@ -138,7 +139,9 @@ function Restart({ found: { restartNeeded, restartNeededSince, restartReasons } 
       description={
         <span className="break-words">
           {restartReasons.length > 0 && `Because of ${restartReasons.join(', ')}. `}
-          Fleet never restarts it by itself.
+          {hasRestartWindow
+            ? 'Fleet restarts it in its restart window, unless a check found a problem that could keep it from coming back. The tab Schedules says when.'
+            : 'Fleet does not restart it by itself.'}
         </span>
       }
     />

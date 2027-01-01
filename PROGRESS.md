@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:35 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 ## Standing rules for everyone working on this
 
@@ -94,7 +94,7 @@ Open points:
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
-## Phase 3: Monitoring (built and merged into `phase-3`; the acceptance test is running)
+## Phase 3: Monitoring (built and merged into `phase-3`; the acceptance test has run)
 
 | Part | State |
 |---|---|
@@ -112,11 +112,11 @@ Open points:
 | Updates on several machines, the restart window | Merged: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
 | The migration at the end of the phase | Merged: `0008_parked_state` (`DECISIONS.md` 464 and 465) |
 | Documentation test by a fresh agent | Done: it planned four changes from `AGENTS.md` and `docs/` alone. The gaps and false statements that it found are fixed |
-| The acceptance test of the phase | Running, on the merged state |
+| The acceptance test of the phase | Done, on the merged state. What it found is fixed or in `KNOWN_ISSUES.md`. What it could not test is there too (412 to 415), above all Pulse on machines other than the central one |
 
 ## Next
 
-1. The end of Phase 3: the acceptance test and the second test of the firewall, then what they find. The "Done when" list is in section 13 of `FLEET_SPEC.md`.
+1. The end of Phase 3: the second test of the firewall and what it finds. The "Done when" list is in section 13 of `FLEET_SPEC.md`.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

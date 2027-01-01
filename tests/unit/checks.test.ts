@@ -168,6 +168,41 @@ const addRule = (added: ReturnType<typeof rule>) => {
 describe('a machine that Fleet has set up', () => {
   beforeEach(() => check({ isSetUp: true }));
 
+  describe('at home', () => {
+    const restoreProgram = () => open().filter((key) => key === 'recovery_restore_ssh');
+    const lockedDown = (isLockedDown: boolean) =>
+      set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLockedDown });
+    beforeEach(() => void database.update(machine).set({ hosting: 'home' }).run());
+
+    it('needs no way back in while Fleet has left SSH open there', () => {
+      check();
+      expect(restoreProgram()).toEqual([]);
+      lockedDown(true);
+      check();
+      expect(restoreProgram()).toHaveLength(1);
+    });
+
+    it('keeps the finding when the machine does not say whether SSH was closed', () => {
+      setAnswer('recovery.lockdown', { status: 'unknown', reason: 'no answer' });
+      check();
+      expect(restoreProgram()).toHaveLength(1);
+    });
+
+    it('is still found when SSH answers from the internet', () => {
+      const address = '2001:db8::7';
+      outside.answers = [{ address, family: 'ipv6', port: 5822, answer: 'open', isSsh: true }];
+      check();
+      expect(open()).toContain('ssh_public_ports');
+    });
+
+    it('needs a way back in as any other machine does when it is rented', () => {
+      database.update(machine).set({ hosting: 'provider' }).run();
+      lockedDown(false);
+      check();
+      expect(restoreProgram()).toHaveLength(1);
+    });
+  });
+
   it('has nothing open, and stays so', () => {
     check();
     expect(open().filter((key) => key !== 'recovery_restore_ssh')).toEqual([]);
@@ -630,19 +665,6 @@ describe('a machine that Fleet has set up', () => {
     expect(ask()).toMatchObject({ message: expect.stringMatching(/last at .* and next at about /) });
     write(90);
     expect(ask()).not.toMatchObject({ message: expect.stringContaining('next at') });
-  });
-
-  it('misses fleet-restore-ssh only where SSH is closed or should be', () => {
-    set('recovery.fleet_restore_ssh', { present: false });
-    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: false });
-    check();
-    expect(read('recovery_restore_ssh').differences).toHaveLength(1);
-    database.update(machine).set({ hosting: 'home' }).run();
-    check();
-    expect(read('recovery_restore_ssh').differences).toEqual([]);
-    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: true });
-    check();
-    expect(read('recovery_restore_ssh').differences).toHaveLength(1);
   });
 
   it('expects an accepted refusal with the comment of Fleet no more after the role took it away', () => {

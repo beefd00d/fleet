@@ -9,7 +9,11 @@ export const workLimitBounds = {
 } as const;
 
 const limitSchema = ({ lowest, highest }: { lowest: number; highest: number }) =>
-  z.number('Enter a number').int('Enter a whole number').min(lowest).max(highest);
+  z
+    .number('Enter a whole number')
+    .int('Enter a whole number')
+    .min(lowest, `Enter a number from ${lowest} to ${highest}`)
+    .max(highest, `Enter a number from ${lowest} to ${highest}`);
 
 export const workLimitsSchema = z.object({
   /** Machines on which a scheduled task works. */

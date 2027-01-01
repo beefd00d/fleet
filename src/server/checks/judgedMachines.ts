@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { outsideCheckKeys } from '../../shared';
+import { homePortsCheckKey, outsideCheckKeys } from '../../shared';
 import type { Reader } from '../database/connection';
-import { checkResult } from '../database/schema';
+import { checkResult, machine } from '../database/schema';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { listTrueNasMachines } from '../trueNas/trueNasSnapshot';
@@ -11,6 +11,15 @@ export const listJudgedMachines = (database: Reader): { id: string; name: string
   ...listCheckedMachines(database).map(({ id, name }) => ({ id, name })),
   ...listTrueNasMachines(database).map(({ id, name }) => ({ id, name })),
 ];
+
+/** Home gateways with a result about the open ports of their home, which they can have taken over before Fleet has set them up. */
+export const listGatewaysWithHomePorts = (database: Reader) =>
+  database
+    .select({ id: machine.id, name: machine.name })
+    .from(machine)
+    .innerJoin(checkResult, eq(checkResult.machineId, machine.id))
+    .where(and(eq(machine.isHomeGateway, true), eq(checkResult.checkKey, homePortsCheckKey)))
+    .all();
 
 /**
  * The TrueNAS systems with a public address, which are tried from outside as often as the full check runs. Also one that had an address, so

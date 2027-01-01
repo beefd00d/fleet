@@ -316,7 +316,10 @@ describe('the limits', () => {
   it('have bounds, first values and one event for a change', () => {
     expect(readWorkLimits(database)).toEqual({ machinesAtOnce: 4, jobsAtOnce: 3 });
     for (const wrong of [{ machinesAtOnce: 11 }, { machinesAtOnce: 0 }, { jobsAtOnce: 1 }, { jobsAtOnce: 5 }]) {
-      expect(workLimitsSchema.safeParse({ machinesAtOnce: 4, jobsAtOnce: 3, ...wrong }).success).toBe(false);
+      const { error } = workLimitsSchema.safeParse({ machinesAtOnce: 4, jobsAtOnce: 3, ...wrong });
+      expect(error?.issues[0]?.message).toBe(
+        'machinesAtOnce' in wrong ? 'Enter a number from 1 to 10' : 'Enter a number from 2 to 4',
+      );
     }
     saveWorkLimits(database, { machinesAtOnce: 2, jobsAtOnce: 3 }, actor);
     saveWorkLimits(database, { machinesAtOnce: 2, jobsAtOnce: 3 }, actor);

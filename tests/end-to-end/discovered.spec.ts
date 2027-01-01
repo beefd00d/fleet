@@ -1,4 +1,5 @@
 import { integrationState } from '../../src/server/database/schema';
+import { exampleClient } from '../fakeTailscale';
 import { expect, expectNoSidewaysScrolling, openPage, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines } from './manyMachines';
 import { addDevices, addPollState } from './monitoringData';
@@ -64,6 +65,10 @@ test('says why Tailscale cannot be read, and how old the list is', async ({ page
 
 test('says on the dashboard why Tailscale has never been read', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
+    environment: {
+      FLEET_TAILSCALE_CLIENT_ID: exampleClient.clientId,
+      FLEET_TAILSCALE_CLIENT_SECRET: exampleClient.clientSecret,
+    },
     prepare: (database) =>
       database
         .insert(integrationState)
@@ -73,6 +78,21 @@ test('says on the dashboard why Tailscale has never been read', async ({ page, s
   await openPage(page, address);
   await expect(page.getByText('Tailscale cannot be read')).toBeVisible();
   await expect(page.getByText('The client may not read devices')).toBeVisible();
+});
+
+test('says nothing on the dashboard about services that nobody has set up', async ({ page, startOwnFleet }) => {
+  const problem = 'It is not set up. See Settings > Integrations';
+  const { address } = await startOwnFleet({
+    prepare: (database) =>
+      database
+        .insert(integrationState)
+        .values(['pulse', 'tailscale'].map((integration) => ({ integration, lastAttemptAt: new Date(), problem })))
+        .run(),
+  });
+  await openPage(page, address);
+  await expect(page.getByRole('link', { name: 'Fleet' }).first()).toBeVisible();
+  await expect(page.getByText('cannot be read')).toHaveCount(0);
+  await expect(page.getByText(problem)).toHaveCount(0);
 });
 
 test('changes a limit, and refuses one that makes no sense', async ({ page, startOwnFleet }) => {

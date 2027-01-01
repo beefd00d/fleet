@@ -14,6 +14,7 @@ import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { readSoon } from './integrationHealth';
 import { connectToTailscale, TailscaleError } from './tailscale';
 
 const checkKey = 'tailscale_check';
@@ -36,6 +37,10 @@ type SavedClient =
 
 const clientFileIn = (settings: TailscaleSettings) =>
   join(integrationKeysDirectoryIn(settings.FLEET_DATA_DIRECTORY), 'tailscale');
+
+export const isTailscaleSetUp = (settings: TailscaleSettings): boolean =>
+  existsSync(clientFileIn(settings)) ||
+  Boolean(settings.FLEET_TAILSCALE_CLIENT_ID && settings.FLEET_TAILSCALE_CLIENT_SECRET);
 
 /**
  * What was entered in Fleet, else what the installer was told. Read from the file each time, so that a new client also
@@ -137,6 +142,7 @@ export async function saveTailscaleClient(
           message: 'Saved the client of Tailscale',
           actor,
         });
+        readSoon(transaction, 'tailscale', actor);
       }),
     );
     return { ok: true };

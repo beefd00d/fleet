@@ -1,0 +1,16 @@
+import type { FormRule } from 'antd';
+import type { ZodNumber } from 'zod';
+
+/** A form keeps numbers as they were typed, so that what is not allowed is refused and not changed to something else. */
+export const toTexts = <Name extends string>(numbers: Record<Name, number>) =>
+  Object.fromEntries(Object.entries(numbers).map(([name, value]) => [name, String(value)])) as Record<Name, string>;
+
+/** An empty field is no zero. */
+export const toNumber = (text: string) => (text.trim() === '' ? NaN : Number(text));
+
+export const numberRule = (schema: ZodNumber): FormRule => ({
+  validator: (_, text: string) => {
+    const { error } = schema.safeParse(toNumber(text));
+    return error ? Promise.reject(new Error(error.issues[0]?.message)) : Promise.resolve();
+  },
+});

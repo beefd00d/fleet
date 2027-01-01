@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   checkDefinitions,
+  homePortsCheckKey,
   isCheckKey,
   longestUnknownMilliseconds,
   shownCheckStates,
@@ -27,7 +28,7 @@ import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual, type Actual } from './compare';
-import { listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
+import { listGatewaysWithHomePorts, listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
 
@@ -47,9 +48,10 @@ function stateOf(row: ResultRow, { isReviewed, items }: Actual): ShownCheckState
 const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
   unknownSince !== null && now.getTime() - unknownSince.getTime() > longestUnknownMilliseconds;
 
-/** The results of the machines that Fleet checks now. Those of others are old and say nothing. */
+/** The results of the machines that Fleet checks now. Those of others are old and say nothing, except about the open ports of a home. */
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
-  const checked = listJudgedMachines(database).map(({ id }) => id);
+  const judged = new Set(listJudgedMachines(database).map(({ id }) => id));
+  const checked = [...new Set([...judged, ...listGatewaysWithHomePorts(database).map(({ id }) => id)])];
   const withLogin = new Set(listCheckedMachines(database).map(({ id }) => id));
   const machineIds = machineId === null ? checked : checked.filter((id) => id === machineId);
   const accepted = new Map(
@@ -68,7 +70,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
     .all()
     .flatMap(({ row, name, label }): ShownCheck[] => {
       const { checkKey: key } = row;
-      if (!isCheckKey(key)) return [];
+      if (!isCheckKey(key) || (!judged.has(row.machineId) && key !== homePortsCheckKey)) return [];
       const actual = readActual(row);
       const expectation = accepted.get(`${row.machineId} ${key}`);
       return [

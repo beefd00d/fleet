@@ -1,31 +1,19 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
-import { readIntegrationHealth } from '../server/integrations/integrationHealth';
+import { readServiceHealth } from '../server/integrations/serviceHealth';
 import { readHealthLimits, saveHealthLimits } from '../server/machines/healthLimits';
 import { linkItem, readDiscovered, setIgnored, unlinkItem } from '../server/matching/discovered';
+import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import {
-  discoveredItemIdSchema,
-  healthLimitsSchema,
-  linkIdSchema,
-  linkItemSchema,
-  monitoringServices,
-  noInputSchema,
-  type MonitoringService,
-} from '../shared';
+import { discoveredItemIdSchema, healthLimitsSchema, linkIdSchema, linkItemSchema, noInputSchema } from '../shared';
 
 /** As often as the fastest poll. */
 export const refreshMilliseconds = 30_000;
 
 export const fetchServiceHealth = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
-  .handler(() =>
-    (Object.keys(monitoringServices) as MonitoringService[]).map((service) => ({
-      ...readIntegrationHealth(getDatabase(), service),
-      label: monitoringServices[service],
-    })),
-  );
+  .handler(() => readServiceHealth(getDatabase(), getWebSettings()));
 
 export const serviceHealthQuery = () =>
   queryOptions({

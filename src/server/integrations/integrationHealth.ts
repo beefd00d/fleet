@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { fleetTaskKeys, taskDefinitions, type IntegrationHealth, type MonitoringService } from '../../shared';
-import type { Reader } from '../database/connection';
+import type { Reader, Transaction } from '../database/connection';
 import { integrationState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { readOldestAcceptable } from '../schedules/schedules';
+import { readOldestAcceptable, requestTask } from '../schedules/schedules';
 
 /** The task that reads a service. */
 export function pollOf(service: string) {
@@ -31,6 +31,12 @@ export function readPollState(database: Reader, service: MonitoringService): Pol
     problem: state?.problem ?? null,
     oldestAcceptable: longest,
   };
+}
+
+/** After its access was saved: what was wrong before says nothing about the new one. */
+export function readSoon(transaction: Transaction, service: 'pulse' | 'tailscale', actor: string) {
+  transaction.update(integrationState).set({ problem: null }).where(eq(integrationState.integration, service)).run();
+  requestTask(transaction, { taskKey: `${service}_read`, machineId: null, actor });
 }
 
 /** How reading a service goes, for a page. */

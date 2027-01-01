@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-31 16:35 CST |
+| Last modified | 2026-12-31 18:50 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -18,6 +18,7 @@ has dealt with it. Decisions already made are in `DECISIONS.md`.
 | 8 | 2026-12-30 | When your real central machine exists: keep a copy of the file `/etc/fleet/private/secret-key.env` and of the folder `/var/lib/fleet/app/data/keys/` somewhere else | Without them a restored Fleet cannot log in to any machine or read its saved keys |
 | 9 | 2026-12-30 | When the build is done: limit the Porkbun API key to the address of the central machine again (Settings > Integrations shows the address), and reinstall the Proxmox server | The limit was removed so that test machines can create DNS records. Without it, the key works from anywhere |
 | 10 | 2026-12-30 | When the build is done: replace every secret the build used. That is each key in the build's secrets file (DigitalOcean, Tailscale, Porkbun, GitHub, healthchecks.io), the build's SSH key wherever it was added, and every login of the test machines | A test agent printed the file of test logins into its output on 2026-12-30, and the owner chose to go on and wipe afterwards. The records of the build sessions on the workstation hold those values, so delete or lock away those records too |
+| 12 | 2026-12-31 | In Tailscale under Access controls, add this to `grants`: `{"src": ["tag:server"], "dst": ["tag:fleet"], "ip": ["tcp:8445"]}`, and give the central machine `tag:fleet`. Nobody has tried it yet. The way with a Service, which survives a move of Pulse, is under "What the Tailscale policy needs" in `docs/security.md` | Fleet never changes the policy. Until then the agents on other machines cannot report to Pulse, and the first "Done when" item of Phase 3 holds only for the central machine |
 
 ## Decisions needed
 

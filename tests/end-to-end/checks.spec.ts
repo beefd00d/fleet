@@ -5,7 +5,7 @@ import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import { location, machine, machineAddress, role } from '../../src/server/database/schema';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { parseAudit, type Audit } from '../../src/shared';
+import { homePortsCheckKey, parseAudit, type Audit } from '../../src/shared';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -109,6 +109,35 @@ test('the tab of a machine shows its checks and asks for a new one', async ({ pa
   await takeScreenshot(page, 'checks-machine');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Fleet checks now')).toBeVisible();
+});
+
+test('the open ports of a home are shown on a gateway that is not set up, without a button to check it', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      prepare(database);
+      const gateway = { manageLevel: 'record', hosting: 'home', isHomeGateway: true } as const;
+      const changed = database.update(machine).set(gateway).where(eq(machine.name, 'atlas')).returning().get();
+      const now = new Date();
+      const openPorts = [{ port: 3389, firstSeenAt: now.toISOString(), isFromFirstLook: false }];
+      const subject = readSubject(database, settings, {
+        machine: changed,
+        audit: { problem: 'Only the home was looked at' },
+        outside: { answers: [], problems: [], notChecked: [] },
+        homeLook: { openPorts, problem: null, notChecked: null },
+        now,
+      });
+      database.transaction((transaction) => saveResults(transaction, subject, { keys: [homePortsCheckKey] }));
+    },
+  });
+  await openPage(page, `${address}/checks`);
+  await page.getByRole('list', { name: 'Not as expected' }).getByRole('link', { name: 'atlas' }).first().click();
+  await expect(page.getByRole('tab', { name: 'Checks' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Port 3389 answers at the public address of the home').first()).toBeVisible();
+  await expect(page.getByText('mallory')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
 });
 
 test('a list that nobody has looked at is accepted as a whole', async ({ page, startOwnFleet }) => {

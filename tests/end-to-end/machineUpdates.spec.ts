@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { location, machine, role, sshAccess } from '../../src/server/database/schema';
+import { location, machine, role, schedule, sshAccess } from '../../src/server/database/schema';
 import { saveAudit } from '../../src/server/detection/savedAudit';
-import { parseAudit } from '../../src/shared';
+import { parseAudit, taskDefinitions } from '../../src/shared';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { updatesReader } from '../../src/worker/readMachine/readers/updates';
 import {
@@ -93,11 +93,29 @@ async function openUpdates(page: Page, address: string, name: string) {
   await page.getByRole('tab', { name: 'Updates' }).click();
 }
 
+test('says that a machine with a restart window is restarted by Fleet', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    installer: true,
+    prepare: (database) => {
+      addMachines(database);
+      const { first } = taskDefinitions.restart_window;
+      database
+        .insert(schedule)
+        .values({ ...first, taskKey: 'restart_window', enabled: true })
+        .run();
+    },
+  });
+  await openUpdates(page, address, 'copper');
+  await expect(page.getByText(/Fleet restarts it in its restart window/)).toBeVisible();
+  await expect(page.getByText('Fleet does not restart it by itself.')).toHaveCount(0);
+});
+
 test('shows what waits, and asks before anything is installed', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addMachines });
   await openUpdates(page, address, 'copper');
   await expect(page.getByText('2 security updates and 2 other updates wait')).toBeVisible();
   await expect(page.getByText(/This machine needs a restart, since/)).toBeVisible();
+  await expect(page.getByText('Fleet does not restart it by itself.')).toBeVisible();
   await expect(page.getByText('Ubuntu 24.04 LTS gets security updates until May 31, 2029.')).toBeVisible();
   await expect(page.getByText('Held back on the machine, so nothing updates them: nginx.')).toBeVisible();
   await expectNoSidewaysScrolling(page);

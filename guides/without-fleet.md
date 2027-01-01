@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.6.0
+version: 1.7.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 15:31 CST
+modified: 2026-12-31 18:50 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04 and Debian 13
 tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test, and so were the commands that copy the old secret and put it in place.
@@ -130,7 +130,16 @@ ssh -p 5822 alex@atlas 'sudo tar -C / -cz var/lib/fleet/pulse-backups' > pulse-c
    sudo fleet restore old/var/lib/fleet/app/data/backups/<file> && rm -r old
    ```
    When a machine shows **Setup failed** now, read [After a restore](updating-fleet.md#after-a-restore).
-7. **You:** enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them, and give the new machine its tag: [Tailscale](first-run-setup.md#tailscale).
+7. **You:** enter again what the backups and your copy do not have, because Fleet keeps it in files of its own:
+
+   | What | Where | Until then |
+   |---|---|---|
+   | The client of Tailscale. Also give the new machine its tag: [Tailscale](first-run-setup.md#tailscale) | **Settings > Integrations** | A setup joins no machine to your tailnet, and Fleet does not see which machines are online |
+   | The keys of Porkbun | **Settings > Integrations** | Fleet reads and changes no names in DNS |
+   | The addresses for notifications | **Settings > Notifications** | Fleet sends you no messages, also not about a critical finding |
+   | The access to Pulse, only when you entered it yourself. The installer makes its own with `--pulse` | **Settings > Integrations** | Fleet reads no load, disks or traffic |
+   | The key of each TrueNAS system that has one in Fleet | The tab **TrueNAS** of the machine | Fleet knows only what Pulse says about it |
+   | The access to each Proxmox node, which a setup makes | **Run again** in the last setup of the node, on the tab **Jobs** of its page | Fleet cannot add the node to Pulse. What it reads itself goes on |
 8. **You:** when the old machine had Pulse, install it with `--pulse`, as **Settings > Integrations** shows. Then bring its copy to the machine and restore the newest file:
    ```sh On your computer
    ssh -p 5822 alex@atlas 'mkdir -m 700 old && tar -C old -xz' < pulse-copy.tar.gz

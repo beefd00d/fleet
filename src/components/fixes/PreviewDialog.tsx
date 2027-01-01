@@ -70,7 +70,11 @@ function describe(preview: ShownPreview): ReactNode {
   return (
     <>
       {changes.length === 0 ? (
-        <p>Fleet found nothing that it could change here. Look at the machine yourself.</p>
+        <p>
+          There is nothing to change here, so it can be right already, such as after an earlier change. Fleet checks the
+          machine again by itself after each change, which takes about a minute. If a finding stays after that, look at
+          the machine yourself.
+        </p>
       ) : (
         <>
           <p>This happens on the machine:</p>
