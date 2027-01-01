@@ -2,13 +2,13 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { homePortsCheckKey, outsideCheckKeys } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, machine } from '../database/schema';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { listCheckedMachines, listSftpStorage } from '../machines/checkedMachines';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { listTrueNasMachines } from '../trueNas/trueNasSnapshot';
 
-/** All machines with results: those that Fleet logs in to, and TrueNAS systems, which Fleet knows only from Pulse and from outside. */
+/** All machines with results: those that Fleet logs in to, SFTP storage, and TrueNAS systems, which Fleet knows only from Pulse and from outside. */
 export const listJudgedMachines = (database: Reader): { id: string; name: string | null }[] => [
-  ...listCheckedMachines(database).map(({ id, name }) => ({ id, name })),
+  ...[...listCheckedMachines(database), ...listSftpStorage(database)].map(({ id, name }) => ({ id, name })),
   ...listTrueNasMachines(database).map(({ id, name }) => ({ id, name })),
 ];
 

@@ -79,6 +79,8 @@ export interface TaskDefinition {
   isKeptByMachine?: boolean;
   /** True when the task only does something inside a window, and never because somebody asked for it. */
   needsWindow?: boolean;
+  /** On which machines a task of machines runs, when it is not those that Fleet logs in to. */
+  runsOn?: 'sftp';
   /** What the owner reads before turning the task off, and as long as it is off. */
   offWarning?: string;
 }
@@ -110,10 +112,11 @@ const serviceMinimum = {
   minimumReason: 'More often would only load the other service',
 };
 const diskTestMinimum = { minimumSeconds: day, minimumReason: 'A self-test slows down the disk while it runs' };
-const sftpMinimum = {
+const sftpTask = {
   minimumSeconds: 5 * minute,
   minimumReason: 'Many providers block an address that logs in too often',
-};
+  runsOn: 'sftp',
+} as const;
 const dailyMinimum = { minimumSeconds: day, minimumReason: 'Once a day is enough, and more would only take space' };
 
 export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
@@ -230,7 +233,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     ...serviceMinimum,
     minimumReason: 'A monitor can be checked every 30 seconds at most',
     maximum: {
-      seconds: minute,
+      seconds: 30,
       reason: 'Each monitor has an interval of its own, and this is how often Fleet looks at them',
     },
     isBuilt: false,
@@ -269,7 +272,8 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
   },
   disk_test_long: {
     title: 'Disk self-test, long',
-    first: { ...at('0 1 1 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
+    // Not in the night of the benchmark, which it would slow down.
+    first: { ...at('0 1 15 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
     ...diskTestMinimum,
     isBuilt: false,
     offWarning: 'Faults in parts of a disk that nobody reads are found later',
@@ -277,14 +281,14 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
   sftp_login_check: {
     title: 'SFTP login check',
     first: every(5 * minute),
-    ...sftpMinimum,
+    ...sftpTask,
     isBuilt: false,
     offWarning: 'Fleet does not notice when the login to the storage stops working',
   },
   sftp_folders_check: {
     title: 'SFTP folder ages',
     first: every(hour),
-    ...sftpMinimum,
+    ...sftpTask,
     isBuilt: false,
     offWarning: 'Fleet does not notice when backups stop arriving',
   },
@@ -293,6 +297,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(day),
     minimumSeconds: hour,
     minimumReason: 'Where the server does not say it, Fleet adds up the size of every file',
+    runsOn: 'sftp',
     isBuilt: false,
   },
   benchmark: {

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 20:55 CST |
+| Last modified | 2026-12-31 21:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -431,3 +431,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 523 | `sftp_endpoint` has a `status` and the type of the key, which the spec does not list | After a refused login Fleet must stop until the owner says so, also after a restart. Offering both keys would count as two attempts, and providers block an address after a few |
 | 524 | `disk_health` has the sectors that wait to be replaced | The spec judges them, and judges whether they increase, which needs the value of the days before |
 | 525 | The phases 3a to 3d share one migration, made before they begin, and stand-ins for all their tasks, jobs, checks and tabs | They are built at the same time. Four migrations would have to be made again at each merge |
+| 526 | The long self-test of disks is on the 15th, and the benchmark on the 1st. The spec says only monthly for both | On the same night a self-test that takes hours would make the disk results of the benchmark worse, every month again |
+| 527 | The monthly check that backups can be read (`restic check`) is not prepared and **waits for the owner** | It needs the path and the password of a repository, and a mark for a backup machine. The spec names no place for either, and no acceptance criterion of Phase 3a asks for it |

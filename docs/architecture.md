@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 20:55 CST |
+| Last modified | 2026-12-31 21:01 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1209,7 +1209,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
 
   To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
-  The checks are in `ownTaskCheckKeys`, so a full check never judges them. The SFTP tasks run only on servers so far, because `listCheckedMachines` leaves SFTP storage out: 3c adds its own targets.
+  The checks are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
 ## Pulse and traffic
@@ -1556,6 +1556,7 @@ type that the worker does not know stays queued.
 
 1. In `src/shared/schedules.ts`, add its key to `everyFleetTaskKey` or `everyMachineTaskKey`, and its title, first schedule and shortest interval to
    `taskDefinitions`. A new key needs no migration.
+   A task of machines runs on those of `listCheckedMachines`, or with `runsOn: 'sftp'` on SFTP storage.
    With `isBuilt: false` the key exists and nothing else: no row, no run, no page. Use it only when the work comes later with another change.
 2. Write the work in a file of its own below `src/worker/`, as a `FleetTask` or `MachineTask` (`src/worker/tasks/task.ts`), and add it to `fleetTasks` or
    `machineTasks` in `src/worker/scheduledTasks.ts`. `pnpm typecheck` fails until both have the key. The worker adds the default row to `schedule` at its next start.

@@ -650,7 +650,15 @@ describe('jobs', () => {
       'look_at_truenas',
     ];
     // Nothing queues these yet. What does gets a place in `starts`, or a reason above why it needs none.
-    const notBuilt = ['try_monitor', 'read_sftp_host_key', 'test_sftp_login', 'run_benchmark'];
+    const notBuilt = [
+      // Uptime
+      'try_monitor',
+      // SFTP storage
+      'read_sftp_host_key',
+      'test_sftp_login',
+      // Benchmarks
+      'run_benchmark',
+    ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob, ...notBuilt]);
     expect(
       saveAutomaticUpdates(

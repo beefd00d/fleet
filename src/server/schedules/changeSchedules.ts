@@ -13,7 +13,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { schedule } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { readTaskMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { isTarget, readSchedule, requestTask } from './schedules';
@@ -70,7 +70,7 @@ export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timin
 export function findTargetProblem(database: Reader, { taskKey, machineId }: ScheduleTarget): string | null {
   if (machineId === null) return null;
   if (!isMachineTask(taskKey)) return 'This task does not run on a machine';
-  if (!listCheckedMachines(database).some(({ id }) => id === machineId)) {
+  if (!readTaskMachines(database)(taskKey).some(({ id }) => id === machineId)) {
     return 'Fleet does nothing on this machine by itself';
   }
   const { isKeptByMachine, needsWindow } = taskDefinitions[taskKey];
@@ -169,7 +169,7 @@ export function runTaskNow(database: Database, target: ScheduleTarget, actor: st
     requestTask(database, { taskKey, machineId, actor });
     return { ok: true };
   }
-  const machines = listCheckedMachines(database);
+  const machines = readTaskMachines(database)(taskKey);
   if (machines.length === 0) return refuse('Fleet checks no machine yet');
   database.transaction((transaction) =>
     machines.forEach(({ id }) => requestTask(transaction, { taskKey, machineId: id, actor })),
