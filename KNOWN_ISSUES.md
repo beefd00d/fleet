@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.130.0 |
+| Version | 0.131.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:38 CST |
+| Last modified | 2027-01-01 08:57 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -297,6 +297,11 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 491 | An outage stays open when every place that saw it is gone for good, and its state is then `unknown`, or `down` while fewer others say that it works | Nobody can say whether it is over. The message "works again" comes only after a place could check again | Repair the place or choose another. Changing the address family, or switching the monitor off, ends the outage without a message |
 | 492 | While all waiting messages are such on which the address fails with an error such as 500, a new message waits for the pause of the address, at most 15 minutes, and longer behind more than 5 of them, because each run tries only 5 others | Behind 20 bad ones it took less than 45 minutes in a test. After the new one has arrived, the bad ones hold up nothing | Look at what the receiver says about the message |
 | 493 | A short name is not found on a place whose first name server is dead and that has several search domains. Each domain costs 2 seconds, and `getent` is stopped after 4 | Only for a name that the machine of Fleet does not know either. The place counts as one that could not check | Enter the whole name, or repair the name server of the place |
+| 494 | A benchmark that ends because the machine did a `systemctl soft-reboot` is not named as a restart: the boot ID stays, so Fleet says that the test ended without a result | The reason shown is less exact. Nothing is left on the machine | Read the journal of the machine under `fleet-benchmark` |
+| 495 | When "Managed" of a domain or a record is switched off on another page while a form is open, the form closes and what was typed is lost | The text has to be typed again | None |
+| 496 | On a machine without `iptables-save`, the check of the firewall says "UFW is not installed", also when UFW is there | The text names the wrong reason | Install `iptables`, which UFW needs anyway |
+| 497 | After the size of an SFTP storage or the key of a TrueNAS system was changed, findings of checks that no longer apply are shown as "Not checked any more" until the next check | Old findings stay on the page for up to a day | Press "Check now" |
+| 498 | On the tab Benchmarks of a machine two switches save at once, and the form for automatic updates on the tab Updates has a Save button that is enabled without a change. Only the pages of Settings follow the rule of decision 725 | The pages of a machine behave differently from Settings | None |
 | 500 | A page can miss the end of a job when the clock of the central machine was set back: an older job runs again and ends with a time before the last end of another one, and the page did not ask while it ran | The page shows old data until the next job ends or the page is loaded again. A page that is open asks every second while a job runs, so this is very unlikely | Load the page again |
 | 502 | Fleet does not look at the files of UFW before commands that it does not run: `sudo ufw reload` and every other command of `ufw`, also by another program such as fail2ban with its action `ufw`, `systemctl restart ufw`, `dpkg` without `apt`, and a restart by hand, by the provider or after a power failure | A line that waits in a file is loaded and can open SSH. The check "Public SSH is closed" names it before, and after that as loaded | Before such a command: `sudo fleet-audit --ssh-after-load`. Before a restart: `sudo fleet-audit --ssh-after-start`. Go on only when it says `closed` |
 | 503 | Somebody with root can write into a file of UFW between the last look and the load: some hundredths of a second for a command of `ufw`, about a second when packages are installed, and the seconds of the shutdown for a restart. In a change of the firewall the files are compared after each command and the undo then starts at once | SSH can be open for about 2 seconds in a change of the firewall, and until the next check otherwise | None. Whoever can do this is root already |
