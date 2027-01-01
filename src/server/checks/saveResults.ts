@@ -12,7 +12,7 @@ import type { Transaction } from '../database/connection';
 import { checkResult, expectedState } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { notify } from '../notifications/notify';
-import { adoptOwnChanges, judgeOrderOfExpected } from './adoptOwnChanges';
+import { adoptOwnChanges } from './adoptOwnChanges';
 import {
   compare,
   listNews,
@@ -27,6 +27,7 @@ import {
 } from './compare';
 import { judges } from './judges';
 import { showText, type Subject } from './observation';
+import { isOrder, judgeOrder } from './orderOfRules';
 
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
@@ -93,7 +94,7 @@ export function saveResults(
     }
     const isReviewedNow =
       isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && found.problem === null && !found.isBlind;
-    const expected = isReviewedNow
+    const known = isReviewedNow
       ? found.items.map(toExpected)
       : adoptOwnChanges(transaction, subject, {
           key,
@@ -101,10 +102,13 @@ export function saveResults(
           observation: found,
           expected: readExpected(expectedRow),
         });
-    const observation = key === 'firewall_rules' ? judgeOrderOfExpected(found, expected) : found;
+    const { observation, expected } =
+      key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
     const before = previous?.differences ?? [];
     const comparison = compare(key, observation, { expected, open: before, now: subject.now });
-    saveExpected(transaction, { key, machineId, row: expectedRow, items: comparison.expected, isReviewedNow });
+    // The order is that of the list itself.
+    const items = comparison.expected?.filter((entry) => !isOrder(entry)) ?? null;
+    saveExpected(transaction, { key, machineId, row: expectedRow, items, isReviewedNow });
     saveResult(transaction, { key, machineId, previous, comparison, now: subject.now });
     const news = listOpened(comparison.differences, before);
     opened.push(...news.map((entry) => ({ ...entry, key })));

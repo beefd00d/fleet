@@ -1,4 +1,5 @@
 import type { AddressFamily, UfwRule } from '../../shared';
+import { isNetwork } from './compareWaysIn';
 import { everywhereOf, isEverywhere, isLettingIn } from './rules';
 
 const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
@@ -82,6 +83,83 @@ export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): bo
   if (rule.protocol === 'any' && parts.protocol && (rule.to_port === 'any' || !['tcp', 'udp'].includes(parts.protocol)))
     return false;
   return parts.target === (isLettingIn(rule) ? 'ACCEPT' : 'DROP') && ['allow', 'deny'].includes(rule.action);
+}
+
+const refusingTargets = ['DROP', 'REJECT'];
+/** They decide nothing. UFW writes the name of an application as a comment. */
+const additions = / --reject-with \S+| -m comment --comment (?:"(?:\\[\s\S]|[^"\\])*"|[^\s"]+)/g;
+
+interface LoadedWays {
+  /** Nobody gets in who does not get in by these. */
+  atMost: UfwRule[];
+  /** Whoever gets in by these does get in. */
+  atLeast: UfwRule[];
+  /** As if every other chain that a line jumps to came back without an answer. */
+  withoutJumps: UfwRule[];
+}
+
+/** What the loaded lines of UFW's own chain decide about TCP. A line that says more than a rule can is left out or made wider. */
+export function readLoadedWays(family: AddressFamily, lines: readonly string[]): LoadedWays {
+  const ways: LoadedWays = { atMost: [], atLeast: [], withoutJumps: [] };
+  const [acceptLimited, refuseLimited, log] = ['limit-accept', 'limit', 'logging-input'].map(
+    (name) => `${prefixOf[family]}-user-${name}`,
+  );
+  for (const original of lines) {
+    const line = original.replace(additions, '');
+    const { isPlain, ...parts } = readParts(line);
+    const { target } = parts;
+    if (parts.chain !== `${prefixOf[family]}-user-input` || !target || isLogging(line)) continue;
+    // Whoever tries too often is refused only for a while.
+    if (target === log || target === refuseLimited) continue;
+    // What comes after a "!" means the opposite.
+    const isReadable =
+      !line.includes(' ! ') &&
+      [parts.source, parts.destination].every((address) => address === undefined || isNetwork(address));
+    if (isReadable && !['tcp', 'all', undefined].includes(parts.protocol)) continue;
+    const isRefusing = refusingTargets.includes(target);
+    const isAccepting = target === 'ACCEPT' || target === acceptLimited;
+    const rule: UfwRule = {
+      family,
+      action: isRefusing ? 'deny' : 'allow',
+      direction: 'in',
+      protocol: 'tcp',
+      to_address: (isReadable && parts.destination) || everywhereOf[family],
+      to_port: (isReadable && parts.port) || 'any',
+      to_application: null,
+      from_address: (isReadable && parts.source) || everywhereOf[family],
+      from_port: (isReadable && parts.sendingPort) || 'any',
+      from_application: null,
+      interface_in: (isReadable && parts.interfaceIn) || null,
+      interface_out: null,
+      log: null,
+      comment: '',
+    };
+    const isExact = isPlain && isReadable;
+    if (isExact || !isRefusing) ways.atMost.push(rule);
+    if (isRefusing || (isExact && isAccepting)) ways.withoutJumps.push(rule);
+    if (!isAccepting) ways.atLeast.push({ ...rule, action: 'deny' });
+    else if (isExact) ways.atLeast.push(rule);
+  }
+  return ways;
+}
+
+/** Its line names no protocol, while one with a port has a line for TCP and one for UDP. */
+const isForEveryProtocol = (rule: UfwRule) =>
+  rule.protocol === 'any' && rule.to_port === 'any' && rule.from_port === 'any';
+
+/** What a `ufw delete` leaves that loads no files. For each line that the rule makes it takes the first one like it, also when another rule made that one. */
+export function leaveOut(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): string[] {
+  const left = [...lines];
+  for (const rule of rules) {
+    const own = left.filter(
+      (line) =>
+        mayBelongTo(rule, family, line) &&
+        !(isForEveryProtocol(rule) && readParts(line).protocol) &&
+        isLettingIn(rule) !== refusingTargets.includes(readParts(line).target ?? ''),
+    );
+    for (const line of new Set(own)) left.splice(left.indexOf(line), 1);
+  }
+  return left;
 }
 
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */

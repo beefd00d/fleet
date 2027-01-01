@@ -3,7 +3,6 @@ import type { Database } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
 import {
   areSilentNow,
-  describeRefusals,
   listPublicAddresses,
   readLockdownState,
   saveAnswers,
@@ -33,7 +32,7 @@ export async function findSshBehind(
 
 /**
  * Asks every machine that is saved as locked down whether SSH answers from outside again, such as after fleet-restore-ssh or
- * "ufw disable" on the machine. It logs in nowhere. A refusal can have passed the firewall, so Fleet does not know then. Silence changes nothing, because it proves less than a check.
+ * "ufw disable" on the machine. It logs in nowhere. A refusal can have passed the firewall, so Fleet does not know then. Silence closes nothing, because it proves less than a check.
  */
 export async function lookAtLockedMachines(database: Database, signal: AbortSignal) {
   const targets = database.select().from(machine).where(eq(machine.isCentral, false)).all();
@@ -46,12 +45,14 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
       const looked: PortSeenFromOutside[] = [];
       await Promise.all(
         addresses.flatMap(({ address: host }) =>
-          [...new Set([...sshPorts, ...before.openPorts])].map(async (port) => {
-            const answer = await probePort(host, port, signal);
-            // Another one that is open can be another service by now.
-            if (answer === 'open' && sshPorts.includes(port)) openPorts.add(port);
-            looked.push({ host, port, answer });
-          }),
+          [...new Set([...sshPorts, ...before.openPorts, ...before.refusedPorts.map(({ port }) => port)])].map(
+            async (port) => {
+              const answer = await probePort(host, port, signal);
+              // Another one that is open can be another service by now.
+              if (answer === 'open' && sshPorts.includes(port)) openPorts.add(port);
+              looked.push({ host, port, answer });
+            },
+          ),
         ),
       );
       saveSshAnswers(database, target.id, before, { looked, openPorts: [...openPorts] });
@@ -79,11 +80,16 @@ export function saveSshAnswers(
       saveLockdownState(database, machineId, { ...state, silentAt: new Date().toISOString() }, seenAt);
     return;
   }
+  const isAnswering =
+    openPorts.length > 0 || state.openPorts.length === 0 || refused.some(({ port }) => state.openPorts.includes(port));
+  const refusedBefore = state.refusedPorts.filter(
+    ({ host, port }) => !refused.some((other) => other.host === host && other.port === port),
+  );
   saveLockdownState(database, machineId, {
     ...state,
-    // A refusal says nothing about the ports that were open.
-    silentAt: openPorts.length > 0 ? null : state.silentAt,
+    // A port that is refused says nothing about others that were open.
+    silentAt: isAnswering ? null : state.silentAt,
     openPorts: [...new Set([...state.openPorts, ...openPorts])].sort((first, second) => first - second),
-    failure: refused.length > 0 ? describeRefusals(refused) : state.failure,
+    refusedPorts: [...refusedBefore, ...refused],
   });
 }

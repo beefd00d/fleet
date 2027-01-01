@@ -1,4 +1,8 @@
-import { turnOffCommand, writeUfwCommand, type MachineChange } from '../../shared';
+import type { MachineChange, OwnerRule, UfwRule } from '../../shared';
+import { showText } from '../checks/observation';
+import { isNetwork } from '../firewall/compareWaysIn';
+import { describeInWords, everywhereOf, groupRules, isEverywhere } from '../firewall/rules';
+import { turnOffCommand } from '../ssh/userCommands';
 
 interface CentralFix {
   reason: string;
@@ -9,6 +13,63 @@ const ownMachine = 'Fleet runs on this machine and never changes it.';
 
 /** Text of the machine goes into a command that the owner copies only when no shell can read more into it. */
 export const isPlainText = (text: string) => /^[A-Za-z0-9_./@:][A-Za-z0-9_./@:-]*$/.test(text);
+
+/** What `ufw` in these commands needs from the owner, who sees the numbers on the machine. */
+export const listRulesCommand = 'sudo ufw status numbered';
+export const deleteRuleCommand = 'sudo ufw delete <number>';
+
+/** The command that makes a rule by hand. Every part has passed `ownerRuleSchema`, so nothing in it is more than a word. */
+export function writeUfwCommand({ action, protocol, port, source }: OwnerRule): string {
+  return [
+    // The first rule that fits counts, so one that refuses has to come before those that let in.
+    `sudo ufw ${action === 'deny' ? 'prepend deny' : 'allow'}`,
+    ...(protocol === 'any' ? [] : [`proto ${protocol}`]),
+    `from ${source ?? 'any'} to any`,
+    ...(port === null ? [] : [`port ${port}`]),
+    "comment 'fleet owner'",
+  ].join(' ');
+}
+
+/**
+ * The command that puts a rule at a place again, or null for one that it cannot say in full. It names the address family, because `ufw`
+ * otherwise makes a rule for each of both.
+ */
+export function writeInsertCommand(rule: UfwRule): string | null {
+  const isPlain =
+    rule.direction === 'in' &&
+    ['allow', 'limit', 'deny', 'reject'].includes(rule.action) &&
+    ['any', 'tcp', 'udp'].includes(rule.protocol) &&
+    [rule.to_port, rule.from_port].every((ports) => ports === 'any' || /^[\d:,]+$/.test(ports)) &&
+    (rule.interface_in === null || isPlainText(rule.interface_in)) &&
+    /^[\w .-]*$/.test(rule.comment) &&
+    !(rule.to_application ?? rule.from_application ?? rule.interface_out ?? rule.log);
+  const [from, to] = [rule.from_address, rule.to_address].map((address) =>
+    isEverywhere(address) ? everywhereOf[rule.family] : address,
+  );
+  if (!isPlain || !from || !to || !isNetwork(from) || !isNetwork(to)) return null;
+  return [
+    `sudo ufw insert <number> ${rule.action}`,
+    ...(rule.interface_in ? [`in on ${rule.interface_in}`] : []),
+    ...(rule.protocol === 'any' ? [] : [`proto ${rule.protocol}`]),
+    `from ${from}`,
+    ...(rule.from_port === 'any' ? [] : [`port ${rule.from_port}`]),
+    `to ${to}`,
+    ...(rule.to_port === 'any' ? [] : [`port ${rule.to_port}`]),
+    ...(rule.comment ? [`comment '${rule.comment}'`] : []),
+  ].join(' ');
+}
+
+/** Without the comment, which can hold any text and stands beside the rule on the page. */
+const describeRemoved = (removed: UfwRule[]) =>
+  groupRules(removed)
+    .map(({ rules }) => {
+      const twice =
+        rules.length > 1
+          ? `. It is there ${rules.length} times, so delete the one with the highest number first, and look again`
+          : '';
+      return `"${showText(describeInWords(rules))}"${twice}`;
+    })
+    .join('. ');
 
 /** What the owner runs to put a finding on the central machine right. */
 export function describeCentralFix(change: MachineChange, adminUser: string | undefined): CentralFix {
@@ -23,10 +84,15 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
     commands,
   });
   if (change.type === 'firewall_rules') {
-    return onMachine(
+    const isRemoving = change.remove.length > 0;
+    const { reason, commands } = onMachine(
       ...change.add.map(writeUfwCommand),
-      ...(change.remove.length > 0 ? ['sudo ufw status numbered', 'sudo ufw delete <number>'] : []),
+      ...(isRemoving ? [listRulesCommand, deleteRuleCommand] : []),
     );
+    return {
+      reason: isRemoving ? `${reason}. Delete only the rule that ${describeRemoved(change.remove)}` : reason,
+      commands,
+    };
   }
   const { access } = change;
   const fill = (text: string, place: string) => (isPlainText(text) ? text : place);

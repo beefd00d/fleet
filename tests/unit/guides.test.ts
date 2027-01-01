@@ -1,3 +1,9 @@
+import {
+  stopProgramsCommand,
+  turnLingeringOnCommand,
+  turnOffCommand,
+  turnOnCommand,
+} from '../../src/server/ssh/userCommands';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -12,16 +18,7 @@ import {
   turnOnTailscaleSshCommand,
 } from '../../src/components/bootstrap/setupCommands';
 import { firstRoles } from '../../src/server/seed/roles';
-import {
-  defaultSshPort,
-  fleetSshPort,
-  proxmoxPanelPort,
-  tailscaleSshRule,
-  stopProgramsCommand,
-  turnLingeringOnCommand,
-  turnOffCommand,
-  turnOnCommand,
-} from '../../src/shared';
+import { defaultSshPort, fleetSshPort, proxmoxPanelPort, tailscaleSshRule } from '../../src/shared';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const readFolder = (folder: string) =>

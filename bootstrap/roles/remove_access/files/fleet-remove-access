@@ -292,8 +292,10 @@ class User:
             changes.append(f"Locks the user {shown}: no password, no key and no sudo works for it any more")
         if groups:
             changes.append(f"Takes {shown} out of the groups {show(', '.join(groups))}")
+        shares_number = account.pw_uid in (0, pwd.getpwnam(self.admin).pw_uid if self.admin else 0)
         if changes:
-            changes.append(f"Stops the programs that {shown} runs, once the change is confirmed")
+            if not shares_number:
+                changes.append(f"Stops the programs that {shown} runs, once the change is confirmed")
             notes.append(f"The files of {shown} stay, and so do lines about it in /etc/sudoers")
             main_group = read_group(account.pw_gid)
             if main_group in ADMIN_GROUPS:
@@ -302,7 +304,7 @@ class User:
             notes.append(f"{shown} is locked already, and is in no other group")
         if changes and account.pw_uid < FIRST_USUAL_USER:
             notes.append(f"{shown} has the number {account.pw_uid}, as users of the system have. A program may need it")
-        if changes and account.pw_uid in (0, pwd.getpwnam(self.admin).pw_uid if self.admin else 0):
+        if changes and shares_number:
             notes.append(f"{shown} has the same number as a user that has to stay, so its programs are left alone")
         saved = {
             "shell": account.pw_shell,

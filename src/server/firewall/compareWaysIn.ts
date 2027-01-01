@@ -1,4 +1,4 @@
-import { isIPv6 } from 'node:net';
+import { isIP, isIPv6 } from 'node:net';
 import { addressFamilies, type AddressFamily, type UfwRule } from '../../shared';
 import { normalizeAddress } from '../machines/addressScope';
 import { everywhereOf, fitsPort, isEverywhere, isLettingIn, tailnetInterface } from './rules';
@@ -19,6 +19,14 @@ function readGroups(address: string): string[] {
   if (tail === undefined) return before;
   const after = tail ? tail.split(':') : [];
   return [...before, ...Array<string>(8 - before.length - after.length).fill('0'), ...after];
+}
+
+/** Whether `readNetwork` can read it. The machine decides what is in a rule. */
+export function isNetwork(text: string): boolean {
+  const [address = '', prefix, ...rest] = text.split('/');
+  const family = isIP(address);
+  if (family === 0 || address.includes('%') || rest.length > 0) return false;
+  return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= bitsOf[family === 6 ? 'ipv6' : 'ipv4']);
 }
 
 export function readNetwork(text: string): Network {

@@ -119,6 +119,11 @@ export async function runPlaybook(
     }
     return report;
   }
+  if (report.isUnreachable && /No space left on device|Disk quota exceeded/i.test(report.failure ?? '')) {
+    throw new StepFailure(
+      `The disk of the machine is full, so Ansible could not start there. Free some space on it, then start again. ${report.failure ?? ''}`,
+    );
+  }
   if (report.isUnreachable) {
     const gatewayProblem =
       route.kind === 'gateway'

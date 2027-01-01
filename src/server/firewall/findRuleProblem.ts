@@ -3,17 +3,38 @@ import {
   defaultSshPort,
   fleetSshPort,
   readAuditCheck,
+  type AddressFamily,
   type Audit,
   type HostingKind,
   type MachineChange,
   type UfwRule,
 } from '../../shared';
 import { describeRule } from '../checks/judges/firewall';
+import { showText } from '../checks/observation';
 import type { Reader } from '../database/connection';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readLockdownState } from '../ssh/lockdownState';
-import { compareWaysIn, isKnownSource, overlapsTailnet, readNetwork, type MachineOfRules } from './compareWaysIn';
-import { everywhereOf, fitsPort, isLettingIn, markOfRule, ownerComment } from './rules';
+import {
+  compareWaysIn,
+  isKnownSource,
+  isNetwork,
+  overlapsTailnet,
+  readNetwork,
+  type Difference,
+  type MachineOfRules,
+} from './compareWaysIn';
+import { readFleetRules } from './fleetRules';
+import { leaveOut, mayBelongTo, readLoadedWays } from './loadedRules';
+import {
+  everywhereOf,
+  fitsPort,
+  fleetComment,
+  isEverywhere,
+  isLettingIn,
+  markOfRule,
+  ownerComment,
+  tailnetInterface,
+} from './rules';
 
 type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
 type AddedRule = RuleChange['add'][number];
@@ -60,15 +81,9 @@ function findProblemOfAdded(
     : null;
 }
 
-function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], machine: MachineOfRules): string | null {
-  const removed = new Set(change.remove.map(markOfRule));
-  const added = change.add.flatMap(toUfwRules);
-  const after = [
-    ...added.filter((rule) => !isLettingIn(rule)),
-    ...rules.filter((rule) => !removed.has(markOfRule(rule))),
-    ...added.filter(isLettingIn),
-  ];
-  const difference = compareWaysIn(rules, after, machine);
+/** Why the rules must not become these, or null. */
+function describeDifference(before: readonly UfwRule[], after: readonly UfwRule[], machine: MachineOfRules) {
+  const difference = compareWaysIn(before, after, machine);
   if (!difference) return null;
   const { kind, port, rule } = difference;
   if (kind === 'closed_to_tailnet')
@@ -77,9 +92,91 @@ function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], mach
     return `After this change port ${port} for SSH would be closed to your home network, which is your way in when Tailscale does not work`;
   }
   const advice = rule
-    ? `This rule lets it in, so remove that one first: ${describeRule(rule)}`
+    ? `This rule lets it in, so remove that one first: ${describeRule(rule)}${rule.comment === fleetComment ? '. It has the comment of Fleet, so the setup takes it away: close public SSH on this machine again' : ''}`
     : 'UFW is set to let in what no rule refuses, so put the finding about that right first';
   return `Public SSH is closed on this machine, and after this change port ${port} for SSH would be open to the internet again. ${advice}`;
+}
+
+function applyChange(change: RuleChange, rules: readonly UfwRule[]): UfwRule[] {
+  const removed = new Set(change.remove.map(markOfRule));
+  const added = change.add.flatMap(toUfwRules);
+  return [
+    ...added.filter((rule) => !isLettingIn(rule)),
+    ...rules.filter((rule) => !removed.has(markOfRule(rule))),
+    ...added.filter(isLettingIn),
+  ];
+}
+
+export interface KnownRules {
+  rules: readonly UfwRule[];
+  audit: Audit | null;
+  /** The other files of UFW with an open finding. */
+  changedFiles: readonly string[];
+}
+
+type Target = { id: string; hosting: HostingKind; isCentral: boolean };
+
+/** Loads the files of UFW, so it is only shown when what is in them may count. */
+export const reloadCommand = 'sudo ufw reload';
+
+/** How the owner gets a new answer of the central machine, which looks at itself only once an hour. */
+export const newAuditAdvice = 'run "sudo systemctl start fleet-audit" on the machine, and then press "Check now"';
+
+export const adviceFor = ({ isCentral }: { isCentral: boolean }) => (isCentral ? newAuditAdvice : 'press "Check now"');
+
+const factsForCommands = {
+  'firewall.ufw_rules': 'the rules of the firewall',
+  'firewall.ufw_loaded': 'what the firewall has loaded',
+  'firewall.ssh_openings': 'what lets SSH in',
+  'firewall.ufw_settings': 'the settings of UFW',
+  'ssh.settings': 'the settings of the SSH server',
+} as const;
+
+/** UFW takes a mask such as 255.0.255.0, which is no network. */
+function findUnreadable(rules: readonly UfwRule[]): string | null {
+  const rule = rules.find((one) =>
+    [one.from_address, one.to_address].some((address) => !isEverywhere(address) && !isNetwork(address)),
+  );
+  return rule
+    ? `Fleet cannot read an address in this rule, so it cannot say who would get in. Remove it on the machine first: ${describeRule(rule)}`
+    : null;
+}
+
+/** Why Fleet cannot judge a command that the owner runs, or null. Nothing on the machine judges it again, so a guess is not enough. */
+function findUnknownFact(database: Reader, { id, hosting, isCentral }: Target, audit: Audit | null): string | null {
+  const names = Object.keys(factsForCommands) as (keyof typeof factsForCommands)[];
+  const unknown = names.filter((name) => !audit || readAuditCheck(audit, name).status !== 'known');
+  if (unknown.length > 0) {
+    const facts = unknown.map((name) => factsForCommands[name]).join(' and ');
+    return `Fleet does not know all of ${facts}, so it cannot say whether a command would open SSH or cut you off. To look again, ${adviceFor({ isCentral })}`;
+  }
+  return hosting === 'home' ? findNetworkForRoles(database, id).problem : null;
+}
+
+const refuseEverything = addressFamilies.flatMap((family) =>
+  toUfwRules({ action: 'deny', protocol: 'any', port: null, source: everywhereOf[family] }),
+);
+
+/**
+ * Why UFW must not load these rules from its files, or null. It does that for a command that puts a rule in front, at a place or in another
+ * one's stead, and what is loaded now can be better than the files. So nothing in them may open SSH, however it was before.
+ */
+const findProblemOfLoading = (after: readonly UfwRule[], machine: MachineOfRules) =>
+  describeDifference(refuseEverything, after, machine);
+
+function readMachineOfRules(database: Reader, { id, hosting, isCentral }: Target, audit: Audit | null): MachineOfRules {
+  const read = <Name extends Parameters<typeof readAuditCheck>[1]>(name: Name) => {
+    const answer = audit && readAuditCheck(audit, name);
+    return answer && 'value' in answer ? answer.value : null;
+  };
+  return {
+    // Not knowing it must not open SSH.
+    isLocked: read('recovery.lockdown')?.locked_down ?? readLockdownState(database, id)?.isLockedDown ?? true,
+    homeNetwork: hosting === 'home' ? findNetworkForRoles(database, id).network : null,
+    // The installer can give the central machine another port.
+    sshPorts: [...new Set([defaultSshPort, fleetSshPort, ...(isCentral ? (read('ssh.settings')?.port ?? []) : [])])],
+    letsInByDefault: read('firewall.ufw_settings')?.default_policies.incoming === 'allow',
+  };
 }
 
 /**
@@ -88,24 +185,179 @@ function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], mach
  */
 export function findRuleProblem(
   database: Reader,
-  { id, hosting, isCentral }: { id: string; hosting: HostingKind; isCentral: boolean },
-  { change, rules, audit }: { change: RuleChange; rules: readonly UfwRule[]; audit: Audit | null },
+  target: Target,
+  { change, ...known }: { change: RuleChange } & KnownRules,
 ): string | null {
-  const read = <Name extends Parameters<typeof readAuditCheck>[1]>(name: Name) => {
-    const answer = audit && readAuditCheck(audit, name);
-    return answer && 'value' in answer ? answer.value : null;
-  };
-  const machine: MachineOfRules = {
-    // Not knowing it must not open SSH.
-    isLocked: read('recovery.lockdown')?.locked_down ?? readLockdownState(database, id)?.isLockedDown ?? true,
-    homeNetwork: hosting === 'home' ? findNetworkForRoles(database, id).network : null,
-    // The installer can give the central machine another port.
-    sshPorts: [...new Set([defaultSshPort, fleetSshPort, ...(isCentral ? (read('ssh.settings')?.port ?? []) : [])])],
-    letsInByDefault: read('firewall.ufw_settings')?.default_policies.incoming === 'allow',
-  };
+  const { rules, audit } = known;
+  const unknown = target.isCentral ? findUnknownFact(database, target, audit) : null;
+  if (unknown) return unknown;
+  const unreadable = findUnreadable(rules);
+  if (unreadable) return unreadable;
+  const machine = readMachineOfRules(database, target, audit);
   for (const rule of change.add) {
-    const problem = findProblemOfAdded(rule, machine, isCentral);
+    const problem = findProblemOfAdded(rule, machine, target.isCentral);
     if (problem) return problem;
   }
-  return findProblemOfResult(change, rules, machine);
+  const after = applyChange(change, rules);
+  const problem =
+    describeDifference(rules, after, machine) ??
+    (target.isCentral
+      ? (findProblemOfReplacing(change, rules) ??
+        findProblemOfDeleting(database, target, { removed: change.remove, after, machine, known }))
+      : null);
+  // What a delete can load is judged against what is loaded now. Otherwise nobody could take away the second of two rules that open SSH.
+  return problem ?? (target.isCentral && change.add.length > 0 ? findProblemOfLoading(after, machine) : null);
+}
+
+const isAboutSsh = (rule: UfwRule, { sshPorts }: MachineOfRules) =>
+  rule.direction === 'in' && ['any', 'tcp'].includes(rule.protocol) && sshPorts.some((port) => fitsPort(rule, port));
+
+function readLoadedLines(audit: Audit | null, family: AddressFamily): string[] {
+  const loaded = audit && readAuditCheck(audit, 'firewall.ufw_loaded');
+  return loaded && 'value' in loaded ? (loaded.value[family]?.rules ?? []) : [];
+}
+
+/** Lets in the tailnet and nobody else. */
+const loadTailnetCommands: Readonly<Record<AddressFamily, string>> = {
+  ipv4: `sudo iptables -I ufw-user-input -i ${tailnetInterface} -j ACCEPT`,
+  ipv6: `sudo ip6tables -I ufw6-user-input -i ${tailnetInterface} -j ACCEPT`,
+};
+
+/**
+ * Why the owner must not delete these rules, or null. What is loaded can differ from the files, and the versions of UFW differ: the one of
+ * Ubuntu 24.04 loads all its rules from the files with every delete, others only take the line of the rule away. So neither may do harm.
+ * `fleet-audit` names what lets SSH in outside of the rules.
+ */
+function findProblemOfDeleting(
+  database: Reader,
+  target: Target,
+  {
+    removed,
+    after,
+    machine,
+    known,
+  }: Record<'removed' | 'after', readonly UfwRule[]> & { machine: MachineOfRules; known: KnownRules },
+): string | null {
+  if (removed.length === 0) return null;
+  const loaded = addressFamilies.flatMap(
+    (family) => readLoadedWays(family, readLoadedLines(known.audit, family)).atLeast,
+  );
+  const problemOfFiles = describeDifference(loaded, after, machine);
+  if (problemOfFiles) return `To delete a rule can make UFW load all its rules from its files again. ${problemOfFiles}`;
+  // The owner deletes the one with the highest number first, and each delete can load what is still there of the others.
+  const gone = known.rules.filter((rule) => !after.includes(rule));
+  const isOpenBetween = gone.slice(1).some((_, index) => {
+    const deleted = gone.slice(index + 1);
+    return describeDifference(
+      loaded,
+      known.rules.filter((rule) => !deleted.includes(rule)),
+      machine,
+    );
+  });
+  if (isOpenBetween) {
+    return 'This rule is in the files of UFW more than once, and it is not loaded as it is there. To delete one can make UFW load the others, which opens SSH or cuts you off. Take all its lines out of /etc/ufw/user.rules and /etc/ufw/user6.rules instead, with the line "### tuple ###" before each, and then run: sudo ufw reload';
+  }
+  const ofSsh = removed.filter((rule) => isAboutSsh(rule, machine));
+  const isOpening = machine.isLocked && ofSsh.some((rule) => !isLettingIn(rule));
+  const unexplained = isOpening
+    ? readOpenings(known.audit, machine).find(
+        ({ family, rule: line }) => !after.some((rule) => isLettingIn(rule) && mayBelongTo(rule, family, line)),
+      )
+    : undefined;
+  if (unexplained) {
+    return `This rule may be all that keeps public SSH closed, because something that is not among the rules of UFW can let it in. Put that right first: ${showText(unexplained.rule)}`;
+  }
+  for (const family of addressFamilies) {
+    const lines = readLoadedLines(known.audit, family);
+    const present = readLoadedWays(family, lines);
+    const left = readLoadedWays(family, leaveOut(ofSsh, family, lines));
+    const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
+    if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
+    const isLost = (kind: Difference['kind']) =>
+      (['atLeast', 'atMost', 'withoutJumps'] as const).some(
+        (sure) =>
+          compareWaysIn(present[sure], left[sure], {
+            ...machine,
+            isLocked: false,
+            homeNetwork: kind === 'closed_to_home' ? machine.homeNetwork : null,
+          })?.kind === kind,
+      );
+    if (ofSsh.some(isLettingIn) && isLost('closed_to_tailnet')) {
+      return `UFW has not loaded the rule that lets your tailnet in, so without this one you may be locked out. Load it first with: ${loadTailnetCommands[family]}. After that, ${adviceFor(target)}`;
+    }
+    // When the files must not be loaded, this rule can be the reason. The tailnet stays as the way in.
+    if (ofSsh.some(isLettingIn) && isLost('closed_to_home') && findReloadProblem(database, target, known) === null) {
+      return `UFW has not loaded all the rules that let your home network in. Load them first with: ${reloadCommand}. After that, ${adviceFor(target)}`;
+    }
+  }
+  return null;
+}
+
+/** How `fleet-audit` ends an opening that is only in the files. */
+const laterMark = 'loaded at the next start';
+
+/** Those for the tailnet and the home network have to stay. */
+const readOpenings = (audit: Audit | null, { homeNetwork }: MachineOfRules) => {
+  const answer = audit && readAuditCheck(audit, 'firewall.ssh_openings');
+  const isKnown = (source: string | null) =>
+    source !== null && isNetwork(source) && isKnownSource(readNetwork(source), homeNetwork);
+  return answer && 'value' in answer ? answer.value.filter(({ source }) => !isKnown(source)) : [];
+};
+
+/** UFW keeps a rule in its place when only the action is another one, or changes nothing at all. */
+function findProblemOfReplacing(change: RuleChange, rules: readonly UfwRule[]): string | null {
+  const removed = new Set(change.remove.map(markOfRule));
+  const keyOf = (rule: UfwRule) => markOfRule({ ...rule, action: '', comment: '' });
+  const added = change.add.flatMap(toUfwRules);
+  const other = rules.find(
+    (rule) =>
+      !removed.has(markOfRule(rule)) && added.some((one) => keyOf(one) === keyOf(rule) && one.action !== rule.action),
+  );
+  return other
+    ? `There is a rule for the same port and sender that does something else, and UFW would not put this one before it. Remove that one first: ${describeRule(other)}`
+    : null;
+}
+
+/** Why the owner must not put the rules in this order by hand, or null. `between` is what counts while the one that moves is away. */
+export function findOrderProblem(
+  database: Reader,
+  target: Target,
+  {
+    between,
+    after,
+    moved,
+    ...known
+  }: Record<'between' | 'after', readonly UfwRule[]> & { moved: UfwRule } & KnownRules,
+): string | null {
+  const { rules, audit } = known;
+  const unknown = findUnknownFact(database, target, audit) ?? findUnreadable(rules);
+  if (unknown) return unknown;
+  const machine = readMachineOfRules(database, target, audit);
+  return (
+    describeDifference(rules, between, machine) ??
+    describeDifference(rules, after, machine) ??
+    findProblemOfDeleting(database, target, { removed: [moved], after: between, machine, known }) ??
+    findProblemOfLoading(after, machine)
+  );
+}
+
+/** Why the owner must not load the files of UFW again, or null. */
+export function findReloadProblem(
+  database: Reader,
+  target: Target,
+  { rules, audit, changedFiles }: KnownRules,
+): string | null {
+  const unknown = findUnknownFact(database, target, audit) ?? findUnreadable(rules);
+  if (unknown) return unknown;
+  if (changedFiles.length > 0) {
+    return `Do not load the files of UFW again before the findings about ${changedFiles.join(' and ')} are right. Fleet does not know what is in there, and it can open SSH`;
+  }
+  const machine = readMachineOfRules(database, target, audit);
+  const atNextStart = readOpenings(audit, machine).find(({ rule }) => rule.includes(laterMark));
+  if (machine.isLocked && atNextStart) {
+    return `Do not load the files of UFW again, because they open SSH. Put this right first: ${showText(atNextStart.rule)}`;
+  }
+  return (
+    findProblemOfLoading(rules, machine) ?? describeDifference(readFleetRules(database, target, true), rules, machine)
+  );
 }

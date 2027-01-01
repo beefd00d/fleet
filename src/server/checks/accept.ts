@@ -3,10 +3,9 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { takeOrder } from './adoptOwnChanges';
 import { readActual, readExpected, toExpected, worstOf, type Actual, type ExpectedItem } from './compare';
-import { orderId } from './judges/firewall';
 import { markOf } from './observation';
+import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 
 const changedMeanwhile =
   'This changed after the page was loaded, so nothing was accepted. Look at what is there now and choose again';
@@ -17,9 +16,11 @@ export const markOfDifference = ({ id, actual }: Pick<CheckDifference, 'id' | 'a
 export const markOfList = ({ items }: Actual) =>
   markOf(
     'list',
-    JSON.stringify(
+    JSON.stringify([
       items.map(({ id, value }) => [id, value]).sort(([first = ''], [second = '']) => (first < second ? -1 : 1)),
-    ),
+      // The first rule of a firewall that fits counts, so their order is a part of what was seen.
+      items.filter(isRuleOfUfw).map(({ value }) => value),
+    ]),
   );
 
 type Target = Pick<CheckAcceptance, 'machineId' | 'checkKey'>;
@@ -52,8 +53,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
         if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
         items = acceptDifferences(known ?? [], chosen, actual);
-        const isOrderOpen = open.some((entry) => entry.id === orderId && !chosen.includes(entry));
-        if (checkKey === 'firewall_rules' && !isOrderOpen) items = takeOrder(items, actual.items);
+        if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, chosen.some(isOrder));
         accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
       }
       const expected = { items: items.map((item) => ({ ...item })) };
@@ -112,6 +112,15 @@ function acceptDifferences(known: ExpectedItem[], chosen: CheckDifference[], { i
     return [toExpected({ id, value: actual, origin, answeredAt })];
   });
   return [...rest, ...added];
+}
+
+/** With the finding about the order the present one is accepted. Otherwise only the rules that came get a place among the others. */
+function orderAccepted(items: ExpectedItem[], known: ExpectedItem[], actual: Actual, isOrderChosen: boolean) {
+  const rules = items.filter(isRuleOfUfw);
+  const [sequence, reference] = isOrderChosen ? [actual.items, known] : [known, actual.items];
+  const first = sequence.flatMap((item) => rules.find(isSame(item)) ?? []);
+  const rest = rules.filter((rule) => !first.includes(rule));
+  return [...placeRules(first, rest, reference), ...items.filter((item) => !isRuleOfUfw(item) && !isOrder(item))];
 }
 
 /** For a machine that Fleet only monitors: from the next check on, its firewall is compared too. */

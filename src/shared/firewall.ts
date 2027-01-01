@@ -55,15 +55,3 @@ export interface FirewallPage {
 export const machineFirewallStates = ['on', 'off', 'changed', 'not_applicable'] as const;
 /** For the dashboard. Null while Fleet does not know it. */
 export type MachineFirewall = (typeof machineFirewallStates)[number] | null;
-
-/** The command that makes a rule by hand. Every part has passed `ownerRuleSchema`, so nothing in it is more than a word. */
-export function writeUfwCommand({ action, protocol, port, source }: OwnerRule): string {
-  return [
-    // The first rule that fits counts, so one that refuses has to come before those that let in.
-    `sudo ufw ${action === 'deny' ? 'prepend deny' : 'allow'}`,
-    ...(protocol === 'any' ? [] : [`proto ${protocol}`]),
-    `from ${source ?? 'any'} to any`,
-    ...(port === null ? [] : [`port ${port}`]),
-    "comment 'fleet owner'",
-  ].join(' ');
-}

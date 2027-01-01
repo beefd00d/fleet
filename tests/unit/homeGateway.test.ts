@@ -793,13 +793,13 @@ describe('the open ports of a home', () => {
 
   it('looks at the home again with Check now on its gateway, but not within an hour', async () => {
     const asked = () => database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all();
-    expect(checkNow(database, serverId, actor)).toEqual({ ok: true });
+    expect(checkNow(database, { machineId: serverId, actor, auditDirectory: undefined })).toMatchObject({ ok: true });
     expect(asked()).toEqual([{ taskKey: 'full_check' }]);
-    expect(checkNow(database, gatewayId, actor)).toEqual({ ok: true });
+    expect(checkNow(database, { machineId: gatewayId, actor, auditDirectory: undefined })).toMatchObject({ ok: true });
     expect(asked()).toContainEqual({ taskKey: 'home_ports_check' });
     database.delete(taskRequest).run();
     await look();
-    expect(checkNow(database, gatewayId, actor)).toEqual({ ok: true });
+    expect(checkNow(database, { machineId: gatewayId, actor, auditDirectory: undefined })).toMatchObject({ ok: true });
     expect(asked()).toEqual([{ taskKey: 'full_check' }]);
   });
 

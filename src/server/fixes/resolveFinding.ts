@@ -13,10 +13,12 @@ import {
   type MachineChange,
   type OwnerRule,
 } from '../../shared';
-import { describeRule, itemOfRule, readLoadedText } from '../checks/judges/firewall';
+import { describeRule, itemOfFile, itemOfRule, readLoadedText } from '../checks/judges/firewall';
 import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
+import { reloadCommand } from '../firewall/findRuleProblem';
+import { ownFirewallFiles } from '../checks/ownFirewallFiles';
 import { isPlainText } from './centralCommands';
 
 /** Only a lockdown puts these right on a machine whose public SSH is not closed: until then the roles keep port 22 open. */
@@ -191,9 +193,11 @@ function describeService(service: Published['services'][number]): Resolution {
 }
 
 const lockUser = (name: string, adminUser: string | undefined): Resolution =>
-  name === 'root' || name === adminUser
-    ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
-    : { change: { type: 'remove_access', access: { kind: 'user', name } } };
+  adminUser === undefined
+    ? byHand('Fleet does not know which user you and Fleet log in with, so it does not lock one')
+    : name === 'root' || name === adminUser
+      ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
+      : { change: { type: 'remove_access', access: { kind: 'user', name } } };
 
 function resolveLogin({ audit, difference, adminUser }: Finding): Resolution {
   const user = (valueOf(audit, 'accounts.login_users') ?? []).find(
@@ -248,12 +252,21 @@ function resolveRule({ audit, difference }: Finding): Resolution {
     const group = groupRules(rules).find(({ rules: members }) => members.includes(first));
     return { change: { type: 'firewall_rules', add: [], remove: group?.rules ?? extra } };
   }
-  if (actual === null && expected !== null) {
+  if (actual === null && expected !== null && !readLoadedText(expected)) {
     if (expected.endsWith(`(${fleetComment})`)) return runRole('firewall');
     const missing = expected.endsWith(`(${ownerComment})`) ? parseOwnerRule(expected) : null;
     if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };
     return byHand(
       'Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it',
+    );
+  }
+  const files = Object.keys(valueOf(audit, 'firewall.ufw_rules')?.other_files_sha256 ?? {});
+  const file = files.find((path) => itemOfFile(path, null).id === id);
+  if (file) {
+    if (ownFirewallFiles.some((name) => name === file)) return runRole('firewall');
+    return byHand(
+      `Somebody or a program changed the file ${showText(file)} of UFW, and Fleet does not know what was in it. Read it. When everything in it is right, press "This is expected"`,
+      ...(isPlainText(file) ? [`sudo less /etc/ufw/${file}`] : []),
     );
   }
   const loaded = readLoadedText(actual ?? expected ?? '');
@@ -264,12 +277,17 @@ function resolveRule({ audit, difference }: Finding): Resolution {
         (actual === null
           ? 'Load the files again'
           : 'If that rule is a finding too, put that one right, and this goes with it. Otherwise press "This is expected"'),
-      actual === null ? 'sudo ufw reload' : 'sudo ufw status numbered',
+      actual === null ? reloadCommand : 'sudo ufw status numbered',
+    );
+  }
+  if (loaded && actual === null) {
+    return byHand(
+      'The rule of UFW that made this is gone too. If you removed it, press "This is expected". If not, add it again on the tab Firewall',
     );
   }
   return byHand(
     'This is not a rule that "ufw" shows. Look at where it comes from. If only the loaded rules differ from the files of UFW, load the files again',
     'sudo ufw show raw',
-    'sudo ufw reload',
+    reloadCommand,
   );
 }

@@ -17,6 +17,8 @@ import {
 import type { Database, Reader } from '../database/connection';
 import { checkResult, event, expectedState, machine, scheduleRun, taskRequest } from '../database/schema';
 import type { EventType } from '../events/events';
+import { centralAuditSeconds, readCentralAuditTime } from '../setup/centralFacts';
+import { newAuditAdvice } from '../firewall/findRuleProblem';
 import { formatMoment } from '../formatMoment';
 import { readHomePorts } from '../home/homeSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
@@ -168,8 +170,11 @@ const listWatchedTrueNas = (database: Reader) =>
     .filter(({ hasKey, isInPulse, isSeenFromOutside }) => hasKey || isInPulse || isSeenFromOutside);
 
 /** Asks for a full check of one machine, or of all. No login is made on a TrueNAS system. The worker does it within seconds, or when a job on the machine has ended. */
-export function checkNow(database: Database, machineId: string | null, actor: string): ChangeResult {
-  return database.transaction((transaction): ChangeResult => {
+export function checkNow(
+  database: Database,
+  { machineId, actor, auditDirectory }: { machineId: string | null; actor: string; auditDirectory: string | undefined },
+): ChangeResult<{ message: string }> {
+  return database.transaction((transaction): ChangeResult<{ message: string }> => {
     const targets = listCheckedMachines(transaction).filter(({ id }) => machineId === null || id === machineId);
     const trueNas = listWatchedTrueNas(transaction).filter(({ id }) => machineId === null || id === machineId);
     if (targets.length + trueNas.length === 0) {
@@ -191,8 +196,22 @@ export function checkNow(database: Database, machineId: string | null, actor: st
     if (isHomeLookWanted(transaction, targets)) {
       requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
     }
-    return { ok: true };
+    const isCentral = targets.some(
+      ({ id }) => transaction.select().from(machine).where(eq(machine.id, id)).get()?.isCentral,
+    );
+    return { ok: true, message: isCentral ? describeCentralCheck(auditDirectory, targets.length) : checksNow };
   });
+}
+
+const checksNow = 'Fleet checks now. This can take 3 minutes';
+
+/** Fleet does not run a program on its own machine, which looks at itself once an hour. */
+function describeCentralCheck(auditDirectory: string | undefined, machines: number, now = new Date()): string {
+  const seenAt = readCentralAuditTime(auditDirectory);
+  const next = seenAt && new Date(seenAt.getTime() + centralAuditSeconds * 1000);
+  const last = seenAt ? `, last at ${formatMoment(seenAt)}` : '';
+  const when = next && next > now ? ` and next at about ${formatMoment(next)}` : '';
+  return `${machines > 1 ? `${checksNow}. ` : ''}The machine that Fleet runs on looks at itself once an hour${last}${when}. Fleet reads that answer now. For a new one, ${newAuditAdvice} again`;
 }
 
 /** All that is not right, worst first. */

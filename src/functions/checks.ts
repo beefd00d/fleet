@@ -44,7 +44,13 @@ export const machineChecksQuery = (machineId: string) =>
 
 export const checkNow = createServerFn({ method: 'POST' })
   .validator(checkNowSchema)
-  .handler(({ data, context }) => check(getDatabase(), data.machineId, actorOf(context)));
+  .handler(({ data, context }) =>
+    check(getDatabase(), {
+      machineId: data.machineId,
+      actor: actorOf(context),
+      auditDirectory: getWebSettings().FLEET_AUDIT_DIRECTORY,
+    }),
+  );
 
 export const acceptCheck = createServerFn({ method: 'POST' })
   .validator(acceptCheckSchema)

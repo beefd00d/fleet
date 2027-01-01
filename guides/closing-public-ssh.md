@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.9.0
+version: 1.10.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 18:50 CST
+modified: 2026-12-31 19:05 CST
 tested:
 tested_versions:
 ---
@@ -48,7 +48,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
    ```sh On your computer
    ./bootstrap/install.sh --lockdown atlas
    ```
-   It asks nothing, takes a few minutes and restarts the machine once. Fleet is away meanwhile.
+   If you installed it with `--ssh-identity` or `--ssh-option`, give the same options again. It asks nothing, takes a few minutes and restarts the machine once. Fleet is away meanwhile.
 4. **Fleet:** shows the result on the page of the central machine a few minutes later.
 
 ## How you get in afterwards

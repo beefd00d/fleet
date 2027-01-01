@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
 import { isProxmoxNode, type AddressFamily, type AuditValue } from '../../../shared';
 import { Evidence, makeId, portId, showText, type ItemOrigin, type Judge, type ObservedItem } from '../observation';
 
 const refusing = ['deny', 'reject'];
 const refusingPolicies = ['DROP', 'REJECT'];
 const isRefusing = (policy: string | null) => policy !== null && refusingPolicies.includes(policy.toUpperCase());
-const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const critical = 'critical' as const;
 
 const isOff = {
@@ -143,14 +141,11 @@ export function itemOfRule(rule: UfwRule): { id: string; value: string } {
   return { id: idOfRule(rule, value), value };
 }
 
-export const orderId = makeId('order');
-export const isRuleOfUfw = ({ value }: { value: string }) => /^IPv[46]: /.test(value);
-
-/** Stands for the order of these rules, as `describeRule` writes them. It decides only when one of them refuses. */
-export const orderOfRules = (rules: readonly string[]): { id: string; value: string } | null =>
-  rules.some((rule) => !/^IPv[46]: allow /.test(rule))
-    ? { id: orderId, value: `Order of the rules: ${shortHash(rules.join('\n'))}` }
-    : null;
+/** How it calls a file of UFW. */
+export const itemOfFile = (path: string, hash: string | null): { id: string; value: string } => ({
+  id: makeId('file', path),
+  value: `${showText(path)}: ${hash === null ? 'not there' : showText(hash.slice(0, 16))}`,
+});
 
 /** The rule of iptables in the text of a finding about what is loaded, or null for another finding. */
 export function readLoadedText(value: string): { family: AddressFamily; line: string } | null {
@@ -193,14 +188,9 @@ export const judgeFirewallRules: Judge = (subject) => {
       const { id, value } = itemOfRule(rule);
       add(id, value, ruleMeaning, originOfComment(rule.comment));
     }
-    const order = orderOfRules(answer.rules.map(describeRule));
-    if (order) add(order.id, order.value, 'The first rule that fits counts, so another order lets in others.');
     for (const [path, hash] of Object.entries(answer.other_files_sha256)) {
-      add(
-        makeId('file', path),
-        `${showText(path)}: ${hash === null ? 'not there' : showText(hash.slice(0, 16))}`,
-        'This file of UFW can hold rules that "ufw status" does not show.',
-      );
+      const { id, value } = itemOfFile(path, hash);
+      add(id, value, 'This file of UFW can hold rules that "ufw status" does not show.');
     }
   } else if (answer === 'missing') evidence.read('firewall.ufw_rules');
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 19:05 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -413,6 +413,14 @@ Choices made where the spec left room, with the reason. Newest last.
 | 464 | The migration at the end of Phase 3 moves only the marks of messages out of `setting`, to `notification.deliveries`, and drops `ssh_access.via_machine_id`. All other state in `setting` and `snapshot` stays | The marks are the only ones of which there is one for each message. The rest is one row for all of Fleet that is overwritten, one answer for each machine, which `snapshot` is for, or gone within a day. Moving it would be a risk without a use. The spec lists `via_machine_id`, but nothing ever filled it, for the reason in 327 |
 | 465 | A mark that cannot be read during the update is dropped, and the message is sent again. The log says so | A critical message that comes twice is better than one that never comes, and better than an update that fails |
 | 474 | The check before a move says the health of the new machine with the worst reason, and with "Only old data" when that is so, and warns for `offline` too. A healthy machine alone does not count as a check of the service | The dashboard has the other reasons. A machine that may be switched off is no fault there, but a name that points at it reaches nothing. Otherwise the button would say **Move** where Fleet could not ask for the service, such as on its own machine |
+| 484 | No component of the browser makes a command that changes who gets in. The server makes it after the judgement, or gives the reason instead | The tab Firewall made the two commands for removing a rule itself, and following them opened SSH on a closed central machine |
+| 485 | `before.init` and `after.init` are expected when they are exactly what the role writes for the present state of the lockdown, whoever wrote them | The content proves itself, where "a job ran" would also accept what somebody else wrote meanwhile. It also ends findings that are there already, and works for the central machine, which has no job |
+| 486 | A finding about the order of the rules names pairs of rules, and only pairs that one packet can fit and of which one lets it in. `limit` counts as letting in | A hash said nothing to the owner, and could not become right again after Fleet had added a rule |
+| 487 | A refusal from outside is saved with its port, like an open port, and not as a failure of the lockdown | A failure ends only with another lockdown. A full check that logs in proves the same |
+| 488 | The daily look from outside does not end "silent now", also when the login works again | It does not log in. Silence and a login prove nothing about the rules, only the full check reads them |
+| 489 | Fleet does not start the audit of the central machine. **Check now** says when it ran, when it runs again, and the command | A third request file would let the web process start one more program as root, for an answer that comes within the hour |
+| 491 | For the central machine Fleet gives no command about the firewall while a fact that the judgement needs is not known | Elsewhere the machine judges again, so a guess does no harm. Here nothing does |
+| 492 | For a delete on the central machine Fleet judges the loaded rules as well as the files. When the files open nothing that is closed now and close no way in, a rule that lets SSH in can go as soon as the tailnet has a loaded way in, and the home network too where `ufw reload` can give it one | To compare the loaded rules with the files gave refusals without a way out, for a harmless difference too. And `install.sh --lockdown` stops for a rule of the owner that lets SSH in and says to delete it |
 | 494 | Each unit test has exactly the variables of the container `web`, and code called by `src/worker/` those of `worker`. Both are read from `compose.yaml` and the images. The builds are searched for what belongs to the other process | The worker read a setting that only `web` has, and the tests hid it because they set it. A list of variables kept by hand would get old. One test file often queues a job as `web` and then runs it as the worker, so a choice for each file does not work |
 | 504 | A machine at home without `fleet-restore-ssh` is no finding until its SSH was closed once. On a rented machine it stays one | Setup leaves SSH open at home on purpose, and the lockdown is what installs the program. A warning that only an unwanted change can clear teaches the owner to ignore warnings. On a rented machine open SSH is a fault itself, and closing it clears both |
 | 505 | The role `pulse_agent` first tries a connection for 25 seconds, and only then asks Pulse with its long waits | A policy that shuts the machine out drops packets, and four questions of 60 seconds each waited for nothing in every setup. Shorter questions would fail a Pulse whose first certificate takes long |

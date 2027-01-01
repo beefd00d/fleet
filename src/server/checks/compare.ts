@@ -47,7 +47,7 @@ export const readActual = (row: Pick<typeof checkResult.$inferSelect, 'actual'>)
 /** A service that restarts is gone for a moment. One that is gone for this long counts as new when it comes back. */
 const longestAwayMilliseconds = 24 * 60 * 60 * 1000;
 /** Here the thing itself must stay. In the other lists only something more is a finding. */
-const isMissingFinding = (key: CheckKey, { id }: ExpectedItem) => key === 'firewall_rules' && id !== 'order';
+const isMissingFinding = (key: CheckKey) => key === 'firewall_rules';
 const mayComeBack: readonly CheckKey[] = [
   'exposure_from_outside',
   'exposure_programs',
@@ -110,7 +110,7 @@ export function compare(
   const missing: CheckDifference[] =
     problem === null
       ? known
-          .filter((entry) => isMissingFinding(key, entry) && !isThere(entry) && !cannotTell(entry))
+          .filter((entry) => isMissingFinding(key) && !isThere(entry) && !cannotTell(entry))
           .map(({ id, value }) => ({
             id,
             severity: checkDefinitions[key].severity,
