@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2027-01-01 10:08 CST |
 
