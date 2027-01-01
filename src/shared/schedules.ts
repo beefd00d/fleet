@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formChangeSchema } from './formChange';
 import { idSchema } from './formats';
 
 // What Fleet does on a schedule. The table `schedule` decides when, so nothing outside this file has a time of its own.
@@ -436,8 +437,9 @@ export const scheduleTargetSchema = z.strictObject({
 export type ScheduleTarget = z.infer<typeof scheduleTargetSchema>;
 
 export const previewScheduleSchema = scheduleTargetSchema.extend({ timing: timingSchema });
-export const saveScheduleSchema = previewScheduleSchema.extend({ enabled: z.boolean() });
-export type ScheduleChange = z.infer<typeof saveScheduleSchema>;
+const scheduleValuesSchema = z.strictObject({ enabled: z.boolean(), timing: timingSchema });
+export const saveScheduleSchema = scheduleTargetSchema.extend(formChangeSchema(scheduleValuesSchema).shape);
+export type ScheduleChange = ScheduleTarget & z.infer<typeof scheduleValuesSchema>;
 
 const runsThatMayFail = 3;
 const shortestLimitSeconds = 5 * minute;

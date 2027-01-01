@@ -8,9 +8,16 @@ import {
 import { startBenchmark as start } from '../server/benchmarks/queueBenchmark';
 import { readBenchmarks } from '../server/benchmarks/readBenchmarks';
 import { getDatabase } from '../server/database';
+import { saveFormChange } from '../server/savedSettings';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { benchmarkSettingsSchema, machineIdSchema, noInputSchema, saveBenchmarkChoiceSchema } from '../shared';
+import {
+  benchmarkSettingsSchema,
+  formChangeSchema,
+  machineIdSchema,
+  noInputSchema,
+  saveBenchmarkChoiceSchema,
+} from '../shared';
 import { machinesKey } from './machines';
 import { refreshMilliseconds } from './monitoring';
 
@@ -43,5 +50,9 @@ export const benchmarkSettingsQuery = () =>
   queryOptions({ queryKey: ['benchmarkSettings'], queryFn: () => fetchBenchmarkSettings() });
 
 export const saveSettingsOfBenchmarks = createServerFn({ method: 'POST' })
-  .validator(benchmarkSettingsSchema)
-  .handler(({ data, context }) => saveBenchmarkSettings(getDatabase(), data, actorOf(context)));
+  .validator(formChangeSchema(benchmarkSettingsSchema))
+  .handler(({ data, context }) =>
+    saveFormChange(data, readBenchmarkSettings(getDatabase()), (settings) =>
+      saveBenchmarkSettings(getDatabase(), settings, actorOf(context)),
+    ),
+  );

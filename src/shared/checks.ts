@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formChangeSchema } from './formChange';
 import { idSchema } from './formats';
 import { checkSeveritySchema, type CheckSeverity } from './values';
 
@@ -549,7 +550,7 @@ export type CheckAcceptance = z.infer<typeof acceptCheckSchema>;
 
 /** All machines without one. */
 export const checkNowSchema = z.strictObject({ machineId: idSchema.nullable() });
-export const chooseOutsideMachineSchema = z.strictObject({ machineId: idSchema.nullable() });
+export const chooseOutsideMachineSchema = formChangeSchema(idSchema.nullable());
 
 export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
   /** Ready to show, as every other moment here. */

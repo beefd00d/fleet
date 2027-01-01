@@ -10,7 +10,7 @@ export function SchedulesPage() {
     data: { schedules, timezone },
   } = useSuspenseQuery(schedulesQuery());
   return (
-    <div className="max-w-4xl">
+    <div className="max-w-3xl">
       <OffNotice />
       <Typography.Paragraph type="secondary">
         All times are in {timezone}. A change works at once. A machine can have a schedule of its own, on its page under

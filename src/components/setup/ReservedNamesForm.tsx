@@ -20,7 +20,7 @@ export function ReservedNamesForm({ saved }: { saved: string }) {
   }
   const save = async () => {
     setIsSaving(true);
-    await change(() => replaceReservedNames({ data: { text, seen } }), 'Reserved names saved');
+    await change(() => replaceReservedNames({ data: { text, seen } }), 'Saved');
     setIsSaving(false);
   };
   return (
@@ -49,7 +49,7 @@ export function ReservedNamesForm({ saved }: { saved: string }) {
         />
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={isSaving} disabled={problems.length > 0 || text === saved}>
-        Save names
+        Save
       </Button>
     </Form>
   );

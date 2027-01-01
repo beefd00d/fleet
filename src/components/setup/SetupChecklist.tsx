@@ -34,7 +34,7 @@ export function SetupChecklist() {
     { item: 'heartbeat', title: 'Heartbeat', content: <HeartbeatForm /> },
   ];
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex max-w-3xl flex-col gap-4">
       {parts.map(({ item, title, content }, index) => {
         const status = statusOf(item);
         return (

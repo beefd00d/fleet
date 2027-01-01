@@ -4,6 +4,7 @@ import { acceptCheck as accept, startFirewallChecks as startFirewall } from '../
 import { chooseOutsideMachine as choose, readOutsideMachine } from '../server/checks/outsideMachine';
 import { checkNow as check, readChecksPage, readMachineChecks } from '../server/checks/readChecks';
 import { getDatabase } from '../server/database';
+import { saveFormChange } from '../server/savedSettings';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import {
@@ -69,4 +70,7 @@ export const outsideMachineQuery = () =>
 
 export const chooseOutsideMachine = createServerFn({ method: 'POST' })
   .validator(chooseOutsideMachineSchema)
-  .handler(({ data }) => choose(getDatabase(), data.machineId));
+  .handler(({ data }) => {
+    const { chosen } = readOutsideMachine(getDatabase(), getWebSettings().FLEET_ADMIN_USER);
+    return saveFormChange(data, chosen?.id ?? null, (machineId) => choose(getDatabase(), machineId));
+  });

@@ -7,6 +7,7 @@ import {
   taskDefinitions,
   type MachineTaskKey,
   type RunTimings,
+  type ScheduleTarget,
   type TaskKey,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -339,6 +340,16 @@ export const readSchedule = (database: Reader, taskKey: TaskKey, machineId: stri
     .where(isTarget(schedule, { taskKey, machineId: null }))
     .get() ||
   taskDefinitions[taskKey].first;
+
+/** What the form of a schedule is filled from. */
+export function readScheduleValues(database: Reader, { taskKey, machineId }: ScheduleTarget) {
+  const { enabled, intervalSeconds, cronExpression, windowStart, windowEnd } = readSchedule(
+    database,
+    taskKey,
+    machineId,
+  );
+  return { enabled, timing: { intervalSeconds, cronExpression, windowStart, windowEnd } };
+}
 
 /** `readSchedule` for many machines, with one query for all of them. */
 export function readSchedules(database: Reader, taskKey: TaskKey) {

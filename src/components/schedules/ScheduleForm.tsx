@@ -6,7 +6,14 @@ import type { ShownRun, ShownSchedule } from '../../server/schedules/listSchedul
 import { latestDayOfMonth, weekdays, type ScheduleTarget, type Timing } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
-import { isCalendarDraft, listRepeatOptions, readDraft, readTiming, type ScheduleDraft } from './scheduleDraft';
+import {
+  isCalendarDraft,
+  isNewSchedule,
+  listRepeatOptions,
+  readDraft,
+  readTiming,
+  type ScheduleDraft,
+} from './scheduleDraft';
 
 const longestExpression = 100;
 const weekdayOptions = weekdays.map((label, value) => ({ label, value }));
@@ -19,6 +26,7 @@ interface ScheduleFormProps {
 /** Changes one schedule. It shows the next runs, or why the schedule cannot be, before anything is saved. */
 export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
   const { taskKey, machineId, title, offWarning, limits, isKeptByMachine, needsWindow } = schedule;
+  const [seen] = useState(schedule);
   const [draft, setDraft] = useState(() => readDraft(schedule));
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
@@ -31,10 +39,13 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
     const saved = timing ?? (draft.enabled ? null : schedule.timing);
     if (!saved) return;
     setIsSaving(true);
-    const data = { taskKey, machineId, enabled: draft.enabled, timing: saved };
-    const message = isKeptByMachine
-      ? 'The schedule is saved. Fleet brings it to the machines now'
-      : 'The schedule is saved and works from now on';
+    const data = {
+      taskKey,
+      machineId,
+      seen: { enabled: seen.enabled, timing: seen.timing },
+      value: { enabled: draft.enabled, timing: saved },
+    };
+    const message = isKeptByMachine ? 'Saved. Fleet brings it to the machines now' : 'Saved. It works from now on';
     const result = await change(() => saveTaskSchedule({ data }), message);
     setIsSaving(false);
     if (result) onClose();
@@ -44,7 +55,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
       open
       title={title}
       okText={isTurnedOff ? 'Turn it off' : 'Save'}
-      okButtonProps={{ danger: isTurnedOff, disabled: draft.enabled && !timing }}
+      okButtonProps={{ danger: isTurnedOff, disabled: !isNewSchedule(seen, draft) }}
       confirmLoading={isSaving}
       onOk={() => void save()}
       onCancel={onClose}

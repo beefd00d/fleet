@@ -12,7 +12,7 @@ import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from './IntegrationCard';
-import { describeStatus, fieldRule } from './savedKeys';
+import { describeStatus, fieldRule, useIsEntered } from './savedKeys';
 
 /** Enters, tests and removes the address that Fleet signals to. A saved address is never shown. */
 export function HeartbeatForm() {
@@ -20,6 +20,7 @@ export function HeartbeatForm() {
     data: { state, check, interval, lastSentAt, problem },
   } = useSuspenseQuery(heartbeatQuery());
   const [form] = Form.useForm<{ address: string }>();
+  const isEntered = useIsEntered(form);
   const [busyWith, setBusyWith] = useState<'save' | 'test' | null>(null);
   const change = useChange();
   const save = async ({ address }: { address: string }) => {
@@ -76,7 +77,12 @@ export function HeartbeatForm() {
           <Input.Password placeholder="https://hc-ping.com/..." autoComplete="new-password" visibilityToggle={false} />
         </Form.Item>
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={busyWith === 'save'} disabled={busyWith === 'test'}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            loading={busyWith === 'save'}
+            disabled={!isEntered || busyWith === 'test'}
+          >
             {state === 'missing' ? 'Test and save' : 'Test and replace'}
           </Button>
           {state === 'set' && (

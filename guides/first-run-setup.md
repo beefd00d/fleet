@@ -22,7 +22,7 @@ Dokploy is not part of Fleet yet. These come afterwards, each on a page of its o
 
 ## Reserved names
 
-**You:** when you have machines with names already, enter them, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save names**.
+**You:** when you have machines with names already, enter them, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save**.
 
 ```text In Fleet, under Reserved names
 copper app01.nyc

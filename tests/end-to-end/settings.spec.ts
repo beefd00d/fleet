@@ -1,0 +1,176 @@
+import type { Locator, Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import type { Database } from '../../src/server/database/connection';
+import { location, machine, role } from '../../src/server/database/schema';
+import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { expect, expectNoSidewaysScrolling, openPage, pick, takeScreenshot, test } from './helpers';
+
+function prepare(database: Database) {
+  addMissingSchedules(database);
+  const primaryRoleId = database.select().from(role).where(eq(role.code, 'app')).get()?.id;
+  const locationId = database.select().from(location).where(eq(location.code, 'nyc')).get()?.id;
+  database
+    .insert(machine)
+    .values({ name: 'atlas', kind: 'vps', lifecycle: 'active', manageLevel: 'manage', primaryRoleId, locationId })
+    .run();
+}
+
+interface SettingForm {
+  save: Locator;
+  enter: () => Promise<void>;
+  /** Back to what is saved. */
+  takeBack: () => Promise<void>;
+}
+
+const textForm = (within: Page | Locator, button: string, label: string, text: string, saved = ''): SettingForm => {
+  const field = within.getByLabel(label, { exact: true });
+  return {
+    save: within.getByRole('button', { name: button, exact: true }),
+    enter: () => field.fill(text),
+    takeBack: () => field.fill(saved),
+  };
+};
+
+const keyForms = (page: Page) => [
+  textForm(page.getByTestId('tailscale'), 'Test and save', 'Client ID', 'example'),
+  textForm(page.getByTestId('porkbun'), 'Test and save', 'Secret key', 'example'),
+  textForm(page.getByTestId('heartbeat'), 'Test and save', 'Address for the signals', 'https://example.dev/x'),
+];
+
+/** Every page of the settings, with its forms. A page without one only starts something. */
+const pages: Record<string, (page: Page) => SettingForm[]> = {
+  setup: (page) => [
+    textForm(page.getByTestId('reserved_names'), 'Save', 'One name on each line', 'copper'),
+    ...keyForms(page),
+  ],
+  updates: () => [],
+  backups: () => [],
+  integrations: (page) => [
+    ...keyForms(page),
+    textForm(page.getByTestId('pulse'), 'Save', 'Address for Fleet', 'http://192.0.2.1:7655'),
+  ],
+  checks: (page) => {
+    const choose = async (entry: string) => {
+      await page.getByRole('combobox', { name: 'Machine' }).click();
+      await pick(page, entry);
+    };
+    return [
+      {
+        save: page.getByRole('button', { name: 'Save', exact: true }),
+        enter: () => choose('atlas'),
+        takeBack: () => choose('None'),
+      },
+    ];
+  },
+  // The form opens in a window, which the test opens first.
+  schedules: (page) => {
+    const dialog = page.getByRole('dialog');
+    return [textForm(dialog, 'Save', 'At', '09:30', '08:00')];
+  },
+  notifications: (page) =>
+    [
+      ['webhook', 'Webhook'],
+      ['ntfy', 'ntfy'],
+      ['discord', 'Discord'],
+    ].map(([name = '', label = '']) =>
+      textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
+    ),
+  health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
+  benchmarks: (page) => [textForm(page, 'Save', 'Most traffic of one run', '4', '10')],
+  diagnostics: (page) => [textForm(page, 'Save', 'Machines at the same time', '8', '4')],
+};
+
+const breadcrumbOf = (page: Page) => page.locator('.ant-breadcrumb');
+
+for (const [name, listForms] of Object.entries(pages)) {
+  test(`Settings > ${name} saves only with its button`, async ({ page, startOwnFleet }) => {
+    const { address } = await startOwnFleet({ prepare, environment: { FLEET_SECRET_KEY: 'a'.repeat(64) } });
+    const changes: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') changes.push(request.url());
+    });
+    await openPage(page, `${address}/settings/${name}`);
+
+    const group = breadcrumbOf(page).getByText('Settings', { exact: true });
+    await expect(group).toBeVisible();
+    await expect(breadcrumbOf(page).getByRole('link')).toHaveCount(0);
+    await group.click();
+    await expect(page).toHaveURL(`${address}/settings/${name}`);
+
+    if (name === 'schedules') {
+      await page.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click();
+    }
+    const forms = listForms(page);
+    if (forms.length === 0) {
+      await expect(page.locator('main').locator('input, textarea, select, [role="switch"]')).toHaveCount(0);
+    }
+    for (const { save, enter, takeBack } of forms) {
+      await expect(save).toBeDisabled();
+      await enter();
+      await expect(save).toBeEnabled();
+      await takeBack();
+      await expect(save).toBeDisabled();
+      await enter();
+    }
+    // Long enough for a request that a control would send by itself.
+    await page.waitForTimeout(300);
+    expect(changes).toEqual([]);
+    await expectNoSidewaysScrolling(page);
+    await takeScreenshot(page, `settings-${name}`);
+  });
+}
+
+test('no page outside a group of the menu has a breadcrumb, so none can lead to a page that is missing', async ({
+  page,
+}) => {
+  await openPage(page, '/');
+  const machineAddress = await page
+    .getByRole('link', { name: 'atlas', exact: true })
+    .locator('visible=true')
+    .first()
+    .getAttribute('href');
+  for (const path of [
+    '/machines/new',
+    `${machineAddress}`,
+    `${machineAddress}/setup`,
+    '/domains/point',
+    '/guides/locked-out',
+  ]) {
+    await openPage(page, path);
+    await expect(page.locator('.ant-page-header, .ant-pro-page-container').first()).toBeVisible();
+    await expect(breadcrumbOf(page)).toHaveCount(0);
+  }
+});
+
+test('a form follows what is saved elsewhere, and is refused when something was typed before', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet();
+  const health = `${address}/settings/health`;
+  await openPage(page, health);
+  const other = await page.context().newPage();
+  await openPage(other, health);
+  const fieldOf = (on: Page) => on.getByLabel('Disk used');
+  const saveOf = (on: Page) => on.getByRole('button', { name: 'Save' });
+
+  await fieldOf(page).fill('070');
+  await saveOf(page).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(fieldOf(page)).toHaveValue('70');
+  await expect(saveOf(page)).toBeDisabled();
+
+  const ram = other.getByLabel('RAM used');
+  await ram.fill('80');
+  await saveOf(other).click();
+  await expect(other.getByText('This was changed after you opened the page')).toBeVisible();
+  await expect(ram).toHaveValue('80');
+  await ram.fill('95');
+  // Nothing is typed any more, so the form shows what the first page saved.
+  await expect(fieldOf(other)).toHaveValue('70');
+  await expect(saveOf(other)).toBeDisabled();
+  await ram.fill('80');
+  await saveOf(other).click();
+  await expect(other.getByText('Saved', { exact: true })).toBeVisible();
+  await other.close();
+});
