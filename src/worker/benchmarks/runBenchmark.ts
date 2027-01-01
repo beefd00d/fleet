@@ -165,8 +165,10 @@ async function follow(
     if (look.state?.result) return { answer: look.state.result };
     if (look.state?.skipped) return { skipped: showText(look.state.skipped) };
     if (!look.isRunning) {
-      if (bootId && look.bootId && look.bootId !== bootId) {
-        throw new StepFailure('The machine restarted during the test. Nothing of the test is left there');
+      if (look.isStopping || (bootId && look.bootId && look.bootId !== bootId)) {
+        throw new StepFailure(
+          'The machine restarted or was shut down during the test. Nothing of the test is left there',
+        );
       }
       throw new StepFailure(
         'The test ended on the machine without a result. Its journal has the reason, under fleet-benchmark',

@@ -52,9 +52,14 @@ import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
+const millisecondsBetweenLooks = 5000;
+/** What happens right before each look at the machine, one after the other. */
+const beforeLooks = vi.hoisted(() => [] as ((signal?: AbortSignal) => unknown)[]);
+
 // The looks at the machine are seconds apart, which no test has to wait for.
 vi.mock('node:timers/promises', () => ({
-  setTimeout: (_: number, value: unknown, { signal }: { signal?: AbortSignal } = {}) => {
+  setTimeout: async (milliseconds: number, value: unknown, { signal }: { signal?: AbortSignal } = {}) => {
+    if (milliseconds === millisecondsBetweenLooks) await beforeLooks.shift()?.(signal);
     signal?.throwIfAborted();
     vi.setSystemTime(Date.now() + 5000);
     return new Promise((resolve) => {
@@ -294,8 +299,17 @@ describe('what a machine answers', () => {
     });
     expect(readCheck('state=inactive\nTraceback')).toBeNull();
     expect(readLook('state=active\n{"lines":[],"skipped":null,"result":null}\n\n')).toMatchObject({ isRunning: true });
-    expect(readLook('state=active\n\n')).toEqual({ isRunning: true, bootId: null, state: null, isDamaged: false });
-    expect(readLook('state=active\n{"lines":5}\n')).toMatchObject({ state: null, isDamaged: true });
+    expect(readLook('state=active\nsystem=running\n\n')).toEqual({
+      isRunning: true,
+      isStopping: false,
+      bootId: null,
+      state: null,
+      isDamaged: false,
+    });
+    expect(readLook('state=inactive\nsystem=stopping\n\n')).toMatchObject({ isRunning: false, isStopping: true });
+    // systemd does not answer at the very end of a shutdown.
+    expect(readLook('state=\nsystem=\n\n')).toBeNull();
+    expect(readLook('state=active\nsystem=running\n{"lines":5}\n')).toMatchObject({ state: null, isDamaged: true });
     expect(readLook('nothing')).toBeNull();
   });
 
@@ -329,7 +343,7 @@ if [ -e "$here/cut" ]; then echo 'Connection timed out' >&2; exit 255; fi
 case "$input" in
   *'systemd-run --quiet'*) printf '%s' "$input" > "$here/started"; cat "$here/boot"; echo state=started ;;
   *'- check <<'*) echo state=inactive; cat "$here/check" ;;
-  *'touch -c'*) cat "$here/boot"; echo state=$(cat "$here/unit"); cat "$here/state.json" ;;
+  *'touch -c'*) cat "$here/boot"; echo state=$(cat "$here/unit"); echo system=$(cat "$here/system"); cat "$here/state.json" ;;
   *'systemctl stop'*) touch "$here/stopped"; echo state=gone ;;
 esac`;
 
@@ -364,6 +378,8 @@ describe('a run', () => {
     write('check', '{"obstacle":null}\n');
     write('unit', 'active');
     write('boot');
+    write('system', 'running');
+    beforeLooks.length = 0;
     says({ result: answer() });
     vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
   });
@@ -394,6 +410,7 @@ describe('a run', () => {
     await runJob(claimed, { database, settings, definitions: jobDefinitions, stopping });
     return database.select().from(jobStep).where(eq(jobStep.jobId, claimed.id)).get();
   }
+  const seesProgress = () => undefined;
   const runs = () => database.select().from(benchmarkRun).orderBy(desc(benchmarkRun.startedAt)).all();
   async function measure(speed: number, daysLater: number) {
     vi.setSystemTime(Date.now() + daysLater * day);
@@ -512,15 +529,32 @@ describe('a run', () => {
     boot('a');
     says({ lines: ['Writing the test file of 2 GB'] });
     start();
-    setTimeout(() => {
+    beforeLooks.push(seesProgress, () => {
       boot('b');
       says({});
       write('unit', 'inactive');
-    }, 300);
-    expect(await work()).toMatchObject({
-      status: 'failed',
-      error: expect.stringContaining('restarted during the test') as string,
     });
+    expect(await work()).toMatchObject({ status: 'failed', error: expect.stringContaining('restarted') as string });
+  });
+
+  it('names the restart also when it looks while the machine still shuts down', async () => {
+    write('boot', `boot=${'a'.repeat(8)}-0000-4000-8000-000000000000\n`);
+    says({ lines: ['Writing the test file of 2 GB'] });
+    start();
+    beforeLooks.push(
+      seesProgress,
+      () => {
+        says({});
+        write('unit');
+        write('system');
+      },
+      () => {
+        write('unit', 'inactive');
+        write('system', 'stopping');
+      },
+    );
+    expect(await work()).toMatchObject({ status: 'failed', error: expect.stringContaining('restarted') as string });
+    expect(beforeLooks).toEqual([]);
   });
 
   it('fails when a part has no result, names it, and keeps the others', async () => {
@@ -558,14 +592,20 @@ describe('a run', () => {
     says({ lines: ['Writing the test file of 2 GB'] });
     const stopping = new AbortController();
     start();
-    setTimeout(() => stopping.abort(), 300);
+    beforeLooks.push(seesProgress, () => stopping.abort());
     expect(await work(stopping.signal)).toMatchObject({ status: 'failed' });
     expect(has('stopped')).toBe(true);
     expect(runs()).toMatchObject([{ status: 'failed' }]);
 
     vi.setSystemTime(Date.now() + day);
     const { jobId } = start() as { jobId: string };
-    setTimeout(() => cancelJob(database, jobId, { actor, settings }), 300);
+    beforeLooks.push(seesProgress, async (ofJob) => {
+      cancelJob(database, jobId, { actor, settings });
+      // The worker looks for that on its own clock.
+      await new Promise((resolve) => {
+        ofJob?.addEventListener('abort', resolve);
+      });
+    });
     expect(await work()).toMatchObject({ status: 'failed', error: 'Cancelled while this step was running' });
     expect(runs().map(({ status }) => status)).toEqual(['failed', 'failed']);
   });
@@ -651,7 +691,7 @@ describe('a run', () => {
   it('gives up when the machine does not answer any more', async () => {
     says({ lines: ['Writing the test file of 2 GB'] });
     start();
-    setTimeout(() => write('cut'), 300);
+    beforeLooks.push(seesProgress, () => write('cut'));
     expect(await work()).toMatchObject({
       status: 'failed',
       error: expect.stringContaining('ends there by itself') as string,

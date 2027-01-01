@@ -73,11 +73,15 @@ ${sayBootId}
 echo state=started
 `;
 
-/** Each look also tells the program that Fleet is still there. */
+/**
+ * Each look also tells the program that Fleet is still there. The state of the system comes after that of the unit: a
+ * shutdown is queued before it stops any unit, so a unit that it ended is never seen without it.
+ */
 export const lookScript = `
 touch -c ${folder}/seen 2> /dev/null || true
 ${sayBootId}
 echo "state=$(systemctl show --property ActiveState --value ${unit})"
+echo "system=$(systemctl is-system-running 2> /dev/null)"
 cat ${folder}/state.json 2> /dev/null || true
 echo
 exit 0
@@ -85,6 +89,8 @@ exit 0
 
 interface Look {
   isRunning: boolean;
+  /** The machine shuts down or restarts, and still answers. */
+  isStopping: boolean;
   bootId: string | null;
   /** Null until the program has written it. */
   state: BenchmarkState | null;
@@ -92,11 +98,13 @@ interface Look {
   isDamaged: boolean;
 }
 
+/** Null also when systemd gave no answer, which says nothing about the test. */
 export function readLook(output: string): Look | null {
-  if (!/^state=/m.test(output)) return null;
+  if (!/^state=\S/m.test(output)) return null;
   const state = readLastLine(output, benchmarkStateSchema);
-  const isDamaged = state === null && !/(^|\n)state=.*$/.test(output.trim());
-  return { isRunning: isActive(output), bootId: readBootId(output), state, isDamaged };
+  const isDamaged = state === null && !/(^|\n)system=.*$/.test(output.trim());
+  const isStopping = /^system=stopping$/m.test(output);
+  return { isRunning: isActive(output), isStopping, bootId: readBootId(output), state, isDamaged };
 }
 
 /** Ends everything that the benchmark started. Says so only when nothing of it is left. */
