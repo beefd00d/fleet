@@ -1440,13 +1440,17 @@ mark_scripts() {
 
 is_locked_down() { grep -qs '"locked_down": *true' "$LOCKDOWN_FACT"; }
 
-has_load_guard() { iptables -t mangle -S "$LOAD_GUARD" >/dev/null 2>&1; }
+# The jump to it comes last, so with the jump it is complete.
+has_load_guard() {
+  local program
+  for program in $(firewall_programs); do "$program" -t mangle -C INPUT -j "$LOAD_GUARD" 2>/dev/null || return 1; done
+}
 
 # After a redirect to another port and before the rules of UFW, which a load does not touch here.
 put_up_load_guard() {
   local program card ports
-  ports=$(printf '%s\n' "$(ssh_ports)" "$(listening_ssh_ports)" | tr ', ' '\n' | sort -un | paste -sd,)
-  ports=${ports#,}
+  # SSH can also listen on a port that is not in the settings of this tool.
+  ports=$({ ssh_ports | tr , '\n'; sshd -T 2>/dev/null | sed -n 's/^port //Ip'; } | sort -un | paste -sd,)
   remove_mangle_chain INPUT "$LOAD_GUARD"
   for program in $(firewall_programs); do
     "$program" -t mangle -N "$LOAD_GUARD" || return 1
@@ -1462,6 +1466,7 @@ load_rules_again() {
     echo "what was loaded before is back in memory, until the next load or start"
   else
     echo "what was loaded before could not be put back"
+    return 1
   fi
 }
 
@@ -1476,13 +1481,17 @@ load() {
     open*) fail "nothing was loaded, because the files of UFW would open SSH to the internet: ${ssh_now#open }" ;;
     *) fail "nothing was loaded, because it could not be read whether that opens SSH: ${ssh_now#unknown }" ;;
   esac
+  if is_locked_down && grep -qsiE '^[[:space:]]*MANAGE_BUILTINS=["'\'']?yes' /etc/default/ufw; then
+    fail "nothing was loaded, because with MANAGE_BUILTINS=yes in /etc/default/ufw UFW takes away what keeps SSH closed during a load. Set it to no"
+  fi
   if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); } ||
     ! { rm -rf "$RULES_BEFORE" && mkdir -m 700 "$RULES_BEFORE" && echo "$ipv4" > "$RULES_BEFORE/ipv4" && echo "$ipv6" > "$RULES_BEFORE/ipv6"; }; then
     fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
   fi
+  # One that a killed load has left can be all that keeps SSH closed, so it is not built again.
   ! has_load_guard || had_guard=true
-  if is_locked_down && ! put_up_load_guard; then
-    [ "$had_guard" = true ] || remove_mangle_chain INPUT "$LOAD_GUARD"
+  if is_locked_down && [ "$had_guard" = false ] && ! put_up_load_guard; then
+    remove_mangle_chain INPUT "$LOAD_GUARD"
     fail "SSH could not be kept closed during the load, so nothing was loaded"
   fi
   load_ufw || take_back_load "UFW could not load its files"
@@ -1510,8 +1519,11 @@ load() {
 # take_back_load <why>: with the variables of load. A guard that a load before this one has left is among the rules from before.
 take_back_load() {
   local result
-  result=$(load_rules_again "$ipv4" "$ipv6")
-  [ "$had_guard" = true ] || remove_mangle_chain INPUT "$LOAD_GUARD"
+  if ! result=$(load_rules_again "$ipv4" "$ipv6"); then
+    ! has_load_guard || result+=", so the rule in memory that keeps SSH closed stays. The tailnet still gets in. Repair the files and run this again"
+  elif [ "$had_guard" = false ]; then
+    remove_mangle_chain INPUT "$LOAD_GUARD"
+  fi
   rm -rf "$RULES_BEFORE"
   fail "$1. Now $result"
 }

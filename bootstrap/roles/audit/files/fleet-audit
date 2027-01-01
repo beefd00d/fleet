@@ -2245,7 +2245,7 @@ RELOAD_GUARD, LOAD_GUARD = "fleet-reload", "fleet-load"
 PLANNED_UFW_CHANGE = {"ipv6": False, "commands": []}
 # What these commands would leave in the files that UFW writes: for each command the hash of each file.
 FILES_AFTER_COMMANDS = []
-UFW_WRITES = ("/etc/ufw/user.rules", "/etc/ufw/user6.rules", UFW_MAIN_SETTINGS, UFW_DEFAULTS)
+UFW_WRITES = ("/etc/ufw/user.rules", "/etc/ufw/user6.rules", UFW_DEFAULTS)
 
 # A shell reads both files, so each line has to be one that can only set a value.
 SHELL_SETTING = re.compile(r"""[ \t]*(?:\#.*)?|[ \t]*(?P<name>\w+)=(?P<value>"[^"$`\\]*"|'[^']*'|[\w./:,+-]*)(?:[ \t]+\#.*|[ \t]*)""", re.ASCII)
@@ -2304,7 +2304,7 @@ case $2 in
       ufw --rootdir=/ "--datadir=$folder" "${words[@]}" >&2 || exit 4
       save "command$number" || exit 1
       mkdir "$folder/written$number"
-      for file in etc/ufw/user.rules etc/ufw/user6.rules etc/ufw/ufw.conf etc/default/ufw; do
+      for file in etc/ufw/user.rules etc/ufw/user6.rules etc/default/ufw; do
         [ ! -e "$folder/$file" ] || cp "$folder/$file" "$folder/written$number" || exit 1
       done
       number=$((number + 1))
@@ -3084,6 +3084,8 @@ def describe_ssh_after_load():
 
 def describe_ssh_after_start():
     """As describe_ssh_after_load, for a restart: a script that nobody vouched for and a firewall that stays off count too."""
+    if is_absent(UFW_MAIN_SETTINGS) and is_absent("/usr/bin/pveversion"):
+        raise Unknown(NOT_INSTALLED, f"{UFW_MAIN_SETTINGS} is missing, so UFW may close nothing after the start")
     found = read_saved_openings(read_loaded_texts(), read_ssh_ports())
     openings = found.value if isinstance(found, Partial) else found
     unclosed = next((opening for opening in openings if "widens" not in opening), None)

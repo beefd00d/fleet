@@ -2836,7 +2836,7 @@ class Rehearsal(unittest.TestCase):
             audit.rehearse_ufw()
         first, second, third = audit.FILES_AFTER_COMMANDS
         unchanged = {path: hashlib.sha256(self.stock[path].encode()).hexdigest() for path in audit.UFW_WRITES}
-        self.assertEqual((first["/etc/default/ufw"], first["/etc/ufw/ufw.conf"]), (unchanged["/etc/default/ufw"], unchanged["/etc/ufw/ufw.conf"]))
+        self.assertEqual(first["/etc/default/ufw"], unchanged["/etc/default/ufw"])
         self.assertNotEqual(first["/etc/ufw/user.rules"], unchanged["/etc/ufw/user.rules"])
         changed = self.stock["/etc/default/ufw"].replace('INPUT_POLICY="DROP"', 'INPUT_POLICY="ACCEPT"')
         self.assertEqual(second["/etc/default/ufw"], hashlib.sha256(changed.encode()).hexdigest())
@@ -2860,6 +2860,8 @@ class Rehearsal(unittest.TestCase):
         self.assertTrue(self.describe(audit.describe_ssh_after_start, opening, require_known_scripts=unknown).startswith("open "))
         off = {"starts_at_boot": False, "default_policies": {"incoming": "deny"}}
         self.assertTrue(self.describe(audit.describe_ssh_after_start, read_ufw_settings=lambda: off).startswith("open UFW does not start"))
+        absent = audit.is_absent
+        self.assertIn("is missing", self.describe(audit.describe_ssh_after_start, is_absent=lambda path: path == audit.UFW_MAIN_SETTINGS or absent(path)))
         # The guard of a load that was killed hides what is behind it, until the machine starts.
         guard = "*mangle\n:INPUT ACCEPT [0:0]\n:fleet-load - [0:0]\n-A INPUT -j fleet-load\n-A fleet-load -p tcp -m conntrack --ctstate NEW -j DROP\nCOMMIT\n# Completed on\n"
         office = "-A ufw-before-input -s 203.0.113.0/24 -p tcp --dport 5822 -j ACCEPT"

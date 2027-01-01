@@ -382,6 +382,9 @@ class Program(unittest.TestCase):
         answer = self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", on_ufw=delete_and_open, on_copies=delete)
         self.assertIn("Somebody else changed a file of UFW", answer["refusal"])
         self.assertTrue(answer["has_run_ufw"])
+        # Turning UFW on writes more than the same command does to its copies, where it is on already.
+        answer = self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", enabled="no", on_ufw=delete_and_open, on_copies=delete)
+        self.assertIsNone(answer["refusal"])
         # While public SSH is open nobody asks the audit.
         answer = self.run_program(self.USER_RULES, self.LOADED, {**wanted, "is_locked": False}, verb="apply", on_ufw=delete_and_open, on_copies=delete)
         self.assertIsNone(answer["refusal"])

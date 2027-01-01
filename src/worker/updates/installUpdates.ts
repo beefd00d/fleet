@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
+import type { WorkerSettings } from '../../server/settings';
 import { findUpdatesProblem } from '../../server/updatesOfMachines/findUpdatesProblem';
 import { isLeftOut, type UpdateScope } from '../../shared';
 import { StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
@@ -46,7 +47,7 @@ apt-get --yes --with-new-pkgs $options upgrade || code=$?`,
 };
 
 /** Runs on the machine by itself, because a connection that breaks must not stop dpkg in the middle. */
-const describeInstall = (scope: UpdateScope) => `
+const describeInstall = (settings: WorkerSettings, scope: UpdateScope) => `
 # A shutdown waits for this script, and a program that it runs is finished first.
 trap : TERM
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
@@ -81,7 +82,7 @@ for place in / /var; do
 done
 if mountpoint --quiet /boot && [ "$(free_megabytes /boot)" -lt ${neededBootMegabytes} ]; then finish "full /boot $(free_megabytes /boot)"; fi
 
-${readOpening('load')}
+${readOpening(settings, 'load')}
 if [ -n "$opening" ]; then
   guarded=$(apt-config dump --format '%v' DPkg::Path 2> /dev/null)
   if [ ! -x ${packageGuard}/ufw ] || [ "\${guarded%%:*}" != ${packageGuard} ]; then finish "opening $opening"; fi
@@ -101,13 +102,13 @@ if [ -e /run/reboot-required ]; then echo restart >> "$folder/facts"; fi
 finish "ended $code"
 `;
 
-const startScript = (scope: UpdateScope) => `
+const startScript = (settings: WorkerSettings, scope: UpdateScope) => `
 set -eu
 case "$(systemctl show --property ActiveState --value ${unit}.service)" in inactive | failed) ;; *) echo state=busy; exit 0 ;; esac
 if [ -e ${folder} ]; then echo state=unread; exit 0; fi
 mkdir -m 700 ${folder}
 cat > ${folder}/install.sh << 'END_OF_INSTALL'
-${describeInstall(scope)}
+${describeInstall(settings, scope)}
 END_OF_INSTALL
 systemctl reset-failed ${unit}.service 2> /dev/null || true
 # As the system's own service for updates, so that a shutdown waits for dpkg.
@@ -192,7 +193,7 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<Look> {
 /** Reads what an earlier job left there first, such as one that lost the connection. */
 async function start(context: JobContext, wayIn: WayIn, scope: UpdateScope) {
   for (;;) {
-    const { output, problems } = await runAsRoot(context, wayIn, { script: startScript(scope) });
+    const { output, problems } = await runAsRoot(context, wayIn, { script: startScript(context.settings, scope) });
     if (output.includes('state=started')) return;
     const isBusy = output.includes('state=busy');
     if (!isBusy && !output.includes('state=unread')) {

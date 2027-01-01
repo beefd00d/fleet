@@ -736,7 +736,8 @@ def apply(commands, request, answer):
         report = ask_audit([command[1:] for command in commands])
         require_same(marks)
         refuse_openings(report["sections"]["firewall"]["ssh_openings"], request)
-        expected = report.get("files_after_commands", [])
+        # While UFW is off, the copies differ from its files, and nothing keeps SSH closed.
+        expected = report["files_after_commands"] if commands and is_turned_on() else expected
     for command, hashes in zip(commands, expected, strict=True):
         require_same(marks)
         answer["has_run_ufw"] = True
@@ -745,7 +746,7 @@ def apply(commands, request, answer):
         for path in UFW_WRITES:
             if path in hashes:
                 marks[path] = (written.get(path, (None,))[0], hashes[path])
-            elif not request["is_locked"]:
+            else:
                 marks[path] = written.get(path)
         require_same(marks)
 
