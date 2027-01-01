@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 13:22 CST |
+| Last modified | 2027-01-01 14:58 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -938,8 +938,8 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
 | A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
-| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
-| The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk |
+| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. A damaged place gives way to the copy. When both are damaged, the whole journal is sent again and the owner is told that lines may be missing. Root follows no link in that folder, because it belongs to the user of the upload. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
+| The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk, when that has 200 MB more than what is in memory. With less, journald would copy a part, go back to memory, and repeat that at every look. The lines that it copies can arrive twice |
 | The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
 - **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.
@@ -981,7 +981,8 @@ machine that sends, `fleet_log_write_token_file` needs the second token alone. D
 - **Syslog has a reader of its own,** because a line without an end fills the memory of whoever reads it. It may use 128 MB. When it ends, it is back after a second, and the store goes on. What the store does not take waits in
   `/var/lib/fleet-log-syslog`, up to 512 MB.
 - **systemd holds the ports 9427 and 9428 all the time** (`fleet-log-gateway-port.socket`, `fleet-log-store-port.socket`), and passes what comes to the sockets of the programs. Otherwise any user of the machine could take a port while its
-  program is stopped, and would get the tokens of all machines. Port 5514 is not held: behind another program VictoriaLogs would not see which address a line came from. See `KNOWN_ISSUES.md` 543.
+  program is stopped, and would get the tokens of all machines. They are free only while a socket itself restarts, which happens after a new tailnet address or a changed unit. When the restart fails then, another program has
+  the port and may be getting tokens: the role says which one in its next run, before it writes anything. Port 5514 is not held: behind another program VictoriaLogs would not see which address a line came from. See `KNOWN_ISSUES.md` 543.
 - **Only the tailnet address, always.** Port 9427 is bound to it from the start of the machine, and nobody can reach it before Tailscale has the address (`FreeBind`). The reader of syslog ends when the address is missing, and systemd
   starts it again every second. So the order of Tailscale does not matter, and no setting of the kernel is needed. After a new address on the tailnet, run the role again.
 - **Each unit refuses every address but those of the tailnet and the machine itself** (`IPAddressDeny`), the store also those of the tailnet. So a container of the machine gets no answer, also with a rule of the owner in UFW or with UFW turned off.
