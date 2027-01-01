@@ -81,7 +81,7 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
       ['ntfy', 'ntfy'],
       ['discord', 'Discord'],
     ].map(([name = '', label = '']) =>
-      textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
+      textForm(page.getByTestId(name), 'Save', `Address for ${label}`, 'https://example.dev/x'),
     ),
   health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
   benchmarks: (page) => [textForm(page, 'Save', 'Most traffic of one run', '4', '10')],
@@ -263,10 +263,12 @@ test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
   // Not Schedules, where every button to save is in a window that only scripts open.
-  for (const name of ['checks', 'health', 'benchmarks', 'diagnostics']) {
+  for (const name of ['checks', 'notifications', 'health', 'benchmarks', 'diagnostics']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
-      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      const buttons = await page.getByRole('button', { name: 'Save', exact: true }).all();
+      expect(buttons).not.toEqual([]);
+      for (const button of buttons) await expect(button).toBeDisabled();
     });
   }
 });

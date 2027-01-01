@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:10 CST |
+| Last modified | 2027-01-01 16:01 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -122,7 +122,7 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
   Backups of Fleet hold only the database, which never has the keys.
 - Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
   Fleet and to the address of the machine. The page shows that address.
-- **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+- **The keys go to the server once and never come back.** The page knows only: not set, set, or cannot be opened. The addresses for notifications are the exception, see below.
   Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
 - **Fleet needs no key of a TrueNAS system.** Pulse has it, and Fleet reads Pulse. Only when the owner enters one as an extra, which goes beyond the spec, it is in `integrations/truenas-<id of the machine>`, with the fingerprint of the certificate that you trusted. No authority is asked about the certificate, and the key goes only to that one. So the first comparison counts, and a renewed certificate must be compared again.
 - A key with the role "Readonly Admin" can change nothing in TrueNAS, but it can make more keys for its own user. After a break-in, delete all keys of that user, not only this one.
@@ -130,7 +130,9 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
-- **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+- **The address of a webhook and the topic of ntfy are kept out of everything but one form.** Whoever has one can send to it, and with the topic also read. So they stay in the locked file, and no error, log, event, message, output of a job or other page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+  **Settings > Notifications shows them to the signed-in owner,** who entered them and has to be able to check and correct them. That is the answer of `fetchNotifications`, and the only one with an address in it. Whoever can open Fleet as the owner could already send messages to another address, and can now read these too.
+  `tests/unit/sendNotifications.test.ts` looks for the addresses in the data folder, the log and all answers after refusals, redirects and failed connections, and fails when another file of the code reads them. `tests/end-to-end/notifications.spec.ts` looks for them on other pages.
 - **The address of the heartbeat is a secret too:** whoever has it can keep the outside service quiet while Fleet is down.
 - An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
 - **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
