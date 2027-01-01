@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.3.0
+version: 1.4.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 16:01 CST
+modified: 2027-01-01 16:59 CST
 tested:
 tested_versions:
 ---
@@ -183,7 +183,7 @@ Related: [Uptime monitoring](uptime-monitoring.md).
 
 ## Heartbeat to the outside service
 
-Fleet calls the address that you entered under **Heartbeat** in **Settings > Integrations**. The outside service raises the alarm when the calls stop. Fleet calls only after it has written to its database, so a full disk or a Fleet that hangs is noticed too. Without an address it does nothing.
+Fleet calls the address that you entered under **Heartbeat** in **Settings > Integrations**. The outside service raises the alarm when the calls stop. Fleet's worker calls only after it has written to the database and the web app has answered, so you also hear about a full disk, a worker that hangs and a web app that is down. You do not hear about it when Fleet works but you cannot reach it, for example because of Tailscale. Without an address it does nothing.
 
 When you change how often Fleet calls, change the period at the outside service too.
 

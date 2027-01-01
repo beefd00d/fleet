@@ -1,8 +1,8 @@
 ---
 title: Uptime monitoring
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-31 21:13 CST
-modified: 2027-01-01 02:10 CST
+modified: 2027-01-01 16:59 CST
 tested:
 tested_versions:
 ---
@@ -18,7 +18,9 @@ When the machine that Fleet runs on is down, Fleet cannot tell you. So it sends 
 3. **You:** copy the address of the check, which starts with `https://hc-ping.com/`, into **Settings > Integrations** under **Heartbeat**, and press **Test and save**. Treat the address as a password: whoever has it can keep the check quiet.
 4. **Fleet:** sends a test signal, and then one every minute.
 
-The signal comes from the part of Fleet that does all the work, after it has written to its database. So it also stops when that part hangs or the disk is full.
+Fleet's worker sends the signal, and only after it has written to the database and the web app has answered. If the worker hangs, the web app is down, the disk fills up, or the whole machine goes down, the signals stop and the outside service alerts you.
+
+The worker asks the web app directly on the machine, so the signals go on when Fleet works but you cannot reach it, for example because of Tailscale, your own device or the certificate.
 
 If you change how often Fleet sends it in **Settings > Schedules**, change the period of the check too.
 

@@ -159,6 +159,8 @@ export const readDefaultTimezone = (): string =>
 
 export const keysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'keys');
 export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'queued-logins');
+/** Where `web` answers the worker. Linux cuts off the path of such a file after about 100 bytes. */
+export const webSocketFileIn = (dataDirectory: string) => join(dataDirectory, 'web.sock');
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
 export const integrationKeysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'integrations');
 export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');

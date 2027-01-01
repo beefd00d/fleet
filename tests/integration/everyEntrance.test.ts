@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { request as requestHttp } from 'node:http';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { databaseFileIn } from '../../src/server/settings';
+import { databaseFileIn, webSocketFileIn } from '../../src/server/settings';
 import { ownerLogin, signedHeaders, startFleet, type RunningFleet } from '../startFleet';
 
 // The only addresses that answer without a sign-in. Adding one here needs a reason in docs/security.md.
@@ -158,6 +159,38 @@ describe('every entrance', () => {
     const response = await request('/healthz', 'GET');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'ok' });
+  });
+
+  describe('the file through which the worker asks', () => {
+    const askThroughFile = (path: string, method: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number | undefined; text: string }>((resolve, reject) => {
+        const socketPath = webSocketFileIn(fleet.dataDirectory);
+        const asked = requestHttp({ socketPath, path, method, headers, agent: false }, (response) => {
+          let text = '';
+          response.on('data', (part: Buffer) => (text += part.toString()));
+          response.on('end', () => resolve({ status: response.statusCode, text }));
+        });
+        asked.once('error', reject);
+        asked.end();
+      });
+    const forged = { ...signedHeaders, 'X-Forwarded-For': '127.0.0.1', 'Sec-Fetch-Site': 'same-origin' };
+
+    it('says whether Fleet works', async () => {
+      expect(await askThroughFile('/healthz', 'GET')).toEqual({ status: 200, text: '{"status":"ok"}' });
+    });
+
+    it.each(closedPaths)('refuses %s, also with the login of the owner', async (path) => {
+      for (const method of methods.filter((each) => each !== 'HEAD')) {
+        expect((await askThroughFile(path, method, forged)).status).toBe(401);
+      }
+    });
+
+    it.each(serverFunctions)('refuses the server function %s, also with the login of the owner', async (id) => {
+      const headers = { ...forged, 'x-tsr-serverFn': 'true' };
+      for (const method of ['GET', 'POST']) {
+        expect((await askThroughFile(`/_serverFn/${id}`, method, headers)).status).toBe(401);
+      }
+    });
   });
 
   it('cannot be shown in a frame of another site', async () => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 16:59 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -555,3 +555,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 779 | The list of timezones has seven of the United States first, from east to west, then UTC, then all others by name, each except UTC with its offset now. The other timezones in states of the US, such as America/Detroit, are among all others | Owner, 2027-01-01: "Show USA timezones first. Make sure to also show the UTC offset." |
 | 793 | **Settings > Notifications** shows the saved addresses and lets the owner edit them. They stay in the locked file, and nothing else shows, logs or sends them. Replaces 294 for this page. Departs from "Secrets display only as set or not set" in the spec, for these addresses only | The owner does not like them treated like passwords: an address that cannot be seen cannot be checked or corrected. Whoever has one can still post to it, so it does not belong in a log or a message |
 | 794 | Saving an address sends no test message any more. **Send a test message** goes to the saved address and is disabled while the field differs from it. After a change the card says "Not tested" | It is saved like every other setting, also while the receiver is down. Testing what is typed would leave open which address the result on the card is about. The price: a wrong address can replace one that worked, until the owner tests it or a message fails |
+| 800 | The worker asks the web app through a Unix socket in the data folder, `web.sock`, and not through a network. No new setting | The containers are on separate networks on purpose: whatever joins the one of the worker can be root on every server. The data folder is shared already, and an update with the button needs nothing new on the machine |
+| 801 | Before each heartbeat the worker asks the web app once, for at most 5 seconds. Without a good answer no signal is sent and the run fails with the reason. No second try, and no message through Fleet's own channels | The owner wants the alarm also when Fleet cannot be opened. With 5 minutes of grace time the alarm needs about six misses in a row, so one miss does no harm. The price: who chooses a longer interval needs a grace time longer than it. The outside service is the alarm |

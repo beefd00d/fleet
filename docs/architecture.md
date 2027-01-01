@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:59 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -18,7 +18,7 @@
 `src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
 "The database command".
 
-They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
+They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk through it. The one exception is `web.sock` in the same folder, through which the worker asks before each heartbeat whether `web` works: see "Uptime". The worker waits until `web` has
 applied every migration that the worker's own version knows.
 
 **The two containers have different variables, files and programs.** Code in `src/server/` can run in both, so it takes the settings that it needs as a parameter, or
@@ -1234,7 +1234,14 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 
 Two things: the heartbeat, which tells the owner when Fleet itself is down, and the monitors. `src/worker/uptime/` asks, `src/server/uptime/` decides and saves, `src/shared/uptime.ts` has what a target may be.
 
-**The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database. So it stops too when the worker hangs or the disk is full. `web` has no part in it.
+**The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database and a good answer of `web`. So it stops too when the worker hangs, the disk is full, or `web` is down or hangs.
+
+- **The question to `web`** is `GET /healthz` through the Unix socket `web.sock` in the data folder (`askWebApp.ts`), because the two containers share no network: see "The worker asks the web app" in `docs/security.md`. `listenForWorker.ts` opens it with the same handler as the port, in `src/web/main.ts` and for `pnpm dev` in `vite.config.ts`. It makes the file again within a minute when it is gone.
+- **A good answer** is 200 with `{"status":"ok"}` within 5 seconds. It shows that `web` takes requests, runs them through `src/start.ts` and reads a row from the database. It does not show that a page can be drawn, that `web` can write, or that anybody outside the machine reaches it.
+- **Otherwise the run fails** with "The web app did not answer, so no heartbeat was sent" or "The web app does not work (it answered with HTTP 503), so no heartbeat was sent", which is on Settings > Schedules, Diagnostics and Integrations until a run succeeds. The reason of a 503 is in the log of `web`.
+- **No second try.** The next minute is the next try. With a period of 1 minute and a grace time of 5, the outside service raises the alarm 6 minutes after the last signal, so single misses, such as at a start of the machine, when the worker can be ready before `web`, do no harm. With a longer interval one miss lasts a whole interval and raises a false alarm, unless the grace time is longer than that interval.
+- **During an update no heartbeat is sent at all,** as no other task runs, from the download to the end of the 2 minutes in which the updater watches. `web` has worked for those 2 minutes when the signals start again, so the question to `web` makes the gap no longer.
+- **Test and save** sends only the test signal and does not ask `web`, which is what runs it.
 
 **One round** (`monitors_check`, every 30 seconds, only with `NODE_ENV=production`):
 
