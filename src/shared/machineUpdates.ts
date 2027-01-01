@@ -53,7 +53,7 @@ export const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'En
 /** What a machine is told about its automatic updates. */
 export const automaticUpdatesSchema = z.strictObject({
   isOn: z.boolean(),
-  /** In the timezone of the settings. Null for the time of the system, which differs by machine. */
+  /** In UTC. Null for the time of the system, which differs by machine. */
   time: timeOfDaySchema.nullable(),
 });
 export type AutomaticUpdates = z.infer<typeof automaticUpdatesSchema>;
@@ -139,7 +139,9 @@ export interface MachineUpdates {
   /** Null for a machine whose automatic updates Fleet does not set. */
   automatic: {
     wanted: AutomaticUpdates;
+    /** The one that the time is shown and entered in, and how far it is ahead of UTC now. */
     timezone: string;
+    offsetMinutes: number;
     /** Why the machine does not have it like that yet, or null when it does. */
     notApplied: string | null;
     /** What the machine itself says. Null when it did not say. */

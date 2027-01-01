@@ -33,28 +33,34 @@ describe('the worker', () => {
     }
   }, 40_000);
 
-  it('follows a timezone that is saved while it runs, and not that of its process', async () => {
+  it('runs a schedule by UTC, and neither by its own timezone nor by the one that the owner chose', async () => {
     const fleet = await startFleet();
     try {
       const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
-      const worker = await startWorker(fleet.dataDirectory, { TZ: 'UTC', FLEET_TIMEZONE: 'America/Chicago' });
+      const worker = await startWorker(fleet.dataDirectory, { TZ: 'Asia/Tokyo', FLEET_TIMEZONE: 'America/Chicago' });
       const chosen = 'Pacific/Kiritimati';
-      const [hour, minute] = new Intl.DateTimeFormat('en-GB', { timeZone: chosen, timeStyle: 'short' })
-        .format(Date.now() - 60_000)
-        .split(':')
-        .map(Number);
+      saveTimezone(database, chosen, 'owner@example.dev');
       const taskKey = 'fleet_release_check';
       const anHourAgo = new Date(Date.now() - 3_600_000);
-      const timing = { intervalSeconds: null, cronExpression: `${minute} ${hour} * * *` };
-      database
-        .update(schedule)
-        .set({ ...timing, createdAt: anHourAgo, updatedAt: anHourAgo })
-        .where(eq(schedule.taskKey, taskKey))
-        .run();
+      const setToAMinuteAgoIn = (timeZone: string) => {
+        const [hour, minute] = new Intl.DateTimeFormat('en-GB', { timeZone, timeStyle: 'short' })
+          .format(Date.now() - 60_000)
+          .split(':')
+          .map(Number);
+        const timing = { intervalSeconds: null, cronExpression: `${minute} ${hour} * * *` };
+        database
+          .update(schedule)
+          .set({ ...timing, createdAt: anHourAgo, updatedAt: anHourAgo })
+          .where(eq(schedule.taskKey, taskKey))
+          .run();
+      };
       const runs = () => database.select().from(scheduleRun).where(eq(scheduleRun.taskKey, taskKey)).all();
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      expect(runs()).toEqual([]);
-      saveTimezone(database, chosen, 'owner@example.dev');
+      for (const timeZone of [chosen, 'Asia/Tokyo', 'America/Chicago']) {
+        setToAMinuteAgoIn(timeZone);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        expect(runs()).toEqual([]);
+      }
+      setToAMinuteAgoIn('UTC');
       await vi.waitFor(() => expect(runs()).toMatchObject([{ result: 'succeeded' }]), { timeout: 10_000 });
       expect(await worker.stop()).toBe(0);
       database.$client.close();

@@ -91,7 +91,7 @@ export const schedule = sqliteTable(
     enabled: flag().notNull().default(true),
     intervalSeconds: integer(),
     cronExpression: text(),
-    // Minutes after midnight in the configured timezone. The end may be before the start, for a window over midnight.
+    // Minutes after midnight in UTC, as the cron expression. The end may be before the start, for a window over midnight.
     windowStart: integer(),
     windowEnd: integer(),
     // Only for a schedule that the machine keeps itself, such as the one of its automatic updates.

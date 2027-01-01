@@ -5,7 +5,7 @@ import { readPulseBackups, requestPulseBackup } from '../server/backups/pulseBac
 import { getDatabase } from '../server/database';
 import { backUpDatabase } from '../server/database/migrate';
 import { formatMoment } from '../server/formatMoment';
-import { describeValues } from '../server/schedules/changeSchedules';
+import { showValues } from '../server/schedules/changeSchedules';
 import { findLastRun, readSchedule } from '../server/schedules/schedules';
 import { backupDirectoryIn, getWebSettings } from '../server/settings';
 import { noInputSchema, type ChangeResult } from '../shared';
@@ -20,7 +20,7 @@ export const fetchBackups = createServerFn({ method: 'GET' })
     const pulse = readPulseBackups(getWebSettings().FLEET_HOST_DIRECTORY);
     return {
       backups: listBackups(getWebSettings().FLEET_DATA_DIRECTORY).map(showMoment),
-      schedule: describeValues(readSchedule(getDatabase(), 'fleet_backup')),
+      schedule: showValues(readSchedule(getDatabase(), 'fleet_backup')),
       hasLastRunFailed: findLastRun(getDatabase(), 'fleet_backup')?.result === 'failed',
       pulse: pulse && { ...pulse, backups: pulse.backups.map(showMoment) },
     };

@@ -363,7 +363,7 @@ describe('a run', () => {
     write('state.json', JSON.stringify({ lines: [], skipped: null, result: null, ...state }));
 
   beforeEach(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 30, 12) });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(Date.UTC(2026, 11, 30, 12)) });
     database = await createDatabase();
     fakes = createTemporaryDirectory();
     mkdirSync(join(fakes, 'data'));
@@ -477,8 +477,8 @@ describe('a run', () => {
     expect(findings()).toEqual([]);
     const repetition = findBenchmarkJob(database, machineId);
     const { notBefore = 0 } = jobParametersSchema.parse(repetition?.parameters);
-    expect(new Date(notBefore).getHours()).toBeGreaterThanOrEqual(2);
-    expect(new Date(notBefore).getHours()).toBeLessThan(5);
+    expect(new Date(notBefore).getUTCHours()).toBeGreaterThanOrEqual(8);
+    expect(new Date(notBefore).getUTCHours()).toBeLessThan(11);
     expect(notBefore - Date.now()).toBeLessThan(1.5 * day);
     vi.setSystemTime(notBefore);
     await work();
@@ -517,12 +517,14 @@ describe('a run', () => {
 
   it('comes the next night when its turn on the schedule did not come', async () => {
     saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
-    vi.setSystemTime(new Date(2027, 5, 1, 3));
+    vi.setSystemTime(new Date(Date.UTC(2027, 5, 1, 9)));
     expect(await queueBenchmarkTask({ database, settings, signal, machineId })).toBeUndefined();
-    vi.setSystemTime(new Date(2027, 5, 1, 6));
+    vi.setSystemTime(new Date(Date.UTC(2027, 5, 1, 12)));
     expect(await work()).toMatchObject({ status: 'skipped' });
     const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
-    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 2).toDateString());
+    expect(new Date(notBefore).toISOString().slice(0, 10)).toBe(
+      new Date(Date.UTC(2027, 5, 2)).toISOString().slice(0, 10),
+    );
     vi.setSystemTime(notBefore);
     expect(await work()).toMatchObject({ status: 'succeeded' });
     expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('"limitBytes"');
@@ -654,10 +656,12 @@ describe('a run', () => {
   it('repeats once at most, on the next day and without the network', async () => {
     saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
     for (const speed of [400, 410, 420]) await measure(speed, 30);
-    vi.setSystemTime(new Date(2027, 5, 4, 15));
+    vi.setSystemTime(new Date(Date.UTC(2027, 5, 4, 15)));
     await measure(250, 0);
     const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
-    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 5).toDateString());
+    expect(new Date(notBefore).toISOString().slice(0, 10)).toBe(
+      new Date(Date.UTC(2027, 5, 5)).toISOString().slice(0, 10),
+    );
     vi.setSystemTime(notBefore);
     // Another value is slow for the first time now.
     says({ result: answer(400, { latency: { half: 9, most: 0.5, settings: '--iodepth=1' } }) });
@@ -669,10 +673,12 @@ describe('a run', () => {
   it('measures the network as well when the repetition falls on the night of the schedule', async () => {
     saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
     for (const speed of [400, 410, 420]) await measure(speed, 30);
-    vi.setSystemTime(new Date(2027, 4, 31, 15));
+    vi.setSystemTime(new Date(Date.UTC(2027, 4, 31, 15)));
     await measure(250, 0);
     const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
-    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 1).toDateString());
+    expect(new Date(notBefore).toISOString().slice(0, 10)).toBe(
+      new Date(Date.UTC(2027, 5, 1)).toISOString().slice(0, 10),
+    );
     vi.setSystemTime(notBefore);
     expect(await queueBenchmarkTask({ database, settings, signal, machineId })).toMatchObject({
       skipped: 'A benchmark waits or runs already',
@@ -685,8 +691,8 @@ describe('a run', () => {
     saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
     for (const speed of [400, 410, 420]) await measure(speed, 30);
     const timing = readSchedule(database, 'benchmark', machineId);
-    const planned = findNextRun(timing, new Date(2027, 4, 31), spreadOf('benchmark', machineId));
-    expect(planned?.toDateString()).toBe(new Date(2027, 5, 1).toDateString());
+    const planned = findNextRun(timing, new Date(Date.UTC(2027, 4, 31)), spreadOf('benchmark', machineId));
+    expect(planned?.toISOString().slice(0, 10)).toBe(new Date(Date.UTC(2027, 5, 1)).toISOString().slice(0, 10));
     vi.setSystemTime((planned?.getTime() ?? 0) - 60_000);
     await measure(250, 0);
     expect(findBenchmarkJob(database, machineId)?.parameters).toMatchObject({ benchmark: { isRepetition: false } });

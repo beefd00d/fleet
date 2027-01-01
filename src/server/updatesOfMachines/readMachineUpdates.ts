@@ -7,7 +7,7 @@ import { formatMoment } from '../formatMoment';
 import { readMainRoleCode } from '../machines/mainRole';
 import { readSchedule } from '../schedules/schedules';
 import type { AccessSettings } from '../ssh/access';
-import { getTimezone } from '../timezone';
+import { getTimezone, readOffsetMinutes } from '../timezone';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
 import { findUpdatesProblem } from './findUpdatesProblem';
@@ -95,6 +95,7 @@ export function readMachineUpdates(
       : {
           wanted: { isOn, time },
           timezone: getTimezone(),
+          offsetMinutes: readOffsetMinutes(now),
           notApplied: findUnappliedReason(database, machineId),
           isOnThere: turnedOn && turnedOn.status === 'known' ? turnedOn.value.turned_on : null,
         },

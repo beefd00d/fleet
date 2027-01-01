@@ -1,12 +1,20 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Alert, Form, Input, InputNumber, Modal, Select, Switch } from 'antd';
+import { Alert, Form, Input, Modal, Select, Switch } from 'antd';
 import { useState } from 'react';
 import { saveTaskSchedule, schedulePreviewQuery } from '../../functions/schedules';
 import type { ShownRun, ShownSchedule } from '../../server/schedules/listSchedules';
-import { latestDayOfMonth, weekdays, type ScheduleTarget, type Timing } from '../../shared';
+import {
+  describeDay,
+  latestDayOfMonth,
+  weekdays,
+  type DayOfMonth,
+  type ScheduleTarget,
+  type Timing,
+} from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import {
+  findDayProblem,
   isCalendarDraft,
   isNewSchedule,
   listRepeatOptions,
@@ -17,6 +25,10 @@ import {
 
 const longestExpression = 100;
 const weekdayOptions = weekdays.map((label, value) => ({ label, value }));
+const dayOptions: { value: DayOfMonth; label: string }[] = [
+  ...Array.from({ length: latestDayOfMonth }, (_, index) => ({ value: index + 1, label: describeDay(index + 1) })),
+  { value: 'last', label: 'Last day' },
+];
 
 interface ScheduleFormProps {
   schedule: ShownSchedule;
@@ -33,6 +45,8 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
   useHeldPage();
   const set = (values: Partial<ScheduleDraft>) => setDraft((current) => ({ ...current, ...values }));
   const timing = readTiming(draft);
+  const dayProblem = findDayProblem(draft);
+  const isInUtc = draft.offsetMinutes !== seen.offsetMinutes;
   const isTurnedOff = !draft.enabled && offWarning !== null;
   const save = async () => {
     // Turning it off must also work while the fields are not complete.
@@ -86,14 +100,12 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
               </Form.Item>
             )}
             {draft.repeat === 'month' && (
-              <Form.Item label="Day of the month" htmlFor="schedule-day" extra="Up to 28, which every month has.">
-                <InputNumber
+              <Form.Item label="Day of the month" htmlFor="schedule-day" extra="Only days that every month has.">
+                <Select
                   id="schedule-day"
-                  min={1}
-                  max={latestDayOfMonth}
-                  precision={0}
                   value={draft.dayOfMonth}
-                  onChange={(dayOfMonth) => set({ dayOfMonth: dayOfMonth ?? 1 })}
+                  options={dayOptions}
+                  onChange={(dayOfMonth: DayOfMonth) => set({ dayOfMonth })}
                 />
               </Form.Item>
             )}
@@ -110,11 +122,19 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
                 set={set}
               />
             )}
+            {isCalendarDraft(draft) && (
+              <p className="mt-0 text-text-secondary">
+                {isInUtc
+                  ? `The day and the times here are in UTC, because this schedule cannot be written in ${seen.timezone}.`
+                  : `In ${seen.timezone}.`}
+              </p>
+            )}
+            {dayProblem && <Alert type="error" showIcon title={dayProblem} />}
             {draft.repeat === 'cron' && (
               <Form.Item
                 label="Cron expression"
                 htmlFor="schedule-cron"
-                extra="Minute, hour, day of the month, month and day of the week, such as 30 2 * * 1-5."
+                extra="In UTC: minute, hour, day of the month, month and day of the week, such as 30 2 * * 1-5."
               >
                 <Input
                   id="schedule-cron"

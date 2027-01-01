@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:13 CST |
+| Last modified | 2027-01-01 15:24 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -144,7 +144,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 | File name starts with | Made |
 |---|---|
-| `scheduled` | Every night at 02:30, or when Settings > Schedules says, in the timezone that is chosen there |
+| `scheduled` | Every night at 02:30, in winter, in the timezone that Fleet was installed with, or when Settings > Schedules says. In summer it is 03:30 |
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
@@ -237,7 +237,8 @@ The spec's
 
 ## Schedules and notifications
 
-- **The timezone** is at the top of **Settings > Schedules**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. A change works within a second and needs no restart. Fleet then starts a job on each machine that installs its updates at a set time.
+- **The timezone** is at the top of **Settings > Schedules**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
+- **After the update to this version,** a machine that installs its updates at a set time does so at the old time until you press **Bring it to the machine** on its tab Updates.
   The machine that Fleet runs on is never changed by Fleet: for its own automatic updates, change `fleet_timezone` in that file and run `install.sh` again.
 - **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
 - **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.

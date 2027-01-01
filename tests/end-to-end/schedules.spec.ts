@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { openDatabase, type Database } from '../../src/server/database/connection';
-import { location, machine, role, schedule, scheduleRun, taskRequest } from '../../src/server/database/schema';
+import { location, machine, role, schedule, scheduleRun, setting, taskRequest } from '../../src/server/database/schema';
 import { addMissingSchedules, readSchedule } from '../../src/server/schedules/schedules';
 import { databaseFileIn } from '../../src/server/settings';
-import { fleetTaskKeys, machineTaskKeys, taskDefinitions, type TaskKey } from '../../src/shared';
+import { describeTimezone, fleetTaskKeys, machineTaskKeys, taskDefinitions, type TaskKey } from '../../src/shared';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -18,12 +18,17 @@ import {
 } from './helpers';
 
 // Nothing may follow the timezone of the process.
-const environment = { TZ: 'UTC', FLEET_TIMEZONE: 'America/Chicago' };
+const environment = { TZ: 'Asia/Tokyo', FLEET_TIMEZONE: 'America/Chicago' };
 const machineName = 'atlas';
 
 /** As the worker does at its start, with one machine that it checks. */
 function prepare(database: Database) {
   addMissingSchedules(database);
+  // It has no summer time, so the times are the same whenever the tests run: an hour before those of winter in Chicago.
+  database
+    .insert(setting)
+    .values({ key: 'timezone', value: { timezone: 'America/Phoenix' } })
+    .run();
   const primaryRoleId = database.select().from(role).where(eq(role.code, 'app')).get()?.id ?? null;
   const locationId = database.select().from(location).where(eq(location.code, 'nyc')).get()?.id ?? null;
   database
@@ -41,9 +46,9 @@ test('a schedule is changed after a look at the next runs, and reset', async ({ 
   const { address, dataDirectory } = await startOwnFleet({ prepare, environment });
   await openPage(page, `${address}/settings/schedules`);
   const summary = page.getByTestId('schedule-daily_summary');
-  await expect(summary.getByText('Daily, at 08:00')).toBeVisible();
+  await expect(summary.getByText('Daily, at 07:00')).toBeVisible();
   await expect(summary.getByRole('listitem')).toHaveCount(3);
-  await expect(summary.getByRole('listitem').first()).toContainText('8:00 AM');
+  await expect(summary.getByRole('listitem').first()).toContainText('7:00 AM');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await expectReadableText(page);
@@ -71,11 +76,11 @@ test('a schedule is changed after a look at the next runs, and reset', async ({ 
   const database = openDatabase(databaseFileIn(dataDirectory));
   const saved = database.select().from(schedule).where(eq(schedule.taskKey, 'daily_summary')).get();
   database.$client.close();
-  expect(saved).toMatchObject({ cronExpression: '30 9 * * 5', intervalSeconds: null, enabled: true });
+  expect(saved).toMatchObject({ cronExpression: '30 16 * * 5', intervalSeconds: null, enabled: true });
 
   await summary.getByRole('button', { name: 'Reset to default' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
-  await expect(summary.getByText('Daily, at 08:00')).toBeVisible();
+  await expect(summary.getByText('Daily, at 07:00')).toBeVisible();
   await expect(summary.getByRole('button', { name: 'Reset to default' })).toHaveCount(0);
 });
 
@@ -235,7 +240,7 @@ test('the restart window needs a beginning and an end, and nobody starts it by h
   await openPage(page, `${address}/settings/schedules`);
   const card = page.getByTestId('schedule-restart_window');
   await expect(card.getByText('Off', { exact: true })).toBeVisible();
-  await expect(card.getByText('Weekly, on Sunday, between 03:00 and 05:00')).toBeVisible();
+  await expect(card.getByText('Weekly, on Sunday, between 02:00 and 04:00')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Run now' })).toHaveCount(0);
   await card.getByRole('button', { name: 'Change' }).click();
   const dialog = page.getByRole('dialog');
@@ -253,9 +258,9 @@ test('the restart window needs a beginning and an end, and nobody starts it by h
 test.describe('on a device in another timezone', () => {
   test.use({ timezoneId: 'Asia/Calcutta' });
 
-  test('the timezone is changed for the times and the next runs', async ({ page, startOwnFleet }) => {
+  test('the timezone changes at once how times are shown, and no run', async ({ page, startOwnFleet }) => {
     const startedAt = new Date(Date.now() - 3_600_000);
-    const { address } = await startOwnFleet({
+    const { address, dataDirectory } = await startOwnFleet({
       environment,
       prepare: (database) => {
         prepare(database);
@@ -266,46 +271,59 @@ test.describe('on a device in another timezone', () => {
           .run();
       },
     });
+    const database = openDatabase(databaseFileIn(dataDirectory));
+    const rows = () => database.select().from(schedule).all();
+    const before = rows();
     const textOf = (moment: Date, timeZone: string) =>
       new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone })
         .format(moment)
         .replace(/\s/g, ' ');
-    const nextRun = new Date(startedAt.getTime() + 86_400_000);
+    // At 14:00 UTC, which is 07:00 in Phoenix.
+    const nextSummary = new Date();
+    nextSummary.setUTCHours(14, 0, 0, 0);
+    if (nextSummary.getTime() <= Date.now()) nextSummary.setUTCDate(nextSummary.getUTCDate() + 1);
+    const nextRelease = new Date(startedAt.getTime() + 86_400_000);
     const releases = page.getByTestId('schedule-fleet_release_check');
+    const summary = page.getByTestId('schedule-daily_summary');
     const expectTimesIn = async (timeZone: string) => {
+      const time = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone }).format(nextSummary);
+      await expect(summary.getByText(`Daily, at ${time}`)).toBeVisible();
+      await expect(summary.getByRole('listitem').first()).toContainText(textOf(nextSummary, timeZone));
       await expect(releases.getByText(textOf(startedAt, timeZone))).toBeVisible();
-      await expect(releases.getByRole('listitem').first()).toContainText(textOf(nextRun, timeZone));
-      // It stays at this time of day, which is another moment now.
-      const summary = page.getByTestId('schedule-daily_summary').getByRole('listitem').first();
-      await expect(summary).toContainText('8:00 AM');
+      await expect(releases.getByRole('listitem').first()).toContainText(textOf(nextRelease, timeZone));
+      expect(rows()).toEqual(before);
     };
     await openPage(page, `${address}/settings/schedules`);
-    const card = page.getByTestId('timezone');
-    const choice = card.getByRole('combobox', { name: 'Timezone' });
-    const save = card.getByRole('button', { name: 'Save' });
-    await expectTimesIn('America/Chicago');
-
-    await expect(card.getByText('This device is in Asia/Kolkata')).toBeVisible();
+    const line = page.getByTestId('timezone');
+    const choice = line.getByRole('combobox', { name: 'Timezone' });
+    await expect(line).toContainText('America/Phoenix (UTC−07:00)');
+    await expectTimesIn('America/Phoenix');
+    await expect(line.getByText('This device is in Asia/Kolkata')).toBeVisible();
+    await expect(line.getByRole('button', { name: 'Save' })).toHaveCount(0);
     await expectNoSidewaysScrolling(page);
     await expectReadableText(page);
     await takeScreenshot(page, 'timezone');
-    await card.getByRole('button', { name: 'Use it' }).click();
-    await expect(save).toBeEnabled();
-    await expectTimesIn('America/Chicago');
-    await save.click();
-    await expect(page.getByText('Saved. Times and schedules follow it')).toBeVisible();
-    await expect(save).toBeDisabled();
-    await expect(card.getByText('This device is in')).toHaveCount(0);
+
+    await line.getByRole('button', { name: 'Use it' }).click();
+    await expect(page.getByText('Times are shown in Asia/Kolkata now')).toBeVisible();
+    await expect(line).toContainText('Asia/Kolkata (UTC+05:30)');
+    await expect(line.getByText('This device is in')).toHaveCount(0);
     await expectTimesIn('Asia/Kolkata');
 
     await choice.click();
+    const entries = page.locator('.ant-select-dropdown').locator('.ant-select-item');
+    await expect(entries.nth(0)).toHaveText('United States');
+    await expect(entries.nth(1)).toHaveText(describeTimezone('America/New_York'));
+    await expectNoSidewaysScrolling(page);
+    await takeScreenshot(page, 'timezone-list');
+    await choice.fill('utc+5:45');
+    await expect(entries.filter({ hasText: 'Asia/Kathmandu (UTC+05:45)' })).toBeVisible();
     await choice.fill('new york');
-    await pick(page, 'America/New_York');
-    await save.click();
-    await expect(save).toBeDisabled();
+    await pick(page, describeTimezone('America/New_York'));
     await expectTimesIn('America/New_York');
     await page.reload({ waitUntil: 'networkidle' });
-    await expect(card.getByTitle('America/New_York')).toBeVisible();
+    await expect(line).toContainText(describeTimezone('America/New_York'));
     await expectTimesIn('America/New_York');
+    database.$client.close();
   });
 });

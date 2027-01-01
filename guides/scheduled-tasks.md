@@ -1,15 +1,23 @@
 ---
 title: Scheduled tasks
-version: 1.0.0
+version: 1.1.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 14:46 CST
+modified: 2027-01-01 15:12 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its tab **Schedules**.
 
-All times are in the timezone of Fleet, which is at the top of **Settings > Schedules**. A machine without a schedule of its own follows the default. "Fleet's own machine" is the one that Fleet runs on. Fleet does not log in to it. Where a check below reads a machine over SSH, Fleet takes a file that its own machine writes about itself every hour.
+The times under "At first" are those of winter in the timezone that Fleet was installed with. A machine without a schedule of its own follows the default. "Fleet's own machine" is the one that Fleet runs on. Fleet does not log in to it. Where a check below reads a machine over SSH, Fleet takes a file that its own machine writes about itself every hour.
+
+## The timezone
+
+Choose at the top of **Settings > Schedules** in which timezone Fleet shows times. You also enter times in it. It is saved as soon as you choose it, and it moves nothing: no task, no restart and no billing period starts at another moment.
+
+Fleet keeps every schedule in UTC, which has no summer time. So a schedule that you set to 08:00 in winter runs at 09:00 in summer, and its card then says 09:00. A cron expression is always in UTC.
+
+The day can differ too: Monday at 22:00 in Chicago is already Tuesday in UTC. Fleet converts that for you. A day of the month that not every month has in UTC cannot be saved, and the form says so.
 
 ## Fleet's own backup
 
