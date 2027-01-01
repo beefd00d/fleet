@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.106.0 |
+| Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:39 CST |
+| Last modified | 2027-01-01 01:48 CST |
 
 ## The web app
 
@@ -28,6 +28,8 @@
   what the installer passes on.
 - A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
   cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
+- A test that leaves the page of a job waits for the end of the job, not for a step that says Done. Between the two the page
+  still has the old answers of other pages, and the next page can show them.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
 - **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One
