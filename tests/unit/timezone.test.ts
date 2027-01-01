@@ -340,7 +340,24 @@ describe('schedules of an older Fleet, which were in the timezone of the install
 
   it('follow the timezone that counted then, also when the owner had chosen another one', () => {
     choose('Asia/Tokyo');
+    addMissingSchedules(database);
+    const values = { cronExpression: taskDefinitions.fleet_backup.first.cronExpression, updatedAt: longAgo };
+    database.update(schedule).set(values).where(eq(schedule.taskKey, 'fleet_backup')).run();
     expect(convert(cron('0 3 * * 0')).row).toMatchObject(cron('0 18 * * 6'));
+    // The first one too: it ran at 02:30 in Tokyo.
+    const backup = database.select().from(schedule).where(eq(schedule.taskKey, 'fleet_backup')).get();
+    expect(backup).toMatchObject({ ...cron('30 17 * * *'), updatedAt: longAgo });
+  });
+
+  it.each([
+    ['Asia/Kathmandu', '*/15 * * * *', '*/15 * * * *'],
+    ['Asia/Kolkata', '*/30 * * * ?', '*/30 * * * ?'],
+    ['Asia/Kolkata', '0 2 * * ?', '30 20 * * ?'],
+  ])('in %s, %s becomes %s without a question', (timezone, before, after) => {
+    choose(timezone);
+    const { row, isTold } = convert(cron(before));
+    expect(row).toMatchObject({ cronExpression: after, updatedAt: longAgo });
+    expect(isTold).toBe(false);
   });
 
   it('bring the billing periods along, without their bytes', () => {

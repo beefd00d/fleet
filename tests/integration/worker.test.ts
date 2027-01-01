@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { fleetKey, job, jobStep, schedule, scheduleRun } from '../../src/server/database/schema';
+import { fleetKey, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
 import { startFleet, startProcess } from '../startFleet';
+import { createTemporaryDirectory } from '../testDatabase';
 
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
   startProcess(
@@ -14,6 +15,21 @@ const startWorker = (dataDirectory: string, environment: Record<string, string> 
     { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: dataDirectory, FLEET_SECRET_KEY: 'a1'.repeat(32), ...environment },
     'The worker is ready',
   );
+
+it('converts the schedules of an older Fleet before the first page, once', async () => {
+  const environment = { FLEET_DATA_DIRECTORY: createTemporaryDirectory(), FLEET_TIMEZONE: 'Asia/Tokyo' };
+  const file = join(environment.FLEET_DATA_DIRECTORY, 'fleet.sqlite');
+  await (await startFleet(environment)).stop();
+  const database = openDatabase(file);
+  database.delete(setting).where(eq(setting.key, 'schedules_in_utc')).run();
+  database.insert(schedule).values({ taskKey: 'specs_refresh', cronExpression: '0 3 * * 0' }).run();
+  for (let count = 0; count < 2; count += 1) {
+    const fleet = await startFleet(environment);
+    expect(database.select().from(schedule).all()).toMatchObject([{ cronExpression: '0 18 * * 6' }]);
+    await fleet.stop();
+  }
+  database.$client.close();
+}, 40_000);
 
 describe('the worker', () => {
   it('makes its keys, takes no job it does not know, and stops cleanly', async () => {

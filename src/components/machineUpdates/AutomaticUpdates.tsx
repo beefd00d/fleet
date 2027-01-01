@@ -57,7 +57,9 @@ interface FormProperties {
   onClose: () => void;
 }
 
-function AutomaticUpdatesForm({ machineId, automatic: { wanted, timezone, offsetMinutes }, onClose }: FormProperties) {
+function AutomaticUpdatesForm({ machineId, automatic, onClose }: FormProperties) {
+  // As it was when the form opened. What is typed is a time in that timezone, also when another one is chosen meanwhile.
+  const [{ wanted, timezone, offsetMinutes }] = useState(automatic);
   const change = useChange();
   const [isOn, setIsOn] = useState(wanted.isOn);
   const [time, setTime] = useState(wanted.time ? shiftTimeOfDay(wanted.time, offsetMinutes) : '');

@@ -542,8 +542,8 @@ task" in `docs/architecture.md`.
 | `window_start`, `window_end` | Minutes after midnight in UTC between which the task may start. `cron_expression` is in UTC too. The end can be before the start, for a window over midnight |
 | `applied_at`, `apply_problem` | Only for a schedule that the machine keeps itself (`automatic_updates`): when it was last saved there, and why that failed. Only in the machine's own row. What the role wrote last on each machine, also without such a row, is in `snapshot` (`automatic_updates`) |
 
-At its start the worker adds a row that is missing, switched on. An existing row is never changed, so the row counts and not
-the code.
+At its start the worker adds a row that is missing, switched on. An existing row is not changed, so the row counts and not
+the code. The only exception was the one conversion to UTC: see `schedules_in_utc`.
 
 | Column of `schedule_run` | Means |
 |---|---|
