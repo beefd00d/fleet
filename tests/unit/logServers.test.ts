@@ -340,12 +340,9 @@ describe('the installation of a log server', () => {
     expect(readLogServers(database)).toEqual([serverOf(first, firstAddress)]);
     serverAt(secondAddress).acceptsAnyToken = true;
     deployments = [old];
-    dokploy.answerWith('server.all', [
-      {
-        ...{ serverId: 'two', name: 'basalt', ipAddress: secondAddress, port: 5822, username: 'alex' },
-        ...{ sshKeyId: 'key', serverType: 'deploy', enableDockerCleanup: false },
-      },
-    ]);
+    const secondServer = { serverId: 'two', name: 'basalt', ipAddress: secondAddress, port: 5822, username: 'alex' };
+    const setUp = { sshKeyId: 'key', serverType: 'deploy', enableDockerCleanup: false };
+    dokploy.answerWith('server.all', [{ ...secondServer, ...setUp }]);
     await expect(deployLogServer(contextOf('deploy_log_server', second))).rejects.toThrow(/may only read/);
     expect(readLogServers(database)).toEqual([serverOf(first, firstAddress)]);
   });
