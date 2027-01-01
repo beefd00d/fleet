@@ -21,12 +21,18 @@ export interface Message {
 }
 
 /**
+ * What is at fault when a message does not arrive. `message`: the target works and does not take this one. `unclear`: the target answered with an
+ * error, which one bad message can cause as well as a target that is broken.
+ */
+type Blame = 'target' | 'message' | 'unclear';
+
+/**
  * `failed` when it surely did not arrive, so that it can be sent again. `unknown` when the connection was open and no answer came: it can
- * have arrived. `isMessageRefused` when the target works and does not take this one message. The problem never has the address in it.
+ * have arrived. The problem never has the address in it.
  */
 export type SendOutcome =
   | { status: 'delivered' }
-  | { status: 'failed'; problem: string; pauseMilliseconds: number | null; isMessageRefused?: boolean }
+  | { status: 'failed'; problem: string; pauseMilliseconds: number | null; blame: Blame }
   | { status: 'unknown'; problem: string };
 
 interface SendOptions {
@@ -71,7 +77,12 @@ export async function sendMessage(
   const request = writeRequest(target, message, discordAddress);
   return request
     ? post(request, signal)
-    : { status: 'failed', problem: 'The address has a form that Fleet does not know', pauseMilliseconds: null };
+    : {
+        status: 'failed',
+        problem: 'The address has a form that Fleet does not know',
+        pauseMilliseconds: null,
+        blame: 'target',
+      };
 }
 
 interface PostRequest {
@@ -140,11 +151,8 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
     let lastMoment: NodeJS.Timeout | undefined;
     const fail = (
       problem: string,
-      {
-        pauseMilliseconds = null,
-        isMessageRefused = false,
-      }: { pauseMilliseconds?: number | null; isMessageRefused?: boolean } = {},
-    ): SendOutcome => ({ status: 'failed', problem, pauseMilliseconds, isMessageRefused });
+      { pauseMilliseconds = null, blame = 'target' }: { pauseMilliseconds?: number | null; blame?: Blame } = {},
+    ): SendOutcome => ({ status: 'failed', problem, pauseMilliseconds, blame });
     const request = (isEncrypted ? requestHttps : requestHttp)(url, {
       method: 'POST',
       // A connection of its own, because one that is kept can end just when it is used again.
@@ -207,7 +215,7 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
       }
       if (status !== tooManyRequests) {
         return fail(`The server answered with HTTP ${status}`, {
-          isMessageRefused: refusalsOfMessage.includes(status),
+          blame: refusalsOfMessage.includes(status) ? 'message' : 'unclear',
         });
       }
       const pause = Number(retryAfter ?? Number.NaN) * millisecondsPerSecond;
@@ -218,7 +226,7 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
   });
 }
 
-/** The form of the message is wrong, it is too large, or what is in it is not accepted. Others are about the address or the server. */
+/** The form of the message is wrong, it is too large, or what is in it is not accepted. Others can also be about the address or the server. */
 const refusalsOfMessage: readonly number[] = [400, 413, 422];
 
 /** A proxy passed the message on and then waited too long: the standard one, and that of Cloudflare. */

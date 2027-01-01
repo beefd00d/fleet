@@ -1,6 +1,7 @@
 import { normalizeAddress } from '../../server/machines/addressScope';
 import { findAddressProblem } from '../../server/uptime/targetAddress';
 import {
+  addressFamilies,
   addressFamilyLabels,
   hostOf,
   isExpectedStatus,
@@ -18,16 +19,20 @@ export const faultOfFleet =
   'Fleet itself failed during this check, so it says nothing about the target. See the log of the worker';
 const redirectStatuses: readonly number[] = [301, 302, 303, 307, 308];
 
-type Found = Pick<PlaceResult, 'ok' | 'isExcluded' | 'error'> & Partial<PlaceResult>;
+type Found = Pick<PlaceResult, 'ok' | 'excludedBy' | 'error'> & Partial<PlaceResult>;
 /** Everything of a check but the places, which the caller has opened. */
 export type CheckedTarget = Omit<MonitorCheck, 'placeIds'>;
 
-const excluded = (error: string): Found => ({ ok: null, isExcluded: true, error });
-const unknown = (error: string): Found => ({ ok: null, isExcluded: false, error });
+const excluded = (error: string, excludedBy: PlaceResult['excludedBy'] = 'place'): Found => ({
+  ok: null,
+  excludedBy,
+  error,
+});
+const unknown = (error: string): Found => ({ ok: null, excludedBy: null, error });
 const failed = (error: string, found: Partial<PlaceResult> = {}): Found => ({
   ...found,
   ok: false,
-  isExcluded: false,
+  excludedBy: null,
   error,
 });
 
@@ -107,11 +112,15 @@ async function lookUp(
   const seen = await Promise.all(
     known.addresses.map(async (entry) =>
       findAddressProblem(entry.address, reach) === null
-        ? (await place.resolve(entry.address, signal)).addresses
-        : [entry],
+        ? place.resolve(entry.address, signal)
+        : { ...known, addresses: [entry] },
     ),
   );
-  return { addresses: seen.flat(), isAnswered: true };
+  return {
+    addresses: seen.flatMap(({ addresses }) => addresses),
+    unanswered: known.unanswered,
+    isWithoutIpv6: seen.some(({ isWithoutIpv6 }) => isWithoutIpv6),
+  };
 }
 
 interface FamilyOptions extends Pick<CheckOptions, 'signal' | 'resolver'> {
@@ -120,8 +129,19 @@ interface FamilyOptions extends Pick<CheckOptions, 'signal' | 'resolver'> {
 }
 
 const withoutIpv6 = 'This machine has no IPv6';
-const describeMissing = (host: string, family: AddressFamily, { isAnswered }: Lookup) =>
-  isAnswered ? `${host} has no ${addressFamilyLabels[family]} address` : `The name servers of ${host} give no answer`;
+/** No name server of this name answers anything, so visitors cannot open it. */
+const isWithoutNameServer = ({ unanswered }: Lookup) => unanswered.length === addressFamilies.length;
+/** The name servers work, but this answer got lost. That says nothing about the name. */
+const isUnclear = (family: AddressFamily, seen: Lookup) =>
+  seen.unanswered.includes(family) && !isWithoutNameServer(seen);
+
+function describeMissing(host: string, family: AddressFamily, seen: Lookup) {
+  const label = addressFamilyLabels[family];
+  if (isWithoutNameServer(seen)) return `The name servers of ${host} give no answer`;
+  return isUnclear(family, seen)
+    ? `The name servers of ${host} do not say whether it has an ${label} address`
+    : `${host} has no ${label} address`;
+}
 
 /** The address to ask, or what there is to say without asking. */
 function chooseAddress(
@@ -134,10 +154,11 @@ function chooseAddress(
     // With both families, a name that has only one of them is normal. One with neither counts as one failure.
     const text = describeMissing(host, family, seen);
     if (family === 'ipv6' && seen.isWithoutIpv6) return excluded(withoutIpv6);
+    if (isUnclear(family, seen)) return unknown(text);
     if (addressFamily !== 'both') return failed(text);
-    if (seen.addresses.length > 0) return excluded(text);
-    // Not left out, because that would end an outage over IPv6 as if the name had never had such an address.
-    return family === 'ipv6' ? unknown(text) : failed(text);
+    if (seen.addresses.length > 0) return excluded(text, 'name');
+    const isOtherUnclear = addressFamilies.some((other) => isUnclear(other, seen));
+    return family === 'ipv6' || isOtherUnclear ? unknown(text) : failed(text);
   }
   const problem = own.map(({ address }) => findAddressProblem(address, reach)).find((text) => text !== null);
   if (problem) return failed(problem);
@@ -186,7 +207,7 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
     const isRedirect = redirectStatuses.includes(statusCode) && Boolean(answer.redirectTo);
     if (!target.followRedirects || !isRedirect) {
       return isExpectedStatus(statusCode, target.expectedStatus)
-        ? { ...found, ok: true, isExcluded: false, error: null }
+        ? { ...found, ok: true, excludedBy: null, error: null }
         : failed(`It answered with ${statusCode}`, found);
     }
     if (redirects === mostRedirects) return failed('It leads from one address to the next without an end', found);
@@ -196,7 +217,8 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
     seen = await lookUp(place, hostOf(next), target, { signal, resolver });
     // A name without an address in a redirect is a broken site, for each family.
     if (!seen.addresses.some((entry) => entry.family === family)) {
-      return failed(`It leads to another address. ${describeMissing(hostOf(next), family, seen)}`, found);
+      const text = `It leads to another address. ${describeMissing(hostOf(next), family, seen)}`;
+      return isUnclear(family, seen) ? { ...unknown(text), certificateExpiresAt } : failed(text, found);
     }
   }
 }
@@ -211,10 +233,10 @@ function judgeAnswer({ type, expect, port }: CheckedTarget, answer: ProbeAnswer)
   if (answer.kind === 'excluded') return excluded(answer.reason);
   const isClosedExpected = type === 'tcp' && expect === 'closed';
   if (answer.kind === 'failed') {
-    return isClosedExpected ? { ok: true, isExcluded: false, error: null } : failed(answer.reason);
+    return isClosedExpected ? { ok: true, excludedBy: null, error: null } : failed(answer.reason);
   }
   const found = { responseMs: answer.responseMs };
   return isClosedExpected
     ? failed(`Port ${port} is open, and it should be closed`, found)
-    : { ...found, ok: true, isExcluded: false, error: null };
+    : { ...found, ok: true, excludedBy: null, error: null };
 }

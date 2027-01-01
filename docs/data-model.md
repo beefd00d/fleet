@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:07 CST |
+| Last modified | 2027-01-01 02:10 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -360,7 +360,7 @@ The database does not check these.
 - `monitor_result` is kept for 7 days and `monitor_result_hour` for 1 year. `rollUp` removes them, once an hour.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`.
 - `monitor_result_hour` holds only hours that are over. What came after `uptime_rolled_until` is counted from `monitor_result`, so nothing counts twice.
-- `locations_failing` of `monitor_state` and `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from.
+- `locations_failing` of `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from. That of `monitor_state` has IDs: during an outage Fleet compares them with the next look, and a machine can get another name meanwhile.
 - `monitor.address_family` can be `both`. A result, a state and an incident are always of one family.
 - `sftp_endpoint` holds no password: it is in the sealed file `integrations/sftp-<machine id>`. `status` has the values of `ssh_access.status`. Whoever builds deleting a machine has to delete that file too, as `removeSftpAccess` does.
 - `watched_folders` has what the owner entered and, in `lastChangeAt`, what Fleet saw. Read the row again in the transaction that saves it. `capacity_gb` counts in 1024³ bytes.
@@ -571,7 +571,7 @@ the code.
 | `notification.severity` | Whether it is sent alone (critical, or null when it is about no finding) or waits for the daily summary |
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` counts only for a message that an address refused. Every other pause belongs to the address (`notification_target_*`) |
-| `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent`, `unknown` or `refused`. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
+| `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent`, `unknown` or `refused`, or `{ failures }` with how often the address failed on it without saying why. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 
 ## Migrations

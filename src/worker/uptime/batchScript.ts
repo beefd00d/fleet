@@ -1,6 +1,7 @@
-import { portOf } from '../../shared';
+import { isIP } from 'node:net';
+import { addressFamilies, portOf } from '../../shared';
 import { shellQuote } from '../../shared/shellQuote';
-import { createUnusedName, type Probe, type ProbeAnswer, type SeenAddress } from './place';
+import { createUnusedName, type Lookup, type Probe, type ProbeAnswer, type SeenAddress } from './place';
 
 /** More than Fleet accepts as the address of a redirect, so a longer one is still refused. Otherwise some of them would fill the limit of the output. */
 const mostLineCharacters = 1500;
@@ -10,8 +11,9 @@ const mostLineCharacters = 1500;
  * installs nothing, and says so when a program is missing. It answers until its input ends, so that one SSH session is enough for all questions of
  * a round: the websites that came in start with each line `G`. Each answer is one line, as soon as it is known:
  *
- * - `A <number> <usable|own|no_route> <address>` for each address, and `E <number> <found|none|broken|silent> <yes|no: has IPv6>` after the last one: `none` when
- *   the name server said that there is none, `broken` without an answer although there is one for other names, and `silent` without any
+ * - `A <number> <usable|own|no_route> <address>` for each address, and `E <number> <IPv4> <IPv6> <others> <way>` after the last one, each `yes` or `no`: whether
+ *   there is an answer for IPv4 and for IPv6, also that the name has no such address, whether there is one for other names, which is only asked
+ *   for a name without an address, and whether the machine has a way to the internet over IPv6
  * - `T <number> <open|refused|silent|unreachable> <milliseconds>`
  * - `P <number> <what ping said, in one line>`
  * - `H <number> <status> <seconds> <exit code of curl, or - before curl 7.75> <bytes of the page> <bytes of the headers> <seconds in all> <limit in seconds> <address of the redirect>`
@@ -29,47 +31,99 @@ show_route() {
     *) echo "A $1 usable $2" ;;
   esac
 }
-# The number of the outcome in the answer of the name server with that of the records, and nothing without an answer. getent does not say why it has nothing.
+has_ipv6=yes
+case "$(cat /proc/net/if_inet6 2>/dev/null)$(show_route way 2001:db8::1)" in ''|'A way'*|*no_route*) has_ipv6=no ;; esac
+# Whether the answer of a name server has \`records\` of a type, \`none\`, or the name is \`missing\`. Nothing for a packet that says none of it.
+read_answer() {
+  local type=$1 bytes position=12 left
+  shift
+  bytes=("$@")
+  [ $# -ge 12 ] && [ $((bytes[2] & 128)) != 0 ] && [ $((bytes[4] * 256 + bytes[5])) = 1 ] || return 1
+  case $((bytes[3] % 16)) in 0) ;; 3) echo missing; return ;; *) return 1 ;; esac
+  # It was cut short, and a name server does that only when there is much.
+  [ $((bytes[2] & 2)) = 0 ] || { echo records; return; }
+  left=$((bytes[6] * 256 + bytes[7]))
+  skip_name
+  position=$((position + 4))
+  # Not every record is an address: the first ones can say that the name stands for another one.
+  while [ $left -gt 0 ] && [ $position -lt $# ]; do
+    skip_name
+    [ $((bytes[position] * 256 + bytes[position + 1])) = "$type" ] && { echo records; return; }
+    position=$((position + 10 + bytes[position + 8] * 256 + bytes[position + 9]))
+    left=$((left - 1))
+  done
+  [ $left = 0 ] && [ $position -le $# ] && echo none
+}
+skip_name() {
+  while [ $((bytes[position])) -gt 0 ] && [ $((bytes[position])) -lt 192 ]; do position=$((position + bytes[position] + 1)); done
+  position=$((position + (bytes[position] < 192 ? 1 : 2)))
+}
+# What the name server says about a name in the family 4 or 6, because getent does not say why it has nothing.
 ask_name_server() {
-  local rest packet='\x46\x4c\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label server code= servers
+  local rest packet='\x46\x4c\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label server servers type=1
+  [ "$2" = 6 ] && type=28
   while IFS= read -r -d . label; do packet="$packet$(printf '\\x%02x' "\${#label}")$label"; done < <(printf '%s.' "$1")
-  packet="$packet"'\x00\x00\x01\x00\x01'
+  packet="$packet\x00\x00$(printf '\\x%02x' $type)\x00\x01"
   servers=$(while read -r label server rest; do [ "$label" = nameserver ] && echo "\${server%%%*}"; done </etc/resolv.conf | head -n 2)
   for server in \${servers:-127.0.0.1}; do
     # dd, because the shell would send a packet in two parts when a length is the sign for a new line.
-    code=$({ printf '%b' "$packet" | dd ibs=512 obs=512 >&3; timeout 2 head -c 8 <&3 | od -An -tu1; } 2>/dev/null 3<>"/dev/udp/$server/53")
-    set -- "$1" $code
-    code=
-    [ $# = 9 ] && code="$(($5 % 16)) $(($8 * 256 + $9))"
-    case "$code" in 0\ *|3\ *) break ;; esac
+    read_answer $type $({ printf '%b' "$packet" | dd ibs=512 obs=512 >&3; timeout 2 dd bs=4096 count=1 <&3 | od -An -v -tu1; } 2>/dev/null 3<>"/dev/udp/$server/53") && return
   done 2>/dev/null
-  echo "$code"
 }
+# The same with the search domains, in the order of getent, until one of the names exists.
+ask_with_search() {
+  local key rest name names domains= answer
+  while read -r key rest; do [ "$key" = search ] && domains=$rest; done </etc/resolv.conf
+  names=$(for name in $domains; do echo "$1.$name"; done)
+  case "$1" in *.*) names="$1 $names" ;; *) names="$names $1" ;; esac
+  for name in $names; do
+    answer=$(ask_name_server "$name" "$2")
+    [ "$answer" = missing ] || break
+  done
+  echo "$answer"
+}
+# The answers go out on 4, so that a function can give something back to its caller.
+exec 4>&1
+# Gives back the family when there is an address.
 show_addresses() {
-  local address kind rest
+  local address kind rest family=
   while read -r address kind rest; do
     case "$address" in ::ffff:*) continue ;; esac
-    [ "$kind" = STREAM ] && { outcome=found; show_route "$1" "$address"; }
-  done < <(timeout 5 getent ahostsv4 "$2" & timeout 5 getent ahostsv6 "$2" & wait)
+    [ "$kind" = STREAM ] && { family=$3; show_route "$1" "$address" >&4; }
+  # By itself it waits 5 seconds for the first of several name servers.
+  done < <(RES_OPTIONS='timeout:2 attempts:1' timeout 4 getent "ahostsv$3" "$2")
+  echo "$family"
+}
+# Gives back the family when the name server says something about it, and \`lost\` when it has an address that this machine does not get.
+explain_missing() {
+  local family
+  case "$(ask_with_search "$2" "$3")" in
+    none|missing) echo "$3" ;;
+    # getent only got no answer a moment ago.
+    records) family=$(show_addresses "$1" "$2" "$3"); echo "\${family:-lost}" ;;
+  esac
 }
 find_addresses() {
-  local codes outcome=none six=no
-  [ -n "$(cat /proc/net/if_inet6 2>/dev/null)" ] && six=yes
-  case "$2" in
-    *:*) show_route "$1" "$2"; echo "E $1 found yes"; return ;;
-  esac
-  show_addresses "$1" "$2"
-  if [ "$outcome" = none ]; then
-    codes=$(echo "name $(ask_name_server "$2")" & echo "other $(ask_name_server "$3")" & wait)
-    case "$codes" in
-      # There are records, so getent only got no answer a moment ago.
-      *"name 0 "[1-9]*) show_addresses "$1" "$2" ;;
-      *"name 0 "*|*"name 3 "*) ;;
-      *"other 0 "*|*"other 3 "*) outcome=broken ;;
-      *) outcome=silent ;;
-    esac
+  local found answered four=no six=no others=no
+  # An address, because no name ends in a number.
+  if [[ $2 = *:* || \${2##*.} =~ ^[0-9]+$ ]]; then
+    show_route "$1" "$2"
+    echo "E $1 yes yes yes $has_ipv6"
+    return
   fi
-  echo "E $1 $outcome $six"
+  found=$(show_addresses "$1" "$2" 4 & show_addresses "$1" "$2" 6 & wait)
+  answered=$found$(
+    case "$found" in *4*) ;; *) explain_missing "$1" "$2" 4 & ;; esac
+    # Without IPv6 it only matters whether the name has any address at all.
+    case "$found $has_ipv6" in *6*|*4*no) ;; *) explain_missing "$1" "$2" 6 & ;; esac
+    case "$found" in *[46]*) ;; *) [ -n "$(ask_name_server "$3" 4)" ] && echo others & ;; esac
+    wait
+  )
+  case "$answered" in *4*) four=yes ;; esac
+  case "$answered" in *6*) six=yes ;; esac
+  # The name server works for a name that is lost, so this machine is at fault.
+  case "$answered" in *lost*) ;; *others*) others=yes ;; esac
+  echo "E $1 $four $six $others $has_ipv6"
 }
 try_port() {
   local started result answer
@@ -207,8 +261,8 @@ const curlProblems: Readonly<Record<string, string>> = {
 export const tooManyHeaders = 'It sends more headers than a browser takes';
 /** Everything came, or the page is larger than what Fleet reads of it. */
 const wholeAnswers: readonly number[] = [0, 63];
-const received = /(\d+) received/;
-const roundTrip = /= [\d.]+\/([\d.]+)\//;
+const received = /\b(\d{1,9}) received/;
+const roundTrip = /= \d{1,7}(?:\.\d{1,6})?\/(\d{1,7}(?:\.\d{1,6})?)\//;
 
 /** From what ping prints, on every machine. One answer out of three is enough. */
 export function readPing(text: string): ProbeAnswer {
@@ -219,12 +273,9 @@ export function readPing(text: string): ProbeAnswer {
   return { kind: 'answered', responseMs: average === undefined ? null : Math.round(Number(average)) };
 }
 
-const lookupOutcomes = ['found', 'none', 'broken', 'silent'] as const;
-export type LookupOutcome = (typeof lookupOutcomes)[number];
-
 export type AnswerLine =
   | { number: number; address: SeenAddress }
-  | { number: number; lookup: LookupOutcome; isWithoutIpv6: boolean }
+  | { number: number; lookup: Omit<Lookup, 'addresses'> & { canLookUpOthers: boolean } }
   | { number: number; answer: ProbeAnswer };
 
 const portAnswers: Readonly<Record<string, ProbeAnswer>> = {
@@ -233,21 +284,29 @@ const portAnswers: Readonly<Record<string, ProbeAnswer>> = {
   unreachable: { kind: 'unknown', reason: 'This machine has no connection to this network' },
 };
 
-/** Undefined for a line that is no answer. The other machine decides what it sends, so nothing else is taken over. */
+/** Above what the script sends, with the signs before the address of a redirect. */
+const longestAnswerLine = 2 * mostLineCharacters;
+
+/**
+ * Undefined for a line that is no answer. The other machine decides what it sends, so nothing else is taken over, nothing that it sends may look
+ * like a fault of Fleet, and a long line is refused before any expression reads it: one of them could hold up the worker for hours.
+ */
 export function readAnswerLine(line: string): AnswerLine | undefined {
+  if (line.length > longestAnswerLine) return undefined;
   const [, kind, digits, rest = ''] = /^([AETPHM]) (\d{1,9})(?: (.*))?$/.exec(line) ?? [];
   const number = Number(digits);
   if (kind === 'E') {
-    const [word, six] = rest.split(' ');
-    const lookup = lookupOutcomes.find((outcome) => outcome === word);
-    return lookup && { number, lookup, isWithoutIpv6: six === 'no' };
+    const words = /^(yes|no) (yes|no) (yes|no) (yes|no)$/.exec(rest)?.slice(1);
+    if (!words) return undefined;
+    const unanswered = addressFamilies.filter((_family, index) => words[index] === 'no');
+    return { number, lookup: { unanswered, canLookUpOthers: words[2] === 'yes', isWithoutIpv6: words[3] === 'no' } };
   }
   if (kind === 'M')
     return { number, answer: { kind: 'excluded', reason: 'The program for it is not on this machine' } };
   if (kind === 'P') return { number, answer: readPing(rest) };
   if (kind === 'A') {
     const [, route, address] = /^(usable|own|no_route) ([0-9a-f.:]{2,45})$/.exec(rest) ?? [];
-    if (!route || !address) return undefined;
+    if (!route || !address || isIP(address) === 0) return undefined;
     const family = address.includes(':') ? 'ipv6' : 'ipv4';
     return { number, address: { address, family, route: route as SeenAddress['route'] } };
   }
@@ -258,7 +317,9 @@ export function readAnswerLine(line: string): AnswerLine | undefined {
     return known && { number, answer: known };
   }
   const [, status, seconds, exitCode = '', pageBytes, headerBytes, total, limit, redirectTo] =
-    /^(\d{3}) ([\d.]+) (\d+|-) (\d+) (\d+) ([\d.]+) ([\d.]+) ?(.*)$/.exec(rest) ?? [];
+    /^(\d{3}) (\d{1,7}(?:\.\d{1,9})?) (\d{1,3}|-) (\d{1,15}) (\d{1,15}) (\d{1,7}(?:\.\d{1,9})?) (\d{1,7}(?:\.\d{1,9})?) ?(.*)$/.exec(
+      rest,
+    ) ?? [];
   if (kind !== 'H' || !status) return undefined;
   const code = exitCode === '-' ? (Number(total) >= Number(limit) ? timeIsOver : '0') : exitCode;
   if (Number(headerBytes) > mostHeaderBytes) return { number, answer: { kind: 'failed', reason: tooManyHeaders } };

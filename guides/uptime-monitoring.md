@@ -1,8 +1,8 @@
 ---
 title: Uptime monitoring
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-31 21:13 CST
-modified: 2027-01-01 01:04 CST
+modified: 2027-01-01 02:10 CST
 tested:
 tested_versions:
 ---
@@ -58,6 +58,7 @@ Fleet pauses them by itself while a job or an update runs on the machine.
 - **A place says that it cannot check:** the text next to it has the reason, for example that `curl` is not on that machine. Other places go on.
 - **A place refuses Fleet's login:** it does not count any more, and Fleet does not try again by itself. Repair the login, then test it on the page of that machine.
 - **"Fleet cannot check some of your monitors":** this is a fault of Fleet and not of your websites. The log of the worker has the reason.
+- **An outage over IPv6 stays open although nobody checks it any more:** the only place with IPv6 is gone or has lost it. Repair it, or choose another one. To end the outage by hand, change the address family or switch the monitor off.
 - **The name servers of a website give no answer:** your visitors cannot find it either. Look at the DNS provider of the domain.
 - **A website with a login is down:** it answers with 401 or 302. Press **Try it** and take over the code that it shows.
 - **A monitor in your tailnet fails from one place only:** the Tailscale policy may not allow that machine to reach the target.

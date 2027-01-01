@@ -14,7 +14,7 @@ import { formatMoment } from '../formatMoment';
 import { notify } from '../notifications/notify';
 import { announceOutages } from './announcements';
 import { saveExclusions } from './exclusions';
-import { isOtherFamilyOnly, judgeMonitor } from './judgeMonitor';
+import { findAbsence, judgeMonitor } from './judgeMonitor';
 
 const day = 86_400_000;
 
@@ -68,7 +68,7 @@ export function saveRound(transaction: Transaction, rounds: readonly MonitorRoun
 
 function saveResults(transaction: Transaction, monitorId: string, results: readonly PlaceResult[], checkedAt: Date) {
   const rows = results
-    .filter(({ isExcluded }) => !isExcluded)
+    .filter(({ excludedBy }) => excludedBy === null)
     .map(({ machineId, family, ok, statusCode, responseMs, error }) => ({
       monitorId,
       fromMachineId: machineId,
@@ -98,7 +98,8 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
     transaction.update(incident).set({ endedAt: checkedAt }).where(isOpen).run();
     recordChange(transaction, target, wordOutage(target).isOver);
   };
-  if (isOtherFamilyOnly(results, family)) {
+  const absence = findAbsence(results, family);
+  if (absence === 'name' || (absence === 'place' && !open)) {
     // It may have had this family before. Nothing will ever say that it works again.
     endIncident();
     transaction.delete(monitorState).where(isRow).run();
@@ -116,7 +117,7 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
     state,
     stateSince: earlier?.state === state ? earlier.stateSince : checkedAt,
     failuresInARow,
-    locationsFailing: failing,
+    locationsFailing: failing.map(({ machineId }) => machineId),
     certificateExpiresAt,
     checkedAt,
   };
@@ -129,7 +130,13 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
   if (state === 'down' && !open) {
     transaction
       .insert(incident)
-      .values({ monitorId: target.id, addressFamily: family, startedAt: checkedAt, locationsFailing: failing, cause })
+      .values({
+        monitorId: target.id,
+        addressFamily: family,
+        startedAt: checkedAt,
+        locationsFailing: failing.map(({ placeName }) => placeName),
+        cause,
+      })
       .run();
     recordChange(transaction, target, `${wordOutage(target).is}: ${cause ?? 'no answer'}`);
   } else if (isOver.includes(state) && failuresInARow === 0) endIncident();
