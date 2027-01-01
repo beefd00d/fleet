@@ -1,5 +1,6 @@
 import type { AddressFamily, UfwRule } from '../../shared';
-import { everywhereOf, fitsPort, isEverywhere, isLettingIn } from './rules';
+import { isNetwork } from './compareWaysIn';
+import { everywhereOf, isEverywhere, isLettingIn } from './rules';
 
 const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
   '-A': 'chain',
@@ -84,37 +85,51 @@ export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): bo
   return parts.target === (isLettingIn(rule) ? 'ACCEPT' : 'DROP') && ['allow', 'deny'].includes(rule.action);
 }
 
-const targetOfAction: Readonly<Record<string, string>> = { allow: 'ACCEPT', deny: 'DROP', reject: 'REJECT' };
+const refusingTargets = ['DROP', 'REJECT'];
 const rejectKind = / --reject-with \S+/;
 
-/** UFW makes one line of it for each protocol. One with a limit, a log or an application has more in it. */
-export const isOneLine = (rule: UfwRule) =>
-  Object.hasOwn(targetOfAction, rule.action) && !(rule.log ?? rule.to_application ?? rule.from_application);
-
-/** Whether these lines are what UFW makes of the rules, in the same order, and nothing more. Each rule is one line here. */
-export function areLoadedAs(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): boolean {
-  return (
-    rules.length === lines.length &&
-    rules.every((rule, index) => {
-      const { isPlain, ...parts } = readParts((lines[index] ?? '').replace(rejectKind, ''));
-      const isForAny = parts.protocol === undefined;
-      return (
-        isPlain &&
-        isForSame(rule, family, parts) &&
-        parts.target === targetOfAction[rule.action] &&
-        (rule.protocol !== 'any' || isForAny === (rule.to_port === 'any' && rule.from_port === 'any'))
-      );
-    })
-  );
+interface LoadedWays {
+  /** Nobody gets in who does not get in by these. */
+  atMost: UfwRule[];
+  /** Whoever gets in by these does get in. */
+  atLeast: UfwRule[];
 }
 
-/** Whether a line of UFW's own chain can decide about TCP to one of these ports. In doubt it can. */
-export function canDecideAbout(line: string, family: AddressFamily, ports: readonly number[]): boolean {
-  const { chain, protocol, port } = readParts(line);
-  if (chain !== `${prefixOf[family]}-user-input`) return false;
-  // What comes after a "!" means the opposite.
-  if (line.includes(' ! ')) return true;
-  return protocol !== 'udp' && (port === undefined || ports.some((one) => fitsPort({ to_port: port }, one)));
+/** What the loaded lines of UFW's own chain decide about TCP. A line that says more than a rule can is left out or made wider. */
+export function readLoadedWays(family: AddressFamily, lines: readonly string[]): LoadedWays {
+  const ways: LoadedWays = { atMost: [], atLeast: [] };
+  for (const line of lines) {
+    const { isPlain, ...parts } = readParts(line.replace(rejectKind, ''));
+    const { target } = parts;
+    if (parts.chain !== `${prefixOf[family]}-user-input` || !target || isLogging(line)) continue;
+    if (target === `${prefixOf[family]}-user-logging-input`) continue;
+    // What comes after a "!" means the opposite.
+    const isReadable =
+      !line.includes(' ! ') &&
+      [parts.source, parts.destination].every((address) => address === undefined || isNetwork(address));
+    if (isReadable && !['tcp', 'all', undefined].includes(parts.protocol)) continue;
+    const isRefusing = refusingTargets.includes(target) || target === `${prefixOf[family]}-user-limit`;
+    const rule: UfwRule = {
+      family,
+      action: isRefusing ? 'deny' : 'allow',
+      direction: 'in',
+      protocol: 'tcp',
+      to_address: (isReadable && parts.destination) || everywhereOf[family],
+      to_port: (isReadable && parts.port) || 'any',
+      to_application: null,
+      from_address: (isReadable && parts.source) || everywhereOf[family],
+      from_port: (isReadable && parts.sendingPort) || 'any',
+      from_application: null,
+      interface_in: (isReadable && parts.interfaceIn) || null,
+      interface_out: null,
+      log: null,
+      comment: '',
+    };
+    const isExact = isPlain && isReadable;
+    if (isExact || !isRefusing) ways.atMost.push(rule);
+    if (isExact || isRefusing) ways.atLeast.push(rule);
+  }
+  return ways;
 }
 
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */

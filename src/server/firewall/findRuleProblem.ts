@@ -16,15 +16,15 @@ import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readLockdownState } from '../ssh/lockdownState';
 import {
   compareWaysIn,
-  isInTailnet,
   isKnownSource,
   isNetwork,
   overlapsTailnet,
   readNetwork,
+  type Difference,
   type MachineOfRules,
 } from './compareWaysIn';
 import { readFleetRules } from './fleetRules';
-import { areLoadedAs, canDecideAbout, isOneLine, mayBelongTo } from './loadedRules';
+import { mayBelongTo, readLoadedWays } from './loadedRules';
 import {
   everywhereOf,
   fitsPort,
@@ -203,10 +203,7 @@ export function findRuleProblem(
     describeDifference(rules, after, machine) ??
     (target.isCentral
       ? (findProblemOfReplacing(change, rules) ??
-        findProblemOfDeleting(
-          { removed: change.remove, before: rules, after },
-          { machine, ...readLoadedRules(database, target, known) },
-        ))
+        findProblemOfDeleting(database, target, { removed: change.remove, after, machine, known }))
       : null);
   // To delete a rule loads nothing. Otherwise nobody could take away the second of two rules that open SSH.
   return problem ?? (target.isCentral && change.add.length > 0 ? findProblemOfLoading(after, machine) : null);
@@ -220,118 +217,60 @@ function readLoadedLines(audit: Audit | null, family: AddressFamily): string[] {
   return loaded && 'value' in loaded ? (loaded.value[family]?.rules ?? []) : [];
 }
 
-interface LoadedRules {
-  audit: Audit | null;
-  /** Why the files must not be loaded again. */
-  reloadProblem: string | null;
-  advice: string;
-}
-
-const readLoadedRules = (database: Reader, target: Target, known: KnownRules): LoadedRules => ({
-  audit: known.audit,
-  reloadProblem: findReloadProblem(database, target, known),
-  advice: adviceFor(target),
-});
-
-/** Why the files do not say what a delete leaves, or null. */
-function findDifferenceOfLoaded(
-  rules: readonly UfwRule[],
-  machine: MachineOfRules,
-  { audit, reloadProblem, advice }: LoadedRules,
-): string | null {
-  const ofSsh = rules.filter((rule) => isAboutSsh(rule, machine));
-  const unclear = ofSsh.find((rule) => !isOneLine(rule));
-  if (unclear) {
-    return `Fleet cannot say whether this rule is loaded as it is saved, so the one that you remove may be all that keeps public SSH closed. Remove this one first: ${describeRule(unclear)}`;
-  }
-  const isSame = addressFamilies.every((family) =>
-    areLoadedAs(
-      ofSsh.filter((rule) => rule.family === family),
-      family,
-      readLoadedLines(audit, family).filter((line) => canDecideAbout(line, family, machine.sshPorts)),
-    ),
-  );
-  return isSame
-    ? null
-    : `UFW has not loaded its rules about SSH exactly as they are in its files, so this rule may be all that keeps public SSH closed. ${
-        reloadProblem ?? `Load the files first with: ${reloadCommand}. After that, ${advice}`
-      }`;
-}
-
-/** Why a delete could take the last way in, or null. */
-function findLostWayIn(
-  { before, after }: Record<'before' | 'after', readonly UfwRule[]>,
-  machine: MachineOfRules,
-  { audit, reloadProblem, advice }: LoadedRules,
-): string | null {
-  const missing = after.filter(
-    (rule) =>
-      isLettingIn(rule) &&
-      isAboutSsh(rule, machine) &&
-      !readLoadedLines(audit, rule.family).some((line) => mayBelongTo(rule, rule.family, line)),
-  );
-  const difference = compareWaysIn(
-    before,
-    after.filter((rule) => !missing.includes(rule)),
-    machine,
-  );
-  if (!difference || difference.kind === 'opened') return null;
-  const isForTailnet = (rule: UfwRule) =>
-    rule.interface_in === tailnetInterface ||
-    (!isEverywhere(rule.from_address) && isInTailnet(readNetwork(rule.from_address)));
-  const wayIn = missing.find(
-    (rule) => fitsPort(rule, difference.port) && isForTailnet(rule) === (difference.kind === 'closed_to_tailnet'),
-  );
-  const command = reloadProblem === null ? reloadCommand : wayIn && writeLoadCommand(wayIn);
-  return [
-    `UFW has not loaded ${wayIn ? 'a rule' : 'all the rules'} by which you get in, so without this one you may be locked out${wayIn ? `: ${describeRule(wayIn)}` : ''}.`,
-    command ? `Load it first with: ${command}. After that, ${advice}` : reloadProblem,
-  ].join(' ');
-}
-
-/**
- * Lets in the senders of a rule that is saved already. Until the files are loaded again it comes before the rules that refuse one of these
- * senders. Null for a rule that has more in it, or for one that is not for the owner's own networks.
- */
-function writeLoadCommand(rule: UfwRule): string | null {
-  const [program, chain] = rule.family === 'ipv6' ? ['ip6tables', 'ufw6-user-input'] : ['iptables', 'ufw-user-input'];
-  const isPlain =
-    !(rule.to_application ?? rule.from_application ?? rule.interface_out ?? rule.log) &&
-    rule.from_port === 'any' &&
-    isEverywhere(rule.to_address) &&
-    (rule.interface_in === null || rule.interface_in === tailnetInterface) &&
-    (rule.to_port === 'any' || /^\d+$/.test(rule.to_port));
-  if (!isPlain || (rule.interface_in === null && isEverywhere(rule.from_address))) return null;
-  return [
-    `sudo ${program} -I ${chain}`,
-    ...(rule.interface_in ? [`-i ${rule.interface_in}`] : []),
-    ...(isEverywhere(rule.from_address) ? [] : [`-s ${rule.from_address}`]),
-    ...(rule.to_port === 'any' && rule.protocol === 'any' ? [] : ['-p tcp']),
-    ...(rule.to_port === 'any' ? [] : [`--dport ${rule.to_port}`]),
-    '-j ACCEPT',
-  ].join(' ');
-}
+/** Lets in the tailnet and nobody else. */
+const loadTailnetCommands: Readonly<Record<AddressFamily, string>> = {
+  ipv4: `sudo iptables -I ufw-user-input -i ${tailnetInterface} -j ACCEPT`,
+  ipv6: `sudo ip6tables -I ufw6-user-input -i ${tailnetInterface} -j ACCEPT`,
+};
 
 /**
  * Why the owner must not delete these rules, or null. `ufw delete` takes a rule out of what is loaded and leaves the rest of that alone,
- * and what is loaded can differ from the files. `fleet-audit` names every rule that could let SSH in, also behind one that refuses it.
+ * and what is loaded can differ from the files. So this judges the loaded lines. `fleet-audit` names what lets SSH in outside of them.
  */
 function findProblemOfDeleting(
-  { removed, before, after }: Record<'removed' | 'before' | 'after', readonly UfwRule[]>,
-  { machine, ...known }: { machine: MachineOfRules } & LoadedRules,
+  database: Reader,
+  target: Target,
+  {
+    removed,
+    after,
+    machine,
+    known,
+  }: Record<'removed' | 'after', readonly UfwRule[]> & { machine: MachineOfRules; known: KnownRules },
 ): string | null {
   const ofSsh = removed.filter((rule) => isAboutSsh(rule, machine));
-  if (ofSsh.length === 0) return null;
-  const lostWayIn = findLostWayIn({ before, after }, machine, known);
-  if (lostWayIn || !machine.isLocked || ofSsh.every(isLettingIn)) return lostWayIn;
-  const notLoaded = findDifferenceOfLoaded(before, machine, known);
-  if (notLoaded) return notLoaded;
-  const unexplained = readOpenings(known.audit, machine).find(
-    ({ family, rule: line }) => !after.some((rule) => isLettingIn(rule) && mayBelongTo(rule, family, line)),
-  );
-  return unexplained
-    ? `This rule may be all that keeps public SSH closed, because something that is not among the rules of UFW can let it in. Put that right first: ${showText(unexplained.rule)}`
-    : null;
+  const isOpening = machine.isLocked && ofSsh.some((rule) => !isLettingIn(rule));
+  const unexplained = isOpening
+    ? readOpenings(known.audit, machine).find(
+        ({ family, rule: line }) => !after.some((rule) => isLettingIn(rule) && mayBelongTo(rule, family, line)),
+      )
+    : undefined;
+  if (unexplained) {
+    return `This rule may be all that keeps public SSH closed, because something that is not among the rules of UFW can let it in. Put that right first: ${showText(unexplained.rule)}`;
+  }
+  for (const family of addressFamilies) {
+    const lines = readLoadedLines(known.audit, family);
+    const present = readLoadedWays(family, lines);
+    const left = readLoadedWays(
+      family,
+      lines.filter((line) => !ofSsh.some((rule) => mayBelongTo(rule, family, line))),
+    );
+    const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
+    if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
+    const isLost = (kind: Difference['kind']) =>
+      compareWaysIn(present.atMost, left.atLeast, {
+        ...machine,
+        isLocked: false,
+        homeNetwork: kind === 'closed_to_home' ? machine.homeNetwork : null,
+      })?.kind === kind;
+    if (ofSsh.some(isLettingIn) && isLost('closed_to_tailnet')) {
+      return `UFW has not loaded the rule that lets your tailnet in, so without this one you may be locked out. Load it first with: ${loadTailnetCommands[family]}. After that, ${adviceFor(target)}`;
+    }
+    // When the files must not be loaded, this rule can be the reason. The tailnet stays as the way in.
+    if (ofSsh.some(isLettingIn) && isLost('closed_to_home') && findReloadProblem(database, target, known) === null) {
+      return `UFW has not loaded all the rules that let your home network in. Load them first with: ${reloadCommand}. After that, ${adviceFor(target)}`;
+    }
+  }
+  return null;
 }
 
 /** How `fleet-audit` ends an opening that is only in the files. */
@@ -377,10 +316,7 @@ export function findOrderProblem(
   return (
     describeDifference(rules, between, machine) ??
     describeDifference(rules, after, machine) ??
-    findProblemOfDeleting(
-      { removed: [moved], before: rules, after: between },
-      { machine, ...readLoadedRules(database, target, known) },
-    ) ??
+    findProblemOfDeleting(database, target, { removed: [moved], after: between, machine, known }) ??
     findProblemOfLoading(after, machine)
   );
 }

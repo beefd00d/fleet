@@ -523,7 +523,9 @@ describe('the tab Firewall', () => {
             ...(['0.0.0.0/0', '::/0'].includes(one.from_address) ? [] : [`-s ${one.from_address}`]),
             ...(one.interface_in ? [`-i ${one.interface_in}`] : []),
             ...(one.to_port === 'any'
-              ? []
+              ? one.protocol === 'any'
+                ? []
+                : [`-p ${one.protocol}`]
               : [
                   `-p ${one.protocol} -m ${/[:,]/.test(one.to_port) ? 'multiport --dports' : `${one.protocol} --dport`} ${one.to_port}`,
                 ]),
@@ -864,18 +866,12 @@ describe('the tab Firewall', () => {
       expect(remove(own).ok).toBe(true);
       setLoaded([own]);
       check();
-      expect(remove(own)).toMatchObject(refuses('Load it first with: sudo ufw reload'));
-      // The files open SSH here, so they must not be loaded.
-      const opening = ruleOnMachine({ to_port: '22', comment: '' });
-      setRules(own, opening);
-      setLoaded([own, opening]);
-      check();
       expect(remove(own)).toMatchObject(
         refuses('Load it first with: sudo iptables -I ufw-user-input -i tailscale0 -j ACCEPT'),
       );
     });
 
-    it('gives no command to delete a rule unless the loaded ones are exactly those of the files', () => {
+    it('gives no command to delete a rule when the loaded lines do not say that another one protects', () => {
       const second = ruleOnMachine({ action: 'deny', to_port: '5800:5900', comment: '' });
       const ofSecond = '-A ufw-user-input -p tcp -m multiport --dports 5800:5900';
       const accept = '-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT';
@@ -900,7 +896,7 @@ describe('the tab Firewall', () => {
         [`${ofSecond} -j DROP`, '-A ufw-user-input ! -p udp -j ACCEPT'],
       ]) {
         changeLoaded(`${ofSecond} -j DROP`, ...lines);
-        expect(remove(shield), lines.join()).toMatchObject(refuses('has not loaded its rules about SSH exactly'));
+        expect(remove(shield), lines.join()).toMatchObject(refuses('would be open to the internet again'));
       }
     });
 
@@ -912,6 +908,67 @@ describe('the tab Firewall', () => {
       lines[index] = '-A ufw-user-input -p tcp -m tcp --dport 5822 -j REJECT --reject-with tcp-reset';
       check();
       expect(remove(own)).toMatchObject({ start: { commands: expect.arrayContaining(['sudo ufw delete <number>']) } });
+    });
+
+    /** With the rules for the home network that Fleet makes there. */
+    const moveHome = () => {
+      database.update(machine).set({ hosting: 'home' }).run();
+      database
+        .insert(machineAddress)
+        .values({
+          machineId,
+          address: '192.168.1.5',
+          prefix: 24,
+          family: 'ipv4',
+          scope: 'lan',
+          source: 'detected',
+          firstSeenAt: new Date(),
+        })
+        .run();
+      return ['22', '5822'].map((to_port) =>
+        ruleOnMachine({ to_port, from_address: '192.168.1.0/24', comment: 'fleet' }),
+      );
+    };
+    const deleted = { start: { commands: ['sudo ufw status numbered', 'sudo ufw delete <number>'] } };
+
+    it('names no way in of somebody else as the one of the owner', () => {
+      const home = moveHome();
+      const own = ruleOnMachine({ to_port: '5822', from_address: '203.0.113.9', comment: '' });
+      setRules(ruleOnMachine({ to_port: '22', from_address: '203.0.113.7', comment: '' }), own, ...home);
+      setLoaded([...fromSetup, own]);
+      check();
+      expect(remove(own)).toMatchObject(deleted);
+    });
+
+    it('wants the home network loaded first, when the files may be loaded', () => {
+      const home = moveHome();
+      const opening = ruleOnMachine({ to_port: '22', comment: '' });
+      const all = ruleOnMachine({ to_port: '22', from_address: '192.168.0.0/16', comment: '' });
+      setRules(all, ...home);
+      check(true);
+      setLoaded([...fromSetup, all]);
+      check();
+      expect(remove(all)).toMatchObject(refuses('Load them first with: sudo ufw reload'));
+      // This one is why the files must not be loaded.
+      setRules(...home, opening);
+      setLoaded([...fromSetup, opening]);
+      check();
+      expect(remove(opening)).toMatchObject(deleted);
+    });
+
+    it('lets a rule that refuses be deleted when the loaded ones are in another order than the files, or one has a log', () => {
+      const home = moveHome();
+      setRules(shield, ...home);
+      setLoaded([...fromSetup, ...home, shield]);
+      check();
+      expect(remove(shield)).toMatchObject(deleted);
+      const logged = ruleOnMachine({ action: 'deny', to_port: '5822', log: 'log', comment: '' });
+      const everyEsp = ruleOnMachine({ protocol: 'esp', to_port: 'any', comment: '' });
+      setRules(logged, everyEsp, ...home);
+      const { rules: lines } = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
+      lines.push('-A ufw-user-input -p tcp -m tcp --dport 5822 -j ufw-user-logging-input');
+      check();
+      expect(remove(logged)).toMatchObject(deleted);
     });
 
     it('says that the rule is gone when only its loaded line was expected', () => {
@@ -936,7 +993,9 @@ describe('the tab Firewall', () => {
       ]) {
         setLoaded([...fromSetup, ...loaded]);
         check();
-        expect(remove(shield)).toMatchObject(refuses('has not loaded its rules about SSH'));
+        expect(remove(shield)).toMatchObject(
+          refuses('remove that one first: IPv4: allow in tcp to anywhere port 5000:6000'),
+        );
         // The way out of it.
         expect(remove(wide).ok).toBe(true);
       }
