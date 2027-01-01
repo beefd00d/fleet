@@ -33,13 +33,13 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
           },
           {
             key: 'rights',
-            label: 'Can Fleet delete files here?',
+            label: 'Rights',
             children:
               readOnly === true
-                ? 'No, this login can only read'
+                ? 'Fleet can only read here'
                 : readOnly === false
-                  ? 'Yes. Fleet never does, but a login that can only read is safer'
-                  : 'The server does not say it, so assume yes. Fleet never does, but a login that can only read is safer',
+                  ? 'Fleet can delete files here. It never does, but a login that can only read is safer'
+                  : 'Fleet cannot tell whether it can delete files here. It never does, but a login that can only read is safer',
           },
           { key: 'fingerprint', label: 'Fingerprint', children: <code className="break-all">{fingerprint}</code> },
         ]}

@@ -7,6 +7,9 @@
   read them, in `/var/lib/fleet/pulse-backups`. Protect every copy that you make as you would a password.
 - **They are on the same disk as Pulse,** so they do not help when the disk or the machine is lost. Copy them to another place yourself.
 
+- **SFTP storage is watched.** Enter its login on the new tab **Storage** of the machine, and compare the fingerprint. Fleet then tells you when the login is refused,
+  the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
+
 ## To do by hand
 
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.97.0 |
+| Version | 0.98.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:01 CST |
+| Last modified | 2026-12-31 21:34 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -553,6 +553,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
+| `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
+| `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
 | `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
@@ -886,6 +888,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 |---|---|---|
 | Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Public SSH, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | TrueNAS | `trueNas/TrueNasTab.tsx` | Only for a TrueNAS system. See "TrueNAS" |
+| Storage | `sftp/StorageTab.tsx` | Only for SFTP storage in use. See "SFTP storage" |
 | Checks | `checks/MachineCheckList` | Every check of the machine, also what is right. See "Checks" |
 | Updates | `machineUpdates/MachineUpdates.tsx` | What waits, the end of support, the schedule. Only for an active server. See "The updates of a machine" |
 | Usage | `MachineUsage` | CPU, RAM, disk, alerts and traffic from Pulse. Only for a server. See "Pulse and traffic" |
@@ -1205,7 +1208,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 |---|---|---|
 | 3a, hardware | `hardware/` in `src/worker/`, `judges/hardware.ts` | Tasks `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`; `hardwareCheckKeys`; tab `hardware` |
 | 3b, uptime | `uptime/` in `src/worker/` | Tasks `monitors_check`, `heartbeat_send`; job `try_monitor`; tab `uptime`; event `monitor_changed` |
-| 3c, SFTP storage | `sftp/` in `src/worker/`, `judges/sftp.ts` | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
+| 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
 | 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
 
   To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
@@ -1291,6 +1294,27 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - With nothing left to change, a setup still deletes the temporary key.
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
+
+## SFTP storage
+
+A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/` keeps the login, `src/worker/sftp/` looks, `src/components/sftp/` is the tab Storage.
+
+| Part | Where |
+|---|---|
+| The protocol | `sftpClient.ts`: version 3 of SFTP, as far as looking needs it. `sftpRequests` is everything that it can send. Names are bytes, never text |
+| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. It reads the messages of `ssh` line by line to learn why a login failed, and keeps none of them |
+| Looking through folders | `walkFolder.ts`, with limits for time, files, waiting folders and the length of a path |
+| One look | `lookAtStorage.ts`: login, work, and then the status, the snapshot and the checks in one transaction. The three tasks and the job `test_sftp_login` all go through it |
+| The checks | `judges/sftp.ts`, from `Subject.sftp` |
+
+1. Saving a login sets `status` to `untested` and queues `read_sftp_host_key`, which asks for the key without a login.
+2. The owner confirms the fingerprint. Only then `test_sftp_login` is queued, and `ssh` knows no other key.
+3. The tasks run while the status is `working` or `unreachable`. With `untested`, `refused` and `host_key_changed` they are skipped with a reason (`findSftpStop`), until a job that the owner started has worked.
+
+- **`mark` in the snapshot** is another one after each change of the login. A look that began before the change saves nothing.
+- **A folder that the owner changes during a look** keeps the change: the look gives a function that gets the row as it is when it is saved.
+- **Only the login check lists the folder of the login,** so only it ends a problem of the kind `folder`.
+- After a first good login, and after the storage was away, the tasks for folders and space are asked for at once.
 
 ### The pages of schedules
 

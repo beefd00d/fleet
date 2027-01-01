@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:17 CST |
+| Last modified | 2026-12-31 21:34 CST |
 
 ## The web app
 
@@ -129,6 +129,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
 | `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
+| `tests/unit/sftpClient.test.ts` | The SFTP client against hostile answers: names, lengths, lists and folders without an end, and the list of what it can send |
+| `tests/unit/sftp.test.ts` | SFTP storage from the login to the alert, with the code of the worker. `tests/fakeSftp.ts` stands in for `ssh` and the server behind it, and writes down each request |
+| `tests/end-to-end/sftpStorage.spec.ts` | The same in the browser, with the code of the worker, and the price in the total of the dashboard |
 | `tests/end-to-end/trueNasSetup.spec.ts` | The same in the browser, up to the job that says what is true about the key |
 | `tests/end-to-end/trueNas.spec.ts` | Adding a system, its key, its certificate, a failed disk and a refused key in the browser, and a system that only Pulse reads. The test plays the worker |
 | `tests/unit/pulseSetup.test.ts` | The tokens of agents, and Proxmox nodes in Pulse |
@@ -578,6 +581,16 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 - Delete the key in use, and look at the page: the text, and the pools from before.
 - The setup with a temporary key needs a pool for apps, a Pulse on another machine that may reach `tag:server`, and a real tailnet. Compare users, groups, keys, apps and services before and after. Then stop the worker with `kill -9`, cancel, revoke the key and turn TrueNAS off in each step. After each, ask TrueNAS for the key, and search the data folder and the log of the worker for it.
 - Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
+
+### SFTP storage
+
+On a test machine, a second `sshd` on another port with `ChrootDirectory` and `internal-sftp -l DEBUG3`: one user with `-R`, one without, one with Fleet's key. The storage is a small disk in a file, mounted with `-o loop`. The log of a locked-in login comes only when `/dev/log` is there: mount `/run/systemd/journal/dev-log` onto `dev/log` in the folder.
+
+- List all files with sizes, times and SHA-256 before and after, also for the login that can write. Both lists must be the same, and the log must have only `opendir`, `readdir`, `close` and `statvfs`.
+- Put names with line breaks, quotes, `$(...)`, a dash at the start and bytes that are no text there.
+- Another password: one line "Failed password", and no second one from any task. New host keys: the log must end before a login was tried.
+- `fallocate` until it is over 85% full, and `touch -d` for an old file.
+- A server without `statvfs`: a few lines with Paramiko.
 
 ### A Proxmox node
 

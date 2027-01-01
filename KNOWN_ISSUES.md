@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:28 CST |
+| Last modified | 2026-12-31 21:34 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -265,3 +265,11 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
+| 450 | SFTP storage: Fleet logs in only with the method `password` or a key. A server that offers only "keyboard-interactive" refuses the password | The storage shows a refused login although the password is right | Use Fleet's key |
+| 451 | SFTP storage: some servers report the whole disk of the provider and not the share of the account, and the size cannot be entered by hand then | The storage looks emptier than it is, so the alert for a full one does not come | Look at the provider's panel |
+| 452 | SFTP storage: programs that keep the time of a file, such as `rsync -a`, make new backups look old | Fleet says that no new files come | Watch a folder in which each backup writes something new, such as its logs |
+| 453 | SFTP storage that is only reachable inside a home is not asked through the home gateway | Fleet says that it does not answer | None |
+| 454 | SFTP storage with only an IPv6 address is not reached where Docker has no IPv6 | Fleet says that it does not answer | None |
+| 455 | No storage box of a provider was tested, only OpenSSH 10.0 and a server made with Paramiko, both on a test machine | Another port, another way to add a key, or another server program can have surprises | Compare the fingerprint, the space and the folders by hand the first time |
+| 456 | SFTP storage: in a login that is locked into a folder, OpenSSH shows numbers in place of names of users. Fleet then cannot tell whether it can delete files there | The page says that Fleet cannot tell | Ask the provider for a login that can only read |
+| 457 | SFTP storage: at most 200,000 files and 5 minutes for each look. Above that Fleet sees only a part | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |

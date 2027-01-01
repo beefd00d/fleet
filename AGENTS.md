@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 21:34 CST |
 
 ## What Fleet is
 
@@ -22,6 +22,8 @@ to build. This file and `docs/` describe only what exists now.
   and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. It installs the Pulse agent once
   Pulse is connected. Logs and Dokploy are skipped steps for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
   after a new identifier are also jobs of their own.
+- SFTP storage: on the tab Storage of the machine. Login with a password or Fleet's key after the owner has compared the fingerprint, then the space, the speed
+  and whether new backups arrive in the folders that are watched. Fleet only looks there.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Checks: at `/checks` and in a tab of each machine. Every 6 hours Fleet compares each machine with its expected state (SSH, firewall, users, keys, sudo, open ports, containers, services), every hour SSH and the firewall, and looks from outside. The owner accepts what is right with **This is expected**.
   Everything critical that is new is sent at once. See "Checks" in `docs/architecture.md`.
