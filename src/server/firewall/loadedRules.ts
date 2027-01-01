@@ -140,7 +140,7 @@ export function readLoadedWays(family: AddressFamily, lines: readonly string[]):
   return ways;
 }
 
-/** What `ufw delete` leaves. For each line that the rule makes it takes the first one like it, also when another rule made that one. */
+/** What a `ufw delete` leaves that loads no files. For each line that the rule makes it takes the first one like it, also when another rule made that one. */
 export function leaveOut(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): string[] {
   const left = [...lines];
   for (const rule of rules) {

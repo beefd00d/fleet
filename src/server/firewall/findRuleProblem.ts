@@ -205,7 +205,7 @@ export function findRuleProblem(
       ? (findProblemOfReplacing(change, rules) ??
         findProblemOfDeleting(database, target, { removed: change.remove, after, machine, known }))
       : null);
-  // To delete a rule loads nothing. Otherwise nobody could take away the second of two rules that open SSH.
+  // What a delete can load is judged against what is loaded now. Otherwise nobody could take away the second of two rules that open SSH.
   return problem ?? (target.isCentral && change.add.length > 0 ? findProblemOfLoading(after, machine) : null);
 }
 
@@ -224,8 +224,9 @@ const loadTailnetCommands: Readonly<Record<AddressFamily, string>> = {
 };
 
 /**
- * Why the owner must not delete these rules, or null. `ufw delete` takes a rule out of what is loaded and leaves the rest of that alone,
- * and what is loaded can differ from the files. So this judges the loaded lines. `fleet-audit` names what lets SSH in outside of them.
+ * Why the owner must not delete these rules, or null. What is loaded can differ from the files, and the versions of UFW differ: the one of
+ * Ubuntu 24.04 loads all its rules from the files with every delete, others only take the line of the rule away. So neither may do harm.
+ * `fleet-audit` names what lets SSH in outside of the rules.
  */
 function findProblemOfDeleting(
   database: Reader,
@@ -237,6 +238,12 @@ function findProblemOfDeleting(
     known,
   }: Record<'removed' | 'after', readonly UfwRule[]> & { machine: MachineOfRules; known: KnownRules },
 ): string | null {
+  if (removed.length === 0) return null;
+  const loaded = addressFamilies.flatMap(
+    (family) => readLoadedWays(family, readLoadedLines(known.audit, family)).atLeast,
+  );
+  const problemOfFiles = describeDifference(loaded, after, machine);
+  if (problemOfFiles) return `To delete a rule can make UFW load all its rules from its files again. ${problemOfFiles}`;
   const ofSsh = removed.filter((rule) => isAboutSsh(rule, machine));
   const isOpening = machine.isLocked && ofSsh.some((rule) => !isLettingIn(rule));
   const unexplained = isOpening

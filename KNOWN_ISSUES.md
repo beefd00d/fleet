@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:01 CST |
+| Last modified | 2026-12-31 18:45 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -258,3 +258,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 395 | Fleet compares the order of the rules in the files of UFW, and not that of the rules that are loaded | Somebody with root who swaps two loaded lines with iptables is not seen, until the next look from outside finds an open port | `sudo ufw show raw` shows what is loaded |
 | 396 | When a machine was refused from outside before the update to this version, "Fleet does not know whether SSH is open" stays | The old text is saved as a failure of the lockdown, which only a lockdown ends | Press **Close public SSH** once more |
 | 397 | Public SSH on the page of the central machine goes by its audit only. That a port answered or was refused from outside is a finding of the check "Public SSH is closed", and not said there | The part can say "closed" beside a critical finding | Look at the tab Checks, which counts |
+| 398 | On the central machine, when two rules that open SSH are only in the files of UFW and not loaded, Fleet gives no command to delete either. Each refusal names the other rule | UFW can load all its files with a delete, so to delete one can open SSH by the other. It takes a change with iptables to get there | Remove the lines of both from `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`, and run `sudo ufw reload` |

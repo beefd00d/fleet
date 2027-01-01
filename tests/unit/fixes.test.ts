@@ -931,13 +931,24 @@ describe('the tab Firewall', () => {
     };
     const deleted = { start: { commands: ['sudo ufw status numbered', 'sudo ufw delete <number>'] } };
 
-    it('names no way in of somebody else as the one of the owner', () => {
+    it('gives no command to delete a rule while the files open SSH to somebody who is refused now', () => {
       const home = moveHome();
       const own = ruleOnMachine({ to_port: '5822', from_address: '203.0.113.9', comment: '' });
       setRules(ruleOnMachine({ to_port: '22', from_address: '203.0.113.7', comment: '' }), own, ...home);
       setLoaded([...fromSetup, own]);
       check();
-      expect(remove(own)).toMatchObject(deleted);
+      expect(remove(own)).toMatchObject(
+        refuses('remove that one first: IPv4: allow in tcp to anywhere port 22 from 203.0.113.7'),
+      );
+
+      // UFW can load all its files with any delete, also of a rule that is not about SSH.
+      const web = ruleOnMachine({ to_port: '9000', comment: '' });
+      const opening = ruleOnMachine({ to_port: '22', comment: '' });
+      setRules(web, opening, ...home);
+      setLoaded([...fromSetup, web, ...home]);
+      check();
+      expect(remove(web)).toMatchObject(refuses('can make UFW load all its rules from its files again'));
+      expect(remove(opening)).toMatchObject(deleted);
     });
 
     it('wants the home network loaded first, when the files may be loaded', () => {
