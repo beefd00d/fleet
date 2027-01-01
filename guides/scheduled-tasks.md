@@ -9,7 +9,7 @@ tested_versions:
 
 **Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its **Schedules** tab.
 
-The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. Where a check below reads a machine over SSH, Fleet instead uses a file that the Fleet host writes about itself every hour.
+The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
 
 ## The timezone
 
@@ -207,7 +207,7 @@ Related: [Fixing findings](fixing-findings-and-the-firewall.md).
 
 ## Quick check of public SSH and UFW
 
-Between two full checks, Fleet checks only the two things that matter most: whether SSH can be reached from the internet, and whether the firewall is on. It reads these parts of the machine over SSH and tries its public addresses from outside. It changes nothing. The firewall of a machine that Fleet only monitors is skipped, unless you turned it on.
+Between two full checks, Fleet checks only the two things that matter most: whether SSH can be reached from the internet, and whether the firewall is on. It reads these parts of the machine over SSH and tries its public addresses from outside. It changes nothing. On a machine that Fleet only monitors, the firewall is skipped unless you pressed **Check the firewall too**.
 
 The same two findings on the **Checks** tab are brought up to date. A new one is critical and is sent at once.
 
@@ -313,7 +313,7 @@ Related: [SFTP storage](sftp-storage.md).
 
 Fleet logs in to the SFTP storage and asks how full it is. If the server does not report it, Fleet adds up the size of every file, for at most 5 minutes, but only if you entered the size of the storage. Nothing is changed.
 
-The **Storage** tab shows the result. If the storage is fuller than the limit for disks in **Settings > Health**, that is a finding.
+The **Storage** tab shows the result. If the storage is fuller than the limit for disks in **Settings > Health limits**, that is a finding.
 
 **While it is off:** the number stays as it was, and you are not warned when the storage gets full.
 

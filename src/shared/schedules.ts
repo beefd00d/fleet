@@ -130,7 +130,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: at('30 2 * * *'),
     minimumSeconds: hour,
     minimumReason: 'Each backup takes as much space as the database',
-    offWarning: "Without a backup, all of Fleet's data is lost if its disk fails",
+    offWarning: "Without a backup, Fleet's data cannot be restored if its database is damaged",
   },
   fleet_release_check: {
     title: 'Check for new Fleet versions',
@@ -168,7 +168,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Send notifications',
     first: every(30),
     ...serviceMinimum,
-    maximum: { seconds: 15 * minute, reason: 'A failed message is retried at this interval' },
+    maximum: { seconds: 15 * minute, reason: 'Failed messages are retried only when this task runs' },
     integration: 'notifications',
     offWarning: 'Fleet does not send any messages, even for a critical finding',
   },

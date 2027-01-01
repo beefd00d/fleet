@@ -164,7 +164,7 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
     if (fullCheck?.result === 'failed') return fail('The full check after the updates failed');
     if (fullCheck?.result !== 'succeeded') {
       return age > longestCheckMilliseconds
-        ? fail('There was no full check within 20 minutes after the updates')
+        ? fail('No full check finished within 20 minutes after the updates')
         : wait('Installed. Waiting for the full check after it');
     }
     const isFirst = run.machines.every(({ state }) => state !== 'done');

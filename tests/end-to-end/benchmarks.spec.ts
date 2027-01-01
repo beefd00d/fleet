@@ -183,7 +183,7 @@ test('measures a Proxmox node on the schedule only after the owner saved that', 
   await openPage(page, `${address}/machines/${id}?tab=benchmarks`);
   await expect(page.getByText('This machine has never been benchmarked')).toBeVisible();
   const schedule = page.getByRole('region', { name: 'Schedule' });
-  await expect(schedule).toContainText('Off. Fleet does not measure by itself');
+  await expect(schedule).toContainText('Off. Fleet does not run benchmarks on a schedule.');
   await schedule.getByRole('button', { name: 'Change' }).click();
   const isMeasured = schedule.getByRole('switch', { name: 'Benchmark this node on schedule' });
   await isMeasured.click();

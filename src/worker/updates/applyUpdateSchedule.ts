@@ -32,7 +32,7 @@ export const applyUpdateSchedule = {
   steps: { apply_update_schedule: apply },
   end: (transaction: Transaction, { machineId, status }: Job) => {
     if (machineId && status !== 'succeeded') {
-      saveApplyProblem(transaction, machineId, 'The last job to apply it to the machine failed');
+      saveApplyProblem(transaction, machineId, 'The last job to apply it to the machine did not finish successfully');
     }
   },
 };

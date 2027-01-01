@@ -316,7 +316,7 @@ describe('a schedule that is changed soon after a run', () => {
 });
 
 it('refuses a pause that a task cannot work with, and turns one off whatever its fields hold', () => {
-  const longest = 'At least every 15 minutes. A failed message is retried at this interval';
+  const longest = 'At least every 15 minutes. Failed messages are retried only when this task runs';
   expect(save('notifications_send', every(86_400))).toEqual({ ok: false, problem: longest });
   expect(save('notifications_send', cron('0 8 * * *'))).toEqual({ ok: false, problem: longest });
   expect(save('notifications_send', cron('*/15 * * * *'))).toEqual({ ok: true });

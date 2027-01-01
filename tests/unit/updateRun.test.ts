@@ -195,7 +195,7 @@ describe('updates on several machines', () => {
   it.each([
     ['a check finds something new', (id: string) => void addFinding(id, 'new'), 'found a new problem: '],
     ['the full check fails', (id: string) => addFullCheck(id, 'failed'), 'The full check after the updates failed'],
-    ['no full check comes', () => pass(21 * minute), 'There was no full check'],
+    ['no full check comes', () => pass(21 * minute), 'No full check finished'],
   ])('stop when %s after the updates', async (_, happen, reason) => {
     const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
     const jobId = started([atlas, cobalt]);

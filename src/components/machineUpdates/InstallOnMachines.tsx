@@ -57,7 +57,7 @@ function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview
         ))}
       </ol>
       <ul className="pl-5">
-        <li>Fleet watches the first machine for 10 minutes before it continues with the others.</li>
+        <li>Fleet monitors the first machine for 10 minutes before it continues with the others.</li>
         <li>Each machine is checked before the next one starts. Fleet stops at the first problem.</li>
         <li>A service can stop briefly when its own package is updated.</li>
         <li>Updates published since the last check are installed too.</li>

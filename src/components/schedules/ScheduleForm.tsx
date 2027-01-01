@@ -118,7 +118,7 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
                 mustHaveWindow={needsWindow}
                 withoutWindow={
                   isKeptByMachine && schedule.isForAll
-                    ? 'each starts within an hour after it'
+                    ? 'each starts within an hour after the start time'
                     : 'all start at the same time'
                 }
                 set={set}

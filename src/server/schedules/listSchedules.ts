@@ -210,7 +210,7 @@ function summarizeRuns(lastRuns: LastRuns, machines: CheckedMachine[]): LastRun 
     result:
       failed.length > 0
         ? `Failed on ${failed.join(', ')}`
-        : `Ran without failure on ${runs.length} of ${machines.length} machines`,
+        : `No failures on ${runs.length} of ${machines.length} machines`,
     hasFailed: failed.length > 0,
     isRunning: runs.some(({ result }) => result === 'running'),
   };
