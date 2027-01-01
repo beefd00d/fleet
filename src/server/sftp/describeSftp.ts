@@ -1,5 +1,12 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { describeSftpSpace, isFolderLate, toRfc4716, type JobType, type SftpPublicKeys } from '../../shared';
+import {
+  describeSftpSpace,
+  findFolderProblem,
+  isFolderLate,
+  toRfc4716,
+  type JobType,
+  type SftpPublicKeys,
+} from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, jobStep, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
@@ -64,6 +71,8 @@ export function describeSftp(database: Reader, settings: SftpSettings, machineId
       readOnly: endpoint.readOnly,
       capacityGb,
       capacitySource: endpoint.capacitySource,
+      /** False until Fleet has asked how full it is, so that nobody enters a size that the server says itself. */
+      isSpaceRead: snapshot.spaceReadAt !== null,
       space: space && {
         ...describeSftpSpace(space, capacityGb),
         usedBytes: space.usedBytes,
@@ -73,7 +82,7 @@ export function describeSftp(database: Reader, settings: SftpSettings, machineId
       folders: endpoint.watchedFolders.map(({ lastChangeAt, ...folder }) => ({
         ...folder,
         lastChangeAt: lastChangeAt && formatIso(lastChangeAt),
-        problem: folderProblems[folder.path] ?? null,
+        problem: findFolderProblem(folderProblems, folder.path),
         isLate: isFolderLate({ ...folder, lastChangeAt }, now),
       })),
       foldersReadAt: foldersReadAt && formatIso(foldersReadAt),

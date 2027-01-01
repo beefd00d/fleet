@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.104.0 |
+| Version | 0.105.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:39 CST |
+| Last modified | 2026-12-31 23:42 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -458,7 +458,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 552 | A login that got the password or key and no yes counts as refused, whatever ended it: a server that hangs up, says nothing until the time is over, or asks a second time | Trying again each 5 minutes could get the address of Fleet blocked. A server that hangs up before the login only does not answer. A test of the owner that gets no answer does not lift the stop either |
 | 553 | The page says "Fleet can delete files here" only where a newer OpenSSH offers changes and a folder belongs to the user. Without changes on offer, or on a read-only disk, it says that Fleet can only read. Everywhere else it says that Fleet cannot tell | The permissions alone look the same for a login with `internal-sftp -R`. Nothing is ever written to find out |
 | 554 | The last good login counts as the source of the status, as "SFTP login" | Without it the storage would stay "Not monitored yet" for ever |
-| 555 | The login is entered on the tab Storage, after the storage was added, and not in the form that adds it. The location is suggested there, when the fingerprint is compared | The address is known only after the worker has looked up the name, and the web app asks nobody. The spec names no order |
+| 555 | The login is entered on the tab Storage, after the storage was added, and not in the form that adds it. G25 was changed to this order. The location is suggested there, when the fingerprint is compared | The address is known only after the worker has looked up the name, and the web app asks nobody. The spec names no order |
 | 556 | The password is locked together with its host, port and user. For another one of these it has to be entered again | Otherwise a change of the host, by mistake or by somebody else, would send the password to a server that it was not entered for |
 | 557 | The size that the server says cannot be changed by hand. It is what the login can use: used and free for it, as in `df` | The plan of Phase 3c. What only the administrator of the server can use is no room for a backup |
 | 558 | Only files count as new, never a folder or a link. A file whose time is more than a day ahead does not count | Deleting a file also changes the time of its folder, and a time in the future would hide for that long that no backup comes |
@@ -473,3 +473,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 567 | A benchmark that waits for its turn holds up no job and gives up at the end of its window. A failed run keeps the others waiting for 2 minutes more | The lock must hold also when the worker was killed while the machine still measured. It ends there by itself after 90 seconds |
 | 568 | A new baseline begins only for the values of the program that changed. A change of the plan begins none, except for all threads together when their number changes | A new `iperf3` says nothing about the disk. The owner measures before and after a change of the plan to see the difference, which a new baseline would hide |
 | 569 | The test file has no name on the disk, and the test ends by itself when Fleet does not ask any more. `trap` is not used for the cleanup of a run | No way to end it, not even a power cut, leaves a file. A `trap` does not run after `kill -9` |
+| 575 | Whether an SFTP login worked is known from a file that `ssh` itself makes after the login (`LocalCommand`), and whether one was tried from its log (`-E`), which has no greeting of the server in it | A greeting can say everything that `ssh` says, also "Authenticated to" and "Host key verification failed". A server can still put words into the log through debug messages, so nothing there can count as a yes |
+| 576 | For a login that was not accepted Fleet gives one text for a wrong password, an old one and silence | What the server says about the reason is not proved, and the owner does the same in each case |
+| 577 | One look may receive 64 MB, and 48 MB of it for going through folders, shared by all watched folders. Of the names only folders that wait to be opened are kept, at most 4 MB. Several looks still run at the same time | Four hostile storages at once then need about 30 MB more memory in place of 1.6 GB, so they need not wait for each other |
+| 578 | A check can have a second title for the time in which it has a finding. Only the four of SFTP storage have one | "The login to the storage works: The storage refused the login" contradicts itself. The other titles were not part of this |
+| 579 | When the tab Storage cannot be shown, it still offers to remove the login | What is shown comes from a server that nobody has to trust |

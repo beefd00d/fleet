@@ -1,8 +1,11 @@
 import { SftpError, isOwnFolder, type SftpClient, type SftpEntry } from './sftpClient';
 
 export const mostEntries = 200_000;
-/** Of folders that were seen and not yet opened. */
+/** Names can be long. Less than a session may have, so that what was found until then is saved. */
+export const mostWalkBytes = 48 * 1024 * 1024;
+/** Of folders that were seen and not yet opened. They are all that is kept of what the server sent. */
 const mostWaitingFolders = 20_000;
+const mostWaitingBytes = 4 * 1024 * 1024;
 const longestPathBytes = 4096;
 /** A clock that is a little ahead is no fault. A file from next year would hide for a year that nothing new comes. */
 const acceptedFutureMilliseconds = 24 * 3_600_000;
@@ -23,13 +26,24 @@ export interface FolderSummary {
   hasUnknownSizes: boolean;
 }
 
-export const joinPath = (folder: Buffer, name: Buffer) => Buffer.concat([folder, Buffer.from('/'), name]);
-
 const timeOf = ({ changedAt }: SftpEntry) => changedAt?.getTime() ?? 0;
+
+/** As text with one character for each byte, because a small buffer can keep a large one in memory. */
+interface WaitingFolder {
+  path: string;
+  name: string;
+  changedAt: number;
+}
+
+interface WalkLimits {
+  until: number;
+  entryLimit?: number;
+  byteLimit?: number;
+}
 
 /**
  * Looks at everything in a folder, the folders that changed last first. Links are not followed, because they can lead in circles or to the
- * files of others. `until` and the limits keep a server with endless folders from holding the worker.
+ * files of others. `until` and the limits keep a server with endless folders from holding the worker or filling its memory.
  */
 export async function summarizeFolder(
   client: SftpClient,
@@ -38,31 +52,53 @@ export async function summarizeFolder(
     until,
     now,
     entryLimit = mostEntries,
+    byteLimit = mostWalkBytes,
     onlyBackups = false,
-  }: { until: number; now: Date; entryLimit?: number; onlyBackups?: boolean },
+  }: WalkLimits & { now: Date; onlyBackups?: boolean },
 ): Promise<FolderSummary> {
   const latest = now.getTime() + acceptedFutureMilliseconds;
-  const waiting = [start];
+  const lastByte = client.receivedBytes + byteLimit;
+  const waiting = [start.toString('latin1')];
+  let waitingBytes = 0;
   let newest = 0;
   let bytes = 0;
   let entries = 0;
   let isComplete = true;
   let hasClosedParts = false;
   let hasUnknownSizes = false;
-  for (let folder = waiting.pop(), isFirst = true; folder; folder = waiting.pop(), isFirst = false) {
-    const files: SftpEntry[] = [];
-    const folders: SftpEntry[] = [];
+  const isOverLimit = () => entries > entryLimit || client.receivedBytes > lastByte || Date.now() > until;
+  for (let folder = waiting.pop(), isFirst = true; folder !== undefined; folder = waiting.pop(), isFirst = false) {
+    if (!isFirst) waitingBytes -= folder.length;
+    const files = { newest: 0, bytes: 0, hasUnknownSizes: false };
+    const inside: WaitingFolder[] = [];
+    let insideBytes = 0;
+    const partsOfRestic = new Set<string>();
     try {
-      for await (const part of client.list(folder)) {
+      for await (const part of client.list(Buffer.from(folder, 'latin1'))) {
         entries += part.length;
         for (const entry of part) {
-          if (entry.kind === 'file') files.push(entry);
-          else if (entry.kind === 'folder' && !isOwnFolder(entry)) folders.push(entry);
+          const name = entry.name.toString('latin1');
+          if (isFirst && onlyBackups && resticParts.includes(name)) partsOfRestic.add(name);
+          if (entry.kind === 'file') {
+            files.bytes += entry.sizeBytes ?? 0;
+            files.hasUnknownSizes ||= entry.sizeBytes === null;
+            const changedAt = timeOf(entry);
+            if (changedAt <= latest) files.newest = Math.max(files.newest, Math.min(changedAt, now.getTime()));
+          } else if (entry.kind === 'folder' && !isOwnFolder(entry)) {
+            const path = `${folder}/${name}`;
+            if (
+              path.length > longestPathBytes ||
+              waiting.length + inside.length >= mostWaitingFolders ||
+              waitingBytes + insideBytes + path.length > mostWaitingBytes
+            ) {
+              isComplete = false;
+            } else {
+              inside.push({ path, name, changedAt: timeOf(entry) });
+              insideBytes += path.length;
+            }
+          }
         }
-        if (entries > entryLimit || Date.now() > until) {
-          isComplete = false;
-          break;
-        }
+        if (isOverLimit()) break;
       }
     } catch (error) {
       const isAboutFolder = error instanceof SftpError && ['missing', 'forbidden', 'failed'].includes(error.kind);
@@ -71,19 +107,18 @@ export async function summarizeFolder(
       if (error.kind !== 'missing') hasClosedParts = true;
       continue;
     }
-    const isRestic = isFirst && onlyBackups && isResticRepository([...files, ...folders]);
-    for (const file of isRestic ? [] : files) {
-      bytes += file.sizeBytes ?? 0;
-      hasUnknownSizes ||= file.sizeBytes === null;
-      const changedAt = timeOf(file);
-      if (changedAt <= latest) newest = Math.max(newest, Math.min(changedAt, now.getTime()));
+    const isRestic = partsOfRestic.size === resticParts.length;
+    if (!isRestic) {
+      newest = Math.max(newest, files.newest);
+      bytes += files.bytes;
+      hasUnknownSizes ||= files.hasUnknownSizes;
     }
-    if (entries > entryLimit || Date.now() > until) return summary(false);
-    const inside = isRestic ? folders.filter(({ name }) => name.toString() === resticBackups) : folders;
-    for (const { name } of inside.sort((first, second) => timeOf(first) - timeOf(second))) {
-      const path = joinPath(folder, name);
-      if (path.length > longestPathBytes || waiting.length >= mostWaitingFolders) isComplete = false;
-      else waiting.push(path);
+    if (isOverLimit()) return summary(false);
+    for (const { path } of inside
+      .filter(({ name }) => !isRestic || name === resticBackups)
+      .sort((first, second) => first.changedAt - second.changedAt)) {
+      waiting.push(path);
+      waitingBytes += path.length;
     }
   }
   return summary(isComplete);
@@ -93,8 +128,3 @@ export async function summarizeFolder(
     return { newestChange, bytes, isComplete: isWhole, hasClosedParts, hasUnknownSizes };
   }
 }
-
-const isResticRepository = (entries: SftpEntry[]) => {
-  const names = new Set(entries.map(({ name }) => name.toString('latin1')));
-  return resticParts.every((part) => names.has(part));
-};

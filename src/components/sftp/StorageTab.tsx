@@ -1,5 +1,5 @@
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { useQuery, useQueryErrorResetBoundary, useSuspenseQuery } from '@tanstack/react-query';
+import { CatchBoundary, Link } from '@tanstack/react-router';
 import { Alert, Button, Popconfirm, Space } from 'antd';
 import { suggestLocationForAddress } from '../../functions/locations';
 import { confirmFingerprintOfSftp, readFingerprintOfSftp, sftpQuery, testLoginToSftp } from '../../functions/sftp';
@@ -8,12 +8,48 @@ import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 import { DetectedLocation } from '../locations/DetectedLocation';
-import { SftpAccessForm } from './SftpAccessForm';
+import { RemoveLogin, SftpAccessForm } from './SftpAccessForm';
 import { StorageDetails } from './StorageDetails';
 import { WatchedFolders } from './WatchedFolders';
 
 /** The login to SFTP storage, and what Fleet sees there. Fleet never changes anything on it. */
-export function StorageTab({ machineId }: { machineId: string }) {
+export const StorageTab = ({ machineId }: { machineId: string }) => (
+  <CatchBoundary
+    getResetKey={() => machineId}
+    errorComponent={({ reset }) => <UnreadableStorage machineId={machineId} onRemoved={reset} />}
+  >
+    <Storage machineId={machineId} />
+  </CatchBoundary>
+);
+
+/** What is shown there comes from the storage. So the way to remove it must not need that it can be shown. */
+function UnreadableStorage({ machineId, onRemoved }: { machineId: string; onRemoved: () => void }) {
+  const { reset } = useQueryErrorResetBoundary();
+  return (
+    <Alert
+      className="mt-2"
+      type="error"
+      showIcon
+      title="Fleet cannot show this storage"
+      description={
+        <>
+          <p className="mt-0 mb-2">
+            Load the page again. When that does not help, remove the login and enter it again.
+          </p>
+          <RemoveLogin
+            machineId={machineId}
+            onRemoved={() => {
+              reset();
+              onRemoved();
+            }}
+          />
+        </>
+      }
+    />
+  );
+}
+
+function Storage({ machineId }: { machineId: string }) {
   const { data } = useSuspenseQuery(sftpQuery(machineId));
   if (!data) return null;
   const { storage, publicKeys } = data;

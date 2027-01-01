@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:13 CST |
+| Last modified | 2026-12-31 23:42 CST |
 
 | Service | Client |
 |---|---|
@@ -475,6 +475,8 @@ Measured on 2026-12-31 with OpenSSH 10.0 (`internal-sftp` in a `ChrootDirectory`
 - **`internal-sftp -R` does not offer `posix-rename@openssh.com`.** Its log says "refusing to advertise disallowed extension". Together with `limits@openssh.com`, which shows a version since 8.5, this tells a login that can only read from others.
 - **In a `ChrootDirectory` the owner of a file is a number,** because the server finds no list of users there.
 - **OpenSSH slows down an address that connects without logging in** (`PerSourcePenalties`), for a second after each time the fingerprint was read. It then hangs up before the login.
+- **`ssh -E` separates its own messages from the greeting** and from standard error of the server, which both stay on standard error. Debug and disconnect messages of the server still get into that file, and can have line breaks. `LocalCommand` runs only after the login. Seen with OpenSSH 10.0 in eight cases.
+- **After an expired password OpenSSH accepts the login** and then ends without a word and without SFTP.
 - **The program `sftp` is not used:** in batch mode it prints a line break in a name as it is.
 
 ## Dokploy

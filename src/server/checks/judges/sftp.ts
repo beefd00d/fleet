@@ -2,6 +2,7 @@ import {
   describeExpectation,
   describeFolder,
   describeSftpSpace,
+  findFolderProblem,
   formatBytes,
   isFolderLate,
   type sftpCheckKeys,
@@ -97,10 +98,12 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
     if (block) return unknown(block);
     if (look.folders.length === 0) return notChecked('No folder is watched. Choose the folders on the tab Storage');
     const problems = look.folders.flatMap((folder) => {
-      const problem = look.folderProblems[folder.path];
+      const problem = findFolderProblem(look.folderProblems, folder.path);
       return problem ? [`${describeFolder(folder)} ${problem}`] : [];
     });
-    const late = look.folders.filter((folder) => !look.folderProblems[folder.path] && isFolderLate(folder, now));
+    const late = look.folders.filter(
+      (folder) => !findFolderProblem(look.folderProblems, folder.path) && isFolderLate(folder, now),
+    );
     return {
       items: late.map((folder) => ({
         id: makeId('sftp_folder', folder.path),

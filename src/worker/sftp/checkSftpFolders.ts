@@ -3,7 +3,7 @@ import type { SftpEndpoint } from '../../server/sftp/sftpSnapshot';
 import type { MachineTask } from '../tasks/task';
 import { asTaskOutcome, lookAtStorage } from './lookAtStorage';
 import { SftpError, type SftpClient } from './sftpClient';
-import { mostEntries, summarizeFolder } from './walkFolder';
+import { mostEntries, mostWalkBytes, summarizeFolder } from './walkFolder';
 
 const limitMilliseconds = 6 * 60_000;
 /** All folders together. Less than the limit, so that what was found until then is saved. */
@@ -22,11 +22,12 @@ const foldersLook = {
   work: async (client: SftpClient, { basePath, watchedFolders }: SftpEndpoint) => {
     const end = Date.now() + walkMilliseconds;
     const answers = new Map<string, FolderAnswer>();
-    const entryLimit = Math.floor(mostEntries / Math.max(1, watchedFolders.length));
+    const share = 1 / Math.max(1, watchedFolders.length);
+    const limits = { entryLimit: Math.floor(mostEntries * share), byteLimit: Math.floor(mostWalkBytes * share) };
     for (const [index, folder] of watchedFolders.entries()) {
       // A large folder must not take the time of those after it.
       const until = Date.now() + Math.max(0, end - Date.now()) / (watchedFolders.length - index);
-      answers.set(folder.path, await lookAtFolder(client, basePath, folder, { until, entryLimit }));
+      answers.set(folder.path, await lookAtFolder(client, basePath, folder, { until, ...limits }));
     }
     return (current: SftpEndpoint) => ({
       endpoint: {
@@ -40,13 +41,11 @@ const foldersLook = {
         foldersWithClosedParts: current.watchedFolders
           .map(({ path }) => path)
           .filter((path) => answers.get(path)?.hasClosedParts),
-        folderProblems: Object.fromEntries(
-          current.watchedFolders.flatMap(({ path }) => {
-            const answer = answers.get(path);
-            const problem = answer ? answer.problem : notLookedAt;
-            return problem ? [[path, problem]] : [];
-          }),
-        ),
+        folderProblems: current.watchedFolders.flatMap(({ path }) => {
+          const answer = answers.get(path);
+          const problem = answer ? answer.problem : notLookedAt;
+          return problem ? [{ path, text: problem }] : [];
+        }),
       },
     });
   },
@@ -56,7 +55,7 @@ async function lookAtFolder(
   client: SftpClient,
   basePath: string,
   { path, expectedEverySeconds }: Pick<SftpEndpoint['watchedFolders'][number], 'path' | 'expectedEverySeconds'>,
-  limits: { until: number; entryLimit: number },
+  limits: { until: number; entryLimit: number; byteLimit: number },
 ): Promise<FolderAnswer> {
   const now = new Date();
   try {

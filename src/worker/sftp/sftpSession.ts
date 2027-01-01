@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Writable } from 'node:stream';
@@ -12,14 +12,13 @@ import { SftpClient, SftpError } from './sftpClient';
 const connectSeconds = 15;
 const privateFileMode = 0o600;
 const secretDescriptor = 3;
-/** Also when the server asks for the password a second time. */
-const sshpassWrongPassword = 5;
-/** The words of ssh itself. A greeting of the server can have the same ones in the middle of a line. */
-const refusal =
-  /^(Permission denied, please try again|debug1: No more authentication methods|(Received disconnect|Disconnected) from .*Too many authentication failures)/;
+/** Of what ssh says and of what the server shows to people. Both are a few lines, and a server can send them without an end. */
+const mostMessageBytes = 256 * 1024;
+const messageCheckMilliseconds = 250;
+const logFile = 'log';
+/** ssh makes it after the login. */
+const loggedInFile = 'logged-in';
 const closeMilliseconds = 3000;
-/** Of a line of ssh. The server can send a greeting without an end. */
-const longestLine = 2000;
 
 export interface SftpLogin {
   machineId: string;
@@ -43,96 +42,51 @@ export class SftpFailure extends Error {
   }
 }
 
-/** What ssh says while it connects. It is read line by line and not kept, because the server decides about a part of it. */
-class LoginWatcher {
-  #line = '';
-  #seen = {
-    changedHostKey: false,
-    refused: false,
-    /** The last words of ssh after a refusal, which count at any time. The others can also come from a program on the server. */
-    refusedAtEnd: false,
-    expired: false,
-    triedToLogIn: false,
-    loggedIn: false,
-    closed: false,
-    noSuchHost: false,
-    nothingInCommon: false,
-    connectionRefused: false,
-  };
+interface SessionEnd {
+  /** What ssh itself wrote, without what the server shows to people. The server can still put words into it. */
+  log: string;
+  /** From `LocalCommand`, which ssh starts only after the server said yes. No server can pretend it. */
+  hasLoggedIn: boolean;
+  /** The server has greeted as an SFTP server. */
+  hasBegun: boolean;
+  hasTimedOut: boolean;
+  isFlooded: boolean;
+  error: unknown;
+}
 
-  read(part: string) {
-    const lines = (this.#line + part).split('\n');
-    this.#line = (lines.pop() ?? '').slice(0, longestLine);
-    lines.forEach((line) => this.#readLine(line.slice(0, longestLine)));
-  }
+const triedToLogIn = /^debug1: Next authentication method: (password|publickey)/m;
+const connectionClosed = /^(Connection (closed|reset) by|Received disconnect|kex_exchange_identification)/m;
 
-  end() {
-    this.#readLine(this.#line);
-    this.#line = '';
-  }
-
-  #readLine(line: string) {
-    const seen = this.#seen;
-    seen.changedHostKey ||= changedHostKey.test(line);
-    seen.refused ||= refusal.test(line);
-    seen.refusedAtEnd ||= /^\S+@\S+: Permission denied \(/.test(line);
-    seen.expired ||= /password change required|password has expired/i.test(line);
-    seen.triedToLogIn ||= /^debug1: Next authentication method: (password|publickey)/.test(line);
-    seen.loggedIn ||= line.startsWith('Authenticated to ');
-    seen.closed ||= /^(Connection (closed|reset) by|Received disconnect|kex_exchange_identification)/.test(line);
-    seen.noSuchHost ||= /Could not resolve hostname/i.test(line);
-    seen.nothingInCommon ||= /no matching (host key type|key exchange method|cipher|MAC) found/i.test(line);
-    seen.connectionRefused ||= /Connection refused/i.test(line);
-  }
-
-  /** The first that fits. A refusal comes before all that would let Fleet try again. */
-  explain(
-    login: SftpLogin,
-    { hasTimedOut, code, error }: { hasTimedOut: boolean; code: number | null; error: unknown },
-  ): SftpFailure {
-    const { host, port } = login;
-    const seen = this.#seen;
-    const isWrongPassword = 'password' in login.proof && code === sshpassWrongPassword;
-    const isLoggedIn = seen.loggedIn && !seen.refusedAtEnd && !isWrongPassword;
-    if (!isLoggedIn && seen.changedHostKey) {
+/** Only the two facts that no server can pretend decide whether Fleet may try again by itself. The log chooses the words for the rest. */
+function explainEnd(login: SftpLogin, end: SessionEnd): SftpFailure {
+  const { host, port } = login;
+  const { log, hasLoggedIn, hasBegun, hasTimedOut, isFlooded, error } = end;
+  if (!hasLoggedIn) {
+    // Without a clear yes it counts as refused, whatever ended it. A flood can hide the line that says that the login was tried.
+    if (isFlooded || triedToLogIn.test(log)) {
+      return new SftpFailure(
+        'refused',
+        'password' in login.proof
+          ? `${host} did not accept the password. It may be wrong, or too old`
+          : `${host} did not accept Fleet's key for this user`,
+      );
+    }
+    if (changedHostKey.test(log)) {
       return new SftpFailure(
         'host_key_changed',
         `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login`,
       );
     }
-    // OpenSSH says it after the login, and then starts no SFTP.
-    if (seen.expired && (isLoggedIn ? !this.hasBegun : seen.triedToLogIn)) {
-      return new SftpFailure('refused', `${host} wants a new password for this user. Set one at the provider`);
+    if (/Could not resolve hostname/i.test(log)) {
+      return new SftpFailure('unreachable', `There is no address for the name ${host}`);
     }
-    const what = 'password' in login.proof ? 'password' : "user with Fleet's key";
-    if (!isLoggedIn && (seen.refused || seen.refusedAtEnd || isWrongPassword)) {
-      return new SftpFailure('refused', `${host} refused the ${what}`);
+    if (/Connection refused/i.test(log)) {
+      return new SftpFailure('unreachable', `Nothing answers on port ${port} of ${host}`);
     }
-    // It got the password or key and did not say yes. To try again by itself could be one refused login after the other.
-    if (!isLoggedIn && seen.triedToLogIn) {
-      return new SftpFailure('refused', `${host} ended or never answered the login of the ${what}`);
-    }
-    if (isLoggedIn) {
-      if (hasTimedOut) return new SftpFailure('unreachable', `${host} did not answer in time after the login`, true);
-      if (!(error instanceof SftpError)) throw error;
-      if (error.kind === 'closed' && this.hasBegun) {
-        return new SftpFailure('unreachable', `${host} ended the connection while Fleet was reading`, true);
-      }
-      if (error.kind === 'closed') {
-        const reasons = 'The password may have expired, or this user may not use SFTP';
-        return new SftpFailure('folder', `The login works, but ${host} starts no SFTP. ${reasons}`, true);
-      }
-      if (error.kind === 'answer') {
-        return new SftpFailure('folder', `The login works, but ${host} does not answer as an SFTP server does`, true);
-      }
-      return new SftpFailure('folder', `The login works, but the folder ${error.message}`, true);
-    }
-    if (seen.noSuchHost) return new SftpFailure('unreachable', `There is no address for the name ${host}`);
-    if (seen.connectionRefused) return new SftpFailure('unreachable', `Nothing answers on port ${port} of ${host}`);
-    if (seen.nothingInCommon) {
+    if (/no matching (host key type|key exchange method|cipher|MAC) found/i.test(log)) {
       return new SftpFailure('unreachable', `${host} offers only old encryption that Fleet does not use`);
     }
-    if (seen.closed) {
+    if (connectionClosed.test(log)) {
       return new SftpFailure(
         'unreachable',
         `${host} ended the connection before the login. Some servers do so for a while after many connections`,
@@ -140,9 +94,32 @@ class LoginWatcher {
     }
     return new SftpFailure('unreachable', `${host} does not answer on port ${port}`);
   }
+  if (hasTimedOut) return new SftpFailure('unreachable', `${host} did not answer in time after the login`, true);
+  if (!isFlooded && !(error instanceof SftpError)) throw error;
+  const kind = error instanceof SftpError && !isFlooded ? error.kind : 'answer';
+  if (kind === 'closed' && hasBegun) {
+    return new SftpFailure('unreachable', `${host} ended the connection while Fleet was reading`, true);
+  }
+  if (kind === 'closed') {
+    const reasons = 'The password may have expired, or this user may not use SFTP';
+    return new SftpFailure('folder', `The login works, but ${host} starts no SFTP. ${reasons}`, true);
+  }
+  if (kind === 'answer') {
+    return new SftpFailure('folder', `The login works, but ${host} does not answer as an SFTP server does`, true);
+  }
+  return new SftpFailure('folder', `The login works, but the folder ${(error as SftpError).message}`, true);
+}
 
-  /** The server has greeted as an SFTP server. */
-  hasBegun = false;
+/** The start of a file, or nothing when ssh has not made it. */
+function readStart(file: string, mostBytes: number): string {
+  if (!existsSync(file)) return '';
+  const descriptor = openSync(file, 'r');
+  try {
+    const start = Buffer.alloc(mostBytes);
+    return start.toString('latin1', 0, readSync(descriptor, start, 0, mostBytes, 0));
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 /** As in `src/worker/ssh.ts`: never the settings or keys of somebody else, and only the host key that the owner confirmed. */
@@ -170,10 +147,29 @@ function sshParameters({ machineId, host, port, username, proof }: SftpLogin, di
     ['UpdateHostKeys', 'no'],
     ['ConnectTimeout', String(connectSeconds)],
     ['ServerAliveInterval', '15'],
+    ['PermitLocalCommand', 'yes'],
+    ['LocalCommand', `: > '${join(directory, loggedInFile).replaceAll('%', '%%')}'`],
     ...proofOptions,
   ].flatMap(([name = '', value = '']) => ['-o', `${name}=${value}`]);
-  // `-v` says which step of the login failed. `-s` asks for SFTP, so no command runs there.
-  return ['-F', '/dev/null', '-T', '-v', ...options, '-p', String(port), '-l', username, '-s', '--', host, 'sftp'];
+  // `-v` says which step of the login failed, and `-E` keeps that apart from the greeting of the server. `-s` asks for SFTP, so no
+  // command runs there.
+  return [
+    '-F',
+    '/dev/null',
+    '-E',
+    join(directory, logFile),
+    '-T',
+    '-v',
+    ...options,
+    '-p',
+    String(port),
+    '-l',
+    username,
+    '-s',
+    '--',
+    host,
+    'sftp',
+  ];
 }
 
 interface SessionLimits {
@@ -223,8 +219,6 @@ async function runSession<Result>(
   const secretInput = child.stdio[secretDescriptor] as Writable;
   // A program that ends without reading closes its side, which is no failure of ours.
   [input, secretInput].forEach((stream) => stream.on('error', () => undefined));
-  const watcher = new LoginWatcher();
-  messages.setEncoding('utf8').on('data', (part: string) => watcher.read(part));
 
   const start: { problem: Error | null } = { problem: null };
   const closed = new Promise<void>((resolve) => {
@@ -244,6 +238,22 @@ async function runSession<Result>(
       [messages, secretInput].forEach((stream) => stream.destroy());
     }, killAfterMilliseconds);
   };
+  let isFlooded = false;
+  const stopFlood = () => {
+    isFlooded = true;
+    stop();
+  };
+  let messageBytes = 0;
+  messages.on('data', (part: Buffer) => {
+    messageBytes += part.length;
+    if (messageBytes > mostMessageBytes) stopFlood();
+  });
+  const log = join(directory, logFile);
+  const isLogTooLong = () => (statSync(log, { throwIfNoEntry: false })?.size ?? 0) > mostMessageBytes;
+  const logCheck = setInterval(() => {
+    if (isLogTooLong()) stopFlood();
+  }, messageCheckMilliseconds);
+  let hasBegun = false;
   let hasTimedOut = false;
   const limit = setTimeout(() => {
     hasTimedOut = true;
@@ -263,18 +273,25 @@ async function runSession<Result>(
     const client = new SftpClient(input, output);
     try {
       await client.begin();
-      watcher.hasBegun = true;
+      hasBegun = true;
       return await work(client, Math.round(performance.now() - startedAt));
     } catch (error) {
       await end();
       signal.throwIfAborted();
       if (start.problem) throw start.problem;
-      watcher.end();
-      throw watcher.explain(login, { hasTimedOut, code: child.exitCode, error });
+      throw explainEnd(login, {
+        log: readStart(log, mostMessageBytes),
+        hasLoggedIn: hasBegun || existsSync(join(directory, loggedInFile)),
+        hasBegun,
+        hasTimedOut,
+        isFlooded: isFlooded || isLogTooLong(),
+        error,
+      });
     }
   } finally {
     await end();
     clearTimeout(limit);
+    clearInterval(logCheck);
     clearTimeout(killTimer);
     signal.removeEventListener('abort', stop);
   }

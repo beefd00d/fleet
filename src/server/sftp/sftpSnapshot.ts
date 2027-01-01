@@ -14,22 +14,25 @@ export const readSftpEndpoint = (database: Reader, machineId: string) =>
 const isOfStorage = (machineId: string) => and(eq(snapshot.machineId, machineId), eq(snapshot.integration, sftpKey));
 
 /** For a login that was just entered. */
-export const emptySftpSnapshot = (): SftpSnapshot => ({
-  mark: randomUUID(),
+export const emptySftpSnapshot = (mark: string = randomUUID()): SftpSnapshot => ({
+  mark,
   shownHostKey: null,
   address: null,
   lastLogin: null,
   problem: null,
   foundFolders: [],
   space: null,
-  folderProblems: {},
+  folderProblems: [],
   foldersWithClosedParts: [],
   foldersReadAt: null,
+  spaceReadAt: null,
 });
 
 export function readSftpSnapshot(database: Reader, machineId: string): SftpSnapshot | null {
   const row = database.select().from(snapshot).where(isOfStorage(machineId)).get();
-  return sftpSnapshotSchema.safeParse(row?.payload).data ?? null;
+  if (!row) return null;
+  // One that cannot be read is as good as none was. Its ID stays, so that the next look can save a new one.
+  return sftpSnapshotSchema.safeParse(row.payload).data ?? emptySftpSnapshot(row.id);
 }
 
 export function saveSftpSnapshot(transaction: Pick<Transaction, 'insert'>, machineId: string, payload: SftpSnapshot) {

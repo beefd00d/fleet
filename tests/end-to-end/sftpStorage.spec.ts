@@ -156,7 +156,15 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await expect(page.locator('.ant-alert-title', { hasText: 'Fleet logs in now' })).toBeVisible();
   await workOnce(dataDirectory);
   await expect(page.getByText(/^The login works, last tried/)).toBeVisible();
+  // The server says its size itself, so nobody is asked for it before Fleet has read it.
+  const seen = page.getByRole('region', { name: 'What Fleet sees' });
+  await expect(seen).toContainText('Fleet has not read it yet');
+  await expect(button(page, 'Save the size')).toBeHidden();
   const watched = page.getByRole('region', { name: 'Watched folders' });
+  await watched.getByRole('combobox', { name: 'Folder' }).fill('long-'.repeat(51));
+  // Not its contrast: antd lays an invisible copy of the text under the field.
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await watched.getByRole('combobox', { name: 'Folder' }).fill('sh');
   await pick(page, 'shop');
   await watched.getByLabel('What is in it?').fill('database');
@@ -184,7 +192,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-size');
 
-  storage.set({ folders: {}, messages: ['Permission denied (password).'], endsWith: 5 });
+  storage.set({ folders: {}, messages: ['debug1: Next authentication method: password'], endsWith: 5 });
   await tasks();
   await openPage(page, `${machinePage}?tab=storage`);
   await expect(page.getByText('The storage refused the login')).toBeVisible();
@@ -209,6 +217,19 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await expect(page.getByText('Remove the login?')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-remove');
-  await button(page, 'Remove').click();
-  await expect(button(page, 'Save and read the fingerprint')).toBeVisible();
+
+  // Something that the page cannot show must not take away the way to remove it.
+  await playWorker(dataDirectory, (database) => {
+    database.$client.prepare(`update sftp_endpoint set watched_folders = '[null]'`).run();
+    return Promise.resolve();
+  });
+  // In a tab of its own, because the browser says that something failed, as it should.
+  const broken = await page.context().newPage();
+  await openPage(broken, `${machinePage}?tab=storage`);
+  await expect(broken.getByText('Fleet cannot show this storage')).toBeVisible();
+  await expectToFit(broken);
+  await takeScreenshot(broken, 'sftp-unreadable');
+  await button(broken, 'Remove the login').click();
+  await button(broken, 'Remove').click();
+  await expect(button(broken, 'Save and read the fingerprint')).toBeVisible();
 });

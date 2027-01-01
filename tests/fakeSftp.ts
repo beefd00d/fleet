@@ -20,8 +20,12 @@ interface FakeStorage {
   /** Blocks of 1 GiB: all, free, and free for the login. */
   space?: [all: number, free: number, usable: number];
   isReadOnly?: boolean;
-  /** What ssh says before SFTP begins. */
+  /** What ssh itself writes into its log. It starts `LocalCommand` when this has `Authenticated to`. */
   messages?: string[];
+  /** What the server says before the login, which ssh shows apart from its log. */
+  greeting?: string;
+  /** The server sends this again and again beside its answers: to ssh's log as debug messages, or to standard error. */
+  flood?: 'log' | 'greeting';
   /** ssh ends with this code, and no SFTP begins. */
   endsWith?: number;
   /** The connection ends at the first request to read a folder. */
@@ -35,14 +39,23 @@ export const spaceExtension = 'statvfs@openssh.com';
 /** Stands in for ssh and for the SFTP server behind it, and writes down what it was given. */
 const server = String.raw`
 const { appendFileSync, readFileSync, writeSync } = require('node:fs');
+const { execSync } = require('node:child_process');
 const { join } = require('node:path');
 const here = __dirname;
 appendFileSync(join(here, 'ssh.log'), JSON.stringify(process.argv.slice(2)) + '\n');
 const known = process.argv.find((one) => one.startsWith('UserKnownHostsFile=')).split('=')[1];
 appendFileSync(join(here, 'known.log'), readFileSync(known, 'utf8'));
 const storage = JSON.parse(readFileSync(join(here, 'storage.json'), 'utf8'));
+const option = (name) => process.argv.find((one) => one.startsWith(name + '=')).slice(name.length + 1);
+const log = process.argv[process.argv.indexOf('-E') + 1];
+if (storage.greeting) writeSync(2, storage.greeting + '\n');
 for (const line of storage.messages ?? ['Authenticated to storage.example.dev ([192.0.2.9]:22) using "password".']) {
-  writeSync(2, line + '\n');
+  appendFileSync(log, line + '\n');
+  if (line.startsWith('Authenticated to ') && option('PermitLocalCommand') === 'yes') execSync(option('LocalCommand'));
+}
+if (storage.flood) {
+  const part = 'x\n'.repeat(8000);
+  setInterval(() => (storage.flood === 'log' ? appendFileSync(log, part) : process.stderr.write(part)), 1);
 }
 if (storage.endsWith !== undefined) process.exit(storage.endsWith);
 const number = (value) => { const bytes = Buffer.alloc(4); bytes.writeUInt32BE(value); return bytes; };

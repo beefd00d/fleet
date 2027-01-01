@@ -82,7 +82,7 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
         initialValues={{ label: '', expectedEverySeconds: secondsPerDay }}
         onFinish={(entered) => void watch(entered)}
       >
-        <div className="grid gap-x-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
           <Form.Item
             name="path"
             label="Folder"

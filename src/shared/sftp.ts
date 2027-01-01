@@ -167,13 +167,18 @@ export const sftpSnapshotSchema = z.object({
   /** Folders to choose from. Only names that can be shown as they are. */
   foundFolders: z.array(z.string()),
   space: sftpSpaceSchema.nullable(),
-  /** By path: what the last look at a watched folder could not do. */
-  folderProblems: z.record(z.string(), z.string()),
+  /** What the last look at a watched folder could not do. A list, because a folder can be called `constructor`. */
+  folderProblems: z.array(z.object({ path: z.string(), text: z.string() })),
   /** By path: those with a folder inside that Fleet may not open. */
   foldersWithClosedParts: z.array(z.string()),
   foldersReadAt: moment.nullable(),
+  /** When Fleet asked last how full it is, also when the server did not say it. */
+  spaceReadAt: moment.nullable(),
 });
 export type SftpSnapshot = z.infer<typeof sftpSnapshotSchema>;
+
+export const findFolderProblem = (problems: SftpSnapshot['folderProblems'], path: string): string | null =>
+  problems.find((one) => one.path === path)?.text ?? null;
 
 /** Like `df`, which leaves out what only the administrator of the server can use. */
 export function describeSftpSpace({ usedBytes, freeBytes, totalBytes }: SftpSpace, enteredGb: number | null) {

@@ -12,6 +12,7 @@ import {
   type TrueNasSnapshot,
   type HomePortsSnapshot,
   type SftpProblem,
+  type SftpSnapshot,
   type SftpSpace,
   type WatchedFolder,
 } from '../../shared';
@@ -88,8 +89,8 @@ export interface SftpLook {
   /** From this share on, the storage counts as nearly full. */
   fullPercent: number;
   folders: WatchedFolder[];
-  /** By path: why a folder could not be read. */
-  folderProblems: Readonly<Record<string, string>>;
+  /** Why a folder could not be read. */
+  folderProblems: SftpSnapshot['folderProblems'];
   /** By path: those in which Fleet may not open everything. */
   foldersWithClosedParts: readonly string[];
 }

@@ -12,7 +12,7 @@ interface StorageDetailsProps {
 
 /** How full it is, how fast it answers, and whether Fleet could change something there. */
 export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
-  const { lastLogin, readOnly, capacitySource, access, fingerprint } = storage;
+  const { lastLogin, readOnly, capacitySource, isSpaceRead, access, fingerprint } = storage;
   if (!lastLogin) return null;
   return (
     <section aria-label="What Fleet sees">
@@ -44,13 +44,15 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
           { key: 'fingerprint', label: 'Fingerprint', children: <code className="break-all">{fingerprint}</code> },
         ]}
       />
-      {capacitySource !== 'detected' && <SizeForm machineId={machineId} capacityGb={storage.capacityGb} />}
+      {isSpaceRead && capacitySource !== 'detected' && (
+        <SizeForm machineId={machineId} capacityGb={storage.capacityGb} />
+      )}
     </section>
   );
 }
 
-function SpaceText({ storage: { space, capacityGb } }: Pick<StorageDetailsProps, 'storage'>) {
-  if (!space) return capacityGb === null ? 'The server does not say it' : 'Fleet has not read it yet';
+function SpaceText({ storage: { space, capacityGb, isSpaceRead } }: Pick<StorageDetailsProps, 'storage'>) {
+  if (!space) return isSpaceRead && capacityGb === null ? 'The server does not say it' : 'Fleet has not read it yet';
   const { usedBytes, sizeBytes, percent, isComplete, readAt } = space;
   return (
     <div className="w-full max-w-sm">

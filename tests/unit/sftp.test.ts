@@ -246,7 +246,11 @@ describe('a login that does not work', () => {
     const logins = storage.logins().length;
     expect(endpoint()?.status).toBe('refused');
     expect(findings('sftp_login')).toEqual(['The storage refused the login']);
-    expect(checkOf('sftp_login')?.severity).toBe('critical');
+    expect(checkOf('sftp_login')).toMatchObject({
+      severity: 'critical',
+      title: 'The login to the storage does not work',
+    });
+    expect(database.select().from(notification).all()[0]?.body).toContain('does not work: The storage refused');
     expect(database.select().from(notification).all().length).toBeGreaterThan(0);
     for (const task of [checkSftpLogin, checkSftpFolders, checkSftpSpace]) {
       expect(await task(reading())).toMatchObject({ skipped: expect.stringContaining('Test again') as string });
@@ -272,40 +276,60 @@ describe('a login that does not work', () => {
     expect(endpoint()?.status).toBe('refused');
   });
 
+  const tried = 'debug1: Next authentication method: password';
   it.each([
-    ['asks for the password twice', ['debug1: Next authentication method: password'], 5],
-    ['says nothing after it got the password', ['debug1: Next authentication method: password'], 255],
-    ['wants a new password', [loggedIn, 'WARNING: Your password has expired.'], 1],
-    [
-      'claims in its greeting that the login worked',
-      [loggedIn, 'debug1: Next authentication method: password', 'backup@192.0.2.9: Permission denied (password).'],
-      255,
-    ],
-  ])('counts as refused when the server %s', async (_what, messages, endsWith) => {
+    ['asks for the password twice', [tried], undefined],
+    ['says nothing after it got the password', [tried], undefined],
+    ['wants a new password', [tried, 'Your password has expired. Choose another'], undefined],
+    ['claims in its greeting that the login worked', [tried, 'Connection closed by 192.0.2.9 port 22'], loggedIn],
+    ['claims in its greeting to have another fingerprint', [...refused], 'Host key verification failed.'],
+    ['claims both in a debug message', [tried, 'debug1: Remote: x', 'Host key verification failed.'], loggedIn],
+  ])('counts as refused when the server %s', async (_what, messages, greeting) => {
     await connect();
-    storage.set({ folders: {}, messages, endsWith });
+    storage.set({ folders: {}, messages, endsWith: 255, ...(greeting && { greeting }) });
     await checkSftpLogin(reading());
+    const logins = storage.logins().length;
     expect(endpoint()?.status).toBe('refused');
+    expect(findings('sftp_host_key')).toEqual([]);
+    await checkSftpLogin(reading());
+    expect(storage.logins()).toHaveLength(logins);
   });
 
-  it.each([
-    ['after the login', [loggedIn, 'bash: /home/backup/.bashrc: Permission denied', 'Your password has expired']],
-    ['in a greeting', ['Permission denied to all but customers. A password has expired after a year', loggedIn]],
-  ])('is not taken for refused because of words of the server %s', async (_when, messages) => {
+  it('is not taken for refused because of words of the server', async () => {
     await connect();
-    storage.set({ folders: {}, messages });
+    const greeting =
+      'Host key verification failed.\nbackup@192.0.2.9: Permission denied (password).\nPassword has expired';
+    storage.set({ folders: {}, messages: [tried, loggedIn, 'Permission denied, please try again.'], greeting });
     await checkSftpLogin(reading());
     expect(endpoint()?.status).toBe('working');
     expect(page()?.problem).toMatchObject({ kind: 'folder' });
   });
 
-  it('is not taken for refused when a greeting has such words and no login was tried', async () => {
+  it('is not taken for refused when no login was tried', async () => {
     await connect();
-    const messages = ['Notice: Permission denied', 'Connection closed by 192.0.2.9 port 22'];
-    storage.set({ folders: {}, messages, endsWith: 255 });
+    const messages = ['Connection closed by 192.0.2.9 port 22'];
+    storage.set({ folders: {}, messages, greeting: 'Permission denied', endsWith: 255 });
     await checkSftpLogin(reading());
     expect(endpoint()?.status).toBe('unreachable');
   });
+
+  it.each(['log', 'greeting'] as const)(
+    'ends soon when the server floods the %s',
+    async (flood) => {
+      await connect();
+      const startedAt = Date.now();
+      storage.set({ folders: {}, hangs: true, flood });
+      await checkSftpLogin(reading());
+      expect(Date.now() - startedAt).toBeLessThan(10_000);
+      expect(endpoint()?.status).toBe('working');
+      expect(page()?.problem).toMatchObject({ kind: 'folder' });
+      storage.set({ folders: {}, messages: [], hangs: true, flood });
+      await checkSftpLogin(reading());
+      expect(endpoint()?.status).toBe('refused');
+      expect(openDirectories()).toEqual([]);
+    },
+    30_000,
+  );
 
   it.each(['refused', 'host_key_changed'] as const)(
     'stays %s when a look that began before it ends well',
@@ -555,6 +579,30 @@ describe('watched folders', () => {
     expect(page()?.foundFolders).toEqual(['plain']);
   });
 
+  it.each(['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'])('can be called %s', async (path) => {
+    unwatchFolder(database, { machineId, path: 'backups' }, actor);
+    expect(watch(path)).toEqual({ ok: true });
+    expect(page()?.folders).toMatchObject([{ path, problem: 'was not looked at yet' }]);
+    await look({ [path]: [] });
+    expect(page()?.folders).toMatchObject([{ path, problem: null, isLate: true }]);
+    expect(findings('sftp_folders')).toEqual([`No new files in ${path}`]);
+    storage.set({ folders: {}, forbidden: [path] });
+    await checkSftpFolders(reading());
+    expect(page()?.folders[0]?.problem).toBe('cannot be opened by this login');
+    expect(checkOf('sftp_folders')?.note).toBe(`${path} cannot be opened by this login`);
+    expect(unwatchFolder(database, { machineId, path }, actor)).toEqual({ ok: true });
+    expect(page()?.folders).toEqual([]);
+  });
+
+  it('can be read again after what was saved about them got lost', async () => {
+    database.$client.prepare(`update snapshot set payload = '{"folderProblems":{}}'`).run();
+    expect(page()).toMatchObject({ folders: [{ path: 'backups' }], lastLogin: null });
+    await look({ '.': [], backups: [{ name: 'a', time: now() }] });
+    expect(findings('sftp_folders')).toEqual([]);
+    expect(page()?.foldersReadAt).not.toBeNull();
+    expect(removeSftpAccess(database, settings, machineId, actor)).toEqual({ ok: true });
+  });
+
   it('can be changed and removed while Fleet looks', async () => {
     storage.set({ folders: { backups: [{ name: 'a', time: now() }] } });
     const running = checkSftpFolders(reading());
@@ -586,7 +634,9 @@ describe('the space', () => {
   });
 
   it('comes from the server, and counts what the login can use', async () => {
+    expect(page()?.isSpaceRead).toBe(false);
     await look({ space: [100, 20, 15] });
+    expect(page()?.isSpaceRead).toBe(true);
     expect(endpoint()).toMatchObject({ capacityGb: 95, capacitySource: 'detected' });
     expect(page()?.space).toMatchObject({ percent: 84 });
     expect(findings('sftp_space')).toEqual([]);

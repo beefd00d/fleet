@@ -69,7 +69,7 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
       }}
       onFinish={(entered) => void save(entered)}
     >
-      <div className="grid gap-x-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
         <Form.Item name="host" label="Host" validateTrigger="onBlur" rules={[fieldRule(sftpFieldSchemas.host)]}>
           <Input autoComplete="off" autoCapitalize="none" placeholder="storage.example.dev" />
         </Form.Item>
@@ -133,18 +133,27 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
         <Button type="primary" htmlType="submit" loading={isSaving}>
           {access ? 'Save the login' : 'Save and read the fingerprint'}
         </Button>
-        {access && (
-          <Popconfirm
-            title="Remove the login?"
-            description="Fleet forgets the password, the watched folders and what it saw. Nothing changes on the storage."
-            okText="Remove"
-            onConfirm={() => void change(() => removeAccessToSftp({ data: { machineId } }), 'The login is removed')}
-          >
-            <Button danger>Remove the login</Button>
-          </Popconfirm>
-        )}
+        {access && <RemoveLogin machineId={machineId} />}
       </Space>
     </Form>
+  );
+}
+
+export function RemoveLogin({ machineId, onRemoved }: { machineId: string; onRemoved?: () => void }) {
+  const change = useChange();
+  const remove = async () => {
+    const isRemoved = await change(() => removeAccessToSftp({ data: { machineId } }), 'The login is removed');
+    if (isRemoved) onRemoved?.();
+  };
+  return (
+    <Popconfirm
+      title="Remove the login?"
+      description="Fleet forgets the password, the watched folders and what it saw. Nothing changes on the storage."
+      okText="Remove"
+      onConfirm={() => void remove()}
+    >
+      <Button danger>Remove the login</Button>
+    </Popconfirm>
   );
 }
 

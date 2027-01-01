@@ -23,7 +23,7 @@ const spaceLook = {
       const size = Math.max(1, Math.round((usedBytes + freeBytes) / bytesPerGigabyte));
       return (): StorageFinding => ({
         endpoint: { capacityGb: size, capacitySource: 'detected' },
-        snapshot: { space },
+        snapshot: { space, spaceReadAt: readAt },
       });
     }
     // It said so before, and the size that the owner entered is for a server that never does.
@@ -44,7 +44,7 @@ const spaceLook = {
     return (current: SftpEndpoint): StorageFinding => ({
       // It said its size before and does not any more.
       ...(current.capacitySource === 'detected' && { endpoint: { capacityGb: null, capacitySource: null } }),
-      snapshot: { space },
+      snapshot: { space, spaceReadAt: readAt },
     });
   },
 };
