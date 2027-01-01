@@ -1,5 +1,7 @@
 ## What changed
 
+- **Services.** A new page, and a tab on each machine, list what runs on your machines: the services of Dokploy with whether their containers really run, the apps of TrueNAS, and containers that Dokploy does not manage. The dashboard
+  counts them. Fleet needs the read-only key of Dokploy for it. An app that Dokploy could not deploy is a warning of its machine.
 - **Uptime.** The page **Uptime** checks your websites, ports and machines every minute, from Fleet's own machine and from others that you choose. Nothing is installed on them. You get one message when something is down and one when it works again.
 - **Fleet can tell you when it is down itself,** through a free check at an outside service. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
 - **Updating several machines stops** when a monitor of a machine that was updated stays down.
@@ -23,6 +25,9 @@
   The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
+- **Dokploy is connected.** Enter two keys of Dokploy in **Settings > Integrations**. A setup then also prepares the machine for Dokploy, and **Prepare for Dokploy** on the page of a machine does it later. When Dokploy is down, the setup still closes public SSH, and both pages say what is missing. Ports 80 and 443 stay closed
+  from outside on machines without the role Applications or Proxy.
+- **Fleet suggests records and monitors** for the domains of your apps in Dokploy, and the check before a move says whether Dokploy has the domain on the new machine. Nothing is made without your click.
 - **Logs of all machines in one place.** Fleet installs up to two log servers on machines with the role Logs, through Dokploy, and every machine sends its logs to both. When one is away, each
   machine keeps the lines and sends them later. They are kept for 30 days or until the disk is 70% full. The guide "Log servers" has the steps, and **Settings > Integrations** the buttons.
   A page to read and search them comes later.
@@ -30,6 +35,7 @@
 
 ## To do by hand
 
+- **Run `install.sh` again on the machine that Fleet runs on** before you connect Dokploy. Fleet learns from it where Dokploy is.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

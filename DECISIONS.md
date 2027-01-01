@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.117.0 |
+| Version | 0.121.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:31 CST |
+| Last modified | 2027-01-01 07:46 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -549,3 +549,20 @@ Choices made where the spec left room, with the reason. Newest last.
 | 716 | What refuses visitors from outside for private names is put on a machine by a role, not through the API of Dokploy | It works without Fleet, and a second run shows a change by hand |
 | 717 | The database of Dokploy is not backed up by Fleet in Phase 4. The owner has not confirmed this. | No phase of the spec names it. See `KNOWN_ISSUES.md` 513 |
 | 718 | Names that have a certificate of Dokploy keep it until the owner turns on HTTPS by Fleet for each | A switch for all at once could break sites |
+| 620 | The live state of a service is worked out when a page is read, from the rows of Dokploy and the last list of containers. It is not saved in `service`, and containers that nothing manages have no row there. This departs from section 4 of the spec | A saved state would be wrong as soon as one of the two sources is newer. Nothing points at an unmanaged container |
+| 621 | The containers of Pulse are read in the poll of Pulse, and a failure there leaves the rest of the poll as it is | One reading gives the use of a machine and of its containers. They are an extra part, as the pools of TrueNAS are |
+| 622 | A service without containers is "Stopped" only when the list is complete and newer than its last deployment. Else it is "Cannot tell" | No data must never look like an outage |
+| 623 | "Not managed by Dokploy" is said only while Dokploy answers and all of its list could be read | A container of a service that Fleet could not read would be called unmanaged |
+| 624 | Fleet's own containers on the central machine are in the line with those of Dokploy, and not in the list | They would stand there for good as "Not managed by Dokploy". What they use is still counted |
+| 625 | A Compose service with a container that does not run is "Partly running", also when that container had only one task and ended | Docker does not say which containers are meant to end. See `KNOWN_ISSUES.md` 514 |
+| 626 | The name of a domain opens without HTTPS | `service.domains` does not say whether Dokploy gives the name a certificate, and Traefik leads on to HTTPS when it does |
+| 630 | The owner makes both keys of Dokploy by hand, and Fleet tests them. Fleet does not make limited keys with the admin's login | Fleet never needs the password of the admin. This differs from `SETUP_GUIDES.md`, G2 step 4 |
+| 631 | The two keys are saved together, and only after the first was shown unable to write | A full key in the place of the read-only one would be used all day by tasks |
+| 632 | Which server each machine is in Dokploy is kept in the setting `dokploy_servers` and not in a column | It is a cache that each job proves again, and package 4B was to add no migration |
+| 633 | One SSH key with the name `Fleet` in Dokploy for all machines. A server that the owner gave another key keeps that | One line on each machine. A key for each machine adds little, because Dokploy has all of them |
+| 634 | Two servers for a machine stop the job, and so does one of the owner with another user, port, key or address of the same machine. Fleet changes only what it registered itself, and gives a key to a server without one | Apps hang on a server, and only the owner knows which one is right |
+| 635 | Dokploy's own setup runs only when `server.validate` says that a part is missing | It restarts the agent each time, and a second run has to change nothing |
+| 636 | `server.update` always gets back the saved value of `enableDockerCleanup` | Without it, Dokploy v0.32.1 turns the cleanup on, which deletes images |
+| 637 | In a setup the step for Dokploy comes after the lockdown, and its failure does not stop the setup: a Dokploy that is down, or another program on port 80 or 443, in which case `dokploy_remote` changes nothing. The pages of the job and of the machine say why. This differs from the order in the spec. **The owner has not confirmed this.** | A Dokploy that is down must never keep public SSH open. The same was done for Pulse |
+| 638 | What the step brings is expected by exact value: the key by fingerprint, the group `docker`, and the ports of Traefik and Swarm | Otherwise each registration gave 9 critical findings about a break-in. Anything else that came at the same time still alerts |
+| 639 | The check before a move asks Dokploy itself and not the saved list | The saved list can be old, and the owner has just deployed the service |

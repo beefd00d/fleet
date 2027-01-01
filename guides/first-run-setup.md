@@ -1,15 +1,15 @@
 ---
 title: First-run setup
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 21:59 CST
+modified: 2027-01-01 03:42 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** check one form, and enter two keys and one address. About 15 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
+**Your part:** check one form, and enter the keys of three services and one address. About 20 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
 
-Dokploy is not part of Fleet yet. These come afterwards, each on a page of its own:
+These come afterwards, each on a page of its own:
 
 - Messages to you: enter an address in **Settings > Notifications**. Until then Fleet sends nothing, also not about a critical finding.
 - Backups: Fleet makes one each night, on its own machine only. They are in **Settings > Backups**. Keep a copy elsewhere: [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).
@@ -80,6 +80,21 @@ With this, Fleet creates the names of your machines in DNS. Without it, that ste
 1. **You:** create a key on [Porkbun's page for API keys](https://porkbun.com/account/api), with the DNS permission only. It has to cover the domain of your machines, such as `example.dev`. When Porkbun has API access switched off for that domain, turn it on there.
 2. **You:** copy the **API key** and the **Secret key** into Fleet and press **Test and save**.
 3. **You:** Fleet now shows the address from which Porkbun sees it. Limit the key to this address at Porkbun.
+
+## Dokploy
+
+With this, a setup also prepares the machine for Dokploy, so that you can run apps on it. Fleet then also suggests records in DNS and monitors for the domains of your apps. Without it, that step is skipped, and you can do it later on the page of each machine.
+
+1. **You:** open your Dokploy panel. The form in Fleet has a link to it. The first time, create your account there at once, because whoever opens a new panel first becomes its admin.
+2. **You:** in your profile there, look for the part **API keys** and press **Add API key**. Create two keys, and leave the rate limit off:
+   - one with the access **Read-only**. Fleet looks with it at any time
+   - one with the access **Full access**. Fleet uses it only in jobs that you start
+3. **You:** copy both into Fleet and press **Test and save**. Dokploy shows each of them once.
+4. **Fleet:** tests both without changing anything in Dokploy, and refuses a read-only key that could change something.
+
+When the form says that Fleet does not know where Dokploy is, run `install.sh` again on the central machine. It adds only what is missing.
+
+Fleet makes one SSH key in Dokploy with the name **Fleet**. Keep it: Dokploy logs in with it to every machine that Fleet adds there. Do not change the SSH port or the user of these servers in Dokploy.
 
 ## Heartbeat
 

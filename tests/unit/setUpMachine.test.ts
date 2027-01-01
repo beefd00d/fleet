@@ -6,18 +6,22 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
-  expectedState,
+  dnsRecord,
+  domain,
   event,
+  expectedState,
   fleetKey,
   job,
   jobStep,
   machine,
   machineAddress,
   role,
-  sshAccess,
   snapshot,
+  sshAccess,
 } from '../../src/server/database/schema';
 import { previewMachineNames } from '../../src/server/dns/machineNames';
+import { dokployReadAccess, dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
+import { readDokployOfMachine } from '../../src/server/dokploy/registration';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
@@ -28,6 +32,7 @@ import {
   startHostKeyReading,
   startLoginTest,
   startPulseInstallation,
+  startRegistration,
   startSetup,
 } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -43,6 +48,12 @@ import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { readProxmoxNodes } from '../../src/worker/readProxmoxNodes';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
+import {
+  dokployPrivateKey,
+  dokployPublicKey,
+  startDokployWithServers,
+  type DokployWithServers,
+} from '../fakeDokployServers';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { atlasItem, startFakePulse, type FakePulse } from '../fakePulse';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -1839,5 +1850,355 @@ describe('connecting a machine to Pulse', () => {
         verifySSL: true,
       },
     ]);
+  });
+});
+
+describe('preparing a machine for Dokploy', () => {
+  let dokploy: DokployWithServers;
+  const connect = () => {
+    dokployReadAccess.save(settings, dokploy.readAccess);
+    dokploySetupAccess.save(settings, dokploy.setupAccess);
+  };
+  const prepare = async () => {
+    const started = startRegistration(database, machineId, options());
+    if (!started.ok) throw new Error(started.problem);
+    await runNext();
+    return started.jobId;
+  };
+  const noteOf = (id: string) => stateOf(id).dokploy?.note;
+  const logOf = (id: string) => JSON.stringify(readJobLog(database, id, null));
+  const moveTo = (address: string) => {
+    database
+      .update(machineAddress)
+      .set({ status: 'missing', isPrimary: false })
+      .where(eq(machineAddress.scope, 'tailnet'))
+      .run();
+    const seen = { firstSeenAt: new Date(), lastSeenAt: new Date(), source: 'detected', isPrimary: true } as const;
+    database
+      .insert(machineAddress)
+      .values({ machineId, address, family: 'ipv4', scope: 'tailnet', ...seen })
+      .run();
+  };
+
+  beforeEach(async () => {
+    dokploy = await startDokployWithServers();
+    onTestFinished(() => dokploy.stop());
+  });
+
+  it('adds it in a setup with its address on the tailnet, and shows the key for setups nowhere', async () => {
+    connect();
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('succeeded');
+    expect(stateOf(id).dokploy).toMatchObject({ state: 'succeeded' });
+    expect(tagsRun()).toEqual([
+      'base',
+      'user',
+      'sshd',
+      'tailscale',
+      'firewall',
+      'docker',
+      'audit',
+      'lockdown',
+      'dokploy_remote',
+    ]);
+    expect(dokploy.state.servers).toMatchObject([
+      { name: 'atlas', ipAddress: '100.64.0.9', port: 5822, username: adminUser, enableDockerCleanup: false },
+    ]);
+    const inventory = readFileSync(join(fakes, 'inventory-dokploy_remote'), 'utf8');
+    expect(inventory).toContain(dokployPublicKey);
+    expect(readDokployOfMachine(database, machineId, settings)).toEqual({
+      registeredAt: '100.64.0.9',
+      newAddress: null,
+      problem: null,
+      setupProblem: null,
+    });
+    const stored = JSON.stringify([
+      database.select().from(job).all(),
+      database.select().from(jobStep).all(),
+      database.select().from(event).all(),
+      readJobLog(database, id, null),
+    ]);
+    for (const text of [stored, inventory, readFileSync(join(fakes, 'ssh.log'), 'utf8')]) {
+      expect(text).not.toContain(dokploy.setupAccess.key);
+      expect(text).not.toContain(dokployPrivateKey);
+    }
+  });
+
+  it('is skipped in a setup without the keys, and is done later from its page without changing anything twice', async () => {
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('succeeded');
+    expect(noteOf(id)).toContain('Dokploy is not connected to Fleet yet');
+    expect(startRegistration(database, machineId, options())).toMatchObject({ ok: false });
+
+    connect();
+    expect(read(await prepare())?.state).toBe('succeeded');
+    const second = await prepare();
+    expect(read(second)?.state).toBe('succeeded');
+    expect(logOf(second)).toContain('Dokploy has the machine already');
+    expect(dokploy.state).toMatchObject({ servers: { length: 1 }, keys: { length: 1 }, setups: 1 });
+  });
+
+  it('closes public SSH and ends the setup also when Dokploy is down, and says so until it is done', async () => {
+    connect();
+    dokploy.stop();
+    const id = await setUp(passwordLogin);
+    const page = read(id);
+    expect(page?.state).toBe('succeeded');
+    expect(stateOf(id)).toMatchObject({ lockdown: { state: 'succeeded' }, finalize: { state: 'succeeded' } });
+    expect(stateOf(id).dokploy).toMatchObject({ state: 'skipped' });
+    expect(page?.withoutSteps).toEqual([
+      { key: 'dokploy', title: 'Prepare the machine for Dokploy', problem: 'Dokploy cannot be reached' },
+    ]);
+    const problem = () => readDokployOfMachine(database, machineId, settings)?.setupProblem;
+    expect(problem()).toBe('Dokploy cannot be reached');
+
+    await prepare();
+    expect(problem()).toBe('Dokploy cannot be reached');
+    dokploy = await startDokployWithServers();
+    onTestFinished(() => dokploy.stop());
+    connect();
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(problem()).toBeNull();
+  }, 30_000);
+
+  it('ends the setup when another program has a web port, and says which', async () => {
+    connect();
+    const reason = 'Dokploy needs ports 80 and 443 of the machine, and nginx has one of them';
+    writeFileSync(
+      join(fakes, 'ansible-playbook'),
+      `#!/bin/sh\nhere=$(dirname "$0")\n${programs['ansible-playbook']}\n` +
+        `[ "$4" != dokploy_remote ] || echo '{"_event":"v2_runner_on_ok","task":{"name":"Say"},"hosts":{"atlas":{"action":"debug","msg":"Skipped: ${reason}"}}}'\n`,
+    );
+    const id = await setUp(passwordLogin);
+    expect(read(id)).toMatchObject({ state: 'succeeded', withoutSteps: [{ key: 'dokploy', problem: reason }] });
+    expect(readDokployOfMachine(database, machineId, settings)).toMatchObject({
+      registeredAt: null,
+      setupProblem: reason,
+    });
+    expect(dokploy.state.servers).toEqual([]);
+    dokploySetupAccess.remove(settings);
+    expect(readDokployOfMachine(database, machineId, settings)?.setupProblem).toBeNull();
+  });
+
+  it('asks Dokploy only after public SSH is closed', () => {
+    const { set_up_machine: steps } = jobStepKeys;
+    expect(steps.indexOf('dokploy')).toBeGreaterThan(steps.indexOf('lockdown'));
+  });
+
+  it('goes on with the server of a job that was cut off after it had added it', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const stopping = new AbortController();
+    const create = dokploy.answers.get('server.create');
+    dokploy.answers.set('server.create', (response, body) => {
+      create?.(response, body);
+      stopping.abort(new Error('Stopping'));
+    });
+    const started = startRegistration(database, machineId, options());
+    await runNext(stopping.signal);
+    expect(read(started.ok ? started.jobId : '')?.state).toBe('interrupted');
+    expect(dokploy.state).toMatchObject({ servers: { length: 1 }, setups: 0 });
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state).toMatchObject({ servers: { length: 1 }, setups: 1 });
+  });
+
+  it('gives Dokploy the new address of the machine, and keeps everything else of the server', async () => {
+    await setUp(passwordLogin);
+    connect();
+    await prepare();
+    moveTo('100.64.0.77');
+    expect(readDokployOfMachine(database, machineId, settings)).toMatchObject({
+      registeredAt: '100.64.0.9',
+      newAddress: '100.64.0.77',
+    });
+    const id = await prepare();
+    expect(read(id)?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ ipAddress: '100.64.0.77', enableDockerCleanup: false }]);
+    expect(readDokployOfMachine(database, machineId, settings)).toMatchObject({ newAddress: null });
+  });
+
+  it('stops when two servers are this machine, and when the owner added it with another login', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const own = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '100.64.0.9',
+      port: 22,
+      username: 'root',
+      sshKeyId: null,
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    dokploy.state.servers.push(own);
+    const other = await prepare();
+    expect(noteOf(other)).toContain('logs in as root on port 22');
+    dokploy.state.servers.push({ ...own, serverId: 'server-10', name: 'again' });
+    const two = await prepare();
+    expect(noteOf(two)).toContain('by hand (100.64.0.9) and again (100.64.0.9)');
+    // Neither put a key on the machine or changed anything in Dokploy.
+    expect(existsSync(join(fakes, 'inventory-dokploy_remote'))).toBe(false);
+    expect(dokploy.requests.filter(({ method }) => method === 'POST')).toEqual([]);
+  });
+
+  it('knows the machine by its other addresses, and adds no second server beside one that the owner made', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const server = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '192.0.2.10',
+      port: fleetSshPort,
+      username: adminUser,
+      sshKeyId: null,
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    const publicAddress = database.select().from(machineAddress).where(eq(machineAddress.scope, 'public')).get();
+    server.ipAddress = publicAddress?.address ?? '';
+    expect(server.ipAddress).not.toBe('');
+    dokploy.state.servers.push(server);
+    expect(noteOf(await prepare())).toContain('Change it there to 100.64.0.9, its address on the tailnet');
+    expect(dokploy.state.servers).toHaveLength(1);
+
+    // One that Fleet registered gets its address back.
+    server.ipAddress = '100.64.0.9';
+    await prepare();
+    server.ipAddress = publicAddress?.address ?? '';
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ serverId: 'server-9', ipAddress: '100.64.0.9' }]);
+  });
+
+  it.each(['Box.example.dev', 'app01.example.dev', 'www.example.dev'])(
+    'recognises a server that was entered as %s, a name that leads to the machine',
+    async (ipAddress) => {
+      await setUp(passwordLogin);
+      connect();
+      const { id: domainId } = database
+        .insert(domain)
+        .values({ name: 'example.dev', provider: 'porkbun', managed: true })
+        .returning()
+        .get();
+      const records = [
+        { type: 'CNAME', name: 'www', content: 'app01.example.dev.' },
+        { type: 'CNAME', name: 'app01', content: 'box.example.dev' },
+        { type: 'A', name: 'box', content: '100.64.0.9' },
+      ];
+      database
+        .insert(dnsRecord)
+        .values(records.map((record) => ({ domainId, owner: 'external' as const, ...record })))
+        .run();
+      const own = { name: 'by hand', ipAddress, port: fleetSshPort, username: adminUser };
+      dokploy.state.servers.push({
+        serverId: 'server-9',
+        sshKeyId: null,
+        serverType: 'deploy',
+        enableDockerCleanup: true,
+        ...own,
+      });
+      expect(noteOf(await prepare())).toContain(`uses ${ipAddress}. Change it there to 100.64.0.9`);
+      expect(dokploy.state.servers).toHaveLength(1);
+    },
+  );
+
+  it('gives a server the key of Fleet when Dokploy does not list the one that it has', async () => {
+    connect();
+    await setUp(passwordLogin);
+    const [server] = dokploy.state.servers;
+    if (!server) throw new Error('There is no server');
+    const { sshKeyId } = server;
+    server.sshKeyId = 'key-gone';
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ sshKeyId }]);
+  });
+
+  it('leaves alone a server that the owner adds while the role runs', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const own = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '100.64.0.9',
+      port: fleetSshPort,
+      username: adminUser,
+      sshKeyId: 'key-own',
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    const list = dokploy.answers.get('server.all');
+    dokploy.answers.set('server.all', (response, body) => {
+      list?.(response, body);
+      if (dokploy.state.servers.length === 0) dokploy.state.servers.push({ ...own });
+    });
+    expect(noteOf(await prepare())).toContain('got another SSH key in Dokploy meanwhile');
+    Object.assign(dokploy.state.servers[0] ?? {}, { username: 'root' });
+    expect(noteOf(await prepare())).toContain('logs in as root');
+    expect(dokploy.state.servers).toEqual([{ ...own, username: 'root' }]);
+  });
+
+  it('goes on looking when Dokploy gives no answer during its own setup', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const validate = dokploy.answers.get('server.validate');
+    let looks = 0;
+    dokploy.answers.set('server.validate', (response, body) => {
+      looks += 1;
+      if (dokploy.state.setups > 0 && looks < 4) return response.writeHead(503).end();
+      return validate?.(response, body);
+    });
+    expect(read(await prepare())?.state).toBe('succeeded');
+  }, 30_000);
+
+  it('uses the key that the server has in Dokploy, and gives one to a server without', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const ownKey = 'ssh-ed25519 AAAAOwnKey mine';
+    dokploy.state.keys.push({ sshKeyId: 'key-own', name: 'mine', publicKey: ownKey });
+    const server = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '100.64.0.9',
+      port: fleetSshPort,
+      username: adminUser,
+      sshKeyId: 'key-own' as string | null,
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    dokploy.state.servers.push(server);
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(readFileSync(join(fakes, 'inventory-dokploy_remote'), 'utf8')).toContain(ownKey);
+    expect(dokploy.state.keys).toHaveLength(1);
+
+    server.sshKeyId = null;
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ sshKeyId: 'key-2', enableDockerCleanup: true }]);
+  });
+
+  it('decides by what Dokploy finds, and not by the answer of its setup', async () => {
+    await setUp(passwordLogin);
+    connect();
+    dokploy.state.doesSetupWork = false;
+    const id = await prepare();
+    expect(read(id)?.state).toBe('failed');
+    expect(noteOf(id)).toContain('Missing: Traefik');
+    expect(readDokployOfMachine(database, machineId, settings)?.registeredAt).toBeNull();
+  }, 30_000);
+
+  it('says that Dokploy cannot log in, and that it does not answer', async () => {
+    await setUp(passwordLogin);
+    connect();
+    dokploy.state.isReachable = false;
+    const id = await prepare();
+    expect(noteOf(id)).toContain('cannot log in to the machine at 100.64.0.9');
+    dokploy.stop();
+    expect(noteOf(await prepare())).toBe('Dokploy cannot be reached');
+  }, 30_000);
+
+  it('puts nothing on the machine that is no public key', async () => {
+    await setUp(passwordLogin);
+    connect();
+    dokploy.state.keys.push({ sshKeyId: 'key-1', name: 'Fleet', publicKey: 'command="x" ssh-ed25519 AAAA' });
+    expect(noteOf(await prepare())).toContain('is not one that Fleet knows');
+    expect(existsSync(join(fakes, 'inventory-dokploy_remote'))).toBe(false);
   });
 });

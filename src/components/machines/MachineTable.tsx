@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Button, Empty, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { describeHosting, formatPrice, isRented, machineKindLabels } from '../../shared';
+import { AppsText } from '../services/AppsText';
 import { MachineCards } from './MachineCards';
 import { MachineFilters } from './MachineFilters';
 import { filterMachines, machineFilters, type MachineSearch } from './machineFilters';
@@ -134,6 +135,13 @@ const columns: MachineColumn[] = [
     width: 110,
     sorter: byNumber(({ updatesWaiting }) => updatesWaiting?.security ?? null),
     render: (_, machine) => updatesText(machine),
+  },
+  {
+    title: 'Apps',
+    key: 'apps',
+    width: 130,
+    sorter: byNumber(({ apps }) => apps?.total ?? null),
+    render: (_, machine) => <AppsText machine={machine} />,
   },
   {
     title: 'Firewall',

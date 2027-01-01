@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../src/server/database/connection';
 import {
+  integrationLink,
   checkResult,
   event,
   expectedState,
@@ -13,8 +14,10 @@ import {
   monitorState,
   provider,
   role,
+  service,
   systemDetails,
 } from '../src/server/database/schema';
+import { saveContainers } from '../src/server/services/containerReadings';
 import type { CheckKey, DiskSection, FilesystemSection } from '../src/shared';
 
 const gigabyte = 1024 ** 3;
@@ -95,6 +98,51 @@ function addSampleMonitors(transaction: Transaction, machineId: string, now: Dat
     .insert(incident)
     .values({ monitorId, addressFamily: 'ipv6', startedAt: now, locationsFailing: ['atlas'], cause: problem })
     .run();
+}
+
+/** One that runs, one that runs in part, and a container that nobody manages. */
+function addSampleServices(transaction: Transaction, machineId: string, now: Date) {
+  const dokployServerId = 'sample-server';
+  transaction
+    .insert(integrationLink)
+    .values({ machineId, integration: 'dokploy', externalId: dokployServerId, matchMethod: 'manual' })
+    .run();
+  const common = {
+    machineId,
+    source: 'dokploy' as const,
+    dokployServerId,
+    project: 'Family',
+    environment: 'production',
+  };
+  const seen = { placedAt: now, domainsReadAt: now, lastSeenAt: now, lastDeployedAt: now, lastDeployStatus: 'done' };
+  transaction
+    .insert(service)
+    .values([
+      {
+        ...common,
+        ...seen,
+        externalId: 'photos',
+        name: 'Photo library',
+        appName: 'family-photos-a1b2c3',
+        type: 'application',
+        domains: ['photos.example.dev'],
+      },
+      { ...common, ...seen, externalId: 'tools', name: 'Tools', appName: 'family-tools-d4e5f6', type: 'compose' },
+    ])
+    .run();
+  const container = { project: null, swarmService: null, isRunning: true, cpuPercent: 0.4, memoryBytes: 90 * megabyte };
+  const tools = { ...container, project: 'family-tools-d4e5f6' };
+  saveContainers(transaction, machineId, {
+    seenAt: now.toISOString(),
+    isComplete: true,
+    containers: [
+      { ...container, name: 'family-photos-a1b2c3.1.example', swarmService: 'family-photos-a1b2c3' },
+      { ...tools, name: 'family-tools-d4e5f6-web-1' },
+      { ...tools, name: 'family-tools-d4e5f6-cache-1', isRunning: false, cpuPercent: null, memoryBytes: null },
+      { ...container, name: 'cache-by-hand' },
+      { ...container, name: 'dokploy-traefik' },
+    ],
+  });
 }
 
 /** One of each kind: something new, a list that nobody has looked at, one that cannot run, one that nobody can try and one that is right. */
@@ -277,6 +325,7 @@ export function addSampleData(database: Database) {
       .run();
     addSampleChecks(transaction, central.id, now);
     addSampleMonitors(transaction, central.id, now);
+    addSampleServices(transaction, central.id, now);
     transaction
       .insert(event)
       .values({

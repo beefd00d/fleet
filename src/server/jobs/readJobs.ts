@@ -59,6 +59,14 @@ function describeKeyLeft(row: Job, settings: ReaderSettings): JobPage['temporary
   };
 }
 
+/** What a job went on without, which its state does not say. */
+const describeWithoutSteps = ({ parameters }: Job): JobPage['withoutSteps'] =>
+  Object.entries(jobParametersSchema.safeParse(parameters).data?.optionalStepProblems ?? {}).map(([key, problem]) => ({
+    key,
+    title: key in jobStepTitles ? jobStepTitles[key as JobStepKey] : key,
+    problem,
+  }));
+
 const isKnownType = ({ type }: Job) => (jobTypes as readonly string[]).includes(type);
 
 export function listMachineJobs(database: Database, machineId: string): JobSummary[] {
@@ -166,6 +174,7 @@ export function readJob(database: Database, jobId: string, settings: ReaderSetti
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, settings.FLEET_ADMIN_USER),
       refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
+      withoutSteps: status === 'succeeded' ? describeWithoutSteps(row.job) : [],
       temporaryKey: isActive ? null : describeKeyLeft(row.job, settings),
     };
   });

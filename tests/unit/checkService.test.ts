@@ -8,11 +8,15 @@ import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
 import { readServiceCheck } from '../../src/server/jobs/readJobs';
 import { checkResult, job, machine } from '../../src/server/database/schema';
 import { addAddressTo } from '../../src/server/machines/addresses';
+import { saveRegistration } from '../../src/server/dokploy/registration';
+import { dokployReadAccess } from '../../src/server/dokploy/dokployAccess';
+import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import type { CheckRequest } from '../../src/shared';
 import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
 import { checkService } from '../../src/worker/domains/checkService';
 import type { JobContext } from '../../src/worker/jobContext';
 import { probePort, type PortAnswer } from '../../src/worker/ssh';
+import { dokployAnswers, startFakeDokploy, type FakeDokploy } from '../fakeDokploy';
 import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 vi.mock('../../src/worker/ssh', async (load) => ({
@@ -61,10 +65,15 @@ describe('asking an address for a site by its name', () => {
 
 describe('the check before a name points at a machine', () => {
   let database: Database;
+  let settings: WorkerSettings;
   let machineId: string;
   let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
   beforeEach(async () => {
     database = await createDatabase(createTemporaryDirectory());
+    settings = parseWorkerSettings({
+      FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+      FLEET_SECRET_KEY: 'a1'.repeat(32),
+    });
     ({ addMachine } = prepareMachines(database));
     machineId = addMachine({ name: 'silver', identifier: 'app02.nyc', sequence: 2, lifecycle: 'active' }).id;
   });
@@ -87,7 +96,7 @@ describe('the check before a name points at a machine', () => {
     };
     const jobId = database.transaction((transaction) => queueServiceCheck(transaction, request));
     const row = database.select().from(job).all().at(-1) as Job;
-    await checkService({ database, job: row, signal, log: () => undefined } as unknown as JobContext);
+    await checkService({ database, settings, job: row, signal, log: () => undefined } as unknown as JobContext);
     const result = readServiceCheck(database, jobId);
     if (!result) throw new Error('Nothing was saved');
     return result;
@@ -103,6 +112,109 @@ describe('the check before a name points at a machine', () => {
       /silver is healthy is not known\. Not monitored yet.*Dokploy.*certificate/,
     );
     expect(linesOf(result, 'warning')).toEqual([]);
+  });
+
+  describe('whether Dokploy has the name on the machine', () => {
+    let dokploy: FakeDokploy;
+    const application = dokployAnswers.readKey['application.one'];
+    const compose = dokployAnswers.readKey['compose.one'];
+    const serveDomains = (hosts: unknown[], serverId: string | null = application.serverId) => {
+      const domains = hosts.map((host) => ({ host, https: true, certificateType: 'none' }));
+      dokploy.answerWith('application.one', { ...application, serverId, domains });
+      dokploy.answerWith('compose.one', { ...compose, domains: [] });
+    };
+    const lineOf = async (values: Partial<CheckRequest> = {}) => {
+      const { lines } = await check(values, {});
+      const found = lines.filter(({ text }) => text.includes('Dokploy'));
+      expect(found).toHaveLength(1);
+      return found[0];
+    };
+    const addAddress = (id: string, address: string) =>
+      database.transaction((transaction) =>
+        addAddressTo(transaction, { machineId: id, address, label: null, hosting: 'provider' }),
+      );
+
+    beforeEach(async () => {
+      dokploy = await startFakeDokploy();
+      onTestFinished(() => dokploy.stop());
+      dokployReadAccess.save(settings, dokploy.readAccess);
+      // The address of the only server in the recorded answers.
+      addAddress(machineId, '100.64.0.7');
+    });
+
+    it('says that it does, also for a wildcard and another way to write the name', async () => {
+      for (const host of ['photos.example.com', 'Photos.Example.com', '*.example.com']) {
+        serveDomains([host]);
+        expect(await lineOf()).toEqual({
+          state: 'passed',
+          text: 'Dokploy has photos.example.com set up on silver, for web',
+        });
+      }
+      serveDomains(['bücher.example.com']);
+      expect(await lineOf({ name: 'xn--bcher-kva.example.com' })).toMatchObject({ state: 'passed' });
+    });
+
+    it('knows the machine by its public address too', async () => {
+      const [server] = dokployAnswers.readKey['server.withSSHKey'];
+      dokploy.answerWith('server.withSSHKey', [{ ...server, ipAddress: '192.0.2.77' }]);
+      serveDomains(['photos.example.com']);
+      expect((await lineOf())?.text).toContain('is not registered there');
+      addAddress(machineId, '192.0.2.77');
+      expect(await lineOf()).toMatchObject({ state: 'passed' });
+    });
+
+    it('warns when it is nowhere, or only on another machine', async () => {
+      serveDomains(['other.example.com', '*.photos.example.com']);
+      expect(await lineOf()).toEqual({
+        state: 'warning',
+        text: 'Dokploy has no photos.example.com set up on silver',
+      });
+      serveDomains(['photos.example.com'], null);
+      expect((await lineOf())?.text).toContain('It is on its own machine');
+      const copper = addMachine({ name: 'copper', identifier: 'app03.nyc', sequence: 3, lifecycle: 'active' });
+      expect(await lineOf({ machineId: copper.id })).toMatchObject({
+        state: 'warning',
+        text: expect.stringContaining('copper, because that machine is not registered there') as string,
+      });
+    });
+
+    it('asks about the machine that the service runs on, and knows that the central one is no server', async () => {
+      const central = addMachine({ name: 'atlas', isCentral: true, lifecycle: 'active' });
+      serveDomains(['photos.example.com'], null);
+      expect(await lineOf({ runsOnMachineId: central.id })).toMatchObject({
+        state: 'passed',
+        text: 'Dokploy has photos.example.com set up on atlas, for web',
+      });
+    });
+
+    it('wants the wildcard itself for a wildcard', async () => {
+      serveDomains(['one.example.com']);
+      expect(await lineOf({ name: '*.example.com' })).toEqual({
+        state: 'warning',
+        text: 'Dokploy has no *.example.com set up on silver. It has only one.example.com',
+      });
+      serveDomains(['*.example.com']);
+      expect(await lineOf({ name: '*.example.com' })).toMatchObject({ state: 'passed' });
+    });
+
+    it('does not know when a server could not be read, or is registered and not shown', async () => {
+      const [server] = dokployAnswers.readKey['server.withSSHKey'];
+      dokploy.answerWith('server.withSSHKey', [{ ...server, ipAddress: 7 }]);
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
+      dokploy.answerWith('server.withSSHKey', []);
+      expect(await lineOf()).toMatchObject({ state: 'warning' });
+      saveRegistration(database, machineId, { serverId: 'gone', address: '100.64.0.7', loginKey: 'x' });
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
+    });
+
+    it('never says that it is missing when it could not read everything', async () => {
+      serveDomains([42]);
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
+      dokploy.answers.set('application.one', (response) => response.writeHead(400).end());
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
+      dokploy.stop();
+      expect((await lineOf())?.text).toContain('is not known: Dokploy cannot be reached');
+    }, 30_000);
   });
 
   describe('the health of the machine', () => {

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:31 CST |
+| Last modified | 2027-01-01 07:46 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -129,6 +129,8 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
 - **The temporary key of a TrueNAS setup is no saved access.** See "The temporary key of TrueNAS".
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
+- **The key for setups of Dokploy is as strong as root on every server of Dokploy.** It is used only in jobs that the owner starts, is never an argument or variable of a playbook, and is hidden in the output of its job. Scheduled tasks and the check before a move use the read-only key. `tests/unit/setUpMachine.test.ts` looks for it in the jobs, events, logs and inventories.
+- **Whoever controls Dokploy controls the machines in it.** The SSH key `Fleet` in Dokploy logs in as the admin user, who has sudo without a password. It works only over the tailnet once public SSH is closed.
 - **Secrets of Dokploy never leave its client.** An answer can have environment variables, passwords and private keys of apps in it. `src/server/integrations/dokploy.ts` gives on only the fields that it names, and its errors have no cause
   and no text of Dokploy. `tests/unit/dokploy.test.ts` puts a marked secret into every answer, whole, broken, refused and cut off, and looks for it in what is returned, logged, thrown and saved.
 - **A crash writes no memory to a disk:** the containers of Fleet have a limit of 1 byte for core dumps. With 0, Linux still gives a dump to a program that takes them, as on Ubuntu. With 1 it makes none.

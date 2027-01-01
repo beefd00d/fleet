@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.126.0 |
+| Version | 0.130.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:31 CST |
+| Last modified | 2027-01-01 07:46 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -287,7 +287,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 444 | The machine of a monitor is what the owner chose. Pointing a name at another machine does not change it | Pauses and the message for a machine follow the old one | Change the machine in the form |
 | 445 | Percentages count results and not time. After a failure Fleet looks more often, so a short outage weighs a little more than its minutes | 50 good and 11 failed looks for 10 minutes of an hour | None needed |
 | 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
-| 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |
 | 448 | While a chosen place cannot be reached, an outage that the only other place sees shows as `partial` and sends no message. It is on the dashboard as a warning | One place alone cannot tell its own fault from one of the target | Choose two places beside the central machine, or remove one that stays away |
 | 449 | When the DNS server of a place answers only over TCP or through a program of its own, and not over UDP as in `/etc/resolv.conf`, Fleet cannot ask why a name has no address | The place counts as one that could not check, also when the name does not exist. Names that have an address are not affected | Leave the place out |
 | 490 | On a place with curl older than 7.75, such as Debian 11, curl does not say how a request ended. Fleet then knows only from the time whether there was no answer | A website that sends its headers and cuts the connection before the page counts as working from there. A refused connection is told as "No usable answer" | Choose a newer machine as a place |
@@ -335,6 +334,16 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
 | 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400 or 404, such as a wrong address behind the gateway. With every other answer it waits and tries again | Logs are missing on that server. Fleet counts the blocks and shows them as a finding | Set up the server first and the machines after it |
 | 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |
+| 514 | A Compose service with a container that ends after its task, such as one that prepares a database, is always "Partly running" | The state looks worse than it is. It gives no warning | Look at the containers in Dokploy |
+| 515 | An application of which Dokploy should run several copies is "Running" as soon as one runs, because Fleet does not read how many there should be | A missing copy is not seen | Look at the service in Dokploy |
+| 516 | The names, the server and the last deployment of a service are up to an hour old. The list, its status and its name are at most a minute old | A new domain in Dokploy appears late | Wait an hour |
+| 517 | Without live data of Pulse, which today only the central machine has (`TODO.md` row 12), the state of containers is from the last full check, without CPU and RAM | A container that stopped since is still shown as running, with the time of the check | **Look now** on the tab Services |
+| 518 | The containers of a preview deployment of Dokploy have a name of their own, and Fleet does not ask for previews. Not tried | They are probably listed as "Not managed by Dokploy" | None |
+| 520 | After a setup that went on without Dokploy, the page of the machine says so until a job prepares it or the keys are removed. It cannot be dismissed, for example where another program keeps port 80 | A warning stays on a machine that is meant to be so | None |
+| 521 | When the SSH key `Fleet` is deleted in Dokploy, Fleet makes another one, and the line of the old one stays in `authorized_keys` of the machines. `remove_access` refuses to take it, because it cannot know whether Dokploy still uses it | Whoever has the old private key can still log in over the tailnet. Dokploy had the only copy | Take the line out by hand |
+| 522 | Monitors for the domains in Dokploy are suggested with `https://`, because Fleet saves only the names and not whether the domain has a certificate | The monitor of a site without HTTPS fails at once | Press **Try it** before you save, and change the address to `http://` |
+| 523 | When a job that prepares a machine for Dokploy fails after it has changed the machine, the next check has critical findings about the key, the group `docker` and the ports. They stay after a later success, because they are older than it. The same holds for a machine that was already prepared by hand, and after a setup that gave up waiting while Dokploy went on | They say that somebody may have broken in | Compare them with the list in "After a job of Fleet" in `docs/architecture.md`, and press **This is expected** |
+| 524 | The image of Dokploy's agent is not pinned (`dokploy/agent:latest`). Dokploy always takes the newest one | It runs on every prepared machine and can read much of it | None. Dokploy has no setting for it |
 | 525 | After a crash, a power failure or a forced stop, lines can be in the logs twice. During the outage of a log server that is everything since the outage began | Counts of lines are too high for that time | None needed. Nothing is missing |
 | 526 | Lines above 256 KB arrive without their text | The line is there with its time and service, and its message is empty | Write shorter lines |
 | 527 | journald refuses lines of one service above 10,000 in 30 seconds, and more on a disk with much free space, before anything can send them. Fleet shows how many, and for which service | They are in no log at all | Give the service its own `LogRateLimitBurst=` |

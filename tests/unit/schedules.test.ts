@@ -30,10 +30,11 @@ it('adds each schedule once, and keeps what the owner changed', async () => {
   database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'fleet_backup')).run();
   addMissingSchedules(database);
   const rows = database.select().from(schedule).all();
-  expect(rows).toHaveLength(29);
+  expect(rows).toHaveLength(30);
   expect(rows.find(({ taskKey }) => taskKey === 'fleet_backup')?.enabled).toBe(false);
   expect(dueKeys(database, new Date(Date.now() + 48 * hours)).sort()).toEqual([
     'daily_summary',
+    'dokploy_read',
     'domains_read',
     'fleet_release_check',
     'heartbeat_send',
@@ -58,6 +59,7 @@ it('starts a task that was missed for days once', async () => {
   const due = findDue(database);
   expect(due.map(({ taskKey }) => taskKey).sort()).toEqual([
     'daily_summary',
+    'dokploy_read',
     'domains_read',
     'fleet_backup',
     'fleet_release_check',
@@ -85,10 +87,11 @@ it('starts a task that was missed for days once', async () => {
       signal,
     );
   }
-  expect(runs).toBe(15);
+  expect(runs).toBe(16);
   expect(findDue(database)).toEqual([]);
   expect(dueKeys(database, new Date(Date.now() + 25 * hours)).sort()).toEqual([
     'daily_summary',
+    'dokploy_read',
     'domains_read',
     'fleet_backup',
     'fleet_release_check',
@@ -145,6 +148,7 @@ it('backs up once after the machine was off for longer than runs are kept', asyn
   removeOldRuns(database);
   expect(dueKeys(database, new Date()).sort()).toEqual([
     'daily_summary',
+    'dokploy_read',
     'domains_read',
     'fleet_release_check',
     'heartbeat_send',

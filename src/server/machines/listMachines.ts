@@ -3,6 +3,7 @@ import { findSetupExclusion, isServer, type MachineFirewall } from '../../shared
 import type { Database } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { readMachineFirewalls } from '../firewall/machineFirewalls';
+import { countApps } from '../services/listServices';
 import { readMonitoring } from './monitoring';
 
 /** The machines as the dashboard shows them. Reads only Fleet's own database, never an integration. */
@@ -58,6 +59,7 @@ export function listMachines(database: Database) {
     database.select({ machineId: machineAddress.machineId, value: machineAddress.address }).from(machineAddress).all(),
   );
   const monitoring = readMonitoring(database);
+  const apps = countApps(database);
   const firewalls = readMachineFirewalls(database);
   const firewallOf = ({
     id,
@@ -69,6 +71,8 @@ export function listMachines(database: Database) {
   return machines.map(({ notes, providerLabel, roleCode, roleName, roleColor, priceCents, termMonths, ...rest }) => ({
     ...rest,
     ...describeMonitoring(monitoring.get(rest.id)),
+    /** Null when Fleet knows nothing about what runs there. */
+    apps: apps.get(rest.id) ?? null,
     firewall: firewallOf({ ...rest, roleCode }),
     roles: [
       ...(roleName && roleColor ? [{ name: roleName, color: roleColor }] : []),

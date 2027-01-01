@@ -2,7 +2,14 @@ import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inArray } from 'drizzle-orm';
 import type { z } from 'zod';
-import { loginSchema, temporaryKeySchema, type Login, type TemporaryKey } from '../../shared';
+import {
+  dokployKeysSchema,
+  loginSchema,
+  temporaryKeySchema,
+  type DokployKeys,
+  type Login,
+  type TemporaryKey,
+} from '../../shared';
 import type { Database } from '../database/connection';
 import { job } from '../database/schema';
 import { queuedLoginsDirectoryIn } from '../settings';
@@ -24,8 +31,11 @@ const nameOf = ({ id, queuedAt }: JobRun) => `${id}.${queuedAt?.getTime() ?? 0}`
 const fileOf = ({ FLEET_DATA_DIRECTORY }: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>, run: JobRun) =>
   join(queuedLoginsDirectoryIn(FLEET_DATA_DIRECTORY), nameOf(run));
 
-/** Keeps the passwords or the temporary key of a job until the worker has used them. Never in the database, because backups are copies of it. */
-export function queueLogin(settings: SecretSettings, run: JobRun, login: Login | TemporaryKey) {
+/** What a job can be given that must never be in the database. */
+export type QueuedSecret = Login | TemporaryKey | DokployKeys;
+
+/** Keeps the secrets of a job until the worker has used them. Never in the database, because backups are copies of it. */
+export function queueLogin(settings: SecretSettings, run: JobRun, login: QueuedSecret) {
   if (!settings.FLEET_SECRET_KEY) throw new Error('FLEET_SECRET_KEY is not set');
   writeSealedFile(fileOf(settings, run), JSON.stringify(login), settings.FLEET_SECRET_KEY);
 }
@@ -45,6 +55,9 @@ export const readQueuedLogin = (settings: SecretSettings, run: JobRun): Login | 
 
 export const readQueuedTemporaryKey = (settings: SecretSettings, run: JobRun): string | null =>
   readQueued(settings, run, temporaryKeySchema)?.temporaryKey ?? null;
+
+export const readQueuedDokployKeys = (settings: SecretSettings, run: JobRun): DokployKeys | null =>
+  readQueued(settings, run, dokployKeysSchema);
 
 export const eraseQueuedLogin = (settings: SecretSettings, run: JobRun) =>
   rmSync(fileOf(settings, run), { force: true });

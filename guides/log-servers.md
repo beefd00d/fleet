@@ -43,7 +43,7 @@ sudo sh -c 'rm /etc/machine-id /var/lib/dbus/machine-id; systemd-machine-id-setu
 
 ## If something goes wrong
 
-- **Dokploy does not know the machine:** let the job **Prepare the machine for Dokploy** run for it first.
+- **Dokploy does not know the machine:** choose **Prepare for Dokploy** on the page of the machine first.
 - **The log server was started, but nothing answers:** your Tailscale policy has to let `tag:fleet` and `tag:server` reach `tag:server` on port 9427.
 - **A test line did not arrive:** look on the machine with `journalctl -u vlagent -u systemd-journal-upload`.
 - **The disk of a log server is nearly full:** it takes no more logs, and the machines keep them. Free some space, or use a larger disk and choose **Install again**.

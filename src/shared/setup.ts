@@ -7,6 +7,7 @@ export const setupItems = [
   'reserved_names',
   'tailscale',
   'porkbun',
+  'dokploy',
   'heartbeat',
   'log_servers',
 ] as const;

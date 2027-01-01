@@ -153,7 +153,7 @@ export const deployLogServer: Step = async (context) => {
     const dokployServer = (await dokploy.listServers()).find(({ ipAddress }) => ipAddress === address);
     if (!dokployServer) {
       throw new StepFailure(
-        `Dokploy does not know ${target.name} yet. Let the job "Prepare the machine for Dokploy" run for it first`,
+        `Dokploy does not know ${target.name} yet. Use "Prepare for Dokploy" on the page of the machine first`,
       );
     }
     const tokens = readTokens(context);

@@ -32,6 +32,7 @@ export const jobTypes = [
   'test_sftp_login',
   'run_benchmark',
   'register_in_dokploy',
+  'test_dokploy_keys',
   'send_logs',
   'deploy_log_server',
   'test_log_servers',
@@ -67,6 +68,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   test_sftp_login: 'Test the login to the storage',
   run_benchmark: 'Run a benchmark',
   register_in_dokploy: 'Prepare the machine for Dokploy',
+  test_dokploy_keys: 'Test the keys of Dokploy',
   send_logs: 'Send logs to the log servers',
   deploy_log_server: 'Install the log server',
   test_log_servers: 'Test a log server',
@@ -87,10 +89,10 @@ export const jobStepKeys = {
     'firewall',
     'docker',
     'logs',
-    'dokploy',
     'facts',
     'lockdown',
-    // Pulse must never keep public SSH open.
+    // Neither Dokploy nor Pulse may ever keep public SSH open.
+    'dokploy',
     'pulse',
     'finalize',
   ],
@@ -135,6 +137,7 @@ export const jobStepKeys = {
   run_benchmark: ['run_benchmark'],
   // The same steps as in a setup.
   register_in_dokploy: ['dokploy'],
+  test_dokploy_keys: ['test_dokploy_keys'],
   send_logs: ['logs'],
   deploy_log_server: ['deploy_log_server'],
   test_log_servers: ['test_log_servers'],
@@ -204,6 +207,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   read_sftp_host_key: 'Ask the storage for its fingerprint',
   test_sftp_login: 'Log in and list the folder',
   run_benchmark: 'Measure, and delete the test file',
+  test_dokploy_keys: 'Ask Dokploy with both keys',
   deploy_log_server: 'Run VictoriaLogs through Dokploy',
   test_log_servers: 'Stop it for some minutes, and compare',
   read_log_errors: 'Ask a log server',
@@ -408,6 +412,8 @@ export interface JobPage extends JobSummary {
   failureReason: FailureReason | null;
   /** Refused logins to this machine in the last `refusedLoginMinutes`. */
   refusedLogins: number;
+  /** The steps that a job which succeeded went on without, and why. */
+  withoutSteps: { key: string; title: string; problem: string }[];
   /** Whether the temporary key of a setup of TrueNAS still exists there. Null for other jobs, and while the job is active. */
   temporaryKey: { isGone: boolean; text: string } | null;
 }
