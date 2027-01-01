@@ -5,7 +5,7 @@ import type { ChangeResult, FormChange } from '../../shared';
 import { useHeldPage } from '../connection/heldPage';
 import { useChange } from './useChange';
 
-interface SettingFormOptions<Value, Typed> {
+export interface SettingFormOptions<Value, Typed> {
   saved: Value;
   /** What the fields hold for a value. */
   toTyped: (value: Value) => Typed;
