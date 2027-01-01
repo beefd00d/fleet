@@ -22,7 +22,7 @@ interface WatchedFoldersProps {
 
 /** The folders in which new backups should arrive, and when the newest came. */
 export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
-  const { folders, foundFolders, foldersReadAt, lastLogin } = storage;
+  const { folders, foundFolders, foldersReadAt, lastLogin, status } = storage;
   const change = useChange();
   const [form] = Form.useForm<Omit<FolderToWatch, 'machineId'>>();
   if (!lastLogin && folders.length === 0) return null;
@@ -49,7 +49,8 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
             className="flex flex-wrap items-start justify-between gap-2 border-b border-border py-2"
           >
             <div className="min-w-0 flex-1 wrap-anywhere">
-              {describeFolder(folder)} <FolderState folder={folder} isRead={foldersReadAt !== null} />
+              {describeFolder(folder)}{' '}
+              <FolderState folder={folder} isCurrent={foldersReadAt !== null && status === 'working'} />
               <div className="text-text-secondary">
                 {describeExpectation(folder.expectedEverySeconds)}
                 {folder.lastChangeAt && `. Newest file ${folder.lastChangeAt}`}
@@ -71,6 +72,9 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
           </li>
         ))}
       </ul>
+      {foldersReadAt && folders.length > 0 && (
+        <p className="mt-0 mb-4 text-text-secondary">Last looked at {foldersReadAt}</p>
+      )}
       <Form
         form={form}
         name="sftp-folder"
@@ -104,8 +108,8 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
   );
 }
 
-function FolderState({ folder, isRead }: { folder: Folder; isRead: boolean }) {
+function FolderState({ folder, isCurrent }: { folder: Folder; isCurrent: boolean }) {
+  if (!isCurrent) return <Tag>Not known now</Tag>;
   if (folder.problem) return <Tag color="warning">This folder {folder.problem}</Tag>;
-  if (!isRead) return <Tag>Not read yet</Tag>;
   return folder.isLate ? <Tag color="warning">No new files</Tag> : <Tag color="success">New files arrive</Tag>;
 }

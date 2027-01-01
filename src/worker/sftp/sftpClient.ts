@@ -22,6 +22,8 @@ const noSuchFile = 2;
 const permissionDenied = 3;
 const mostPacketBytes = 256 * 1024;
 const mostSessionBytes = 256 * 1024 * 1024;
+/** Far more than any filesystem takes. */
+const longestNameBytes = 1024;
 const mostExtensions = 100;
 const lengthBytes = 4;
 
@@ -89,10 +91,9 @@ class PacketReader {
   hasMore = () => this.#position < this.packet.length;
 
   /** One that JavaScript cannot count is no size of a file. */
-  size(): number {
+  size(): number | null {
     const size = Number(this.long());
-    if (!Number.isSafeInteger(size)) throw strangeAnswer();
-    return size;
+    return Number.isSafeInteger(size) ? size : null;
   }
 }
 
@@ -162,18 +163,30 @@ export class SftpClient {
   /** What is in a folder, in the parts in which the server sends it, without the folder above. */
   async *list(path: Buffer): AsyncGenerator<SftpEntry[], undefined> {
     const handle = await this.#openDirectory(path);
-    for (;;) {
-      const entries = await this.#readDirectory(handle);
-      if (!entries) break;
-      yield entries.filter((entry) => !isParentFolder(entry));
+    let canClose = true;
+    try {
+      for (;;) {
+        const entries = await this.#readDirectory(handle);
+        if (!entries) break;
+        yield entries.filter((entry) => !isParentFolder(entry));
+      }
+    } catch (error) {
+      canClose = error instanceof SftpError && error.kind !== 'closed' && error.kind !== 'answer';
+      throw error;
+    } finally {
+      // Also when whoever asked has seen enough.
+      if (canClose) await this.#close(handle);
     }
-    await this.#close(handle);
     return undefined;
+  }
+
+  get offersSpace(): boolean {
+    return this.#extensions.has(spaceExtension);
   }
 
   /** Null when the server does not say it. */
   async readSpace(path: Buffer): Promise<SftpServerSpace | null> {
-    if (!this.#extensions.has(spaceExtension)) return null;
+    if (!this.offersSpace) return null;
     const { type, packet } = await this.#ask('extended', textOf(Buffer.from(spaceExtension)), textOf(path));
     if (type === answers.status) {
       packet.number();
@@ -274,7 +287,8 @@ function readEntry(packet: PacketReader): SftpEntry {
     }
   }
   // It would lead out of the folder, and no server that works has one.
-  if (name.length === 0 || name.includes(0) || name.includes('/')) throw strangeAnswer();
+  if (name.length === 0 || name.length > longestNameBytes || name.includes(0) || name.includes('/'))
+    throw strangeAnswer();
   const kind = permissions === null ? kindsOfLongName[longName.charAt(0)] : fileTypes[permissions & fileTypeMask];
   return {
     name: Buffer.from(name),

@@ -24,6 +24,8 @@ interface FakeStorage {
   messages?: string[];
   /** ssh ends with this code, and no SFTP begins. */
   endsWith?: number;
+  /** The connection ends at the first request to read a folder. */
+  hangsUp?: boolean;
   /** Nothing is ever answered. */
   hangs?: boolean;
 }
@@ -85,6 +87,7 @@ function answer(packet) {
     return send(Buffer.from([102]), id, text(String(open.length - 1)));
   }
   if (type === 12) {
+    if (storage.hangsUp) process.exit(255);
     const part = open[Number(first)].splice(0, 100);
     if (part.length === 0) return status(1);
     return send(Buffer.from([104]), id, number(part.length), ...part.map(describe));

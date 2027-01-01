@@ -7,6 +7,7 @@ const limitMilliseconds = 60_000;
 /** Enough to show that listing works, and to choose folders from. */
 const mostListed = 1000;
 const mostFoldersToChoose = 200;
+const longestOfferedName = 255;
 const othersCanWrite = 0o002;
 const ownerCanWrite = 0o200;
 /** A name with one of these could look like another, or is no text at all. Fleet then does not offer it. */
@@ -44,7 +45,7 @@ export const loginLook = {
     const foundFolders = folders
       .filter((folder) => !isOwnFolder(folder))
       .map(({ name }) => name.toString())
-      .filter((name) => !unclearName.test(name))
+      .filter((name) => name.length <= longestOfferedName && !unclearName.test(name))
       .sort()
       .slice(0, mostFoldersToChoose);
     const lastLogin = { at: new Date().toISOString(), connectMilliseconds, listMilliseconds };

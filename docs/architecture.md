@@ -1313,8 +1313,9 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 
 - **`mark` in the snapshot** is another one after each change of the login. A look that began before the change saves nothing.
 - **A folder that the owner changes during a look** keeps the change: the look gives a function that gets the row as it is when it is saved.
-- **Only the login check lists the folder of the login,** so only it ends a problem of the kind `folder`.
-- After a first good login, and after the storage was away, the tasks for folders and space are asked for at once.
+- **Only the login check lists the folder of the login,** so only it raises or ends a problem of the kind `folder`. What goes wrong after the login in another look makes only its own check unknown.
+- **A look that began before a refusal saves nothing,** and a test without an answer keeps `refused` and `host_key_changed`. So nothing but a test that worked, or another login, lifts the stop.
+- After a first good login, and when the login check finds a storage again that was away, the tasks for folders and space are asked for at once.
 
 ### The pages of schedules
 

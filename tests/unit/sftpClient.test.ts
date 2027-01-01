@@ -72,20 +72,37 @@ describe('a hostile answer', () => {
     ['has more entries than it holds', packet(Buffer.from([104]), number(2), number(0xffff_ffff))],
     ['has no entry, so that the list never ends', packet(Buffer.from([104]), number(2), number(0))],
     ['is for another request', names(77, entry('a'))],
-    ['has a size that cannot be counted', names(2, entry('a', 0o100_644, 2n ** 64n - 1n))],
+    ['has a name that is longer than a name can be', names(2, entry('x'.repeat(2000)))],
   ])('is refused when it %s', async (_what, answer) => {
     await expect(listAll(play(version, handle(1), answer).client)).rejects.toSatisfy(isStrange);
   });
 
+  it('can have a size that cannot be counted, which is then not known', async () => {
+    const [found] = await listAll(
+      play(version, handle(1), names(2, entry('a', 0o100_644, 2n ** 64n - 1n)), status(3, 1), status(4, 0)).client,
+    );
+    expect(found).toMatchObject({ sizeBytes: null });
+  });
+
   it('that never stops is ended', async () => {
-    const { client, output } = play();
-    const chunk = packet(Buffer.from([2]), Buffer.alloc(250 * 1024));
-    const flood = setInterval(() => output.write(chunk), 0);
-    try {
-      await expect(client.begin()).rejects.toBeInstanceOf(SftpError);
-    } finally {
-      clearInterval(flood);
-    }
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const filler = Buffer.alloc(200 * 1024);
+    let id = 0;
+    let answers = 0;
+    input.on('data', () => {
+      if (id === 0) output.write(version);
+      else if (id === 1) output.write(handle(id));
+      else {
+        answers += 1;
+        // A list of one name, and behind it what nobody asked for.
+        output.write(packet(names(id, entry('a')).subarray(4), filler));
+      }
+      id += 1;
+    });
+    await expect(listAll(new SftpClient(input, output))).rejects.toBeInstanceOf(SftpError);
+    expect(answers).toBeGreaterThan(1000);
+    expect(answers).toBeLessThan(1500);
   });
 });
 

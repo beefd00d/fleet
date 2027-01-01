@@ -2,8 +2,11 @@ import { rmSync } from 'node:fs';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   mostWatchedFolders,
+  notLookedAt,
   sftpCheckKeys,
+  sftpTaskKeys,
   type ChangeResult,
+  type CheckKey,
   type ConfirmedSftpHostKey,
   type FolderToWatch,
   type JobType,
@@ -11,7 +14,7 @@ import {
   type SftpCapacity,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { checkResult, machine, sftpEndpoint } from '../database/schema';
+import { checkResult, machine, sftpEndpoint, taskRequest } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { busyProblem, queueJob, type JobStarted } from '../jobs/changeJobs';
 import { hasJobAhead } from '../jobs/runningJobs';
@@ -37,10 +40,10 @@ export const isActiveStorage = (database: Reader, machineId: string) => {
   return row?.kind === 'sftp' && row.lifecycle === 'active';
 };
 
-const forgetChecks = (transaction: Transaction, machineId: string) =>
+const forgetChecks = (transaction: Transaction, machineId: string, keys: readonly CheckKey[] = sftpCheckKeys) =>
   transaction
     .delete(checkResult)
-    .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, [...sftpCheckKeys])))
+    .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, [...keys])))
     .run();
 
 const updateEndpoint = (
@@ -208,6 +211,11 @@ export const watchFolder = (database: Database, { machineId, ...wanted }: Folder
     updateEndpoint(transaction, machineId, {
       watchedFolders: known ? watchedFolders.map((one) => (one === known ? folder : one)) : [...watchedFolders, folder],
     });
+    const snapshot = readSftpSnapshot(transaction, machineId);
+    if (!known && snapshot) {
+      const folderProblems = { ...snapshot.folderProblems, [folder.path]: notLookedAt };
+      saveSftpSnapshot(transaction, machineId, { ...snapshot, folderProblems });
+    }
     recordEvent(transaction, {
       machineId,
       type: 'sftp_changed',
@@ -244,6 +252,8 @@ export const saveSftpCapacity = (database: Database, { machineId, capacityGb }: 
       return { ok: false, problem: 'The server says itself how large the storage is' };
     }
     updateEndpoint(transaction, machineId, { capacityGb, capacitySource: 'entered' });
+    // It was judged by the size before.
+    forgetChecks(transaction, machineId, ['sftp_space']);
     recordEvent(transaction, {
       machineId,
       type: 'sftp_changed',
@@ -274,6 +284,11 @@ export function removeSftpAccess(
       });
       transaction.delete(sftpEndpoint).where(eq(sftpEndpoint.machineId, machineId)).run();
       forgetSftpSnapshot(transaction, machineId);
+      // Nothing would ever start them, and the page would wait for them.
+      transaction
+        .delete(taskRequest)
+        .where(and(eq(taskRequest.machineId, machineId), inArray(taskRequest.taskKey, [...sftpTaskKeys])))
+        .run();
       forgetChecks(transaction, machineId);
       return { ok: true };
     },

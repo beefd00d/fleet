@@ -6,6 +6,8 @@ import { fleetKeyTypeSchema, sshMethodSchema, type FleetKeyType } from './values
 
 // Storage that is only an SFTP login. Fleet looks at it and never changes anything there.
 
+export const sftpTaskKeys = ['sftp_login_check', 'sftp_folders_check', 'sftp_space_check'] as const;
+
 export const usualSftpPort = 22;
 const highestPort = 65_535;
 const longestHost = 253;
@@ -119,6 +121,8 @@ export const isFolderLate = (
   lastChangeAt === null ||
   now.getTime() - new Date(lastChangeAt).getTime() > expectedEverySeconds * lateAfterIntervals * 1000;
 
+/** The problem of a folder that was added after the last look. */
+export const notLookedAt = 'was not looked at yet';
 export const describeFolder = ({ path, label }: Pick<WatchedFolder, 'path' | 'label'>) =>
   label === '' || label === path ? path : `${label} (${path})`;
 
@@ -165,6 +169,8 @@ export const sftpSnapshotSchema = z.object({
   space: sftpSpaceSchema.nullable(),
   /** By path: what the last look at a watched folder could not do. */
   folderProblems: z.record(z.string(), z.string()),
+  /** By path: those with a folder inside that Fleet may not open. */
+  foldersWithClosedParts: z.array(z.string()),
   foldersReadAt: moment.nullable(),
 });
 export type SftpSnapshot = z.infer<typeof sftpSnapshotSchema>;

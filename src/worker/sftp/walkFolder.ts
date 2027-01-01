@@ -1,6 +1,6 @@
 import { SftpError, isOwnFolder, type SftpClient, type SftpEntry } from './sftpClient';
 
-const mostEntries = 200_000;
+export const mostEntries = 200_000;
 /** Of folders that were seen and not yet opened. */
 const mostWaitingFolders = 20_000;
 const longestPathBytes = 4096;
@@ -15,8 +15,12 @@ export interface FolderSummary {
   /** Of the files, because a folder also gets a new time when something is deleted. Null without a file. */
   newestChange: Date | null;
   bytes: number;
-  /** False when there is more than Fleet looked at, or a folder inside that it may not open. */
+  /** False when there is more than Fleet looked at. */
   isComplete: boolean;
+  /** There is a folder inside that Fleet may not open. */
+  hasClosedParts: boolean;
+  /** The server did not say how large a file is, or said what no file can be. */
+  hasUnknownSizes: boolean;
 }
 
 export const joinPath = (folder: Buffer, name: Buffer) => Buffer.concat([folder, Buffer.from('/'), name]);
@@ -30,7 +34,12 @@ const timeOf = ({ changedAt }: SftpEntry) => changedAt?.getTime() ?? 0;
 export async function summarizeFolder(
   client: SftpClient,
   start: Buffer,
-  { until, now, onlyBackups = false }: { until: number; now: Date; onlyBackups?: boolean },
+  {
+    until,
+    now,
+    entryLimit = mostEntries,
+    onlyBackups = false,
+  }: { until: number; now: Date; entryLimit?: number; onlyBackups?: boolean },
 ): Promise<FolderSummary> {
   const latest = now.getTime() + acceptedFutureMilliseconds;
   const waiting = [start];
@@ -38,6 +47,8 @@ export async function summarizeFolder(
   let bytes = 0;
   let entries = 0;
   let isComplete = true;
+  let hasClosedParts = false;
+  let hasUnknownSizes = false;
   for (let folder = waiting.pop(), isFirst = true; folder; folder = waiting.pop(), isFirst = false) {
     const files: SftpEntry[] = [];
     const folders: SftpEntry[] = [];
@@ -48,7 +59,7 @@ export async function summarizeFolder(
           if (entry.kind === 'file') files.push(entry);
           else if (entry.kind === 'folder' && !isOwnFolder(entry)) folders.push(entry);
         }
-        if (entries > mostEntries || Date.now() > until) {
+        if (entries > entryLimit || Date.now() > until) {
           isComplete = false;
           break;
         }
@@ -57,16 +68,17 @@ export async function summarizeFolder(
       const isAboutFolder = error instanceof SftpError && ['missing', 'forbidden', 'failed'].includes(error.kind);
       if (!isAboutFolder || isFirst) throw error;
       // Something that was deleted meanwhile is no gap.
-      if (error.kind !== 'missing') isComplete = false;
+      if (error.kind !== 'missing') hasClosedParts = true;
       continue;
     }
     const isRestic = isFirst && onlyBackups && isResticRepository([...files, ...folders]);
     for (const file of isRestic ? [] : files) {
       bytes += file.sizeBytes ?? 0;
+      hasUnknownSizes ||= file.sizeBytes === null;
       const changedAt = timeOf(file);
       if (changedAt <= latest) newest = Math.max(newest, Math.min(changedAt, now.getTime()));
     }
-    if (entries > mostEntries || Date.now() > until) return summary(false);
+    if (entries > entryLimit || Date.now() > until) return summary(false);
     const inside = isRestic ? folders.filter(({ name }) => name.toString() === resticBackups) : folders;
     for (const { name } of inside.sort((first, second) => timeOf(first) - timeOf(second))) {
       const path = joinPath(folder, name);
@@ -77,7 +89,8 @@ export async function summarizeFolder(
   return summary(isComplete);
 
   function summary(isWhole: boolean): FolderSummary {
-    return { newestChange: newest === 0 ? null : new Date(newest), bytes, isComplete: isWhole };
+    const newestChange = newest === 0 ? null : new Date(newest);
+    return { newestChange, bytes, isComplete: isWhole, hasClosedParts, hasUnknownSizes };
   }
 }
 

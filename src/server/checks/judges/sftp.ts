@@ -23,12 +23,10 @@ const ofStorage =
 const isProblem = ({ loginProblem }: SftpLook, kind: SftpProblem['kind']) => loginProblem?.kind === kind;
 
 /** Why nothing could be read after the login, or null. */
-function findBlock({ problem }: SftpLook): string | null {
-  if (!problem) return null;
-  return problem.kind === 'refused' || problem.kind === 'host_key_changed'
+const findBlock = (look: SftpLook): string | null =>
+  isProblem(look, 'refused') || isProblem(look, 'host_key_changed')
     ? 'Fleet does not log in to the storage until you choose "Test again" on its tab Storage'
-    : problem.text;
-}
+    : look.problem;
 
 const finding = (id: string, value: string, severity: ObservedItem['severity'], meaning: string) => ({
   ...nothing,
@@ -88,7 +86,11 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
     }
     return space.isComplete
       ? nothing
-      : notChecked('There are more files than Fleet can add up, so more may be used than it knows');
+      : {
+          ...notChecked('Fleet could not add up all files, so more may be used than it knows'),
+          // An earlier count that saw more is not proved wrong by this one.
+          cannotTell: () => true,
+        };
   }),
   sftp_folders: ofStorage((look, now) => {
     const block = findBlock(look);
@@ -109,7 +111,11 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
           folder.lastChangeAt
             ? `The newest is from ${formatMoment(new Date(folder.lastChangeAt))}`
             : 'There is none, or the folder is gone'
-        }. Look at the program that makes the backup.`,
+        }.${
+          look.foldersWithClosedParts.includes(folder.path)
+            ? ' Fleet may not open every folder inside, so a new file there does not count.'
+            : ''
+        } Look at the program that makes the backup.`,
       })),
       problem: problems.length > 0 ? problems.join('. ') : null,
       notChecked: null,

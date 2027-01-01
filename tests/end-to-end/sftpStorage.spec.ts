@@ -155,7 +155,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await pick(page, 'shop');
   await watched.getByLabel('What is in it?').fill('database');
   await button(page, 'Watch this folder').click();
-  await expect(watched.getByText('Not read yet')).toBeVisible();
+  await expect(watched.getByText('Not known now')).toBeVisible();
   await tasks();
   await openPage(page, `${machinePage}?tab=storage`);
   await expect(watched.getByText('database (shop)')).toBeVisible();

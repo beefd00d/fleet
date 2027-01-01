@@ -26,6 +26,10 @@ const spaceLook = {
         snapshot: { space },
       });
     }
+    // It said so before, and the size that the owner entered is for a server that never does.
+    if (client.offersSpace && capacitySource === 'detected') {
+      return (): StorageFinding => ({ problem: 'The server did not say how full the storage is this time' });
+    }
     const hasEnteredSize = capacityGb !== null && capacitySource === 'entered';
     const added = hasEnteredSize
       ? await summarizeFolder(client, base, { until: Date.now() + walkMilliseconds, now: new Date() })
@@ -35,7 +39,7 @@ const spaceLook = {
       usedBytes: added.bytes,
       freeBytes: null,
       totalBytes: null,
-      isComplete: added.isComplete,
+      isComplete: added.isComplete && !added.hasClosedParts && !added.hasUnknownSizes,
     };
     return (current: SftpEndpoint): StorageFinding => ({
       // It said its size before and does not any more.

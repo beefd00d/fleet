@@ -158,7 +158,7 @@ It often has the only backups, so somebody who gets into Fleet must find as litt
 - **That protects from faults of Fleet, not from a thief.** Who has the password or key can do everything that the login may. So the page and the guide ask for a login that can only read.
 - **The password** is in a sealed file, together with its host, port and user, and goes to no other. `sshpass` gets it on a descriptor, so it is in no list of processes, job, event or log.
 - **Another fingerprint gets nothing.** `ssh` runs with `StrictHostKeyChecking=yes` and only the key that the owner confirmed.
-- **One try.** After a refused login or another fingerprint nothing logs in until the owner chooses **Test again**. Fleet offers only the one key that was chosen.
+- **One try.** After a refused login or another fingerprint nothing logs in by itself until a **Test again** has worked. A login without a clear yes counts as refused. Fleet offers only the one key that was chosen.
 - **The server is not trusted.** Each length in an answer is checked, a name with a slash ends the session, links are not followed, and there are limits for time, files and bytes. No text of the server is stored or shown, except names of folders without control characters.
 
 ## Who can change DNS

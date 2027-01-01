@@ -4,6 +4,7 @@ import {
   homePortsCheckKey,
   isCheckKey,
   longestUnknownMilliseconds,
+  sftpTaskKeys,
   shownCheckStates,
   taskDefinitions,
   type ChangeResult,
@@ -13,7 +14,6 @@ import {
   type MachineChecks,
   type ShownCheck,
   type ShownCheckState,
-  type TaskKey,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { checkResult, event, expectedState, machine, scheduleRun, taskRequest } from '../database/schema';
@@ -136,12 +136,11 @@ const listHistory = (database: Reader, machineId: string | null): CheckHistoryEn
       at: formatMoment(entry.createdAt),
     }));
 
-const sftpTasks = ['sftp_login_check', 'sftp_folders_check', 'sftp_space_check'] satisfies TaskKey[];
+/** On the page of all machines only the full check counts, because one storage or another is looked at all the time. */
 const isCheck = (table: typeof taskRequest | typeof scheduleRun, machineId: string | null) =>
-  and(
-    inArray(table.taskKey, ['full_check', ...sftpTasks]),
-    machineId === null ? undefined : eq(table.machineId, machineId),
-  );
+  machineId === null
+    ? eq(table.taskKey, 'full_check')
+    : and(inArray(table.taskKey, ['full_check', ...sftpTaskKeys]), eq(table.machineId, machineId));
 
 const isChecking = (database: Reader, machineId: string | null) =>
   Boolean(
@@ -200,7 +199,7 @@ export function checkNow(
       requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
     }
     for (const { id } of usableStorage) {
-      for (const taskKey of sftpTasks) requestTask(transaction, { taskKey, machineId: id, actor });
+      for (const taskKey of sftpTaskKeys) requestTask(transaction, { taskKey, machineId: id, actor });
     }
     if (trueNas.some(({ isInPulse }) => isInPulse)) {
       requestTask(transaction, { taskKey: 'pulse_read', machineId: null, actor });

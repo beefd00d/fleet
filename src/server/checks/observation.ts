@@ -78,8 +78,8 @@ export interface HomeLook {
 export interface SftpLook {
   /** What is wrong with the login, which an earlier look can have found. */
   loginProblem: SftpProblem | null;
-  /** Why this look ended early. */
-  problem: SftpProblem | null;
+  /** Why this look did not find out what it looked for. */
+  problem: string | null;
   space: SftpSpace | null;
   /** From the server or from the owner. Null when neither said it. */
   capacityGb: number | null;
@@ -88,6 +88,8 @@ export interface SftpLook {
   folders: WatchedFolder[];
   /** By path: why a folder could not be read. */
   folderProblems: Readonly<Record<string, string>>;
+  /** By path: those in which Fleet may not open everything. */
+  foldersWithClosedParts: readonly string[];
 }
 
 /** Everything that the checks of one machine are judged from. */

@@ -119,6 +119,9 @@ function LoginState({ machineId, storage }: LoginStateProps) {
                 server was replaced. Then read the fingerprint again and compare it.
               </p>
             )}
+            {isChanged && !job?.isTest && job?.problem && (
+              <p className="mt-0 mb-2 wrap-anywhere">The fingerprint could not be read: {job.problem}.</p>
+            )}
             {status === 'refused' && (
               <p className="mt-0 mb-2">
                 Fleet does not try again by itself, because a provider can lock an account after too many refused

@@ -28,6 +28,8 @@ const worker = 'fleet';
 export interface StorageFinding {
   endpoint?: Partial<Pick<SftpEndpoint, 'readOnly' | 'capacityGb' | 'capacitySource' | 'watchedFolders'>>;
   snapshot?: Partial<SftpSnapshot>;
+  /** Why it could not find out what it looked for, although the login works. */
+  problem?: string;
 }
 
 interface Look {
@@ -61,6 +63,15 @@ function openLogin({ settings }: MachineReading, endpoint: SftpEndpoint): SftpLo
   }
 }
 
+const isStopped = (status: SftpEndpoint['status']): status is 'refused' | 'host_key_changed' =>
+  status === 'refused' || status === 'host_key_changed';
+
+/** A test that got no answer does not lift the stop: the login that was refused is still the same. */
+function describeLoginProblem(problem: SftpProblem | null, status: SftpEndpoint['status']): SftpProblem | null {
+  if (problem?.kind !== 'unreachable' || !isStopped(status)) return problem;
+  return { ...problem, kind: status, text: `The last test said nothing about the login: ${problem.text}` };
+}
+
 const statusOf = { refused: 'refused', host_key_changed: 'host_key_changed', unreachable: 'unreachable' } as const;
 
 /**
@@ -80,6 +91,7 @@ export async function lookAtStorage(
   if (stop) return { skipped: stop };
 
   let problem: SftpProblem | null = null;
+  let isAboutLogin = true;
   let describeFinding: (current: SftpEndpoint) => StorageFinding = () => ({});
   try {
     describeFinding = await withSftp(
@@ -89,6 +101,8 @@ export async function lookAtStorage(
     );
   } catch (error) {
     if (!(error instanceof SftpFailure)) throw error;
+    // Only the login check lists the folder of the login. What goes wrong later in another look is no fault of the login.
+    isAboutLogin = look.checks.length === 0 || !error.hasLoggedIn;
     problem = { kind: error.kind, text: error.message, at: new Date().toISOString() };
   }
 
@@ -98,8 +112,11 @@ export async function lookAtStorage(
     const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
     // The owner entered another login meanwhile, about which this look says nothing.
     if (!current || !target || snapshot?.mark !== before.mark || current.hostKey !== endpoint.hostKey) return false;
+    // Another login was refused while this one went on, so that it worked before says nothing any more.
+    if (isStopped(current.status) && current.status !== endpoint.status) return false;
     const found = describeFinding(current);
-    const status = problem && problem.kind !== 'folder' ? statusOf[problem.kind] : 'working';
+    const loginProblem = isAboutLogin ? describeLoginProblem(problem, current.status) : null;
+    const status = loginProblem && loginProblem.kind !== 'folder' ? statusOf[loginProblem.kind] : 'working';
     transaction
       .update(sftpEndpoint)
       .set({ ...found.endpoint, status })
@@ -107,17 +124,17 @@ export async function lookAtStorage(
       .run();
     // Only the login check lists the folder of the login, so nothing else can say that this works again.
     const openProblem = look.checks.length > 0 && snapshot.problem?.kind === 'folder' ? snapshot.problem : null;
-    const saved = { ...snapshot, ...found.snapshot, problem: problem ?? openProblem };
+    const saved = { ...snapshot, ...found.snapshot, problem: loginProblem ?? openProblem };
     saveSftpSnapshot(transaction, machineId, saved);
-    const isStopped = status === 'refused' || status === 'host_key_changed';
     const sftp: SftpLook = {
       loginProblem: saved.problem,
-      problem,
+      problem: problem?.text ?? found.problem ?? null,
       space: saved.space,
       capacityGb: found.endpoint?.capacityGb ?? current.capacityGb,
       fullPercent: readHealthLimits(transaction).diskPercent,
       folders: found.endpoint?.watchedFolders ?? current.watchedFolders,
       folderProblems: saved.folderProblems,
+      foldersWithClosedParts: saved.foldersWithClosedParts,
     };
     const subject = {
       ...readSubject(transaction, settings, {
@@ -129,17 +146,17 @@ export async function lookAtStorage(
       sftp,
     };
     saveResults(transaction, subject, {
-      keys: isStopped ? sftpCheckKeys : ['sftp_host_key', 'sftp_login', ...look.checks],
+      keys: isStopped(status) ? sftpCheckKeys : ['sftp_host_key', 'sftp_login', ...look.checks],
     });
     // Nothing was looked at while it was away or stopped.
-    if (status === 'working' && current.status !== 'working') {
+    if (look.checks.length === 0 && status === 'working' && current.status !== 'working') {
       requestTask(transaction, { taskKey: 'sftp_folders_check', machineId, actor: worker });
       requestTask(transaction, { taskKey: 'sftp_space_check', machineId, actor: worker });
     }
     return true;
   };
   const isSaved = await saveWhenPossible(() => database.transaction(save, { behavior: 'immediate' }), signal);
-  return isSaved === false ? { skipped: 'Its login was changed meanwhile' } : { problem };
+  return isSaved === false ? { skipped: 'Its login was changed or refused meanwhile' } : { problem };
 }
 
 /** For a scheduled task, which did its work when it learned that the storage does not answer. */

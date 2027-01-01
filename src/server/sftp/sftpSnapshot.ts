@@ -23,6 +23,7 @@ export const emptySftpSnapshot = (): SftpSnapshot => ({
   foundFolders: [],
   space: null,
   folderProblems: {},
+  foldersWithClosedParts: [],
   foldersReadAt: null,
 });
 
