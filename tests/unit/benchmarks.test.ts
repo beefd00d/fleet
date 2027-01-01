@@ -532,6 +532,10 @@ describe('a run', () => {
     expect(page?.runs).toMatchObject([{ state: 'failed', hasResults: true }]);
     const keys = page?.metrics.map(({ key }) => key);
     expect([keys?.includes('disk_4k'), keys?.includes('disk_64k')]).toEqual([true, false]);
+    // It has ended on the machine, so nobody waits for it.
+    says({ result: answer() });
+    start(add('basil'));
+    expect(await work()).toMatchObject({ status: 'succeeded' });
   });
 
   it('keeps others waiting after one that failed, because the machine may still end it', async () => {

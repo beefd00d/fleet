@@ -1265,13 +1265,13 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
    A run of the schedule whose turn did not come is queued for the next night (`queueNextNight`). A repetition that waits while the schedule comes takes its place, so it then measures the network too.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
-   **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
+   **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
    What is in the way is not looked for again after that. Each answer has the boot ID of the machine, so a restart is named as the reason. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
-**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
+**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
 A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
 
 - **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.

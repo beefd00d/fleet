@@ -12,8 +12,7 @@ import { longestWaitMilliseconds, queueNextNight, queueRepetition } from '../../
 import {
   beginRun,
   endRun,
-  findMeasuredMachine,
-  isBenchmarkUnderWay,
+  findRunUnderWay,
   listComparedRuns,
   recordSkip,
   saveAnswer,
@@ -81,8 +80,9 @@ function begin({ database, settings, job, startedAt }: JobContext): Beginning {
       };
       const problem = findBenchmarkProblem(transaction, machineId, settings) ?? findDiskProblem(transaction, machineId);
       if (problem) return skip(problem);
-      const obstacle = isBenchmarkUnderWay(transaction)
-        ? `the benchmark of ${findMeasuredMachine(transaction) ?? 'another machine'}`
+      const underWay = findRunUnderWay(transaction);
+      const obstacle = underWay
+        ? `the benchmark of ${underWay.machineName}${underWay.status ? ', which failed and may still be ending there' : ''}`
         : findMachineOfRun(transaction) === machineId
           ? 'the updates of this machine'
           : null;

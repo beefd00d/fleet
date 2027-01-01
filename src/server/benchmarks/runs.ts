@@ -19,33 +19,27 @@ const notEndedYet = 'unknown';
 
 type Machine = typeof machine.$inferSelect;
 
-/** The name of the machine on which a benchmark runs, for those that wait. */
-export const findMeasuredMachine = (database: Reader) =>
+/**
+ * The run that holds the only place, on any machine. One that failed without an answer can still run there. One with
+ * results has ended, also when a part of them is missing.
+ */
+export const findRunUnderWay = (database: Reader, now = new Date()) =>
   database
-    .select({ name: machine.name })
+    .select({ machineName: machine.name, status: benchmarkRun.status })
     .from(benchmarkRun)
     .innerJoin(machine, eq(machine.id, benchmarkRun.machineId))
-    .where(isNull(benchmarkRun.status))
-    .get()?.name;
-
-/** Whether a benchmark runs on any machine, or can still run after its job ended badly. */
-export const isBenchmarkUnderWay = (database: Reader, now = new Date()) =>
-  Boolean(
-    database
-      .select({ id: benchmarkRun.id })
-      .from(benchmarkRun)
-      .where(
-        or(
-          isNull(benchmarkRun.status),
-          and(
-            eq(benchmarkRun.status, 'failed'),
-            gt(benchmarkRun.finishedAt, new Date(now.getTime() - quietMilliseconds)),
-          ),
+    .where(
+      or(
+        isNull(benchmarkRun.status),
+        and(
+          eq(benchmarkRun.status, 'failed'),
+          isNull(benchmarkRun.results),
+          gt(benchmarkRun.finishedAt, new Date(now.getTime() - quietMilliseconds)),
         ),
-      )
-      .limit(1)
-      .get(),
-  );
+      ),
+    )
+    .limit(1)
+    .get();
 
 /** The machine as it is now, because the results outlive it. */
 function describeMachine(database: Reader, target: Machine): BenchmarkMachine {

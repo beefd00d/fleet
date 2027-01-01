@@ -183,6 +183,8 @@ test('changes the limit and the locations of the network test', async ({ page, s
   const limit = page.getByLabel('Most traffic of one run');
   await limit.fill('1e2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Enter whole gigabytes')).toBeVisible();
+  await limit.fill('0');
   await expect(page.getByText('Enter 1 to 100 GB')).toBeVisible();
   await limit.fill('4');
   const first = page.getByRole('group', { name: 'Location 1' });
