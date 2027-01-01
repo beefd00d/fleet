@@ -1590,7 +1590,7 @@ load() {
   if is_locked_down; then
     meanwhile="A chain in memory kept it closed meanwhile"
     is_load_guard_whole "$guard" ||
-      meanwhile="A script of UFW changed what keeps it closed during a load, or put a rule before that, so it can have been open for a moment"
+      meanwhile="What keeps it closed during a load was changed, or a rule came before it, so it can have been open for a moment"
   fi
   look_at_ssh --ssh-since "$RULES_BEFORE"
   [ "$ssh_now" != closed ] || look_at_ssh --ssh-now
@@ -1609,7 +1609,7 @@ load() {
     fail "could not write $SCRIPTS_RECORD"
   fi
   echo "UFW has loaded its files, and its scripts are known now. To the internet, SSH is $ssh_now."
-  case $meanwhile in "A script"*) warn "$meanwhile" ;; esac
+  case $meanwhile in "What"*) warn "$meanwhile" ;; esac
 }
 
 # take_back_load <why>: with the variables of load.

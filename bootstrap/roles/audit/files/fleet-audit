@@ -2295,8 +2295,8 @@ case $2 in
     for program in iptables ip6tables; do
       chains=ufw suffix=""
       [ "$program" = iptables ] || chains=ufw6 suffix=6
-      "$program" -S "$chains-user-input" > /dev/null 2>&1 || continue
-      for chain in input output forward logging-input logging-output logging-forward limit limit-accept; do "$program" -F "$chains-user-$chain" || exit 1; done
+      [ -e "$folder/changes$suffix" ] || continue
+      for chain in $USER_CHAINS; do "$program" -F "$chains-user-$chain" || exit 1; done
       "$program-restore" -n < "$folder/etc/ufw/user$suffix.rules" || { echo "Problem running '/etc/ufw/user$suffix.rules'" >&2; exit 1; }
     done
     save rules ;;
@@ -2322,6 +2322,8 @@ case $2 in
     true ;;
 esac
 """
+# UFW empties these when one rule changes.
+USER_CHAINS = ("input", "output", "forward", "logging-input", "logging-output", "logging-forward", "limit", "limit-accept")
 CANNOT_START = 3
 COMMAND_REFUSED = 4
 PROGRAM_FAILED = 5
@@ -2429,11 +2431,16 @@ def require_whole(text, family):
 USES_IPSET = re.compile(r"--match-set|-j SET\b")
 
 
+def has_user_chains(text, family):
+    """False while UFW is off, and after a stop or a start that was cut off."""
+    return all(f"\n:{'ufw' if family == 'ipv4' else 'ufw6'}-user-{chain} " in text for chain in USER_CHAINS)
+
+
 def require_all_read(way, text, family, loaded, proven):
     """`text` without the proofs that UFW has read the files."""
     # A change of one rule loads only those of the owner, and only when UFW is on. After a command of ufw they are new, without the proof.
     names = RULE_FILES[family] if way in ("load", "start") else [name for name in RULE_FILES[family] if name.startswith("user") == (way == "rules")]
-    if way == "rules" and f":{'ufw' if family == 'ipv4' else 'ufw6'}-user-input " not in loaded:
+    if way == "rules" and not has_user_chains(loaded, family):
         names = []
     for name in names:
         if name in proven and f"\n:{name_proof(name)} " not in text:
@@ -2460,7 +2467,7 @@ def run_rehearsal(folder, *arguments):
     try:
         result = subprocess.run(
             [*REHEARSAL_NAMESPACE, "/bin/bash", "-c", REHEARSAL, "rehearsal", folder, *arguments], stdin=subprocess.DEVNULL,
-            capture_output=True, timeout=REHEARSAL_SECONDS, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
+            capture_output=True, timeout=REHEARSAL_SECONDS, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT, "USER_CHAINS": " ".join(USER_CHAINS)}, cwd="/", check=False,
         )
     except FileNotFoundError:
         raise Unknown(NOT_INSTALLED, f"{REHEARSAL_NAMESPACE[0]} not found") from None
@@ -2491,6 +2498,8 @@ def rehearse_ufw():
         for family, text in loaded.items():
             require_whole(text, family)
             write_file(f"{folder}/now.{family}", text.encode())
+            if has_user_chains(text, family):
+                write_file(f"{folder}/changes{'' if family == 'ipv4' else '6'}", b"")
         saved = "".join(path.read_text(errors="replace") for path in pathlib.Path(f"{folder}/etc/ufw").glob("*.rules"))
         # Without the program there is no list that a file could name, and then UFW cannot load it either.
         if any(USES_IPSET.search(text) for text in loaded.values()) or (USES_IPSET.search(saved) and shutil.which("ipset")):
@@ -2515,8 +2524,13 @@ def rehearse_ufw():
                     require_whole(text, family)
                     if name == way:
                         text = require_all_read(way, text, family, loaded[family], proven)
-                        # After a load that was cut off, SSH can be open without them until the next one. A change of one rule leaves them there.
-                        states[name][family] = text if way == "rules" else leave_out_guards(text)
+                    # After a load that was cut off, SSH can be open without them until the next one. A change of one rule leaves them there.
+                    # A command that loads everything takes away the one of before.init.
+                    if name in ("load", "start", "commands"):
+                        text = leave_out_guards(text)
+                    elif has_user_chains(text, family):
+                        text = leave_out_guards(text, (RELOAD_GUARD,))
+                    states[name][family] = text
         FILES_AFTER_COMMANDS[:] = [hash_written(f"{folder}/written{number}") for number in range(len(commands))]
         return states
     except OSError as failure:

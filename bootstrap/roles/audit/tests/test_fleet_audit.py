@@ -2855,6 +2855,23 @@ class Rehearsal(unittest.TestCase):
                 with mock.patch.dict(audit.PLANNED_UFW_CHANGE, commands=[["app", "update", "all"]]):
                     self.assertEqual(self.find("/etc/ufw/user.rules", "", cut_off), ([], []))
 
+    def test_the_chains_of_a_load_that_was_cut_off_hide_nothing(self):
+        guard = f"*mangle\n:PREROUTING ACCEPT [0:0]\n:{audit.RELOAD_GUARD} - [0:0]\n-A PREROUTING -j {audit.RELOAD_GUARD}\n-A {audit.RELOAD_GUARD} -p tcp -j DROP\nCOMMIT\n# Completed \n"
+        whole = {family: re.sub(r"^\*mangle\n.*?^COMMIT\n# Completed.*?\n", "", text, flags=re.MULTILINE | re.DOTALL) + guard for family, text in self.now.items()}
+
+        def find(loaded, *commands):
+            with mock.patch.dict(audit.PLANNED_UFW_CHANGE, commands=list(commands)):
+                found, problems = self.find("/etc/ufw/user.rules", "", loaded)
+            self.assertEqual(problems, [])
+            return {opening["family"] for opening in found if opening["widens"]}
+
+        self.assertEqual(find(whole), set())
+        # A load leaves the rules of others in INPUT, and takes the chain away.
+        by_hand = {family: text.replace("\n-A INPUT ", "\n-A INPUT -p tcp -m tcp --dport 5822 -j ACCEPT\n-A INPUT ", 1) for family, text in whole.items()}
+        self.assertEqual(find(by_hand), {"ipv4", "ipv6"})
+        # The second command loads everything, and then SSH is open until the last one.
+        self.assertEqual(find(whole, ["allow", "5822/tcp"], ["default", "deny", "incoming"], ["delete", "allow", "5822/tcp"]), {"ipv4", "ipv6"})
+
     def test_every_spelling(self):
         cases = json.loads((TESTS.parents[1] / "firewall_rules" / "tests" / "loading.json").read_text())
         for case in cases:
@@ -2955,11 +2972,11 @@ class RehearsalInTheService(unittest.TestCase):
             if re.match(r"(Protect|Private|NoNew|Runtime|Environment=|ExecStartPre=)", line)
         ]
         program = TESTS.parent / "files" / "fleet-audit"
-        with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
-            # From the input, because a folder in /home can be closed for it.
-            command = ["systemd-run", "--wait", "--pipe", "--quiet", "--collect", *(f"--property={line}" for line in settings)]
-            command += [f"--property=ReadWritePaths={folder}", "python3", "-I", "-", "--section", "firewall"]
-            result = subprocess.run(command, input=program.read_bytes(), capture_output=True, check=False)
+        # From the input, because a folder in /home can be closed for it.
+        command = ["systemd-run", "--wait", "--pipe", "--quiet", "--collect", *(f"--property={line}" for line in settings)]
+        result = subprocess.run(
+            [*command, "python3", "-I", "-", "--section", "firewall"], input=program.read_bytes(), capture_output=True, check=False,
+        )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         answer = json.loads(result.stdout)["sections"]["firewall"]["ssh_openings"]
         self.assertEqual(answer["status"], "known", answer)

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:37 CST |
+| Last modified | 2027-01-01 14:56 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -532,3 +532,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 742 | A missing package guard is a check of its own with the severity warning, and not a part of "Public SSH is closed" | SSH is closed there, and only an update together with a line that waits would open it. **Fix it** of the critical check would close SSH again, which does not help |
 | 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
+| 770 | The service that saves the audit has a folder of its own in `/run`, and only systemd makes `/run/sshd` for it | The trial of the files of UFW needs a place to write. To let the service write to all of `/run` would let it reach the sockets and locks of every other program |
+| 771 | In the trial, the chains that a cut-off load has left stay after a change of one rule or a command of UFW, and are left out as soon as all files were loaded | Only a load takes them away. Without them the trial took the open policy of the moment for what the files do, and every later load, restart and update was refused |
+| 772 | `fleet-rollback load` says that SSH was kept closed only when its chain is as it was before the load, and the first rule of its place | A rule before it lets in what it likes |
