@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 17:54 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -333,6 +333,7 @@ Until then agents report to the machine's own name, which needs this rule instea
 
 How they work: "Fixes" in `docs/architecture.md`.
 
+- **The server refuses what the pages do not offer.** A finding that Fleet cannot fix, one that is gone, or one of a machine that Fleet does not check starts no job, also when a server function is called without a page. The same holds for confirming a preview, for running such a job again and for **This is expected**.
 - **Only the owner starts one, after the preview.** No task and no check does. The job makes only what was shown: when the machine answers something else by then, it stops.
 - **Whatever can close the way in is undone by the machine unless Fleet gets in again** over a new connection through the tailnet. The undo is armed on the machine before the change and survives a restart and the end of the worker.
 - **Refused on the machine itself, and not only in the app:** every change of rules after which the tailnet would lose SSH, or after which the internet would reach SSH on a machine that was closed, also when a rule only goes away, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.

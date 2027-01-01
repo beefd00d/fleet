@@ -3,21 +3,20 @@ import {
   readAuditCheck,
   type ChangeResult,
   type CheckDifference,
-  type CheckKey,
   type FirewallChangeRequest,
   type FixFinding,
   type FixStart,
   type MachineChange,
+  type NamesFix,
   type ShownPreview,
   type UfwRule,
 } from '../../shared';
-import { markOfDifference } from '../checks/accept';
 import { readExpected } from '../checks/compare';
 import { itemOfFile, itemOfRule } from '../checks/judges/firewall';
 import { showText } from '../checks/observation';
 import { findSwapped, isOrder } from '../checks/orderOfRules';
 import type { Database, Reader } from '../database/connection';
-import { checkResult, expectedState, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
+import { expectedState, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
 import { formatMoment } from '../formatMoment';
 import {
@@ -30,27 +29,16 @@ import {
   type KnownRules,
 } from '../firewall/findRuleProblem';
 import { describeInWords, groupRules, readUfwRules } from '../firewall/rules';
-import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
+import { startMachineChange, startNamesUpdate, type JobOptions, type JobStarted } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { deleteRuleCommand, describeCentralFix, listRulesCommand, writeInsertCommand } from './centralCommands';
 import { findChangeProblem } from './findChangeProblem';
+import { findFixableDifference, findFixProblem, readOpenDifferences } from './findFixProblem';
 import { needsLockdown, resolveFinding, type Resolution } from './resolveFinding';
 
 const incomplete = 'This preview is not complete. Start again';
-const findingGone = 'This finding is not open any more. Look at what is there now';
-
-const readOpenDifferences = (database: Reader, machineId: string, checkKey: CheckKey) =>
-  database
-    .select({ differences: checkResult.differences })
-    .from(checkResult)
-    .where(and(eq(checkResult.machineId, machineId), eq(checkResult.checkKey, checkKey)))
-    .get()?.differences ?? [];
-
-const findOpenDifference = (database: Reader, { machineId, checkKey, mark }: FixFinding): CheckDifference | undefined =>
-  readOpenDifferences(database, machineId, checkKey).find((difference) => markOfDifference(difference) === mark);
-
 const sameOptions = 'If you installed it with --ssh-identity or --ssh-option, give the same again';
 
 function closeSshFirst(database: Reader, machineId: string): Resolution {
@@ -64,9 +52,12 @@ function closeSshFirst(database: Reader, machineId: string): Resolution {
     : { reason: `${reason}. Press "Close public SSH" on the page of the machine` };
 }
 
-function resolve(database: Reader, finding: FixFinding, settings: AccessSettings): Resolution | null {
-  const difference = findOpenDifference(database, finding);
-  if (!difference) return null;
+function resolve(
+  database: Reader,
+  finding: FixFinding,
+  difference: CheckDifference,
+  settings: AccessSettings,
+): Resolution {
   const target = database.select().from(machine).where(eq(machine.id, finding.machineId)).get();
   if (target && finding.checkKey === 'firewall_rules' && isOrder(difference)) return describeOrderFix(database, target);
   const audit = readSavedAudit(database, finding.machineId)?.audit;
@@ -146,8 +137,9 @@ export function startFix(
   const byHand = (reason: string, commands: string[] = []) =>
     ({ ok: true, start: { kind: 'by_hand', reason, commands } }) as const;
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  const resolution = resolve(database, finding, settings);
-  if (!resolution) return { ok: false, problem: findingGone };
+  const found = findFixableDifference(database, finding);
+  if ('problem' in found) return { ok: false, problem: found.problem };
+  const resolution = resolve(database, finding, found.difference, settings);
   if (!('change' in resolution)) {
     if (!target || !resolution.commands?.includes(reloadCommand)) return byHand(resolution.reason, resolution.commands);
     const reloadProblem = findReloadProblem(database, target, readKnownRules(database, target));
@@ -175,6 +167,16 @@ export function startFix(
     parameters: { change, finding: { checkKey, mark } },
   });
   return result.ok ? { ok: true, start: { kind: 'preview', jobId: result.jobId } } : result;
+}
+
+/** **Fix it** on the names of a machine. The records are in DNS, so nothing looks at the machine first. */
+export function startNamesFix(
+  database: Database,
+  { machineId, mark }: NamesFix,
+  options: Parameters<typeof startNamesUpdate>[2],
+): JobStarted {
+  const problem = findFixProblem(database, { machineId, checkKey: 'dns_names', mark });
+  return problem ? { ok: false, problem } : startNamesUpdate(database, machineId, options);
 }
 
 type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
@@ -285,7 +287,6 @@ export function applyPreview(database: Database, jobId: string, options: JobOpti
   const { change, preview, finding } = found.parameters;
   if (!change || !preview) return { ok: false, problem: incomplete };
   if (preview.changes.length === 0) return { ok: false, problem: 'There is nothing that Fleet could change' };
-  if (finding && !findOpenDifference(database, { machineId, ...finding })) return { ok: false, problem: findingGone };
   return startMachineChange(database, finding ? 'fix_check' : 'change_firewall', {
     machineId,
     options,

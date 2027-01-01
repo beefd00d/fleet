@@ -2,11 +2,16 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { readFirewallPage } from '../server/firewall/readFirewallPage';
-import { applyPreview, readPreview, startFirewallChange, startFix as start } from '../server/fixes/startFixes';
-import { startNamesUpdate } from '../server/jobs/changeJobs';
+import {
+  applyPreview,
+  readPreview,
+  startFirewallChange,
+  startFix as start,
+  startNamesFix,
+} from '../server/fixes/startFixes';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { changeFirewallSchema, fixFindingSchema, jobIdSchema, machineIdSchema } from '../shared';
+import { changeFirewallSchema, fixFindingSchema, jobIdSchema, machineIdSchema, namesFixSchema } from '../shared';
 import { machinesKey } from './machines';
 
 const previewPollMilliseconds = 1000;
@@ -53,5 +58,5 @@ export const makePreviewedChange = createServerFn({ method: 'POST' })
   .handler(({ data, context }) => applyPreview(getDatabase(), data.jobId, optionsOf(context)));
 
 export const fixNames = createServerFn({ method: 'POST' })
-  .validator(machineIdSchema)
-  .handler(({ data, context }) => startNamesUpdate(getDatabase(), data.machineId, optionsOf(context)));
+  .validator(namesFixSchema)
+  .handler(({ data, context }) => startNamesFix(getDatabase(), data, optionsOf(context)));

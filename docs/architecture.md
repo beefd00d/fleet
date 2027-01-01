@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:22 CST |
+| Last modified | 2027-01-01 17:54 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1620,6 +1620,8 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
 
 **Fix it** on a finding and every change on the tab Firewall go the same way: a job looks at the machine and changes nothing (`preview_change`), the owner sees the answer in `PreviewDialog`, and a second job makes exactly that (`fix_check` or `change_firewall`).
 
+**What the owner can do with a result is decided in one place,** `src/server/checks/checkActions.ts`. The pages show **Fix it**, **This is expected** and the button for the checks of a firewall by it, and the server functions refuse by it. `findFixProblem` asks it for a finding: when a fix starts, when its preview is confirmed, when such a job is run again, and for the names in DNS. Never decide it in a component alone.
+
 1. `startFix` (`src/server/fixes/startFixes.ts`) finds the open finding by its mark. `resolveFinding` makes a `MachineChange` of it, from the saved audit, or a reason with commands for the owner. The three kinds are a role of the setup with its tag (`fixTags`), rules of
    the firewall, and one user, key, container or SSH server to take away.
 2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
@@ -1647,7 +1649,7 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
 | `firewall` | The role arms and confirms by itself |
 | Other roles | None. They cannot close the way in. Fleet still logs in before and after |
 
-A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`).
+A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`). It is refused when the finding is not open any more. If the undo runs after that, the next check finds it again.
 
 After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. What the check takes for the work of a job is in "After a job of Fleet" above.
 

@@ -26,7 +26,7 @@ interface FixButtonProps {
 export function FixButton({ check, mark }: FixButtonProps) {
   const { fix } = checkDefinitions[check.key];
   if (fix === null) return null;
-  if (fix === 'update_names') return <FixNames check={check} />;
+  if (fix === 'update_names') return <FixNames check={check} mark={mark} />;
   const tab = tabsOfActions[fix];
   return tab ? <FixElsewhere machineId={check.machineId} tab={tab} /> : <FixWithPreview check={check} mark={mark} />;
 }
@@ -63,7 +63,7 @@ function FixWithPreview({ check: { machineId, machineName, key, title }, mark }:
   );
 }
 
-function FixNames({ check: { machineId, machineName } }: Pick<FixButtonProps, 'check'>) {
+function FixNames({ check: { machineId, machineName }, mark }: FixButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { isStarting, start } = useStartJob();
   return (
@@ -76,7 +76,7 @@ function FixNames({ check: { machineId, machineName } }: Pick<FixButtonProps, 'c
         title={`Put the names of ${machineName} right`}
         okText="Change the records"
         confirmLoading={isStarting}
-        onOk={() => void start(() => fixNames({ data: { machineId } }))}
+        onOk={() => void start(() => fixNames({ data: { machineId, mark } }))}
         onCancel={() => setIsOpen(false)}
         destroyOnHidden
       >

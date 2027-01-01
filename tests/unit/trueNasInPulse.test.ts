@@ -452,7 +452,9 @@ describe('the look from outside', () => {
     expect(ofOutside().find(({ key }) => key === 'ssh_public_ports')).toMatchObject({
       state: 'changed',
       severity: 'critical',
-      canFix: false,
+      differences: expect.toSatisfy(
+        (found: { canFix: boolean }[]) => found.length > 0 && found.every(({ canFix }) => !canFix),
+      ),
     });
     expect(JSON.stringify(ofOutside())).toContain('Port 8088 answers from outside over IPv4');
 

@@ -27,6 +27,7 @@ import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { requestTask } from '../schedules/schedules';
 import { findChangeProblem } from '../fixes/findChangeProblem';
+import { findFixProblem } from '../fixes/findFixProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
@@ -362,6 +363,16 @@ const machineChangeTypes = ['preview_change', 'fix_check', 'change_firewall'] as
 type MachineChangeType = (typeof machineChangeTypes)[number];
 const isMachineChange = (type: JobType) => (machineChangeTypes as readonly string[]).includes(type);
 
+/** Also for a preview that the owner confirms, and for a job that is run again: the finding can be another one by then. */
+const findMachineChangeProblem = (
+  database: Reader,
+  machineId: string,
+  { finding }: Pick<JobParameters, 'finding'>,
+  settings: AccessSettings,
+) =>
+  (finding ? findFixProblem(database, { machineId, ...finding }) : null) ??
+  findChangeProblem(database, machineId, settings);
+
 /** Looks at a change of the firewall or of who gets in, or makes it. Always over the tailnet, which is the way in that has to stay. */
 export const startMachineChange = (
   database: Database,
@@ -376,7 +387,7 @@ export const startMachineChange = (
     machineId,
     actor,
     parameters,
-    findProblem: (transaction) => findChangeProblem(transaction, machineId, settings),
+    findProblem: (transaction) => findMachineChangeProblem(transaction, machineId, parameters, settings),
     findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 
@@ -690,7 +701,7 @@ function findRepetitionProblem(
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
   if (isUpdatesJob(type)) return findUpdatesJobProblem(database, type, machineId, settings);
-  if (isMachineChange(type)) return findChangeProblem(database, machineId, settings);
+  if (isMachineChange(type)) return findMachineChangeProblem(database, machineId, parameters, settings);
   const systemProblem = findSystemProblemOf(database, machineId);
   if (systemProblem) return systemProblem;
   return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))

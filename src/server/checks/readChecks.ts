@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   checkDefinitions,
-  homePortsCheckKey,
   isCheckKey,
   longestUnknownMilliseconds,
   sftpTaskKeys,
@@ -31,11 +30,10 @@ import { isReadingTrueNas } from '../trueNas/describeTrueNas';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
+import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
 import { compareSeverity, readActual, type Actual } from './compare';
-import { overriddenGuardId } from './judges/firewall';
-import { listGatewaysWithHomePorts, listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
+import { listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
-import { isFirewallSkipped } from './saveResults';
 
 const historyShown = 100;
 const historyTypes = ['check_changed', 'check_accepted'] satisfies EventType[];
@@ -43,11 +41,10 @@ const nameOf = (name: string | null, label: string | null) => name ?? label ?? '
 
 type ResultRow = typeof checkResult.$inferSelect;
 
-function stateOf(row: ResultRow, { isReviewed, items }: Actual): ShownCheckState {
+function stateOf(row: ResultRow, actual: Actual): ShownCheckState {
   if (row.status !== 'unknown') return row.status;
   if (row.unknownSince) return 'unknown';
-  // With nothing to look at there is nothing to review.
-  return isReviewed || items.length === 0 ? 'not_checked' : 'not_reviewed';
+  return needsReview(actual) ? 'not_reviewed' : 'not_checked';
 }
 
 const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
@@ -55,10 +52,8 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
 
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing, except about the open ports of a home. */
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
-  const judged = new Set(listJudgedMachines(database).map(({ id }) => id));
-  const checked = [...new Set([...judged, ...listGatewaysWithHomePorts(database).map(({ id }) => id)])];
-  const withLogin = new Set(listCheckedMachines(database).map(({ id }) => id));
-  const machineIds = machineId === null ? checked : checked.filter((id) => id === machineId);
+  const actions = readCheckActions(database);
+  const machineIds = actions.machineIds.filter((id) => machineId === null || id === machineId);
   const accepted = new Map(
     database
       .select()
@@ -75,7 +70,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
     .all()
     .flatMap(({ row, name, label }): ShownCheck[] => {
       const { checkKey: key } = row;
-      if (!isCheckKey(key) || (!judged.has(row.machineId) && key !== homePortsCheckKey)) return [];
+      if (!isCheckKey(key) || !actions.isShown(row.machineId, key)) return [];
       const actual = readActual(row);
       const expectation = accepted.get(`${row.machineId} ${key}`);
       return [
@@ -91,19 +86,17 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
             ...difference,
             firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
             mark: markOfDifference(difference),
-            canFix: difference.id !== overriddenGuardId,
+            canFix: actions.canFix(row.machineId, key, difference),
           })),
           note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
           unknownSince: row.unknownSince && formatMoment(row.unknownSince),
           isUnknownTooLong: isTooLong(row, now),
-          review:
-            actual.isReviewed || actual.items.length === 0
-              ? null
-              : { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) },
+          review: needsReview(actual)
+            ? { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) }
+            : null,
           accepted: expectation
             ? { by: expectation.setBy, reason: expectation.reason, at: formatMoment(expectation.updatedAt) }
             : null,
-          canFix: checkDefinitions[key].fix !== null && withLogin.has(row.machineId),
           checkedAt: formatMoment(row.checkedAt),
         },
       ];
@@ -248,15 +241,13 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
 }
 
 export function readMachineChecks(database: Reader, machineId: string, now = new Date()): MachineChecks {
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const isChecked = listCheckedMachines(database).some(({ id }) => id === machineId);
   const isStorage = listSftpStorage(database).some(({ id }) => id === machineId);
   const trueNas = listWatchedTrueNas(database).find(({ id }) => id === machineId);
-  const expectations = database.select().from(expectedState).where(eq(expectedState.machineId, machineId)).all();
   return {
     isChecked: isChecked || isStorage || trueNas !== undefined,
     checks: listChecks(database, machineId, now),
-    isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
+    isFirewallSkipped: isFirewallLeftOut(database, machineId),
     isChecking: isChecking(database, machineId) || (trueNas?.hasKey === true && isReadingTrueNas(database)),
   };
 }

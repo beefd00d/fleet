@@ -41,7 +41,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <span className="text-text-secondary">First seen {difference.firstSeenAt}</span>
-                  {check.canFix && difference.canFix && <FixButton check={check} mark={difference.mark} />}
+                  {difference.canFix && <FixButton check={check} mark={difference.mark} />}
                   <AcceptButton check={check} lines={[describeAccepted(difference)]} marks={[difference.mark]} />
                 </div>
               </li>

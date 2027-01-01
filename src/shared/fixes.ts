@@ -121,6 +121,9 @@ export const fixFindingSchema = z.strictObject({
 });
 export type FixFinding = z.infer<typeof fixFindingSchema>;
 
+export const namesFixSchema = fixFindingSchema.omit({ checkKey: true });
+export type NamesFix = z.infer<typeof namesFixSchema>;
+
 /** Which finding a job puts right. */
 export const fixedFindingSchema = fixFindingSchema.omit({ machineId: true });
 

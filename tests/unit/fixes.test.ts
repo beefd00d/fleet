@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readMachineChecks } from '../../src/server/checks/readChecks';
-import { itemOfRule } from '../../src/server/checks/judges/firewall';
+import { itemOfRule, overriddenGuardId } from '../../src/server/checks/judges/firewall';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import {
+  checkResult,
   event,
   expectedState,
   firewallState,
@@ -16,6 +17,7 @@ import {
   jobStep,
   machine,
   machineAddress,
+  role,
   sshAccess,
 } from '../../src/server/database/schema';
 import { readSavedAudit, saveAudit } from '../../src/server/detection/savedAudit';
@@ -25,6 +27,7 @@ import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall
 import { writeInsertCommand, writeUfwCommand } from '../../src/server/fixes/centralCommands';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
 import { formatMoment } from '../../src/server/formatMoment';
+import { runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
@@ -485,6 +488,142 @@ describe('making the change that the owner saw', () => {
       .where(eq(jobStep.jobId, next?.id ?? ''))
       .get();
     expect(step?.output).toContain('the machine undoes it by itself');
+  });
+});
+
+describe('what Fleet does not fix', () => {
+  const notFixable = { ok: false, problem: expect.stringContaining('Fleet cannot fix this finding') };
+  const jobs = () => database.select().from(job).all();
+  /** An open finding of a check that the sample has no answer for. */
+  const open = (checkKey: CheckKey, id: string) => {
+    const firstSeenAt = new Date();
+    const difference = { id, actual: 'Found', expected: null, severity: 'warning', meaning: 'Example' } as const;
+    database
+      .insert(checkResult)
+      .values({
+        machineId,
+        checkKey,
+        status: 'changed',
+        severity: 'warning',
+        actual: { items: [], problem: null, notChecked: null, isReviewed: true },
+        differences: [{ ...difference, firstSeenAt: firstSeenAt.toISOString() }],
+        firstSeenAt,
+        checkedAt: firstSeenAt,
+      })
+      .run();
+  };
+  const overrideGuard = () => open('firewall_package_guard', overriddenGuardId);
+  const findingOf = (key: CheckKey, text = '') => ({ checkKey: key, mark: findMark(key, text) });
+  const isOffered = (key: CheckKey) =>
+    readMachineChecks(database, machineId, checkedAt)
+      .checks.find((entry) => entry.key === key)
+      ?.differences.map(({ canFix }) => canFix);
+  /** A job that got a finding before Fleet refused it. */
+  const giveFinding = (jobId: string, finding: ReturnType<typeof findingOf>) => {
+    const { parameters } = jobs().find(({ id }) => id === jobId) ?? {};
+    database
+      .update(job)
+      .set({ parameters: { ...(parameters as object), finding } })
+      .where(eq(job.id, jobId))
+      .run();
+  };
+  const runAgain = (jobId: string) =>
+    runJobAgain(database, { jobId, login: null, tryAnyway: false }, { actor, settings });
+
+  it('starts nothing for the protection that somebody has overridden', () => {
+    overrideGuard();
+    expect(isOffered('firewall_package_guard')).toEqual([false]);
+    expect(fix('firewall_package_guard')).toEqual(notFixable);
+    expect(jobs()).toEqual([]);
+  });
+
+  it('starts nothing for a check without a fix', () => {
+    open('tailscale_tag', 'tag');
+    expect(isOffered('tailscale_tag')).toEqual([false]);
+    expect(fix('tailscale_tag')).toEqual(notFixable);
+    expect(jobs()).toEqual([]);
+  });
+
+  it.each([{ manageLevel: 'record' }, { lifecycle: 'retired' }, { kind: 'network_device' }] as const)(
+    'starts nothing on a machine that Fleet does not check: %o',
+    (values) => {
+      addUser();
+      check();
+      const mark = findMark('accounts_logins', 'sam');
+      database.update(machine).set(values).run();
+      expect(startFix(database, { machineId, checkKey: 'accounts_logins', mark }, options())).toEqual(notFixable);
+      expect(jobs()).toEqual([]);
+    },
+  );
+
+  it('does not let a preview of it be confirmed, or run again', async () => {
+    const id = await previewUser();
+    overrideGuard();
+    giveFinding(id, findingOf('firewall_package_guard'));
+    const before = jobs();
+    expect(applyPreview(database, id, options())).toEqual(notFixable);
+    expect(runAgain(id)).toEqual(notFixable);
+    expect(jobs()).toEqual(before);
+  });
+
+  it('does not run a failed fix again once it cannot be fixed or the finding is gone', async () => {
+    applyPreview(database, await previewUser(), options());
+    set('arms-nothing');
+    const { id, status } = await runNext();
+    expect(status).toBe('failed');
+    const finding = findingOf('accounts_logins', 'sam');
+    overrideGuard();
+    giveFinding(id, findingOf('firewall_package_guard'));
+    const before = jobs();
+    expect(runAgain(id)).toEqual(notFixable);
+    expect(jobs()).toEqual(before);
+    giveFinding(id, finding);
+    expect(runAgain(id)).toEqual({ ok: true, jobId: id });
+    database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+    valueOf<object[]>(audit, 'accounts.login_users').pop();
+    check();
+    expect(runAgain(id)).toMatchObject({ ok: false, problem: expect.stringContaining('not open any more') });
+  });
+
+  const neverChanged: [string, string, () => void][] = [
+    [
+      'the machine of Fleet',
+      'Fleet runs on this machine',
+      () => database.update(machine).set({ isCentral: true }).run(),
+    ],
+    [
+      'a Proxmox node',
+      'Proxmox node',
+      () => {
+        const nodeRole = database.select().from(role).where(eq(role.code, 'pve')).get();
+        database.update(machine).set({ primaryRoleId: nodeRole?.id }).run();
+      },
+    ],
+    [
+      'a machine behind a home gateway',
+      'only through the home gateway',
+      () => {
+        database.update(sshAccess).set({ host: '192.168.50.9', port: 22 }).run();
+        database.update(machine).set({ hosting: 'home' }).where(eq(machine.id, machineId)).run();
+      },
+    ],
+  ];
+  it.each(neverChanged)('changes nothing on %s, whichever function is called', async (_, problem, become) => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    set('arms-nothing');
+    const failed = await runNext();
+    const before = jobs();
+    become();
+    const refused = { ok: false, problem: expect.stringContaining(problem) };
+    expect(fix('accounts_logins', 'sam')).toMatchObject({ ok: true, start: { kind: 'by_hand' } });
+    const added = { action: 'allow', protocol: 'tcp', port: '8080', source: null } as const;
+    const change = startFirewallChange(database, { machineId, add: added, remove: null }, options());
+    expect(change.ok && change.start.kind === 'preview').toBe(false);
+    expect(applyPreview(database, id, options())).toEqual(refused);
+    expect(runAgain(id)).toEqual(refused);
+    expect(runAgain(failed.id)).toEqual(refused);
+    expect(jobs()).toEqual(before);
   });
 });
 

@@ -1,8 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { markOfDifference } from '../../src/server/checks/accept';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, event, job, machine, machineAddress } from '../../src/server/database/schema';
+import {
+  checkResult,
+  dnsChange,
+  dnsRecord,
+  domain,
+  event,
+  job,
+  machine,
+  machineAddress,
+} from '../../src/server/database/schema';
 import { previewMachineNames, publishMachineNames } from '../../src/server/dns/machineNames';
+import { startNamesFix } from '../../src/server/fixes/startFixes';
 import { queueNamesUpdate } from '../../src/server/jobs/changeJobs';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
 import { addAddressTo, makeAddressPrimary } from '../../src/server/machines/addresses';
@@ -545,6 +556,47 @@ describe('the preview of the names', () => {
     ).toEqual({ state: 'unknown', problem: 'Porkbun does not answer' });
     await porkbun.stop();
     expect(await preview()).toEqual({ state: 'unknown', problem: 'Porkbun cannot be reached' });
+  });
+});
+
+describe('startNamesFix', () => {
+  const addFinding = () => {
+    const difference = {
+      id: 'x',
+      actual: '192.0.2.8',
+      expected: '192.0.2.7',
+      severity: 'warning',
+      meaning: 'z',
+    } as const;
+    database
+      .insert(checkResult)
+      .values({
+        machineId,
+        checkKey: 'dns_names',
+        status: 'changed',
+        severity: 'warning',
+        actual: { items: [], problem: null, notChecked: null, isReviewed: true },
+        differences: [{ ...difference, firstSeenAt: new Date().toISOString() }],
+        firstSeenAt: new Date(),
+        checkedAt: new Date(),
+      })
+      .run();
+    return markOfDifference(difference);
+  };
+  const jobs = () => database.select({ type: job.type }).from(job).all();
+
+  it('changes records only for an open finding on a machine that Fleet checks', async () => {
+    await publish();
+    database.update(machine).set({ lifecycle: 'active', manageLevel: 'manage' }).run();
+    const start = (mark: string) => startNamesFix(database, { machineId, mark }, { actor, settings });
+    expect(start('f'.repeat(64))).toMatchObject({ ok: false, problem: expect.stringContaining('not open any more') });
+    const mark = addFinding();
+    database.update(machine).set({ manageLevel: 'record' }).run();
+    expect(start(mark)).toMatchObject({ ok: false, problem: expect.stringContaining('cannot fix this finding') });
+    expect(jobs()).toEqual([]);
+    database.update(machine).set({ manageLevel: 'manage' }).run();
+    expect(start(mark)).toMatchObject({ ok: true });
+    expect(jobs()).toEqual([{ type: 'update_names' }]);
   });
 });
 

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptCheck } from '../../src/server/checks/accept';
+import { acceptCheck, markOfList, startFirewallChecks } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
 import { judges } from '../../src/server/checks/judges';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
@@ -1560,6 +1560,58 @@ describe('a machine that was in Fleet before', () => {
         .all()
         .map(({ checkKey }) => checkKey),
     ).toContain('exposure_containers');
+  });
+
+  it('accepts nothing that the pages do not show', () => {
+    check({ isSetUp: true });
+    addUser('sam');
+    check();
+    const seen = read('accounts_logins').differences.map(({ mark }) => mark);
+    const expected = database.select().from(expectedState).all();
+    for (const values of [{ manageLevel: 'record' }, { lifecycle: 'retired' }, { kind: 'network_device' }] as const) {
+      const [before] = database.select().from(machine).all();
+      database.update(machine).set(values).run();
+      expect(readMachineChecks(database, machineId, now).checks).toEqual([]);
+      expect(accept('accounts_logins', seen)).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining('not check'),
+      });
+      if (before) database.update(machine).set(before).run();
+    }
+    expect(database.select().from(expectedState).all()).toEqual(expected);
+    expect(accept('accounts_logins', seen)).toEqual({ ok: true });
+  });
+
+  it('accepts no list with nothing in it', () => {
+    const empty = { items: [], problem: null, notChecked: 'Nobody looked', isReviewed: false };
+    check();
+    database
+      .update(checkResult)
+      .set({ status: 'unknown', actual: empty, differences: [], unknownSince: null })
+      .where(eq(checkResult.checkKey, 'exposure_programs'))
+      .run();
+    expect(read('exposure_programs').review).toBeNull();
+    expect(accept('exposure_programs', [markOfList(empty)])).toMatchObject({ ok: false });
+    expect(database.select().from(expectedState).where(eq(expectedState.checkKey, 'exposure_programs')).all()).toEqual(
+      [],
+    );
+  });
+
+  it('starts the checks of a firewall only where the page offers it', () => {
+    const start = () => startFirewallChecks(database, machineId, 'alex@example.dev');
+    const isOffered = () => readMachineChecks(database, machineId, now).isFirewallSkipped;
+    const before = database.select().from(expectedState).all();
+    for (const values of [{ manageLevel: 'manage' }, { manageLevel: 'record' }] as const) {
+      database.update(machine).set(values).run();
+      expect(isOffered()).toBe(false);
+      expect(start()).toMatchObject({ ok: false });
+    }
+    expect(database.select().from(expectedState).all()).toEqual(before);
+    database.update(machine).set({ manageLevel: 'monitor' }).run();
+    expect(isOffered()).toBe(true);
+    expect(start()).toEqual({ ok: true });
+    expect(isOffered()).toBe(false);
+    expect(start()).toMatchObject({ ok: false });
   });
 
   it('skips the firewall of a machine that it only monitors', () => {

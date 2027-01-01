@@ -564,7 +564,7 @@ export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
   firstSeenAt: string;
   /** Stands for exactly this finding. Send it back to accept it. */
   mark: string;
-  /** False for what the fix of the check cannot put right. */
+  /** Whether **Fix it** is there. The server refuses a fix by the same rule. */
   canFix: boolean;
 }
 
@@ -588,8 +588,6 @@ export interface ShownCheck {
   review: { lines: string[]; mark: string } | null;
   /** What was accepted last, and by whom it was said. Null when nothing was. */
   accepted: { by: 'setup' | 'owner'; reason: string | null; at: string } | null;
-  /** Whether **Fix it** is there. Never where Fleet does not log in. */
-  canFix: boolean;
   checkedAt: string;
 }
 
