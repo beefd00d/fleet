@@ -74,7 +74,7 @@ function PointPage() {
         <p>
           Fleet does not manage any domains yet. Turn on <strong>Managed</strong> for a domain on the{' '}
           <Link to="/domains" search={{ tab: 'domains' }}>
-            Domains{' '}
+            Domains
           </Link>{' '}
           tab.
         </p>

@@ -1,28 +1,36 @@
 ---
-title: First-run setup
-version: 1.4.0
+title: Getting started
+version: 1.7.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:38 CST
+modified: 2027-01-01 17:31 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** check one form, and enter two keys and one URL. This takes about 15 minutes. Everything is under **Settings > Setup**, you can **Skip** each part, and you can come back at any time.
+**Your part:** check one form, and enter two keys and one URL. This takes about 15 minutes.
 
-Dokploy is not part of Fleet yet. Set these up afterwards, each on its own page:
+The dashboard has a **Getting started** panel at the top. It lists what is not set up yet, and each line links to the page where you set it up. A line disappears when its part works.
+
+- **Skip** removes a line without setting it up. **Show skipped** lists those lines again, and **Bring back** undoes it.
+- When nothing is left, the panel disappears. Everything stays on its own page, where you can enter or change it at any time. The form for the Fleet host is also linked from **Add a machine** until the Fleet host is registered.
+
+Dokploy is not part of Fleet yet. These are not in the panel, and each has its own page:
 
 - Notifications: enter an address in **Settings > Notifications**. Until then, Fleet does not send any messages, even for a critical finding.
 - Backups: Fleet makes one every night, only on the Fleet host, the machine that Fleet runs on. They are in **Settings > Backups**. Keep a copy elsewhere: [Rebuilding the Fleet host](without-fleet.md#rebuilding-the-fleet-host).
 - Pulse: **Settings > Integrations** shows the command that installs it.
+- The timezone in which Fleet shows all times: **Settings > General**.
 
-## This machine
+## Fleet host
 
-1. **You:** check the name, the location and the identifier of the Fleet host. Under **What is it?** choose **VPS** or **Dedicated server**.
+The Fleet host is the machine that Fleet runs on. Register it so that it is in your list like the others.
+
+1. **You:** choose **Fleet host** in the panel, and check the name, the location and the identifier. Under **What is it?** choose **VPS** or **Dedicated server**.
 2. **You:** press **Register**.
 
 ## Reserved names
 
-**You:** if you already have machines with names, enter them, one per line. If a machine has an identifier, add it after the name. Fleet then does not suggest these names. Press **Save**.
+**You:** if you already have machines with names, enter them in **Settings > General**, one per line. If a machine has an identifier, add it after the name. Fleet then does not suggest these names. Press **Save**.
 
 ```text In Fleet, under Reserved names
 copper app01.nyc
@@ -32,7 +40,7 @@ When you add one of these machines to Fleet later, enter its name and tick **Yes
 
 ## Tailscale
 
-With this, Fleet adds new machines to your tailnet. Without it, a setup does not add them, and public SSH stays open.
+With this, Fleet adds new machines to your tailnet. Without it, a setup does not add them, and public SSH stays open. It is in **Settings > Integrations**, as are the next two.
 
 1. **You:** open [Access controls](https://login.tailscale.com/admin/acls/file) at Tailscale. Add Fleet's tags. If `tagOwners` is already there, add only the two lines in the middle:
    ```json In Tailscale's Access controls

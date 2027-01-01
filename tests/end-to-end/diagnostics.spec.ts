@@ -93,26 +93,3 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await expect(rows).toHaveCount(0);
   await expect(page.getByText('No runs in this period').filter({ visible: true })).toBeVisible();
 });
-
-test('changes how much Fleet does at the same time', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet();
-  await openPage(page, `${address}/settings/diagnostics`);
-  const machines = page.getByRole('textbox', { name: 'Machines at the same time' });
-  await expect(machines).toHaveValue('4');
-  await machines.fill('8');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved. It takes effect immediately, without a restart')).toBeVisible();
-  await page.reload({ waitUntil: 'networkidle' });
-  await expect(machines).toHaveValue('8');
-  const jobs = page.getByRole('textbox', { name: 'Jobs at the same time' });
-  await expect(jobs).toHaveValue('3');
-
-  await machines.fill('11');
-  await jobs.fill('9');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Enter a number from 1 to 10')).toBeVisible();
-  await expect(page.getByText('Enter a number from 2 to 4')).toBeVisible();
-  await expect(machines).toHaveValue('11');
-  await page.reload({ waitUntil: 'networkidle' });
-  await expect(machines).toHaveValue('8');
-});

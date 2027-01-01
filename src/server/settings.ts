@@ -107,7 +107,7 @@ export const webSettingsSchema = z
     FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
     /** The image of the worker does not have this folder. */
     FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
-    // What the installer was told about the machine that Fleet runs on. The first-run setup starts with it.
+    // What the installer was told about the machine that Fleet runs on. The form that registers it starts with this.
     FLEET_CENTRAL_NAME: machineNameSchema.optional(),
     FLEET_CENTRAL_LOCATION: locationCodeSchema.optional(),
   })

@@ -49,7 +49,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
     <>
       Fleet manages none of these domains. Turn on <strong>Managed</strong> on the{' '}
       <Link to="/domains" search={(present) => ({ ...present, tab: 'domains' })}>
-        Domains{' '}
+        Domains
       </Link>{' '}
       tab to see their records.
     </>
@@ -124,7 +124,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
           <div className="text-text-secondary">
             Records of {managed.length} of {domains.length} domains. Fleet does not manage the others, which are on the{' '}
             <Link to="/domains" search={(present) => ({ ...present, tab: 'domains' })}>
-              Domains{' '}
+              Domains
             </Link>{' '}
             tab.
           </div>

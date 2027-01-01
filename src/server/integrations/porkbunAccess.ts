@@ -13,6 +13,7 @@ import { writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { DnsProviderError, logProviderFailure } from './dnsProvider';
 import { connectToPorkbun } from './porkbun';
 
@@ -45,7 +46,7 @@ export function readPorkbunKeys(settings: KeySettings): SavedKeys {
 
 const readCheck = (database: Reader) => readSavedSetting(database, checkKey, porkbunCheckSchema);
 
-export function readPorkbunAccess(database: Database, settings: PorkbunSettings) {
+export function readPorkbunAccess(database: Reader, settings: PorkbunSettings) {
   const { state } = readPorkbunKeys(settings);
   return {
     state,
@@ -53,10 +54,6 @@ export function readPorkbunAccess(database: Database, settings: PorkbunSettings)
     check: state === 'set' ? readCheck(database) : null,
   };
 }
-
-/** Whether the keys are there and the last test found nothing wrong. */
-export const isPorkbunReady = (database: Reader, settings: KeySettings): boolean =>
-  readPorkbunKeys(settings).state === 'set' && readCheck(database)?.problems.length === 0;
 
 /** Asks Porkbun whether Fleet can create the names of machines with these keys. */
 async function checkKeys(keys: PorkbunKeys, settings: PorkbunSettings): Promise<PorkbunCheck> {
@@ -101,6 +98,7 @@ export async function savePorkbunKeys(
     writeSealedFile(keysFileIn(settings), JSON.stringify(keys), secretKey, () =>
       database.transaction((transaction) => {
         writeSavedSetting(transaction, checkKey, check);
+        bringItemBack(transaction, 'porkbun');
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',

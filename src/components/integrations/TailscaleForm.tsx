@@ -19,7 +19,7 @@ import { TailscaleRule } from './TailscaleRule';
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
 
 /** Enters, tests and removes the client with which new machines join the tailnet. Its secret is never shown. */
-export function TailscaleForm() {
+function TailscaleForm() {
   const { data: access } = useSuspenseQuery(tailscaleQuery());
   const { state, clientId, source, check } = access;
   const [form] = Form.useForm<TailscaleClient>();
@@ -131,7 +131,6 @@ export function TailscaleForm() {
   );
 }
 
-/** The same form on the page of the integrations, with its state in the title bar. */
 export function TailscaleCard() {
   const {
     data: { state, check },

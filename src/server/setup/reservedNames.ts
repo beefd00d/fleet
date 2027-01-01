@@ -9,6 +9,7 @@ import {
 import type { Database, Reader } from '../database/connection';
 import { machine, reservedLabel } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { markItemSkipped, reservedNamesItem } from './skippedItems';
 
 export const listReservedNames = (database: Reader): ReservedName[] =>
   database
@@ -46,6 +47,8 @@ export function saveReservedNames(
       const after = names.map(({ name }) => name);
       transaction.delete(reservedLabel).run();
       names.forEach((values) => transaction.insert(reservedLabel).values(values).run());
+      // An empty list says that there are none, so "Getting started" does not ask again.
+      if (names.length === 0) markItemSkipped(transaction, reservedNamesItem);
       const added = after.filter((name) => !before.includes(name));
       const removed = before.filter((name) => !after.includes(name));
       recordEvent(transaction, {

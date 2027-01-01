@@ -11,6 +11,7 @@ import {
   type ScheduleTarget,
   type Timing,
 } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import {
@@ -126,9 +127,14 @@ export function ScheduleForm({ schedule, onClose }: ScheduleFormProps) {
             )}
             {isCalendarDraft(draft) && (
               <p className="mt-0 text-text-secondary">
-                {isInUtc
-                  ? `The day and the times here are in UTC, because this schedule cannot be expressed in ${seen.timezone}.`
-                  : `Times are in ${seen.timezone}.`}
+                {isInUtc ? (
+                  `The day and the times here are in UTC, because this schedule cannot be expressed in ${seen.timezone}.`
+                ) : (
+                  <LinkedText
+                    text={`Times are in ${seen.timezone}, as set in Settings > General.`}
+                    onFollow={onClose}
+                  />
+                )}
               </p>
             )}
             {dayProblem && <Alert type="error" showIcon title={dayProblem} />}

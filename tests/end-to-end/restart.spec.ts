@@ -130,7 +130,7 @@ const pagesAfterAnUpdate = [
   {
     name: 'a page of the same group',
     from: '/settings/backups',
-    open: (page: Page) => menu(page, 'Setup'),
+    open: (page: Page) => menu(page, 'General'),
     shows: 'Reserved names',
   },
   {

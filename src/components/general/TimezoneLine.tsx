@@ -1,6 +1,6 @@
 import { Button, Select } from 'antd';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { changeTimezone } from '../../functions/schedules';
+import { changeTimezone } from '../../functions/general';
 import { describeTimezone, findTimezone, listTimezones } from '../../shared';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';

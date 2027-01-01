@@ -1,8 +1,8 @@
 ---
 title: Installing Fleet
-version: 1.3.0
+version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:38 CST
+modified: 2027-01-01 17:31 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: A key was used instead of the Tailscale sign-in link. IPv6 and a computer with macOS were not tested.
@@ -50,7 +50,7 @@ Use an empty VPS. The installer stops if something is already running there.
 6. **You:** save the console password if you like. It is shown only once. You need one to log in when Tailscale does not work. If you do not save it, set another one before you need it, while you can still log in: `sudo passwd alex` on the machine.
 7. **You:** open the address after "Dokploy panel" and create the admin account **now**. Until you do, anyone your Tailscale policy allows in can create it. The password needs at least 8 characters, with an uppercase letter, a lowercase letter, a number and a special character.
 8. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the new machine and choose **Disable key expiry**. Otherwise it leaves your tailnet after about 6 months.
-9. **You:** open the address after "Fleet", such as `https://atlas.example-tailnet.ts.net:8443`, on a device on your tailnet. Continue with [First-run setup](first-run-setup.md).
+9. **You:** open the address after "Fleet", such as `https://atlas.example-tailnet.ts.net:8443`, on a device on your tailnet. Continue with [Getting started](first-run-setup.md).
 
 Public SSH is still open, only for logins with a key. Close it after closing it has worked on another machine: [Closing public SSH](closing-public-ssh.md#the-fleet-host).
 

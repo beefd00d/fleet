@@ -2,10 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
+import { describeKeys } from '../../src/server/setup/gettingStarted';
 import { event, integrationState, setting, taskRequest } from '../../src/server/database/schema';
 import { readServiceHealth } from '../../src/server/integrations/serviceHealth';
 import {
-  isTailscaleReady,
   readTailscaleAccess,
   readTailscaleClient,
   removeTailscaleClient,
@@ -52,7 +52,7 @@ describe('the client of Tailscale', () => {
       source: 'entered',
       check: { problems: [], notes: [] },
     });
-    expect(isTailscaleReady(database, settings)).toBe(true);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).toBe('done');
 
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['tailscale']);
@@ -110,24 +110,24 @@ describe('the client of Tailscale', () => {
     tailscale[right] = false;
     expect(await save()).toEqual({ ok: true });
     expect(read().check?.problems).toEqual([expect.stringContaining(missing)]);
-    expect(isTailscaleReady(database, settings)).toBe(false);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).not.toBe('done');
     tailscale[right] = true;
     expect(await testTailscaleClient(database, settings)).toEqual({ ok: true, hasProblems: false });
-    expect(isTailscaleReady(database, settings)).toBe(true);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).toBe('done');
   });
 
   it('is ready without the right to read devices, with a note', async () => {
     tailscale.hasDevicesScope = false;
     await save();
     expect(read().check).toMatchObject({ problems: [], notes: [expect.stringContaining('Devices, Core: Read')] });
-    expect(isTailscaleReady(database, settings)).toBe(true);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).toBe('done');
   });
 
   it('is ready when only the key of the test could not be deleted, with a note', async () => {
     tailscale.canDeleteKeys = false;
     await save();
     expect(read().check).toMatchObject({ problems: [], notes: [expect.stringContaining('did not delete')] });
-    expect(isTailscaleReady(database, settings)).toBe(true);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).toBe('done');
   });
 
   it('of the installer is tested again after its secret changed, and never shows a secret in the place of the ID', async () => {
@@ -148,13 +148,13 @@ describe('the client of Tailscale', () => {
       ok: false,
       problem: 'Tailscale cannot be reached',
     });
-    expect(isTailscaleReady(database, settings)).toBe(true);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).toBe('done');
   });
 
   it('that was entered comes before the one of the installer, which needs its own test', async () => {
     settings = { ...settings, ...fromInstaller };
     expect(read()).toMatchObject({ state: 'set', source: 'installer', clientId: 'kInstallerCNTRL', check: null });
-    expect(isTailscaleReady(database, settings)).toBe(false);
+    expect(describeKeys(readTailscaleAccess(database, settings)).state).not.toBe('done');
     await save();
     expect(read()).toMatchObject({ source: 'entered', clientId: exampleClient.clientId });
     removeTailscaleClient(database, settings, actor);

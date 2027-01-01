@@ -14,6 +14,7 @@ import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { readSoon } from './integrationHealth';
 import { connectToTailscale, TailscaleError } from './tailscale';
 
@@ -91,12 +92,6 @@ export function readTailscaleAccess(database: Reader, settings: TailscaleSetting
   };
 }
 
-/** Whether the client is there and the last test found nothing wrong. */
-export function isTailscaleReady(database: Reader, settings: TailscaleSettings): boolean {
-  const saved = readTailscaleClient(settings);
-  return saved.state === 'set' && readCheck(database, saved.client)?.problems.length === 0;
-}
-
 /** Asks Tailscale whether new machines can join with this client. Throws when the client itself is not accepted. */
 async function checkClient(client: TailscaleClient, settings: TailscaleSettings): Promise<TailscaleCheck> {
   const tailscale = await connectToTailscale({ address: settings.FLEET_TAILSCALE_ADDRESS, client });
@@ -136,6 +131,7 @@ export async function saveTailscaleClient(
     writeSealedFile(clientFileIn(settings), JSON.stringify(client), secretKey, () =>
       database.transaction((transaction) => {
         writeSavedSetting(transaction, checkKey, check);
+        bringItemBack(transaction, 'tailscale');
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',

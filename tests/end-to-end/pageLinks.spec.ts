@@ -51,7 +51,7 @@ test('an alert of a page links to the page that it names', async ({ page, startO
   const { address } = await startOwnFleet();
   await openPage(page, `${address}/uptime`);
   const alert = page.getByRole('alert').filter({ hasText: 'Register the Fleet host first' });
-  await follow(page, alert.getByRole('link', { name: 'Settings > Setup' }), /\/settings\/setup$/);
+  await follow(page, alert.getByRole('link', { name: 'Register the Fleet host' }), /\/machines\/fleet-host$/);
 });
 
 test('a problem on the page of a machine links to the page that it names', async ({ page, startOwnFleet }) => {

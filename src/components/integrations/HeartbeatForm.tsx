@@ -17,9 +17,9 @@ import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule, useIsEntered } from './savedKeys';
 
 /** Enters, tests and removes the address that Fleet signals to. A saved address is never shown. */
-export function HeartbeatForm() {
+function HeartbeatForm() {
   const {
-    data: { state, check, interval, lastSentAt, problem },
+    data: { state, check, interval, lastSentAt },
   } = useSuspenseQuery(heartbeatQuery());
   const [form] = Form.useForm<{ address: string }>();
   const isEntered = useIsEntered(form);
@@ -39,8 +39,6 @@ export function HeartbeatForm() {
     await change(() => testHeartbeatAddress(), 'The test signal arrived');
     setBusyWith(null);
   };
-  // A problem of the schedule is newer than the last test, or the same one.
-  const problems = problem === null ? (check?.problems ?? []) : [problem];
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
@@ -69,7 +67,7 @@ export function HeartbeatForm() {
           }
         />
       )}
-      {problems.map((text) => (
+      {check?.problems.map((text) => (
         <Alert key={text} type="warning" showIcon title={<LinkedText text={text} />} />
       ))}
       {lastSentAt && <Typography.Text type="secondary">Last signal: {lastSentAt}</Typography.Text>}
@@ -113,17 +111,15 @@ export function HeartbeatForm() {
   );
 }
 
-/** The same form on the page of the integrations, with its state in the title bar. */
 export function HeartbeatCard() {
   const {
-    data: { state, check, problem },
+    data: { state, check },
   } = useSuspenseQuery(heartbeatQuery());
-  const shownCheck = check && problem !== null ? { problems: [problem] } : check;
   return (
     <IntegrationCard
       title="Heartbeat"
       name="heartbeat"
-      status={describeStatus(state, shownCheck)}
+      status={describeStatus(state, check)}
       testedAt={check?.checkedAt}
     >
       <HeartbeatForm />

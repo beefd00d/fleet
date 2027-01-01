@@ -153,7 +153,7 @@ function Restart({ machineId, found }: { machineId: string; found: Found }) {
               Fleet restarts it in its restart window, unless a check found a problem that could keep it from coming
               back. The{' '}
               <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'schedules' }}>
-                Schedules{' '}
+                Schedules
               </Link>{' '}
               tab shows when.
             </>

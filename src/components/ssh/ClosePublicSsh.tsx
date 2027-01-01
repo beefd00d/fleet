@@ -109,7 +109,7 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
                       on the machine, with the address {homeNetwork.address}. If it is not your home network, first make
                       the correct address the primary one on the{' '}
                       <Link to="/machines/$machineId" params={{ machineId: machine.id }} search={{ tab: 'addresses' }}>
-                        Addresses{' '}
+                        Addresses
                       </Link>{' '}
                       tab.
                     </>

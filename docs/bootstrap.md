@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:07 CST |
+| Last modified | 2027-01-01 17:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -423,7 +423,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 Hostname, `/etc/hosts`, full upgrade, standard packages and time sync. The clock of every machine is
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
-Fleet shows times until the owner saves another timezone in **Settings > Schedules**, and where the first times of its schedules are meant. Schedules are kept in UTC. When it is not a timezone, the role stops before it changes anything.
+Fleet shows times until the owner saves another timezone in **Settings > General**, and where the first times of its schedules are meant. Schedules are kept in UTC. When it is not a timezone, the role stops before it changes anything.
 
 - **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
   `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,
@@ -1011,7 +1011,7 @@ installation and an update with the button use the same code and the same checks
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/etc/fleet/private/secret-key.env` | A second copy of `FLEET_SECRET_KEY`, and nothing else | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the registration of the Fleet host starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 | `/var/lib/fleet/updater/reserve` | 256 MB that are kept for a full disk | The updater |
@@ -1106,9 +1106,9 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
 - **The service also starts a Fleet that is stopped without a change to undo,** such as after `install.sh` was killed while it used other
   settings. It cannot tell this from a Fleet that somebody stopped on purpose.
 
-### What the first-run setup knows
+### What the registration of the Fleet host knows
 
-The role passes on what it knows about the central machine, for the first item of Fleet's setup:
+The role passes on what it knows about the central machine, for the form at `/machines/fleet-host`:
 
 | Setting of `web` | From |
 |---|---|

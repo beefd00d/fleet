@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.4.0
+version: 1.6.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 17:18 CST
+modified: 2027-01-01 17:31 CST
 tested:
 tested_versions:
 ---
@@ -13,7 +13,7 @@ The times under "At first" are winter times in the timezone that Fleet was insta
 
 ## The timezone
 
-At the top of **Settings > Schedules**, choose the timezone in which Fleet shows times. You also enter times in it. Your choice is saved immediately, and it does not change when anything happens: no task, restart or billing period starts at a different moment.
+At the top of **Settings > General**, choose the timezone in which Fleet shows times, on all pages and in messages. You also enter times in it. Your choice is saved immediately, and it does not change when anything happens: no task, restart or billing period starts at a different moment.
 
 Fleet keeps every schedule in UTC, which has no daylight saving time. So a schedule that you set to 08:00 in winter runs at 09:00 in summer, and its card then says 09:00. A cron expression is always in UTC.
 
@@ -131,7 +131,7 @@ The status on the dashboard, the warnings about keys and the **Discovered** page
 
 **At first:** Every 5 minutes.
 
-Related: [First-run setup](first-run-setup.md#tailscale).
+Related: [Getting started](first-run-setup.md#tailscale).
 
 ## Check network devices and home machines without Tailscale
 

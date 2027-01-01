@@ -90,7 +90,7 @@ export function JobPage({ jobId }: { jobId: string }) {
                   <LinkedText text={leftBehind} />.{' '}
                 </span>
                 <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
-                  The checks of this machine{' '}
+                  The checks of this machine
                 </Link>{' '}
                 will show it soon, with <strong>Fix it</strong>.
               </>

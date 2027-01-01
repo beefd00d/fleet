@@ -50,13 +50,13 @@ test('a guide for something that Fleet leaves out says why', async ({ page }) =>
 });
 
 test('a link opens the guide over the page at its heading, and what was typed stays', async ({ page }) => {
-  await openPage(page, '/settings/setup');
+  await openPage(page, '/settings/integrations');
   const clientId = page.getByLabel('Client ID');
   await clientId.fill('typed-before');
   await page.getByRole('button', { name: 'How to create the client' }).click();
-  const guide = page.getByRole('dialog', { name: 'First-run setup' });
+  const guide = page.getByRole('dialog', { name: 'Getting started' });
   await expect(guide.getByRole('heading', { name: 'Tailscale' })).toBeInViewport();
-  await expect(guide.getByRole('heading', { name: 'This machine' })).not.toBeInViewport();
+  await expect(guide.getByRole('heading', { name: 'Fleet host' })).not.toBeInViewport();
   await takeScreenshot(page, 'guide-drawer');
 
   await guide.getByRole('button', { name: 'Adding a new VPS' }).click();
@@ -69,9 +69,9 @@ test('a link opens the guide over the page at its heading, and what was typed st
 
 test('a link brings a heading near the end of a guide to the top', async ({ page }) => {
   const largestDistanceFromTop = 150;
-  await openPage(page, '/settings/setup');
+  await openPage(page, '/settings/integrations');
   await page.getByRole('button', { name: 'How to create the key' }).first().click();
-  const heading = page.getByRole('dialog', { name: 'First-run setup' }).getByRole('heading', { name: 'Porkbun' });
+  const heading = page.getByRole('dialog', { name: 'Getting started' }).getByRole('heading', { name: 'Porkbun' });
   await expect(heading).toBeInViewport();
   await expect.poll(async () => (await heading.boundingBox())?.y).toBeLessThan(largestDistanceFromTop);
 });

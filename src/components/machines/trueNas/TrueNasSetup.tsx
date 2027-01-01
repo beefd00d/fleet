@@ -57,7 +57,7 @@ export function TrueNasSetup({ machineId, addresses, isRead }: TrueNasSetupProps
                     <>
                       This machine has no IPv4 address yet. Add one on the{' '}
                       <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'addresses' }}>
-                        Addresses{' '}
+                        Addresses
                       </Link>{' '}
                       tab first
                     </>

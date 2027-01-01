@@ -110,7 +110,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
   for (const path of [
     '/',
     '/checks',
-    '/settings/setup',
+    '/settings/general',
     '/settings/integrations',
     '/settings/schedules',
     '/settings/diagnostics',
