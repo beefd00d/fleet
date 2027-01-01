@@ -404,6 +404,9 @@ def read_line(line):
 
 
 def is_network(address):
+    """Python reads 0.0.0.255 as the length 24, and iptables as a mask that fits every network."""
+    if not re.fullmatch(r"[0-9A-Fa-f:.]+(/[0-9]{1,3})?", address):
+        return False
     try:
         ipaddress.ip_network(address, strict=False)
     except ValueError:

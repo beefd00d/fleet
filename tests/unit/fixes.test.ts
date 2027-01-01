@@ -19,7 +19,7 @@ import {
   sshAccess,
 } from '../../src/server/database/schema';
 import { readSavedAudit, saveAudit } from '../../src/server/detection/savedAudit';
-import { findOrderProblem } from '../../src/server/firewall/findRuleProblem';
+import { findOrderProblem, findReloadProblem } from '../../src/server/firewall/findRuleProblem';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
 import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall/rules';
 import { writeInsertCommand, writeUfwCommand } from '../../src/server/fixes/centralCommands';
@@ -423,7 +423,7 @@ describe('making the change that the owner saw', () => {
     set('cut');
     const { status, error } = await runNext();
     expect(status).toBe('failed');
-    expect(error).toContain('The machine has undone the change');
+    expect(error).toContain('The undo of the machine has run');
     expect(log().some((command) => command.includes('confirm'))).toBe(false);
     expect(has('changed')).toBe(false);
   });
@@ -965,6 +965,10 @@ describe('the tab Firewall', () => {
       valueOf<{ ipv6: boolean }>(audit, 'firewall.ufw_settings').ipv6 = false;
       check();
       expect(remove(other).ok).toBe(true);
+      // The files may also be loaded again without them.
+      const target = { id: machineId, hosting: 'provider', isCentral: true } as const;
+      const known = { rules: [...fromSetup, other, six], audit: readSavedAudit(database, machineId)?.audit ?? null };
+      expect(findReloadProblem(database, target, { ...known, changedFiles: [] })).toBeNull();
     });
 
     it('gives no command to delete what may be all that protects the loaded rules', () => {

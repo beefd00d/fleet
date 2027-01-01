@@ -970,6 +970,8 @@ class Firewall(unittest.TestCase):
         for line in (
             ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
             "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
+            "-A ufw6-user-input -p 0x6 -j ACCEPT", "-A ufw6-user-input -p 06 -j ACCEPT", "-A ufw6-user-input -p ip -j ACCEPT",
+            "-A ufw6-user-input -p tcp --dport 026 -j ACCEPT",
             "-A ufw6-user-input -p tcp --dport 22 -m recent --set --jump=ACCEPT", "-A ufw6-user-input -m recent --set -jACCEPT",
             "-A ufw6-user-input -m recent --set --jum ACCEPT", "-A ufw6-user-input -m comment --commen -p -j ACCEPT", "-A ufw6-user-input -j mine",
             "-A ufw6-user-input -m recent --set -m comment --comment 'a -p tcp -j ACCEPT -m comment --comment b'",

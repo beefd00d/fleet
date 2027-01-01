@@ -2218,6 +2218,9 @@ RULE_FILE_LINE = re.compile(
     rf"(?:\s+(?:!\s+)?(?:(?:{'|'.join(sorted(RULE_FILE_OPTIONS, key=len, reverse=True))})\s+{RULE_FILE_WORD}|--set|--update|--rsource))*\s*)?",
     re.ASCII,
 )
+# iptables also takes other spellings, such as 0x6 for TCP and 026 for port 22, which mean something else to this program.
+RULE_FILE_PROTOCOL = re.compile(r"tcp|udp|all|ah|esp|gre|ipv6|igmp|vrrp|icmp|icmpv6|ipv6-icmp")
+RULE_FILE_PORTS = re.compile(r"[1-9]\d*(?:[:,][1-9]\d*)*|[a-z][a-z0-9-]*", re.ASCII)
 KNOWN_TARGETS = {"ACCEPT", "DROP", "REJECT", "LOG", "RETURN", "NFQUEUE"}
 
 
@@ -2229,7 +2232,11 @@ def require_plain_rule_file(path, text):
         if is_plain and line.lstrip().startswith(("-", "[")):
             options = read_rule_options(line)
             target = options.get("-j", options.get("-g", ("", False)))[0]
-            is_plain = not target or target in KNOWN_TARGETS or target in chains
+            is_plain = (
+                (not target or target in KNOWN_TARGETS or target in chains)
+                and RULE_FILE_PROTOCOL.fullmatch(options.get("-p", ("all", False))[0])
+                and all(RULE_FILE_PORTS.fullmatch(options[name][0]) for name in ("--dport", "--dports", "--sport", "--sports") if name in options)
+            )
         if not is_plain:
             raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
 

@@ -79,34 +79,41 @@
     # When this does not work, the undo stays armed and tries again by itself.
     - name: Undo the change
       ansible.builtin.command: fleet-rollback run
+      register: firewall_rules_undo
       changed_when: true
       failed_when: false
 
-    - name: Look at what can let SSH in after the undo
-      ansible.builtin.include_tasks: look.yml
+    - name: See whether SSH is closed after the undo
       when: fleet_is_locked_down | bool
+      block:
+        - name: Look at what can let SSH in now
+          ansible.builtin.include_tasks: look.yml
 
-    - name: Compare that with what it was before the change
-      ansible.builtin.script:
-        cmd: "fleet-firewall-rules verify {{ firewall_rules_request | combine({'openings_now': firewall_rules_found.value}) | to_json | b64encode }}"
-        executable: /usr/bin/python3 -I
-      register: firewall_rules_verified
-      changed_when: false
-      when: fleet_is_locked_down | bool
+        - name: Compare that with what it was before the change
+          ansible.builtin.script:
+            cmd: "fleet-firewall-rules verify {{ firewall_rules_request | combine({'openings_now': firewall_rules_found.value}) | to_json | b64encode }}"
+            executable: /usr/bin/python3 -I
+          register: firewall_rules_verified
+          changed_when: false
 
-    - name: Say when SSH is still open
-      ansible.builtin.fail:
-        msg: >-
-          {{ firewall_rules_reason }}. The undo of the machine has run, but SSH can still be open to the internet, because the
-          files of UFW that the undo loads hold the cause. Take the line that the finding about public SSH names out of its file now, and
-          then close public SSH again
-      when:
-        - fleet_is_locked_down | bool
-        - firewall_rules_verdict.refusal is not none
+        - name: Keep what is still open
+          ansible.builtin.set_fact:
+            firewall_rules_still_open: "{{ firewall_rules_verdict.refusal | default('', true) }}"
+      rescue:
+        - name: Keep that nobody knows
+          ansible.builtin.set_fact:
+            firewall_rules_still_open: It could not be read whether SSH is closed now
 
     - name: Stop after the undo
       ansible.builtin.fail:
-        msg: "{{ firewall_rules_reason }}. The undo of the machine was started"
+        msg: >-
+          {{ firewall_rules_reason }}. {{ 'The undo of the machine has run' if firewall_rules_undo.rc == 0
+          else 'The undo of the machine did not work yet, and tries again by itself'
+          }}{{ firewall_rules_warning if firewall_rules_still_open | default('') else '' }}
+      vars:
+        firewall_rules_warning: >-
+          , but SSH can still be open to the internet. {{ firewall_rules_still_open }}. Look at the finding about public SSH now. When it
+          names a line in a file of UFW, take it out there, and then close public SSH again
 
 - name: Prove that a new connection works, then keep the changes
   when: not firewall_rules_leave_undo_armed | bool

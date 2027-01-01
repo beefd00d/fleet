@@ -453,6 +453,11 @@ export function findReloadProblem(database: Reader, target: Target, known: Known
     return `Do not load the files of UFW again, because they open SSH. Put this right first: ${showText(atNextStart.rule)}`;
   }
   return (
-    findProblemOfLoading(rules, machine) ?? describeDifference(readFleetRules(database, target, true), rules, machine)
+    findProblemOfLoading(rules, machine) ??
+    describeDifference(
+      readFleetRules(database, target, true).filter(({ family }) => !isUnused(audit, family)),
+      rules,
+      machine,
+    )
   );
 }
