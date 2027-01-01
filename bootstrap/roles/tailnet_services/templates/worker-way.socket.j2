@@ -1,0 +1,12 @@
+[Unit]
+Description=Lets Fleet's worker reach {{ tailnet_services_way.label }}
+Documentation=file:/opt/fleet-bootstrap/source/roles/tailnet_services/tasks/worker-way.yml
+
+[Socket]
+# The address of this machine in the network of the worker. UFW lets only the worker in.
+ListenStream={{ tailnet_services_worker_gateway }}:{{ tailnet_services_way.port }}
+# Docker makes that network later in the start of the machine.
+FreeBind=true
+
+[Install]
+WantedBy=sockets.target

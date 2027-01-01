@@ -1,0 +1,38 @@
+---
+# A container cannot reach what Tailscale publishes on the same machine. So Fleet's worker gets a way of its own to a service that
+# answers on 127.0.0.1, which no other container can use. Takes tailnet_services_way.
+- name: Install the way of the worker to {{ tailnet_services_way.label }}
+  ansible.builtin.template:
+    src: worker-way.{{ item }}.j2
+    dest: /etc/systemd/system/{{ tailnet_services_way.unit }}.{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [socket, service]
+  register: tailnet_services_worker_units
+
+# The service must stop before its socket can get another address.
+- name: Stop the old way
+  ansible.builtin.systemd_service:
+    name: "{{ tailnet_services_way.unit }}.{{ item }}"
+    state: stopped
+    daemon_reload: true
+  loop: [service, socket]
+  when: tailnet_services_worker_units is changed and not ansible_check_mode # noqa: no-handler
+
+- name: Turn the way on
+  ansible.builtin.systemd_service:
+    name: "{{ tailnet_services_way.unit }}.socket"
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+# With a comment of its own, because the role firewall removes every rule with the comment "fleet" that it does not know.
+- name: Let the worker through the firewall
+  community.general.ufw:
+    rule: allow
+    interface_in: "{{ tailnet_services_worker_bridge }}"
+    to_ip: "{{ tailnet_services_worker_gateway }}"
+    to_port: "{{ tailnet_services_way.port }}"
+    proto: tcp
+    comment: "{{ tailnet_services_way.comment }}"

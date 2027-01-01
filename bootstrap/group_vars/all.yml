@@ -45,7 +45,8 @@ fleet_firewall_rules_to_remove: [] # Rules to take away, with the fields that fl
 fleet_access_to_remove: {}        # One user, key, container or SSH server to lock, take out or stop
 
 # --- Services that may not exist yet. Empty skips the step with a note
-fleet_log_servers: []             # URLs of the VictoriaLogs servers
+fleet_log_servers: []             # Addresses of the log servers, such as http://192.0.2.10:9427
+fleet_log_write_token_file: ""    # A file on the machine with the token that may only send logs
 fleet_pulse_url: ""                # Where the Pulse agent reports to, such as https://pulse.example.ts.net
 fleet_pulse_token_file: ""         # A file on the machine with the token of its agent
 fleet_dokploy_public_key: ""

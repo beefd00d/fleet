@@ -73,8 +73,10 @@ fleet_access_to_remove: {}
 
 # --- Services that may not exist yet. Empty skips the step with a note
 
-# Addresses of the VictoriaLogs servers.
+# Addresses of the log servers, such as http://192.0.2.10:9427. At most two, and each gets everything.
 fleet_log_servers: []
+# File on the machine that holds the token that may only send logs.
+fleet_log_write_token_file: ""
 # Where the Pulse agent reports to, such as https://pulse.example.ts.net. The central machine needs none.
 fleet_pulse_url: ""
 # File on the machine that holds the token of its agent.

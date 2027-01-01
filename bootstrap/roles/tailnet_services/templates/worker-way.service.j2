@@ -1,0 +1,12 @@
+[Unit]
+Description=Lets Fleet's worker reach {{ tailnet_services_way.label }}
+Requires={{ tailnet_services_way.unit }}.socket
+After={{ tailnet_services_way.unit }}.socket
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 127.0.0.1:{{ tailnet_services_way.target_port }}
+DynamicUser=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true

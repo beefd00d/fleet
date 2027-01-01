@@ -67,7 +67,7 @@ readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
 # SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, and Fleet. As in check-ports.yml
 # of the base role.
-readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191"
+readonly USED_PORTS="22 80 443 2377 3000 7655 7656 7946 8700 9191 9429"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
@@ -873,8 +873,8 @@ finish() {
     say "Until the next restart it can be read on the machine: sudo cat $CONSOLE_PASSWORD_FILE"
   fi
 
-  # Traefik, Dokploy's panel, Pulse, Fleet, and the last three as served on the tailnet
-  private_ports="80 443 3000 7655 $fleet_port $panel_port $pulse_port 8700"
+  # Traefik, Dokploy's panel, Pulse, the way of Fleet's worker to Dokploy, Fleet, and three of them as served on the tailnet
+  private_ports="80 443 3000 7655 7656 $fleet_port $panel_port $pulse_port 8700"
   if [ "$playbook" = central ] && is_target_on_tailnet; then
     say "$target_host is on the tailnet, so whether the ports $private_ports are closed to the internet was not checked from here."
     say "Give the public address for that"

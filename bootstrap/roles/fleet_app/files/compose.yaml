@@ -17,6 +17,9 @@ x-both: &both
     - ALL
   security_opt:
     - no-new-privileges:true
+  # The key of Fleet and what it opens are in the memory, so a crash must not write that to a disk.
+  ulimits:
+    core: 0
   volumes:
     - /var/lib/fleet/app/data:/data
     # The only way to ask the machine for something. The updater accepts a version number and nothing else.
