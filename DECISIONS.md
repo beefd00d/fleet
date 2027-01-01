@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:01 CST |
+| Last modified | 2026-12-31 21:59 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -433,3 +433,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 525 | The phases 3a to 3d share one migration, made before they begin, and stand-ins for all their tasks, jobs, checks and tabs | They are built at the same time. Four migrations would have to be made again at each merge |
 | 526 | The long self-test of disks is on the 15th, and the benchmark on the 1st. The spec says only monthly for both | On the same night a self-test that takes hours would make the disk results of the benchmark worse, every month again |
 | 527 | The monthly check that backups can be read (`restic check`) is not prepared and **waits for the owner** | It needs the path and the password of a repository, and a mark for a backup machine. The spec names no place for either, and no acceptance criterion of Phase 3a asks for it |
+| 540 | The central machine checks monitors with Node, and with `ping` from its image. Other machines use what they have: `bash`, `curl`, `ping`, `getent` and `ip` | The spec wants nothing installed on machines. The image of `worker` is Fleet's own, and ping works there without any right of the container |
+| 541 | The task looks every 30 seconds, and each monitor has an interval of its own. After a failure it is looked at every 30 seconds until it is known | An alert must come within three minutes, also for a monitor with a longer interval |
+| 542 | Exactly half of the places failing is `partial`. So is a failure seen by the only place that could check while others could not | The spec says more than half for `down`. One place alone cannot tell its own fault from one of the target |
+| 543 | A place that cannot check counts for nothing, neither for the state nor for the percentage, and the page shows how much was unknown | A percentage that counts it as good or as bad would be wrong |
+| 544 | Alerts are paused until a time that the owner picks. There are no planned windows that repeat | The spec asks for pausing. What Fleet itself does on a machine pauses them without the owner |
+| 545 | Places are chosen in the form of each monitor, not on the page of a machine | Who chooses them thinks about one target. The form suggests two far apart |
+| 546 | One message for a machine when all its monitors are down, at least two. The first one waits up to 75 seconds for the others | A machine that is off would send one for each of its services |
+| 547 | An outage has no severity and is sent at once. A certificate that ends soon is a warning in the daily summary | The levels are for findings of checks. An outage has its own two messages and must not be in the summary again |
+| 548 | The heartbeat is sent by `worker` after a write to the database, and the guide says 5 minutes of grace time | It shall stop when the part that works stops. An update of Fleet takes longer than one minute |
+| 549 | What was told about outages, which places are left out and until when results are added up are in `setting` | The shared migration of the phases 3a to 3d has no columns for it, and it is small and has no history |

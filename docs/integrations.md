@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:35 CST |
+| Last modified | 2026-12-31 21:59 CST |
 
 | Service | Client |
 |---|---|
@@ -39,6 +39,13 @@ One POST with JSON for each message, 10 seconds for the answer, no redirect. Any
 | Discord | An embed and `allowed_mentions` with an empty `parse`, to `?wait=true`, because Discord otherwise answers before it has saved the message | 256 signs for a title and 4,096 for a text, after escaping |
 
 Tried on 2026-12-31: ntfy with ntfy.sh. Discord only with a stand-in, so what its app makes of the escaped text was not seen.
+
+## The heartbeat service
+
+A GET to the address that the owner entered, 10 seconds, no redirect. Tested on 2026-12-31 with healthchecks.io. Another service works when it takes a GET and answers with 2xx.
+
+- healthchecks.io answers with 200 also when it does **not** know the check: the text is then `OK (not found)`, or `OK (rate limited)` when signals come too often. Fleet reads the text and calls both a failure.
+- After Fleet was stopped, a check with a period and a grace time of 1 minute each went to `down` within 2 minutes of the last signal.
 
 ## DB-IP City Lite
 

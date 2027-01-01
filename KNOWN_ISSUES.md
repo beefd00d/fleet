@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:28 CST |
+| Last modified | 2026-12-31 21:59 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -235,7 +235,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
 | 306 | TrueNAS that loses power right after it deleted the temporary key can have the key again after its start. Seen once, before the login that proves the deletion | Fleet says that it could not prove it. When the power goes only after the proof, Fleet calls the key gone | Look under "My API Keys" after a loss of power during a setup |
-| 322 | While Fleet updates several machines, alerts about uptime are not paused, because Fleet has no uptime monitors yet. For the health of a machine it uses Tailscale, Pulse and the full check. A machine that neither of the two knows is judged by the full check alone | A machine whose services run and whose site is broken counts as good, and the next one is updated | Pause and ask the monitors in `advanceRun.ts` when they are built |
 | 323 | A job without a machine that asks through one, such as the look for a service before a name is pointed, and a scheduled check that runs already, do not count for the rule about home gateways | A gateway can restart while Fleet asks a machine behind it. The look fails and changes nothing. When it was the check after an update, the run over several machines stops there | Ask again, or press "Go on with the rest" |
 | 324 | A restart that the owner asks for is not refused while updates are installed on another machine with the same main role, and updates of one machine not while another restarts | Both machines can be away for a moment, when the updates restart their services | Wait until the job of the other has ended |
 | 325 | "Go on with the rest" is refused when one of the remaining machines cannot be updated any more, such as after it was set to be only watched | The rest cannot go on from there | Choose the others again on the page Updates |
@@ -265,3 +264,11 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
+| 440 | With only the central machine as a place, a fault of its own connection looks like an outage of every target | False messages. The page and the guide say so | Choose a second place |
+| 441 | Certificates are read only from the central machine | The end of a certificate that only an IPv6 address shows, or a target that the central machine cannot reach, is not known | Look at it by hand |
+| 442 | IPv6 is not checked from the central machine, because its containers have none | A monitor without another place says nothing about IPv6 | Choose a place with IPv6 |
+| 443 | A monitor of a tailnet address, checked from another machine, needs a Tailscale policy that lets this machine reach the target. Fleet does not check the policy | It fails from that place only, so it shows `partial` | Check it from the central machine only |
+| 444 | The machine of a monitor is what the owner chose. Pointing a name at another machine does not change it | Pauses and the message for a machine follow the old one | Change the machine in the form |
+| 445 | Percentages count results and not time. After a failure Fleet looks more often, so a short outage weighs a little more than its minutes | 50 good and 11 failed looks for 10 minutes of an hour | None needed |
+| 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
+| 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |

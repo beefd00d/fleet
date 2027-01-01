@@ -1,8 +1,8 @@
 ---
 title: Uptime monitoring
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-31 21:13 CST
-modified: 2026-12-31 21:13 CST
+modified: 2026-12-31 21:59 CST
 tested:
 tested_versions:
 ---
@@ -41,7 +41,7 @@ Machines at home are off as places. A check from there shows the address of your
 
 - **Up:** it works from every place that could check.
 - **Partial:** it fails from some places, but not from most. No alarm is sent.
-- **Down:** it failed from more than half of the places, twice in a row. One message is sent, and one when it works again.
+- **Down:** it failed from more than half of the places, twice in a row. After a first failure Fleet looks again within 30 seconds, whatever the interval is. One message is sent, and one when it works again.
 - **Unknown:** no place could check. That is no alarm, because nothing is known about the target.
 
 When all monitors of a machine fail together, you get one message for the machine.
