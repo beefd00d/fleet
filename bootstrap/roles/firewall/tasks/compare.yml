@@ -5,11 +5,13 @@
   changed_when: false
   check_mode: false
 
+# It fails after IPv6 was turned on again in the settings of UFW and not loaded. The state then differs from what Fleet wants, and is set.
 - name: Read the state of UFW
   ansible.builtin.command: ufw status verbose
   register: firewall_status
   changed_when: false
   check_mode: false
+  failed_when: firewall_status.rc != 0 and 'problem running ip6tables' not in firewall_status.stderr
 
 - name: Read whether UFW starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl is-enabled ufw.service

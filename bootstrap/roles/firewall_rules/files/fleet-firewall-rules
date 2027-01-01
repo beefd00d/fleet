@@ -460,6 +460,14 @@ def is_turned_on():
         return bool(re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE))
 
 
+def lacks_ipv6_chains():
+    """UFW was loaded with IPv6 turned off."""
+    return is_turned_on() and subprocess.run(
+        ["ip6tables", "-S", RULE_CHAINS["ipv6"]], capture_output=True, timeout=COMMAND_SECONDS, check=False, stdin=subprocess.DEVNULL,
+        env=COMMAND_ENVIRONMENT,
+    ).returncode != 0
+
+
 def read_loaded(has_ipv6):
     """None when UFW is off."""
     rules, is_loaded = [], is_turned_on()
@@ -708,7 +716,8 @@ def list_commands(removed, added, is_own):
     if is_own:
         adding = unique([*compose_command(rule, []), "comment", FLEET_COMMENT] for rule in added)
         settings = [["ufw", "default", "deny", "incoming"], ["ufw", "default", "allow", "outgoing"], ["ufw", "logging", "low"]]
-        return [*adding, *settings, *removing]
+        # After IPv6 was turned on again, UFW can change no rule before it has loaded its files.
+        return [*([["ufw", "reload"]] if lacks_ipv6_chains() else []), *adding, *settings, *removing]
     # The first rule that fits counts, so one that refuses has to come before those that let in.
     return removing + unique(
         [*compose_command(rule, ["prepend"] if rule["action"] in REFUSING else []), "comment", OWNER_COMMENT] for rule in added
@@ -755,6 +764,8 @@ def main():
             has_ipv6, lets_in_by_default = read_settings()
             # The role turns it on.
             has_ipv6 = has_ipv6 or is_own
+            if has_ipv6 and not is_own and lacks_ipv6_chains():
+                raise Refusal("IPv6 was turned on again in /etc/default/ufw, and UFW has not loaded that yet. Run this once, then try again: sudo fleet-rollback load")
             existing = read_rules(has_ipv6)
             if is_own:
                 removed, added = plan_own(request, existing, has_ipv6)

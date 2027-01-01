@@ -290,7 +290,7 @@ class Program(unittest.TestCase):
     USER_RULES = "### tuple ### allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ###\tallow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in\n"
     LOADED = "*filter\n:ufw-user-input - [0:0]\n-A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT\nCOMMIT\n"
 
-    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes", found=None, on_ufw=None):
+    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes", found=None, on_ufw=None, has_ipv6_chains=True):
         """on_ufw is what a command of ufw does to the folder with the files."""
         commands = []
 
@@ -301,7 +301,8 @@ class Program(unittest.TestCase):
                 on_ufw(pathlib.Path(folder), command)
             if rules.AUDIT in command:
                 output = json.dumps({"sections": {"firewall": {"ssh_openings": found or {"status": "known", "value": []}}}})
-            return types.SimpleNamespace(returncode=0, stdout=output, stderr="")
+            code = 1 if command[:2] == ["ip6tables", "-S"] and not has_ipv6_chains else 0
+            return types.SimpleNamespace(returncode=code, stdout=output, stderr="")
 
         with tempfile.TemporaryDirectory() as folder:
             paths = {family: str(pathlib.Path(folder, family)) for family in rules.RULE_FILES}
@@ -367,6 +368,15 @@ class Program(unittest.TestCase):
         wanted = request(remove=rules.parse_rules(other, "ipv6"))
         self.assertEqual(self.run_program("", "", wanted, user6_rules=other)["changes"], [])
         self.assertEqual(len(self.run_program("", "", wanted, ipv6="yes", user6_rules=other)["changes"]), 1)
+
+    def test_loads_the_files_first_after_ipv6_was_turned_on_again(self):
+        own = {**request(), "own": [{"interface": "tailscale0", "direction": "in"}]}
+        self.assertEqual(self.run_program("", "", own, ipv6="yes", has_ipv6_chains=False)["commands"][0], ["reload"])
+        for changes in ({}, {"ipv6": "yes"}, {"has_ipv6_chains": False, "enabled": "no"}):
+            with self.subTest(changes):
+                self.assertNotIn(["reload"], self.run_program("", "", own, **changes)["commands"])
+        refusal = self.run_program("", "", request([rule(port="8080")]), ipv6="yes", has_ipv6_chains=False)["refusal"]
+        self.assertIn("sudo fleet-rollback load", refusal)
 
     def test_an_edit_opens_nothing_between_its_two_commands(self):
         shield, single = read_case([
