@@ -1548,7 +1548,7 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     ).toEqual([
       ['alex: ssh-ed25519 SHA256:stranger'],
       ['mallory is in the group docker'],
-      ['TCP port 80: container other, port 80 inside', 'TCP port 8080: container dokploy-traefik, port 8080 inside'],
+      ['TCP port 8080: container dokploy-traefik, port 8080 inside', 'TCP port 80: container other, port 80 inside'],
       ['TCP port 4444: /usr/bin/dockerd', 'TCP port 7946: /usr/bin/nc'],
     ]);
   });

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:54 CST |
 
 ## The web app
 
@@ -132,6 +132,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
+| `tests/unit/setUpMachine.test.ts`, "preparing a machine for Dokploy" | The step `dokploy` with `fakeDokployServers.ts`, which keeps its servers: twice, cut off after the server was added, a new address, two servers, another login, a setup that says it worked and did not |
+| `tests/unit/dokployKeys.test.ts` | The test of the two keys as a job: swapped, wrong, replaced, Dokploy away, and that no key is in a job, an event, a log or a file that is not sealed |
+| `tests/unit/dokployDomains.test.ts` | The records and monitors that the domains in Dokploy suggest: wildcards, aliases, a move, a CDN, a domain that is not managed |
 | `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |

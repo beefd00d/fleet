@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:54 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -405,8 +405,9 @@ With `coversNames` the job also stops when a record was added to the entry after
 
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
-- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: Dokploy and the certificate on the new machine are always `unchecked`, because the check does not ask for them, and so is
+- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the certificate on the new machine is always `unchecked`, because the check does not ask for it, and so is
   IPv6 when the central machine has none.
+- **One line says whether Dokploy has the name on the machine** that the service runs on (`findDomainInDokploy`). It asks Dokploy at that moment, for at most 60 seconds and 300 services. A wildcard counts. When a service could not be read, the line is `unchecked` and never says that the name is missing.
 - **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason, and with why nobody knows whether it is online now, such as only old data. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
   When the service runs on another machine than the one that visitors reach, that one has a line too.
   These lines have `isAboutMachine`, because a healthy machine does not mean that Fleet looked at the service: the button then still says **Move without the check** when nothing else could be looked at.
@@ -557,7 +558,9 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
-| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
+| `test_dokploy_keys` | `test_dokploy_keys` | `src/worker/dokploy/testDokployKeys.ts`. Saves the keys only when both are right, and makes nothing in Dokploy. See "Dokploy" |
+| `register_in_dokploy` | `dokploy` | `registerInDokploy` in `src/worker/dokploy/registerInDokploy.ts`, the same as in a setup |
+| `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `logs` for the first one, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -1220,7 +1223,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | Package | Where its work goes | Keys and types |
 |---|---|---|
 | 4A, services | `worker/services/`, `components/services/ServicesTab` | Task `dokploy_read`; tab `services`; `connectToDokploy`, `dokployReadAccess` |
-| 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
+| 4B, Dokploy in the setup | Built. See "Dokploy" | Jobs `test_dokploy_keys`, `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
 | 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
 
@@ -1403,6 +1406,33 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - With nothing left to change, a setup still deletes the temporary key.
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
+
+## Dokploy
+
+Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it, and shows what is saved.
+
+| File | Does |
+|---|---|
+| `src/server/dokploy/dokployKeys.ts` | The two keys: read, save, remove, and what their last test found |
+| `src/worker/dokploy/testDokployKeys.ts` | The job `test_dokploy_keys`. New keys travel in the sealed queue of logins and are saved only when the first cannot write and the second can. A saved pair stays when Dokploy does not answer |
+| `src/worker/dokploy/registerInDokploy.ts` | The step `dokploy` |
+| `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the central one, Proxmox nodes, and kinds without Docker |
+| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest |
+| `src/worker/dokploy/findDomainInDokploy.ts` | The line about Dokploy in the check before a move |
+
+**The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
+
+1. Looks with the setup key for servers with the address of the machine on the tailnet, or with the saved ID. Two or more stop it, because Dokploy accepts an address twice. So does one that logs in as another user or on another port, because the owner made it.
+2. Takes the SSH key of that server, else the one with the name `Fleet`, else makes that one. Fleet keeps only the public half.
+3. Runs the role `dokploy_remote`, which adds the key to the admin user.
+4. Looks again, then creates the server, or changes its address or key. So a job that was cut off after this goes on with the same server.
+5. Asks `server.validate`, and runs Dokploy's own setup **only when a part is missing**, because that restarts Dokploy's agent. What `server.setup` answers does not count. Only `server.validate` decides.
+6. Saves the ID, the address, and the fingerprint of the key.
+
+- It comes before the lockdown, as in the spec. When it fails, the setup stops with public SSH still open, until **Run again**. See `KNOWN_ISSUES.md` 520.
+- **After a change of the address on the tailnet** the page of the machine says so, and **Prepare it again** brings the new one to Dokploy. Nothing does it by itself.
+- **Suggestions make nothing.** They are links to the form for a record or a monitor.
+- A record is suggested only in a managed domain that Fleet has read, when the name has none or leads to another machine of Fleet. Wildcards and aliases are followed. Nothing is said when an address belongs to nobody in Fleet, such as a CDN, or when `runsOnMachineId` names the machine.
 
 ## SFTP storage
 

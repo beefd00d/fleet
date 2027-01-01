@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:54 CST |
 
 ## What Fleet is
 
@@ -20,7 +20,7 @@ to build. This file and `docs/` describe only what exists now.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the screens at `/machines/<id>/setup`
   and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. It installs the Pulse agent once
-  Pulse is connected. Logs and Dokploy are skipped steps for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
+  Pulse is connected. With the two keys of Dokploy it makes the machine a server of Dokploy. Logs are a skipped step for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
   after a new identifier are also jobs of their own.
 - SFTP storage: on the tab Storage of the machine. Login with a password or Fleet's key after the owner has compared the fingerprint, then the space, the speed
   and whether new backups arrive in the folders that are watched. Fleet only looks there.
@@ -31,7 +31,7 @@ to build. This file and `docs/` describe only what exists now.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Uptime: at `/uptime` and in a tab of each machine. Websites, ports and pings, checked from the central machine and from machines that the owner chooses, over SSH and with nothing installed there. One message for an outage and one for its end. A heartbeat to an outside service tells the owner when Fleet itself is down. See "Uptime" in `docs/architecture.md`.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine, or here for several, one after the other.
-- Settings: Setup (the first steps: the central machine, reserved names, Tailscale, Porkbun, the heartbeat), Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, the access to Pulse, and the address of the heartbeat), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Benchmarks (the traffic limit and the locations of the network test), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
+- Settings: Setup (the first steps: the central machine, reserved names, Tailscale, Porkbun, Dokploy, the heartbeat), Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, the access to Pulse, and the address of the heartbeat), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Benchmarks (the traffic limit and the locations of the network test), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
 - Benchmarks: the tab of that name on the page of a machine, with CPU, disk and network over time. Each month, after a setup and with **Benchmark now**, never two machines at once. A machine that is slower than usual for a week or longer gets a warning. See "Benchmarks" in `docs/architecture.md`.
 - Twenty-eight scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
@@ -49,7 +49,7 @@ to build. This file and `docs/` describe only what exists now.
   of a machine calls it.
 - Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.
   A record that was changed at Porkbun is shown with both values, and the owner chooses. Names are pointed at machines, other records edited, and every change can be undone.
-  After a name was pointed, the job watches public DNS and tests the site. A move can be pointed back in one step. Dokploy and certificates are not part of it yet.
+  After a name was pointed, the job watches public DNS and tests the site. A move can be pointed back in one step. The check before a move says whether Dokploy has the domain on the new machine. Names in Dokploy without a record, or with one to the wrong machine, are suggested. Certificates are not part of it yet.
 - TrueNAS: a machine with this main role is only watched. Its pools, disks, alerts, apps and version come from
   Pulse, and its public addresses are tried from outside. With a read-only key on the tab TrueNAS, an extra beyond the spec, Fleet also asks it directly. The one job that changes it is the setup with a temporary key of an administrator, which Fleet deletes at the end: see "The setup of a TrueNAS system" in `docs/architecture.md`.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.

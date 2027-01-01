@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:54 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -59,6 +59,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `homes_without_gateway` | By the ID of the location: the open ports of a home, their findings and what was accepted, from when its gateway left until the next one takes over, at most 24 hours. Never the address. The shape is in `src/server/home/homesWithoutGateway.ts` |
 | `heartbeat_check` | How the last signal went. Never the address |
+| `dokploy_check` | What the last test of the two keys of Dokploy found. Never the keys |
+| `dokploy_servers` | By the ID of the machine: its server in Dokploy, the address that it has there, and the type and fingerprint of the key that Dokploy logs in with |
 | `uptime_announcements` | Which outages the owner has a message about, until the message that they are over |
 | `uptime_exclusions` | By monitor: the places that do not check it, and why |
 | `uptime_rolled_until` | Until when the results of monitors are added up by hour |

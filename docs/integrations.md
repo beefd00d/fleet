@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:54 CST |
 
 | Service | Client |
 |---|---|
@@ -526,6 +526,7 @@ when working on it:
 | API key | `POST user.createApiKey` `{name,metadata:{organizationId},rateLimitEnabled:false}`. The key is shown once, in `key` |
 | SSH key | `POST sshKey.generate` `{type:"ed25519"}`, then `POST sshKey.create` `{name,description,privateKey,publicKey,organizationId}` |
 | Add a server | `POST server.create` `{name,description,ipAddress,port:5822,username,sshKeyId,serverType:"deploy",enableDockerCleanup:false}` |
+| Change a server | `POST server.update` `{serverId,name,ipAddress,port,username,sshKeyId,serverType,enableDockerCleanup}`. All but the last are required |
 | Test the connection | `GET server.checkConnection?serverId=` |
 | Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
 | Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
@@ -538,6 +539,10 @@ when working on it:
   Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.
 - `server.setup` answers only when it is done: 17 to 36 seconds here with Docker already installed. Node's `fetch` gives up after 5 minutes without an answer, so Fleet waits 4, and then asks `server.validate` while Dokploy goes on.
 - A service keeps the status of the deployment before until the new one begins. Compare the `deploymentId`s from before and after (`listDeployments`).
+- **`server.update` without `enableDockerCleanup` turns it on**, also when it was off. Send it back each time.
+- Dokploy accepts a second server with the same address, and answers 200.
+- For a machine that it cannot reach, `server.validate` answers 400 and `server.setup` answers 200 with the body `false`, both after 20 seconds.
+- `sshKey.create` answers with the private key too.
 - `enableDockerCleanup` defaults to true, which schedules image cleanup on the machine.
 - The first request after a deploy can get "Bad Gateway" for a second or two.
 
@@ -557,6 +562,7 @@ we wrote that the read-only key gets them too. Fleet does not rely on the differ
 So the read-only key is enough for all reading. `tests/recorded/dokploy.json` has the answers to both keys, and `tests/fakeDokploy.ts` plays them.
 
 - `project.all` has no `appName`, no server and no domains, so each new service needs a question of its own.
+- In the panel: the part **API keys**, **Add API key**, with the access **Read-only** or **Full access**, and **Create key**. The rate limit is off unless it is turned on. Read from the texts in the image of v0.32.1, not clicked through.
 - Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. To learn whether a key can change something, Fleet sends `project.create` with `{}`: a read-only key gets 403 before the request is read, a full one 400 because the name is missing. Nothing is made.
 - A service that is gone answers 404. A wrong key answers 401.
 - Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
