@@ -22,7 +22,8 @@ export function FallbackDatabaseForm() {
     toTyped,
     save: (data) => chooseFallback({ data }),
   });
-  const hasWorkingKeys = access.state === 'set' && access.check?.problems.length === 0;
+  // What is chosen stays selectable while its keys do not work.
+  const canChooseGeoLite = chosen === 'geolite2' || (access.state === 'set' && access.check?.problems.length === 0);
   return (
     <LookupPart title="2. Fallback database" name="fallback-database" status={describeFallback(access)}>
       <FallbackState access={access} />
@@ -37,7 +38,7 @@ export function FallbackDatabaseForm() {
           name="database"
           label="Fleet asks"
           extra={
-            hasWorkingKeys
+            canChooseGeoLite
               ? 'Fleet downloads only the database that you choose.'
               : 'To choose GeoLite2, first save a working account ID and licence key of MaxMind below.'
           }
@@ -50,7 +51,7 @@ export function FallbackDatabaseForm() {
                 value: 'geolite2',
                 // The colour of a disabled one is too faint to read.
                 label: <span className="text-text">MaxMind GeoLite2, which also knows the network</span>,
-                disabled: !hasWorkingKeys && chosen !== 'geolite2',
+                disabled: !canChooseGeoLite,
               },
             ]}
           />
