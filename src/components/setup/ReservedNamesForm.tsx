@@ -20,7 +20,11 @@ export function ReservedNamesForm({ saved }: { saved: string }) {
   }
   const save = async () => {
     setIsSaving(true);
-    await change(() => replaceReservedNames({ data: { text, seen } }), 'Saved');
+    if (await change(() => replaceReservedNames({ data: { text, seen } }), 'Saved')) {
+      const entered = formatReservedNames(names);
+      setSeen(entered);
+      setText((current) => (current === text ? entered : current));
+    }
     setIsSaving(false);
   };
   return (

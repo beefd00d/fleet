@@ -174,3 +174,80 @@ test('a form follows what is saved elsewhere, and is refused when something was 
   await expect(other.getByText('Saved', { exact: true })).toBeVisible();
   await other.close();
 });
+
+test('a value that is typed while another one is saved stays, also the one from before', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet();
+  await openPage(page, `${address}/settings/health`);
+  let answer = () => {};
+  const isAnswered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/*', async (route) => {
+    if (route.request().method() === 'POST') await isAnswered;
+    await route.continue();
+  });
+  const disk = page.getByLabel('Disk used');
+  const save = page.getByRole('button', { name: 'Save' });
+  await disk.fill('70');
+  await save.click();
+  await disk.fill('85');
+  answer();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(disk).toHaveValue('85');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(disk).toHaveValue('85');
+});
+
+test('a choice and a schedule are refused when they were changed on another page', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare });
+  const refusal = 'This was changed after you opened the page';
+  const other = await page.context().newPage();
+  const choose = async (on: Page) => {
+    await on.getByRole('combobox', { name: 'Machine' }).click();
+    await pick(on, 'atlas');
+  };
+  const saveOn = (on: Page) => on.getByRole('button', { name: 'Save', exact: true }).click();
+  const openSchedule = async (on: Page) => {
+    await openPage(on, `${address}/settings/schedules`);
+    await on.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click();
+  };
+  const at = (on: Page) => on.getByRole('dialog').getByLabel('At', { exact: true });
+
+  await openPage(page, `${address}/settings/checks`);
+  await openPage(other, `${address}/settings/checks`);
+  await choose(page);
+  await choose(other);
+  await saveOn(page);
+  await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
+  await saveOn(other);
+  await expect(other.getByText(refusal)).toBeVisible();
+  // Both chose the same, so nothing is left to save.
+  await expect(other.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+
+  await openSchedule(page);
+  await openSchedule(other);
+  await at(page).fill('09:00');
+  await saveOn(page);
+  await expect(page.getByText('Saved. It works from now on')).toBeVisible();
+  await at(other).fill('10:00');
+  await saveOn(other);
+  await expect(other.getByText(refusal)).toBeVisible();
+  await expect(at(other)).toHaveValue('10:00');
+  await expect(page.getByTestId('schedule-daily_summary').getByText('Daily, at 09:00')).toBeVisible();
+  await other.close();
+});
+
+test.describe('without scripts', () => {
+  test.use({ javaScriptEnabled: false });
+
+  for (const name of ['checks', 'health', 'benchmarks', 'diagnostics']) {
+    test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
+      await openPage(page, `/settings/${name}`);
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    });
+  }
+});

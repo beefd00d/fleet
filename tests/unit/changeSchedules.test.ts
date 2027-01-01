@@ -99,6 +99,10 @@ describe('a change of a schedule', () => {
     resetSchedule(database, { taskKey: 'full_check', machineId }, actor);
     expect(own()).toMatchObject({ description: 'Every hour', usual: null });
     save('full_check', every(7200), { machineId });
+    // The default becomes the same later. The machine still does not follow it.
+    save('full_check', every(7200));
+    expect(own()).toMatchObject({ description: 'Every 2 hours', usual: 'Every 2 hours' });
+    save('full_check', every(3600));
     save('full_check', every(3600), { machineId });
     expect(database.select().from(schedule).where(eq(schedule.machineId, machineId)).all()).toEqual([]);
   });

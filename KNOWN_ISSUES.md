@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.128.0 |
+| Version | 0.129.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 05:33 CST |
+| Last modified | 2027-01-01 08:27 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -89,7 +89,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". Fixed in 0.1.4. In 0.1.3 it still stops there | With 0.1.3: preview with `--skip-tags firewall`, and see 173 |
 | 107 | Proxmox nodes are not tested on a cluster, a node with a subscription, real hardware, a node at home, with many guests or with a VM that gets its address by DHCP. The proofs ran on a droplet and on a node inside a VM, both Proxmox VE 9. The warning after 15 minutes without a list and the removal of a gone guest after 7 days are covered by unit tests only. The fixes to the SSH roles for a node whose port 5822 was opened by the app's command were not run again on a node with only the default port, and not reviewed separately | None |
 | 108 | On a Proxmox node set up by hand with the first version of the roles, port 5822 can be open to the internet if it was opened after the firewall, and the undo tool there cannot restore existing firewall files. The setup from the app replaces the tool before it arms anything and closes the port | Add the node from the app; do not run the old firewall role on it again |
-| 109 | A page that stays open across an update: after the update, any change that fails says "Fleet was updated. Reload this page, and look whether this was done before you try again", also when the real reason was another one. Text left in the reserved names form after "Save names" still stops the automatic reload; the notice with its button appears. The last fix after review and the merge were not reviewed again. Cost fields at home: no test for a field that empties while it is edited | Press Reload on the notice |
+| 109 | A page that stays open across an update: after the update, any change that fails says "Fleet was updated. Reload this page, and look whether this was done before you try again", also when the real reason was another one. Text left in the reserved names form after "Save" still stops the automatic reload; the notice with its button appears. The last fix after review and the merge were not reviewed again. Cost fields at home: no test for a field that empties while it is edited | Press Reload on the notice |
 | 110 | Other processes may have been stopped by a test agent that ended its load generator by name instead of by process id. Nothing was found missing | None |
 | 111 | Tailscale SSH for the first login: shown on Ubuntu 24.04 and Debian 13 guests. Not proven on a machine: the lockdown of the central machine through `central.yml`, a Proxmox node joined by hand, the typed commands for a console that cannot paste, and the last merge. The fixes after its review were not reviewed again. `install.sh --machine-only` on a central machine removes the worker's exception until the next normal run | Run `install.sh` again without `--machine-only` |
 | 112 | After an update with the button only, a first login over Tailscale SSH fails until `install.sh` has run again, and the app says so. The owner's live machine is deployed by a script and has neither the worker's own network nor the exception, so this login does not work there | Use the other ways in on the live machine |

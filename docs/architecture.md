@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.115.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:24 CST |
+| Last modified | 2027-01-01 08:27 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1876,7 +1876,7 @@ Its form is a card of the width `max-w-3xl` on a page of Settings:
   A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
 - **Use `common/useSettingForm`**, as `HealthLimitsForm` does, and `formChangeSchema` with `saveFormChange` in the server function. The form then sends the value that it was filled
   from, and is refused when another page has saved something since. It follows what is saved elsewhere while nothing is typed. The message is "Saved", with what follows from it if that is not clear.
-- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, and `useIsEntered` keeps it disabled while all fields are empty.
+- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,

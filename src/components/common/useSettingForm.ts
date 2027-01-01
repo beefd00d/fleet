@@ -22,16 +22,17 @@ export function useSettingForm<Value, Typed extends object>({
 }: SettingFormOptions<Value, Typed>) {
   const [form] = Form.useForm<Typed>();
   const [seen, setSeen] = useState(saved);
+  /** The last answer of the server that the fields were filled from. */
   const [followed, setFollowed] = useState(saved);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   // Undefined until the scripts of the page run.
-  const typed = Form.useWatch((values: Typed) => values, form) as Typed | undefined;
+  const typed = Form.useWatch([], form) as Typed | undefined;
   const isChanged = typed !== undefined && !deepEqual(typed, toTyped(seen));
   useHeldPage(isChanged);
 
-  // Follows what is saved, but never throws away what the owner is typing.
-  if (!deepEqual(saved, seen) && (!isChanged || deepEqual(typed, toTyped(saved)))) {
+  // Follows what is saved, but never throws away what the owner is typing. While it saves, the old value can be typed again.
+  if (!isSaving && !deepEqual(saved, followed) && (!isChanged || deepEqual(typed, toTyped(saved)))) {
     setSeen(saved);
     setFollowed(saved);
   }

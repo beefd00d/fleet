@@ -34,9 +34,7 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
       size="small"
       data-testid={`schedule-${taskKey}`}
       title={<span className="whitespace-normal">{title}</span>}
-      extra={
-        usual !== null && <Tag className="me-0">{machineId === null ? 'Changed' : 'Differs from the default'}</Tag>
-      }
+      extra={usual !== null && <Tag className="me-0">{machineId === null ? 'Changed' : 'Own schedule'}</Tag>}
     >
       <div className="grid gap-3 md:grid-cols-3">
         <Part label={isForAll ? 'Schedule of machines without their own' : 'Schedule'}>
