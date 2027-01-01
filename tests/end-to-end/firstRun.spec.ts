@@ -45,6 +45,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await page.getByRole('button', { name: 'Skip Tailscale' }).click();
   await page.getByRole('button', { name: 'Skip Porkbun' }).click();
   await page.getByRole('button', { name: 'Skip Heartbeat' }).click();
+  await page.getByRole('button', { name: 'Skip Log servers' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
   await takeScreenshot(page, 'setup-finished');
 
@@ -160,6 +161,7 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   await page.getByRole('button', { name: 'Skip Tailscale' }).click();
   await page.getByRole('button', { name: 'Skip Porkbun' }).click();
   await page.getByRole('button', { name: 'Skip Heartbeat' }).click();
+  await page.getByRole('button', { name: 'Skip Log servers' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
   await openPage(page, address);
   await expect(page.getByText('The setup is not finished')).toHaveCount(0);
