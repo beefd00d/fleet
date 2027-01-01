@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:13 CST |
+| Last modified | 2027-01-01 01:57 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -501,3 +501,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 589 | "Became read-only" has no limit of 7 days, and ends with a mount or a restart, but not with a remount | It stays read-only for longer too, and some versions of Linux show it nowhere but in that one message. Linux 6.8 lets a remount pass and still writes nothing |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |
+| 597 | A disk test is judged only when it ran for 2 seconds or more. Shorter ones are shown with their time. The limit stays 25%, and not the spread of earlier runs of the machine | The tests move 4 GB, as YABS does, so at 11 GB/s one takes half a second and two unchanged runs differ by more than 25%. A disk below 2 GB/s is judged in every size. Three runs are too few to know a spread, and a wide one would hide a disk that really got slower |
+| 598 | A network test needs 3 seconds, or it gives no speed but the reason. A first test of 50 MB, or more on a fast link, shows whether 3 seconds fit into the limit. Each location is tried for itself | A limit of 2 GB was used for two thirds without any result. Fewer connections or a shorter test would give a low speed that looks like a slow machine. A location far away can fit when one nearby does not |
+| 599 | A run in which a part gave no result is failed and keeps the other values. A run of the schedule whose turn did not come is tried the next night, in place of going first in the next month. What is in the way is not looked for again once a test runs | "Measured" with a missing value hides a fault. The next night needs no order among machines. A backup that begins in the middle makes one run slower, which is measured again the next day and gives no warning alone, while stopping would lose a run for each short backup |

@@ -141,15 +141,15 @@ class FakeNetwork(benchmark.Network):
                 self.counted = self.total
             if elapsed == int(elapsed):
                 lines.append(f"[SUM]  {elapsed - 1:.2f}-{elapsed:.2f}  sec  1 MBytes  {step * 20 / 125:.0f} Kbits/sec  0")
-            # It looks only once in 0.1 seconds.
-            was_ended = moved >= wanted if is_probe else elapsed >= wanted
+            # Connecting and the last answer take a moment.
+            was_ended = moved >= wanted if is_probe else elapsed >= wanted + 0.1
         # What was under way still arrives.
         self.total += 0 if was_ended else self.rate * 0.05
         self.counted = self.total
         self.tests.append((end[0], port, elapsed))
         if self.restarts_after == len(self.tests):
             self.counted = 0
-        elapsed = max(elapsed, 0.1)
+        elapsed = wanted if was_ended and not is_probe else max(elapsed, 0.1)
         if was_ended:
             lines.append(f"[SUM]  0.00-{elapsed:.2f}  sec  1 MBytes  {moved / elapsed / 125:.0f} Kbits/sec    receiver")
         elif is_probe and not lines:
@@ -195,6 +195,10 @@ class KeepsTheLimit(unittest.TestCase):
         network.counter_step = 1
         self.assertEqual([speed["seconds"] for speed in self.speeds(self.measure(network))], [10] * 6)
 
+    def test_a_short_test_is_not_stopped_right_before_its_end(self):
+        network = FakeNetwork(1_000_000_000, GIGABIT, places="a")
+        self.assertGreaterEqual(min(speed["seconds"] for speed in self.speeds(self.measure(network))), 3)
+
     def test_a_fast_connection_gives_some_results_in_place_of_none(self):
         network = FakeNetwork(10_000_000_000, 10 * GIGABIT)
         speeds = self.speeds(self.measure(network))
@@ -204,8 +208,21 @@ class KeepsTheLimit(unittest.TestCase):
         network = FakeNetwork(2_000_000_000, 20 * GIGABIT)
         found = self.measure(network)
         self.assertEqual({problem for place in found["places"] for problem in place["problems"].values()}, {"limit"})
-        self.assertLessEqual(network.total, 200_000_000)
+        self.assertLessEqual(network.total, 3 * 155_000_000)
         self.assertEqual({end for end, _, _ in network.tests}, {"--bytes"})
+
+    def test_a_slower_location_is_measured_after_one_that_is_too_fast(self):
+        network = FakeNetwork(2_000_000_000, 20 * GIGABIT, places="ab")
+        original = network.transfer
+
+        def transfer(place, *rest):
+            network.rate = 20 * GIGABIT if place["name"] == "a" else GIGABIT
+            return original(place, *rest)
+
+        network.transfer = transfer
+        first, second = self.measure(network)["places"]
+        self.assertEqual((first["out"], first["in"]), (None, None))
+        self.assertGreaterEqual(min(second["out"]["seconds"], second["in"]["seconds"]), benchmark.NETWORK_LEAST_SECONDS)
 
     def test_it_stops_when_a_counter_begins_again(self):
         network = FakeNetwork(10_000_000_000, GIGABIT)

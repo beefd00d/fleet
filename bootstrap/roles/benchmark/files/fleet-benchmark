@@ -466,7 +466,7 @@ class Network:
         self.interfaces, self.is_ipv4 = self.find_interfaces()
         self.family = "-4" if self.is_ipv4 else "-6"
         self.start = self.last = self.count()
-        # In bytes per second, as far as it is known.
+        # Of the present location, in bytes per second, as far as it is known.
         self.fastest = 0
 
     def find_interfaces(self):
@@ -535,7 +535,8 @@ class Network:
         looks = [(0, start)]
         ending = None
         seconds = min(NETWORK_SECONDS, max(NETWORK_LEAST_SECONDS, int(share / rate - NETWORK_STOP_SECONDS)))
-        useful_after = min(seconds, NETWORK_START_SECONDS + NETWORK_LEAST_SECONDS)
+        # A test that is stopped loses its first second. One that is shorter than this has to end by itself.
+        useful_after = NETWORK_START_SECONDS + NETWORK_LEAST_SECONDS
 
         def may_go_on(elapsed):
             nonlocal ending
@@ -545,10 +546,10 @@ class Network:
             since, before = looks[0]
             looks.append((elapsed, used))
             ahead = used + (used - before) / max(elapsed - since, NETWORK_RATE_SECONDS) * NETWORK_STOP_SECONDS
-            missing = useful_after - elapsed
+            missing = min(seconds, useful_after) - elapsed
             if ahead >= limit:
                 ending = "limit"
-            elif missing <= 0 and ahead >= start + share:
+            elif elapsed >= useful_after and ahead >= start + share:
                 ending = "share"
             # By the average, because the speed of one moment says little.
             elif elapsed >= 1 and ahead + (used - start) / elapsed * missing > limit:
@@ -586,7 +587,7 @@ class Network:
         return rate * (NETWORK_LEAST_SECONDS + NETWORK_STOP_SECONDS)
 
     def refuse_too_fast(self, rate):
-        """Also for the tests after it, which then use nothing. They take the same way out of the machine."""
+        """Also for the other direction of the same location, which then uses nothing."""
         self.fastest = max(self.fastest, rate)
         if self.used() + self.least_bytes(rate) > self.plan["limitBytes"]:
             raise LimitReached()
@@ -614,6 +615,7 @@ class Network:
         tests_left = 2 * len(places)
         for place, found in zip(self.plan["places"], places):
             self.say(f"Network, {place['name']}")
+            self.fastest = 0
             for key, is_inward in (("out", False), ("in", True)):
                 problem = None
                 if time.monotonic() > self.last_start:

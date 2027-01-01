@@ -2,7 +2,7 @@
 title: Choosing what to buy
 version: 1.2.0
 created: 2026-12-29 19:00 CST
-modified: 2026-12-31 21:44 CST
+modified: 2027-01-01 01:57 CST
 tested:
 tested_versions:
 ---
@@ -44,4 +44,5 @@ The tab **Benchmarks** of a machine shows how fast it is, and whether it gets sl
 - **Traffic:** the network test uses at most 10 GB for each run, in and out together, or 1% of the traffic allowance when that is less. Change the limit in **Settings > Benchmarks**.
 - **Off:** the network test does not run at home, and when Fleet does not know the allowance. Enter the allowance on the tab **Costs and traffic**, or turn the test on for the machine.
 - **Load:** CPU and disk are busy for about 4 minutes. The test file has 2 GB, and up to 10 GB are written in all. Some providers limit heavy use.
+- **Without a number:** a connection that is too fast for the limit, or a server that is busy, gives no speed. The tab says which it was.
 - **A change of the plan:** before and after it, press **Benchmark now** to see what it brought.
