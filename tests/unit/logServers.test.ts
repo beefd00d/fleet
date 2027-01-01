@@ -27,6 +27,7 @@ import { readLogSpace, readUsage } from '../../src/worker/logServers/readLogSpac
 import { sendLogs } from '../../src/worker/logServers/sendLogs';
 import { testLogServers } from '../../src/worker/logServers/testLogServers';
 import { startFakeDokploy, type FakeDokploy } from '../fakeDokploy';
+import { expectReadableEntries } from '../readableEntries';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const fakes = vi.hoisted(() => ({
@@ -510,6 +511,7 @@ describe('the space of the logs', () => {
     save(28);
     save(40);
     expect(told()).toBe(1);
+    expectReadableEntries(database, [/space the logs need/]);
     expect(describeSpace(usage)).toMatch(/larger disks/);
     expect(describeSpace({ ...usage, limitBytes: 1e12 })).toMatch(/is enough/);
   });

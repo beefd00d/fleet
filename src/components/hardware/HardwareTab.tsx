@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Typography } from 'antd';
+import { Alert, Button, Empty, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { hardwareQuery, readHardwareNow } from '../../functions/hardware';
 import type { MachineHardware } from '../../server/hardware/describeHardware';
@@ -8,6 +8,7 @@ import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
+import { useToast } from '../notifications/useToast';
 import { HealthDiskList } from './HealthDiskList';
 
 const secondsToRead = 8;
@@ -95,10 +96,10 @@ export function HardwareTab({ machineId }: { machineId: string }) {
 
 function ReadNowButton({ machineId, isReading }: { machineId: string; isReading: boolean }) {
   const change = useChange();
-  const { message } = App.useApp();
+  const toast = useToast();
   const read = async () => {
     const result = await change(() => readHardwareNow({ data: { machineId } }));
-    if (result) message.success(result.message, secondsToRead);
+    if (result) toast.success(result.message, secondsToRead);
   };
   return (
     <Button loading={isReading} onClick={() => void read()}>

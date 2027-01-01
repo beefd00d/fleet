@@ -28,6 +28,7 @@ import type { CheckKey, Timing } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { restartInWindow } from '../../src/worker/tasks/restartInWindow';
+import { expectReadableEntries } from '../readableEntries';
 import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -324,6 +325,7 @@ describe('a restart in the window', () => {
           body: expect.stringContaining(reason) as string,
         }),
       ]);
+      expectReadableEntries(database, [new RegExp(title)]);
       expect(restartsTold()).toHaveLength(1);
       later(20 * minute);
       await open(other);

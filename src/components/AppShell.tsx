@@ -15,6 +15,7 @@ import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
+import { NotificationBell } from './notifications/NotificationBell';
 
 /** The menu. A page is added here together with its route, never before it exists. */
 const navigation = [
@@ -85,11 +86,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       itemRender={({ title }) => title}
       // ProLayout adds a button like this one only when its script finds a phone. This one is there from the start.
       headerContentRender={({ onCollapse }) => (
-        <div className="flex h-full items-center gap-2 md:hidden">
-          <Button type="text" icon={<MenuOutlined />} aria-label="Open the menu" onClick={() => onCollapse?.(false)} />
-          <Link to="/" className="text-base font-semibold text-text">
-            Fleet
-          </Link>
+        <div className="flex h-full items-center">
+          <div className="flex items-center gap-2 md:hidden">
+            <Button
+              type="text"
+              icon={<MenuOutlined />}
+              aria-label="Open the menu"
+              onClick={() => onCollapse?.(false)}
+            />
+            <Link to="/" className="text-base font-semibold text-text">
+              Fleet
+            </Link>
+          </div>
+          <div className="ms-auto flex">
+            <NotificationBell />
+          </div>
         </div>
       )}
       headerTitleRender={(_logo, title) => <Link to="/">{title}</Link>}

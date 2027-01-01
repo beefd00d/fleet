@@ -6,7 +6,7 @@ import {
   ProFormSelect,
   ProFormText,
 } from '@ant-design/pro-components';
-import { App, Button, Form } from 'antd';
+import { Button, Form } from 'antd';
 import { useEffect } from 'react';
 import type { AddressRow } from '../../server/machines/readMachine';
 import {
@@ -23,6 +23,7 @@ import {
 import { Command } from '../common/Command';
 import { schemaRule } from '../common/schemaRule';
 import { AddressForm } from '../machines/AddressList';
+import { useToast } from '../notifications/useToast';
 import { PublicKey, type PublicKeys } from './PublicKey';
 import { copyKeyCommand } from './setupCommands';
 
@@ -91,7 +92,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
   const { machineId, addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
   const { nextAddressId, onNextAddress, homeGateway } = props;
   const [form] = Form.useForm<FormValues>();
-  const { message } = App.useApp();
+  const toast = useToast();
   const chosenWay = Form.useWatch('way', form);
   const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
   const scopeOf = (host: string) => addresses.find(({ address }) => address === host)?.scope;
@@ -190,7 +191,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
           onAdded={({ addressId, address, ...added }) => {
             if (canConnectTo(added, homeGateway)) onNextAddress(addressId);
             else {
-              message.warning(
+              toast.warning(
                 `${address} is on the list of the machine now, but Fleet cannot reach it. Use ${homeGateway ? 'an IPv4 address of the home network' : 'a public address'} or the IPv4 address of Tailscale`,
               );
             }

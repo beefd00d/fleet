@@ -30,6 +30,7 @@ import { runDueTasks, type RunningTasks } from '../../src/worker/scheduledTasks'
 import { sendNotifications } from '../../src/worker/sendNotifications';
 import { sendDailySummary } from '../../src/worker/tasks/sendDailySummary';
 import { answerWith, exampleDiscordAddress, exampleDiscordPath, neverAnswer, startReceiver } from '../receiver';
+import { expectReadableEntries } from '../readableEntries';
 import type { Receiver } from '../receiver';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -723,6 +724,7 @@ describe('the daily summary', () => {
       ].join('\n'),
     });
     expect(rows().every(({ sentAt }) => sentAt !== null)).toBe(true);
+    expectReadableEntries(database, [/^Fleet, daily summary/]);
   });
 
   it('is not sent when there is nothing to say, or nowhere to send it', async () => {

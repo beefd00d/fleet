@@ -261,5 +261,6 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
       ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),
       ...(isAtHome ? ['Look for a forwarded port or UPnP in the settings of the router.'] : []),
     ].join('\n'),
+    findings: news.map(({ key, id, firstSeenAt }) => ({ key, id, firstSeenAt })),
   });
 }

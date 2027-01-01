@@ -53,58 +53,77 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
   unknownSince !== null && now.getTime() - unknownSince.getTime() > longestUnknownMilliseconds;
 
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing, except about the open ports of a home. */
-function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
+function listResults(database: Reader, isAsked: (machineId: string) => boolean) {
   const judged = new Set(listJudgedMachines(database).map(({ id }) => id));
   const checked = [...new Set([...judged, ...listGatewaysWithHomePorts(database).map(({ id }) => id)])];
   const withLogin = new Set(listCheckedMachines(database).map(({ id }) => id));
-  const machineIds = machineId === null ? checked : checked.filter((id) => id === machineId);
-  const accepted = new Map(
-    database
-      .select()
-      .from(expectedState)
-      .where(inArray(expectedState.machineId, machineIds))
-      .all()
-      .map((row) => [`${row.machineId} ${row.checkKey}`, row]),
-  );
   return database
     .select({ row: checkResult, name: machine.name, label: machine.providerLabel })
     .from(checkResult)
     .innerJoin(machine, eq(checkResult.machineId, machine.id))
-    .where(inArray(checkResult.machineId, machineIds))
+    .where(inArray(checkResult.machineId, checked.filter(isAsked)))
     .all()
-    .flatMap(({ row, name, label }): ShownCheck[] => {
-      const { checkKey: key } = row;
-      if (!isCheckKey(key) || (!judged.has(row.machineId) && key !== homePortsCheckKey)) return [];
-      const actual = readActual(row);
-      const expectation = accepted.get(`${row.machineId} ${key}`);
+    .flatMap(({ row, name, label }) => {
+      const { checkKey: key, machineId } = row;
+      if (!isCheckKey(key) || (!judged.has(machineId) && key !== homePortsCheckKey)) return [];
       return [
         {
-          machineId: row.machineId,
-          machineName: nameOf(name, label),
+          row,
           key,
+          machineName: nameOf(name, label),
           title: row.differences?.length ? titleOfFinding(key) : checkDefinitions[key].title,
-          area: checkDefinitions[key].area,
-          state: stateOf(row, actual),
-          severity: row.severity,
-          differences: (row.differences ?? []).map((difference) => ({
-            ...difference,
-            firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
-            mark: markOfDifference(difference),
-          })),
-          note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
-          unknownSince: row.unknownSince && formatMoment(row.unknownSince),
-          isUnknownTooLong: isTooLong(row, now),
-          review:
-            actual.isReviewed || actual.items.length === 0
-              ? null
-              : { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) },
-          accepted: expectation
-            ? { by: expectation.setBy, reason: expectation.reason, at: formatMoment(expectation.updatedAt) }
-            : null,
-          canFix: checkDefinitions[key].fix !== null && withLogin.has(row.machineId),
-          checkedAt: formatMoment(row.checkedAt),
+          canFix: checkDefinitions[key].fix !== null && withLogin.has(machineId),
         },
       ];
+    });
+}
+
+/** What is open now on these machines, with the moment as it is saved. */
+export const listOpenDifferences = (database: Reader, machineIds: ReadonlySet<string>) =>
+  listResults(database, (id) => machineIds.has(id)).flatMap(({ row, ...check }) =>
+    (row.differences ?? []).map((difference) => ({ ...check, machineId: row.machineId, difference })),
+  );
+
+function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
+  const results = listResults(database, (id) => machineId === null || id === machineId);
+  const accepted = new Map(
+    database
+      .select()
+      .from(expectedState)
+      .where(inArray(expectedState.machineId, [...new Set(results.map(({ row }) => row.machineId))]))
+      .all()
+      .map((row) => [`${row.machineId} ${row.checkKey}`, row]),
+  );
+  return results
+    .map(({ row, key, machineName, title, canFix }): ShownCheck => {
+      const actual = readActual(row);
+      const expectation = accepted.get(`${row.machineId} ${key}`);
+      return {
+        machineId: row.machineId,
+        machineName,
+        key,
+        title,
+        area: checkDefinitions[key].area,
+        state: stateOf(row, actual),
+        severity: row.severity,
+        differences: (row.differences ?? []).map((difference) => ({
+          ...difference,
+          firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
+          mark: markOfDifference(difference),
+        })),
+        note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
+        unknownSince: row.unknownSince && formatMoment(row.unknownSince),
+        isUnknownTooLong: isTooLong(row, now),
+        review:
+          actual.isReviewed || actual.items.length === 0
+            ? null
+            : { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) },
+        accepted: expectation
+          ? { by: expectation.setBy, reason: expectation.reason, at: formatMoment(expectation.updatedAt) }
+          : null,
+        canFix,
+        checkedAt: formatMoment(row.checkedAt),
+      };
     })
     .sort(compareChecks);
 }
