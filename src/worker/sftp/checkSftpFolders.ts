@@ -77,7 +77,7 @@ async function lookAtFolder(
     return {
       lastChangeAt,
       hasClosedParts,
-      problem: isUnsure ? 'has more in it than Fleet could look at, and nothing new in that part' : null,
+      problem: isUnsure ? 'contains more than Fleet could check, and the part it checked has nothing new' : null,
     };
   } catch (error) {
     if (!(error instanceof SftpError) || error.kind === 'closed' || error.kind === 'answer') throw error;

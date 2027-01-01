@@ -31,9 +31,9 @@ const readers: Readonly<Record<string, AuditReader>> = {
 
 type Machine = typeof machine.$inferSelect;
 
-const unknownForm = 'The answer of fleet-audit has a form that this version of Fleet does not know';
-const notChecked = 'Fleet does not check this machine any more';
-const jobWorked = 'A job worked on the machine meanwhile. Fleet looks again when it has ended';
+const unknownForm = 'The answer of fleet-audit has a format that this version of Fleet does not recognize';
+const notChecked = 'Fleet no longer checks this machine';
+const jobWorked = 'A job ran on the machine in the meantime. Fleet checks again when it has finished';
 
 /**
  * Runs fleet-audit on one machine without a job, and saves the answer with everything that Fleet takes from it. Fleet does not log in to
@@ -48,7 +48,7 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   }
   if (!target || !isChecked(database, machineId)) return { skipped: notChecked };
   if (target.isCentral && !settings.FLEET_AUDIT_DIRECTORY) {
-    return { skipped: 'fleet-audit does not run beside this Fleet' };
+    return { skipped: 'fleet-audit is not installed alongside this Fleet' };
   }
   let answer: { audit: unknown; seenAt: Date } | { problem: string };
   try {

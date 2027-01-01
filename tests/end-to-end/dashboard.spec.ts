@@ -168,7 +168,7 @@ test('shows what the services say about the machines', async ({ page, startOwnFl
   await expect(rows.filter({ hasText: 'At risk' }).first()).toContainText('Critical finding: SSH, Firewall');
   await expect(rows.filter({ hasText: 'Offline, say Pulse and Tailscale' }).first()).toContainText('Down');
   await expect(rows.filter({ hasText: '3.1 / 7.8 GB' }).first()).toContainText('2 security, 11 other');
-  await expect(page.getByText('Old data')).toHaveCount(0);
+  await expect(page.getByText('Outdated data')).toHaveCount(0);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'dashboard-monitored');
 });
@@ -177,10 +177,12 @@ test('shows how old the data is when the services have stopped', async ({ page, 
   const { address } = await startOwnFleet({ prepare: monitoredMinutesAgo(120) });
   await openPage(page, address);
   const rows = machineRows(page, project.name);
-  await expect(page.getByText(/^Old data from Tailscale, last read/)).toBeVisible();
-  await expect(rows.filter({ hasText: 'Only old data from Pulse and Tailscale' }).first()).toContainText('Unknown');
+  await expect(page.getByText(/^Outdated data from Tailscale, last read/)).toBeVisible();
+  await expect(rows.filter({ hasText: 'Only outdated data from Pulse and Tailscale' }).first()).toContainText(
+    'Unknown',
+  );
   await expect(rows.filter({ hasText: 'Down' })).toHaveCount(0);
-  await expect(rows.filter({ hasText: 'Old data' }).first()).toContainText('3.1 / 7.8 GB');
+  await expect(rows.filter({ hasText: 'Outdated data' }).first()).toContainText('3.1 / 7.8 GB');
   await expectNoSidewaysScrolling(page);
   await rows.filter({ hasText: 'machine-02' }).getByRole('link', { name: 'machine-02' }).click();
   await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (old data), read');

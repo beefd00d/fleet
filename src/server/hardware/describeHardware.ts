@@ -50,12 +50,12 @@ export interface Reading {
 }
 
 const diskKinds = { hdd: 'Hard disk', ssd: 'SSD', nvme: 'NVMe SSD' } as const;
-const testResults = { passed: 'passed', failed: 'failed', stopped: 'stopped before its end' } as const;
+const testResults = { passed: 'passed', failed: 'failed', stopped: 'stopped before it finished' } as const;
 const silentStates: Readonly<Record<Exclude<HealthDisk['state'], 'read'>, string>> = {
-  asleep: 'It slept, and Fleet did not wake it',
-  off: 'SMART is switched off on this disk, so it says nothing about its health',
-  unsupported: 'It says nothing about its health',
-  unreadable: 'It gave no answer',
+  asleep: 'It was in standby, and Fleet did not wake it',
+  off: 'SMART is turned off on this disk, so it does not report its health',
+  unsupported: 'It does not report its health',
+  unreadable: 'It did not respond',
 };
 
 const reading = (label: string, value: number | null | undefined, sign = ''): Reading[] =>
@@ -76,11 +76,11 @@ const describeCounts = (disk: {
 function describeSelfTest({ health }: HealthDisk): string | null {
   if (!health) return null;
   const { can_test: canTest, is_running: isRunning, remaining_percent: remaining, last } = health.self_test;
-  if (!canTest) return 'This disk cannot test itself';
-  const now = isRunning ? `A test runs now${remaining === null ? '' : `, ${remaining}% left`}. ` : '';
+  if (!canTest) return 'This disk does not support self-tests';
+  const now = isRunning ? `A test is running${remaining === null ? '' : `, ${remaining}% left`}. ` : '';
   if (!last) return `${now}No finished self-test yet`;
   const hours =
-    last.power_on_hours === null ? '' : ` after ${last.power_on_hours.toLocaleString('en-US')} hours of running`;
+    last.power_on_hours === null ? '' : ` after ${last.power_on_hours.toLocaleString('en-US')} hours of operation`;
   return `${now}Self-test (${last.kind}) ${testResults[last.result]}${hours}`;
 }
 
@@ -117,8 +117,8 @@ function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHisto
             wear: health.wear_percent,
           }),
           ...reading('Temperature', health.temperature, ' °C'),
-          ...reading('Hours of running', health.power_on_hours),
-          ...reading('Entries in its error log', health.error_log_count),
+          ...reading('Power-on hours', health.power_on_hours),
+          ...reading('Error log entries', health.error_log_count),
         ]
       : [],
     selfTest: describeSelfTest(disk),
@@ -142,7 +142,7 @@ const describeMissingDisk = ({ name, detail, identifier }: Part): ReturnType<typ
   size: null,
   model: detail,
   serial: identifier,
-  note: 'It is gone. Fleet saw it before',
+  note: 'Missing. Fleet saw it before',
   isHealthy: null,
   readings: [],
   selfTest: null,
@@ -167,11 +167,11 @@ function describeOwner(
   return {
     title:
       hosting === 'home'
-        ? 'Hardware is managed by the machine that this one runs on'
-        : 'Hardware is managed by the provider',
+        ? 'The hardware belongs to the machine that hosts this one'
+        : 'The hardware is managed by the provider',
     text:
-      'This is a virtual machine or a container. It cannot see the real disks, memory and sensors, so Fleet watches only for the signs of ' +
-      'a fault: errors of its disks and filesystems, disks that become read-only, and restarts.',
+      'This is a virtual machine or a container. It cannot see the real disks, memory and sensors, so Fleet only watches for signs of ' +
+      'a fault: disk and filesystem errors, disks that become read-only, and restarts.',
   };
 }
 
@@ -180,12 +180,12 @@ function describeUnseenDisks(health: Audit): string[] {
   if (valueOf(health, 'health.virtualization')?.is_container) return [];
   if (disks.status === 'absent') {
     return [
-      'The health of the disks. The program for it is not installed. Install it on the machine: sudo apt install smartmontools',
+      'Disk health. The program that reads it is not installed. Install it on the machine: sudo apt install smartmontools',
     ];
   }
   const all = valueOf(health, 'health.disks');
   return all && all.length > 0 && all.every(({ state }) => state === 'unsupported')
-    ? ['The health of the disks. They say nothing about it, for example because a RAID controller hides them.']
+    ? ['Disk health. The disks do not report it, for example because a RAID controller hides them.']
     : [];
 }
 
@@ -195,11 +195,11 @@ function listUnseen({ kernel, health }: { kernel: Audit; health: Audit }, isVirt
   return [
     ...(isVirtual && readAuditCheck(health, 'health.disks').status !== 'absent' ? [] : describeUnseenDisks(health)),
     ...(isMemoryUnseen
-      ? ['Errors of the memory. This machine has no memory that reports them (ECC), or its system cannot read them.']
+      ? ['Memory errors. This machine has no memory that reports them (ECC), or its system cannot read them.']
       : []),
     ...(mounts.some(({ type }) => filesystemsWithoutProof.includes(type))
       ? [
-          'Quietly damaged files. ext4 and XFS do not verify what is in a file, so only ZFS, Btrfs or a check of a backup finds them.',
+          'Silently damaged files. ext4 and XFS do not verify file contents, so only ZFS, Btrfs or a check of a backup finds them.',
         ]
       : []),
   ];
@@ -243,14 +243,14 @@ function writeProviderMessage(
         ),
     ]),
     ...list(
-      'Messages of the system in the last 7 days',
+      'System messages from the last 7 days',
       messages.map(
         ({ count, last_at: lastAt, last_message: text }) =>
           `${count === 1 ? 'once' : `${count} times, last`} at ${lastAt}: ${text}`,
       ),
     ),
     '',
-    'Please check the hardware. Before you replace something or switch the server off, tell me when, so that I can look at my backup first.',
+    'Please check the hardware. Before you replace anything or shut down the server, please tell me when, so I can check my backup first.',
     '',
     'Thank you',
   ].join('\n');
@@ -358,7 +358,7 @@ export function describeHardware(database: Reader, machineId: string, now = new 
     scrubs: (valueOf(health, 'health.scrubs') ?? []).map(({ name, type, state, finished_at: finishedAt }) => {
       const last = finishedAt ?? findScrub(saved, { name, type });
       const since = last ? `Last verified ${formatMoment(new Date(last))}` : 'Never verified, as far as Fleet knows';
-      return { name, type, text: state === 'running' ? `${since}. A scrub runs now` : since };
+      return { name, type, text: state === 'running' ? `${since}. A scrub is running` : since };
     }),
     memory: memory && `${memory.corrected} corrected and ${memory.uncorrected} uncorrected errors since the last start`,
     temperatures: (valueOf(kernel, 'kernel.temperatures') ?? []).map(({ chip, label, degrees }) => ({
@@ -384,7 +384,7 @@ export const readHardwareNow = (
     return {
       ok: true,
       message: target.isCentral
-        ? `This machine looks at itself once an hour, and Fleet reads that answer now. For a new one, ${newAuditAdvice} again`
-        : 'Fleet reads the hardware now. This can take 3 minutes',
+        ? `This machine checks itself once an hour, and Fleet is reading the latest result. For a new one, ${newAuditAdvice} again`
+        : 'Fleet is reading the hardware. This can take up to 3 minutes',
     };
   });

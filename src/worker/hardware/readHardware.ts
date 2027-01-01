@@ -16,7 +16,7 @@ import { readCentralAudit } from '../../server/setup/centralFacts';
 import { parseAudit, type Audit, type CheckKey } from '../../shared';
 import { auditAlone, type MachineReading } from '../readMachine/auditAlone';
 
-export const notChecked = 'Fleet does not check this machine any more';
+export const notChecked = 'Fleet no longer checks this machine';
 const noOutside = { answers: [], problems: [], notChecked: [] };
 
 export const isChecked = ({ database, machineId }: Pick<MachineReading, 'database' | 'machineId'>) =>
@@ -33,21 +33,23 @@ export async function readHardware(
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target || !isChecked(reading)) return { skipped: notChecked };
   if (target.isCentral && !settings.FLEET_AUDIT_DIRECTORY) {
-    return { skipped: 'fleet-audit does not run beside this Fleet' };
+    return { skipped: 'fleet-audit is not installed alongside this Fleet' };
   }
   const answer = await askMachine(reading, target.isCentral, section).catch((error: unknown) => {
     signal.throwIfAborted();
     return { problem: describeError(error) };
   });
   if ('audit' in answer && !hasSection(answer.audit, section)) {
-    return { skipped: 'The fleet-audit on this machine is too old for it. Run the installer of Fleet there again' };
+    return {
+      skipped: "The version of fleet-audit on this machine is too old for this. Run Fleet's installer there again",
+    };
   }
   const outcome = database.transaction(
     (transaction) => {
       const current = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
       if (!current || !isChecked(reading)) return { skipped: notChecked };
       if (hasJobWorkedSince(transaction, machineId, startedAt)) {
-        return { skipped: 'A job worked on the machine meanwhile' };
+        return { skipped: 'A job ran on the machine in the meantime' };
       }
       const now = 'problem' in answer ? new Date() : answer.seenAt;
       const saved =
@@ -83,5 +85,5 @@ async function askMachine(
   const audit = parseAudit(answer.audit);
   return audit
     ? { ...answer, audit }
-    : { problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
+    : { problem: 'The answer of fleet-audit has a format that this version of Fleet does not recognize' };
 }

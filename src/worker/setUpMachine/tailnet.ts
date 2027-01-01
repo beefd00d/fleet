@@ -48,7 +48,7 @@ export const joinTailnet =
       if (saved.state === 'missing') return skipped(noTailscaleNote);
       if (saved.state === 'unreadable') throw new StepFailure(unreadableClientProblem);
       protectSecret(saved.client.clientSecret);
-      log('Asking Tailscale for a key that works once');
+      log('Requesting a one-time key from Tailscale');
       try {
         const { FLEET_TAILSCALE_ADDRESS: address } = settings;
         const tailscale = await connectToTailscale({ address, client: saved.client, signal });
@@ -107,7 +107,7 @@ export async function proveTailnetLogin(context: JobContext, wayIn: WayIn, host:
     } catch (error) {
       if (!(error instanceof StepFailure) || !error.message.includes('could not connect')) throw error;
       problem = error;
-      log('The machine does not answer over Tailscale yet');
+      log('The machine does not respond over Tailscale yet');
     }
   }
   throw problem;

@@ -32,7 +32,7 @@ export async function lookFromOutside(
   const look: OutsideLook = { answers: [], problems: [], notChecked: [] };
   if (addresses.length === 0) return look;
   if (settings.NODE_ENV !== 'production') {
-    look.notChecked.push('Fleet tries no addresses from outside while it runs for development');
+    look.notChecked.push('Fleet does not check addresses from outside in development mode');
     return look;
   }
   // Those that answered before first, because only a new look can say that they are closed now.
@@ -71,16 +71,16 @@ async function askChosenMachine(reading: MachineReading, target: Machine, asked:
   const id = readOutsideMachineId(database);
   const helper = id === null ? undefined : database.select().from(machine).where(eq(machine.id, id)).get();
   if (!helper) {
-    tell('Choose a machine that can look, in Settings > Checks');
+    tell('Choose a machine that can check from outside in Settings > Checks');
     return;
   }
   if (helper.id === target.id) {
-    tell('It is the machine that looks at the others, and none can look at itself');
+    tell('It is the machine that checks the others, and no machine can check itself from outside');
     return;
   }
   const name = helper.name ?? 'The chosen machine';
   const answers = await askOtherMachine({ ...reading, machineId: helper.id }, asked);
-  if ('problem' in answers) look.problems.push(`${name} could not look from outside: ${answers.problem}`);
+  if ('problem' in answers) look.problems.push(`${name} could not check from outside: ${answers.problem}`);
   else addAnswers(look, answers, name);
 }
 

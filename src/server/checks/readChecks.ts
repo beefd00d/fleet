@@ -192,7 +192,7 @@ export function checkNow(
       if (stopped?.stop) return { ok: false, problem: stopped.stop };
       return {
         ok: false,
-        problem: machineId === null ? 'There is no machine that Fleet checks yet' : 'Fleet does not check this machine',
+        problem: machineId === null ? 'Fleet does not check any machines yet' : 'Fleet does not check this machine',
       };
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
@@ -218,7 +218,7 @@ export function checkNow(
   });
 }
 
-const checksNow = 'Fleet checks now. This can take 3 minutes';
+const checksNow = 'The check has started. It can take up to 3 minutes';
 
 /** Fleet does not run a program on its own machine, which looks at itself once an hour. */
 function describeCentralCheck(auditDirectory: string | undefined, machines: number, now = new Date()): string {
@@ -278,7 +278,7 @@ export function listFindings(database: Reader, now = new Date()): Finding[] {
       machineName,
       title,
       severity,
-      text: actual ?? `Not there any more: ${expected ?? 'unknown'}`,
+      text: actual ?? `No longer there: ${expected ?? 'unknown'}`,
       mark,
     })),
   );
@@ -288,9 +288,9 @@ export function listFindings(database: Reader, now = new Date()): Finding[] {
     silent.set(`${machineId} ${note}`, {
       machineId,
       machineName,
-      title: 'Checks that could not run for a day',
+      title: 'Checks that have not been able to run for a day',
       severity: 'warning',
-      text: note ?? 'No reason is known',
+      text: note ?? 'No known reason',
       mark: `unknown ${note}`,
     });
   }

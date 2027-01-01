@@ -41,7 +41,7 @@ export const readSteal: MachineTask = async ({ database, settings, signal, machi
   if (!target || target.isCentral) return { skipped: 'Fleet never measures the Fleet host' };
   const access = findWayIn(database, machineId, settings.FLEET_ADMIN_USER);
   if (!access?.hostKey || !canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
-    return { skipped: 'Fleet has no login that works there' };
+    return { skipped: 'Fleet has no working login there' };
   }
   const directory = mkdtempSync(join(tmpdir(), 'fleet-read-'));
   try {
@@ -52,7 +52,7 @@ export const readSteal: MachineTask = async ({ database, settings, signal, machi
       timeoutMilliseconds: readMilliseconds,
     });
     const time = readCpuTime(output);
-    if (!time) throw new Error(`${target.name}: no answer about its CPU`);
+    if (!time) throw new Error(`${target.name}: no CPU data received`);
     database.transaction((transaction) => saveCpuTime(transaction, machineId, time), { behavior: 'immediate' });
   } finally {
     rmSync(directory, { recursive: true, force: true });

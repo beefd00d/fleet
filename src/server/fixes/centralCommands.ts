@@ -65,7 +65,7 @@ const describeRemoved = (removed: UfwRule[]) =>
     .map(({ rules }) => {
       const twice =
         rules.length > 1
-          ? `. It is there ${rules.length} times, so delete the one with the highest number first, and look again`
+          ? `. It is there ${rules.length} times, so delete the one with the highest number first, then list the rules again`
           : '';
       return `"${showText(describeInWords(rules))}"${twice}`;
     })
@@ -75,7 +75,7 @@ const describeRemoved = (removed: UfwRule[]) =>
 export function describeCentralFix(change: MachineChange, adminUser: string | undefined): CentralFix {
   if (change.type === 'role') {
     return {
-      reason: `${ownMachine} Run the installer again on your workstation. It runs every step again, and changes only what is not right`,
+      reason: `${ownMachine} Run the installer again on your workstation. It runs every step again, and changes only what is not correct`,
       commands: [`./bootstrap/install.sh --admin-user ${adminUser ?? '<user>'} root@<Tailscale address>`],
     };
   }
@@ -99,7 +99,7 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
   if (access.kind === 'user') return onMachine(turnOffCommand(fill(access.name, '<user>')));
   if (access.kind === 'key') return onMachine(`sudo nano ${fill(access.path, '<file>')}`);
   if (access.kind === 'container' && /^dokploy([-.]|$)/.test(access.name)) {
-    return { reason: 'Dokploy manages this container, and would start it again. Stop it in Dokploy', commands: [] };
+    return { reason: 'Dokploy manages this container and would start it again. Stop it in Dokploy', commands: [] };
   }
   if (access.kind === 'container') {
     const name = fill(access.name, '<container>');

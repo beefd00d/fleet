@@ -103,7 +103,7 @@ const countLoads = (page: Page) => {
 };
 const errorPage = (page: Page) => page.getByText('This page could not be loaded');
 const awayNotice = (page: Page) => page.getByText('Fleet is restarting or cannot be reached');
-const reloadedNotice = (page: Page) => page.getByText('This page was loaded again');
+const reloadedNotice = (page: Page) => page.getByText('This page has been reloaded');
 /** Also waits until the scripts of the page have run. */
 const expectOtherBuild = (page: Page, expected: boolean) =>
   expect.poll(() => page.evaluate(() => 'isOtherBuild' in globalThis)).toBe(expected);
@@ -174,7 +174,7 @@ test('keeps what was typed when Fleet runs another version, and says what to do'
   const count = countLoads(page);
   await page.getByRole('form', { name: 'Edit Notes' }).getByRole('button', { name: 'Save' }).click();
   await expect(
-    page.getByText('Fleet is now running a different version. Reload this page, and look whether this was done'),
+    page.getByText('Fleet is now running a different version. Reload this page, and check whether this was done'),
   ).toBeVisible();
   await expect(page.getByText('Reload to continue.')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
@@ -286,7 +286,7 @@ test('does not send a change again whose answer was lost', async ({ page, fleet 
     return route.abort('connectionreset');
   });
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await expect(page.getByText('Look whether this was done before you try again')).toBeVisible();
+  await expect(page.getByText('Check whether this was done before you try again')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
   expect(changes).toBe(1);
 });
@@ -314,5 +314,5 @@ test('says where the reason of a failure is', async ({ page, fleet }) => {
   );
   await page.locator('.ant-table').getByText('machine-01').click();
   await expect(errorPage(page)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("This went wrong in the browser, so Fleet's log says nothing about it")).toBeVisible();
+  await expect(page.getByText("This failed in the browser, so Fleet's log has nothing about it")).toBeVisible();
 });

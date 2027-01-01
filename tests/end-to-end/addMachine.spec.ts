@@ -94,7 +94,7 @@ test('adds a network device, which has no role and is never set up', async ({ pa
   await openPage(page, `${address}/machines/new`);
   await chooseHome(page);
   await chooseKind(page, 'Network device');
-  await expect(page.getByText('Fleet never changes a network device and never sets it up')).toBeVisible();
+  await expect(page.getByText('Fleet never changes or sets up a network device')).toBeVisible();
   await expect(page.getByText('What is it for?')).toHaveCount(0);
   await button(page, 'Continue').click();
   await expect(page.locator('.ant-form-item-explain-error')).toBeVisible();

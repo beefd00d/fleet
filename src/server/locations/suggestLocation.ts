@@ -22,10 +22,10 @@ export function suggestLocation(
     place = lookUpAddress(databaseFile, address);
   } catch (error) {
     writeLog('warning', 'The location database cannot be used', { error: describeError(error) });
-    return { ...nothingFound, note: 'The lookup does not work at the moment. Choose the location yourself' };
+    return { ...nothingFound, note: 'The lookup is not working at the moment. Choose the location yourself' };
   }
   if (!place) {
-    return { ...nothingFound, note: 'The lookup does not know this address. Choose the location yourself' };
+    return { ...nothingFound, note: 'The lookup does not recognize this address. Choose the location yourself' };
   }
 
   const { location: match, isAmbiguous } = matchLocation(database, place);

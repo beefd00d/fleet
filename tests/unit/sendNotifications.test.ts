@@ -108,7 +108,7 @@ describe('the addresses', () => {
     expect(receiver.received.map(({ path }) => path)).toEqual([secretPath, '/', `${exampleDiscordPath}?wait=true`]);
     addFinding();
     receiver.answer = answerWith(500);
-    await expect(send()).rejects.toThrow('Webhook: The server answered with HTTP 500');
+    await expect(send()).rejects.toThrow('Webhook: The server responded with HTTP 500');
     await testTarget(database, settings, 'discord');
 
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
@@ -128,7 +128,7 @@ describe('the addresses', () => {
     receiver.answer = answerWith(404);
     expect(await saveTarget(database, settings, targets().webhook, actor)).toEqual({
       ok: false,
-      problem: 'The server answered with HTTP 404',
+      problem: 'The server responded with HTTP 404',
     });
     const keyless = { ...settings, FLEET_SECRET_KEY: undefined };
     expect(await saveTarget(database, keyless, targets().webhook, actor)).toMatchObject({ ok: false });
@@ -141,7 +141,7 @@ describe('the addresses', () => {
     expect(states()).toEqual(['set', 'missing', 'set']);
     const otherKey = { ...settings, FLEET_SECRET_KEY: 'b'.repeat(64) };
     expect(states(otherKey)).toEqual(['unreadable', 'unreadable', 'unreadable']);
-    await expect(sendNotifications(database, otherKey, signal, [])).rejects.toThrow('cannot be opened');
+    await expect(sendNotifications(database, otherKey, signal, [])).rejects.toThrow('cannot be decrypted');
     removeTarget(database, settings, 'webhook', actor);
     expect(states()).toEqual(['missing', 'missing', 'set']);
     removeTarget(database, settings, 'discord', actor);
@@ -432,7 +432,7 @@ describe('a message that cannot be sent', () => {
     await useTargets('webhook');
     await receiver.stop();
     addFinding();
-    await expect(send()).rejects.toThrow('refuses the connection');
+    await expect(send()).rejects.toThrow('refused the connection');
     expect(rows()).toMatchObject([{ attempts: 1, sentAt: null }]);
     receiver = await startReceiver();
   });
@@ -649,7 +649,7 @@ describe('the outbox', () => {
     expect(log.mock.calls.filter(([line]) => String(line).includes('HTTP 500'))).toHaveLength(1);
     expect(database.select().from(integrationState).get()).toMatchObject({
       integration: 'notifications',
-      problem: 'Webhook: The server answered with HTTP 500',
+      problem: 'Webhook: The server responded with HTTP 500',
     });
     expect(database.select().from(scheduleRun).all()).toEqual([]);
   });
@@ -717,7 +717,7 @@ describe('the daily summary', () => {
       body: [
         'CRITICAL: atlas, Accounts: A new user can log in. Found: sam CRITICAL: made up',
         'atlas, Tailscale: Something differs.',
-        'atlas, Services: not as it should be: The clock is correct',
+        'atlas, Services: not as expected: The clock is correct',
         'atlas: 1 check has not worked for more than 24 hours',
         'Traffic of atlas is at 80%',
       ].join('\n'),
@@ -728,7 +728,7 @@ describe('the daily summary', () => {
   it('is not sent when there is nothing to say, or nowhere to send it', async () => {
     addResult({ checkKey: 'hostname', severity: 'warning' });
     expect(await sendDailySummary(database, settings, signal, [])).toEqual({
-      skipped: 'No address for notifications is set',
+      skipped: 'No notification address is set',
     });
     await useTargets('webhook');
     database.delete(checkResult).run();

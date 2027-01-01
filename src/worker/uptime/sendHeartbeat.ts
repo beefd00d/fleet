@@ -9,7 +9,7 @@ import type { FleetTask } from '../tasks/task';
 export const sendHeartbeat: FleetTask = async (_database, settings, signal) => {
   const saved = readHeartbeatAddress(settings);
   if (saved.state === 'missing') return;
-  if (saved.state === 'unreadable') throw new Error('The address for the heartbeat cannot be opened. Enter it again');
+  if (saved.state === 'unreadable') throw new Error('The heartbeat ping URL cannot be decrypted. Enter it again');
   const problem = await sendSignal(saved.address, signal);
   if (problem !== null) throw new Error(problem);
 };

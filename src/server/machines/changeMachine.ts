@@ -64,7 +64,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       const { target } = found;
       // Together with the other fields, because some only fit each other.
       const { data: wanted, error } = machineDetailsSchema.safeParse({ ...before, ...input.changes });
-      if (error) return { ok: false, problem: error.issues[0]?.message ?? 'This value is not right' };
+      if (error) return { ok: false, problem: error.issues[0]?.message ?? 'This value is not valid' };
       if (!before || listChanges(before, wanted).length === 0) return { ok: true };
       const details = resetHiddenFlags(target, wanted);
 
@@ -80,7 +80,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if (!isSameDetail('additionalRoleCodes', before, details) && details.additionalRoleCodes.some(isHostRole)) {
         return {
           ok: false,
-          problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
+          problem: "Proxmox and TrueNAS are a machine's whole operating system, so they can only be its main role",
         };
       }
       const roles = findAdditionalRoles(transaction, target.primaryRoleId, details.additionalRoleCodes);
@@ -136,16 +136,16 @@ export function findKindChangeProblem(
       : 'A server has a main role and an identifier, and this one has none. Add the server as a new machine';
   }
   const label = machineKindLabels[kind];
-  if (target.lifecycle === 'awaiting_ip') return `This is the order of a server. Cancel it, and then add the ${label}`;
+  if (target.lifecycle === 'awaiting_ip') return `This is an order for a server. Cancel it, then add the ${label}`;
   if (
     target.lifecycle === 'bootstrapping' ||
     target.manageLevel === 'manage' ||
     listAccess(database, target.id).some(isUsable)
   ) {
-    return `Fleet logs in to this machine, so it is a server and no ${label}`;
+    return `Fleet logs in to this machine, so it is a server and not a ${label}`;
   }
   if (target.isHomeGateway) return 'This machine is the home gateway, so it is a server. Turn that off first';
-  if (isHostRole(mainRoleCode)) return `Its main role is the system of a server, so it is no ${label}`;
+  if (isHostRole(mainRoleCode)) return `Its main role is a server operating system, so it is not a ${label}`;
   return kind === 'sftp' && mainRoleCode !== storageRoleCode
     ? 'SFTP storage has the main role for storage and backups. Change the role first'
     : null;
@@ -262,7 +262,7 @@ export function assignMachine(
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
-      if ('problem' in found) return { ok: false, problem: `${found.problem}. Load the page again` };
+      if ('problem' in found) return { ok: false, problem: `${found.problem}. Reload the page` };
       const outcome = applyAssignment(transaction, found.target, input);
       if ('problem' in outcome) return { ok: false, problem: outcome.problem };
       if (found.target.isHomeGateway && found.target.locationId !== input.locationId) {
@@ -298,7 +298,7 @@ export function applyAssignment(
   const hasNoRole = target.kind === 'network_device' && target.primaryRoleId === null;
   const [oldLocation, newLocation] = [findLocation(target.locationId), findLocation(locationId)];
   if ((primaryRoleId !== null && !newRole) || !newLocation) {
-    return { problem: 'This role or location no longer exists. Load the page again' };
+    return { problem: 'This role or location no longer exists. Reload the page' };
   }
   if ((!oldRole && !hasNoRole) || !oldLocation) {
     return { problem: 'This machine has no role and location yet' };
@@ -309,14 +309,14 @@ export function applyAssignment(
     return { problem: `The role of ${machineKindLabels[target.kind]} cannot be changed` };
   }
   if (target.lifecycle === 'bootstrapping' && findSetupExclusion(target.kind, newRole?.code ?? null)) {
-    return { problem: 'Fleet is setting this machine up. Wait until that has ended' };
+    return { problem: 'Fleet is setting up this machine. Wait until the setup has finished' };
   }
   // It would still change the machine, which Fleet may then only watch.
   const isExcluded = findSetupExclusion(target.kind, newRole?.code ?? null) !== null;
   // Its setup could then not take back its keys. The way to it depends on the location too.
   const wasTrueNas = isTrueNas(oldRole?.code ?? null);
   if ((wasTrueNas || (isExcluded && newRole?.id !== oldRole?.id)) && hasJobAhead(transaction, machineId)) {
-    return { problem: 'A job for this machine waits or runs. Wait until it has ended, or cancel it' };
+    return { problem: 'A job for this machine is waiting or running. Wait until it has finished, or cancel it' };
   }
   if (!newRole && !hasNoRole) return { problem: 'Choose what the machine is for' };
   if (!newRole && newIdentifier) return { problem: 'A machine without a role has no identifier' };
@@ -324,7 +324,7 @@ export function applyAssignment(
     return { problem: 'The management role is the main role of the Fleet host, and only of the Fleet host' };
   }
   if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
-    return { problem: 'Neither the role nor the location is different' };
+    return { problem: 'Neither the role nor the location has changed' };
   }
   const otherGateway = target.isHomeGateway && findOtherGateway(transaction, { id: machineId, locationId });
   if (otherGateway) return { problem: describeOtherGateway(otherGateway) };

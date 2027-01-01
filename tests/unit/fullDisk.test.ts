@@ -143,7 +143,7 @@ it('starts work only when a backup fits', () => {
   expect(hasRoomForWork(databaseFile)).toBe(true);
 });
 
-it('does not hide other reasons why the database cannot be opened', () => {
+it('does not hide other reasons why the database cannot be decrypted', () => {
   const directory = createTemporaryDirectory();
   writeFileSync(databaseFileIn(directory), 'not a database');
   expect(() => openDatabaseOrCopy(databaseFileIn(directory))).toThrow('not a database');

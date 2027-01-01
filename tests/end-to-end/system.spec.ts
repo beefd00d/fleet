@@ -87,12 +87,12 @@ test('shows the system details, what changed, and which machines have a package'
   await expect(changes.filter({ hasText: hostileName })).toBeVisible();
   const today = await page.getByLabel('To', { exact: true }).inputValue();
   await page.getByLabel('From', { exact: true }).fill(today);
-  await expect(page.getByText('Nothing changed in this time')).toBeVisible();
+  await expect(page.getByText('Nothing changed in this period')).toBeVisible();
   await page.getByLabel('To', { exact: true }).fill('2026-01-01');
   await expect(page.getByText('The first day must not be after the last day')).toBeVisible();
   await page.getByLabel('From', { exact: true }).fill('2026-01-01');
   await page.getByLabel('To', { exact: true }).fill(today);
-  await expect(page.getByText('What changed before')).toBeVisible();
+  await expect(page.getByText('Changes before')).toBeVisible();
   await expect(changes).toHaveCount(4);
 
   const search = page.getByRole('searchbox', { name: 'Such as openssl 3.0.13' });
@@ -101,7 +101,7 @@ test('shows the system details, what changed, and which machines have a package'
   await expect(results).toHaveCount(2);
   await expect(results.filter({ hasText: '0ubuntu3.5' })).toContainText('1 machine:copper');
   await search.fill('nothing like this');
-  await expect(page.getByText('No machine has this')).toBeVisible();
+  await expect(page.getByText('No results on any machine')).toBeVisible();
   await search.fill('library-7');
   await expect(results.first()).toContainText('2 machines');
 
@@ -140,5 +140,5 @@ test('says so when nothing was read yet', async ({ page, startOwnFleet }) => {
   await page.getByRole('link', { name: 'bare', exact: true }).locator('visible=true').click();
   await page.getByRole('tab', { name: 'System' }).click();
   await expect(page.getByText('Fleet reads them with the next full check')).toBeVisible();
-  await expect(page.getByText('Nothing changed in this time')).toBeVisible();
+  await expect(page.getByText('Nothing changed in this period')).toBeVisible();
 });

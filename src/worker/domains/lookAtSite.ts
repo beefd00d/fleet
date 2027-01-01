@@ -12,7 +12,7 @@ export const firstErrorStatus = 400;
 const loginStatuses: readonly number[] = [401, 403];
 
 export const isLoginAnswer = ({ status }: SiteAnswer) => loginStatuses.includes(status);
-export const sameAnswerNote = 'Both give the same answer, which does not show that the service works';
+export const sameAnswerNote = 'Both give the same response, which does not show that the service works';
 
 /** Without HTTPS a redirect proves little: it most likely leads to HTTPS, which did not answer. */
 const isWorking = (answer: SiteAnswer) =>
@@ -72,7 +72,7 @@ export async function compareSite(
   const isCompared = answer !== null && isOtherAddress;
   const earlier = isCompared ? earlierAnswer : null;
   if (!answer) {
-    const description = `${address} gives no answer when it is asked for ${name}`;
+    const description = `${address} does not respond to requests for ${name}`;
     return { answer, earlier, isCompared, isFine: false, isSame: false, isOther: false, description };
   }
   const isFine = isWorking(answer);
@@ -84,6 +84,6 @@ export async function compareSite(
     isFine,
     isSame: !isFine && earlier?.protocol === answer.protocol && earlier.status === answer.status,
     isOther: earlier !== null && isWorking(earlier) && earlier.status !== answer.status,
-    description: `${address} answers for ${name} with ${describeAnswer(answer)}${comparison}`,
+    description: `${address} responds for ${name} with ${describeAnswer(answer)}${comparison}`,
   };
 }

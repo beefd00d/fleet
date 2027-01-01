@@ -58,7 +58,7 @@ test('says why Tailscale cannot be read, and how old the list is', async ({ page
     prepare: (database) => addPollState(database, 120, 'Tailscale cannot be reached'),
   });
   await openPage(page, `${address}/discovered`);
-  await expect(page.getByText('This is old data').first()).toBeVisible();
+  await expect(page.getByText('This data is outdated').first()).toBeVisible();
   await expect(page.getByText('Tailscale cannot be reached').first()).toBeVisible();
   await expect(page.getByText('Nothing to review')).toBeVisible();
 });
@@ -72,16 +72,20 @@ test('says on the dashboard why Tailscale has never been read', async ({ page, s
     prepare: (database) =>
       database
         .insert(integrationState)
-        .values({ integration: 'tailscale', lastAttemptAt: new Date(), problem: 'The client may not read devices' })
+        .values({
+          integration: 'tailscale',
+          lastAttemptAt: new Date(),
+          problem: 'The client has no permission to read devices',
+        })
         .run(),
   });
   await openPage(page, address);
   await expect(page.getByText('Tailscale cannot be read')).toBeVisible();
-  await expect(page.getByText('The client may not read devices')).toBeVisible();
+  await expect(page.getByText('The client has no permission to read devices')).toBeVisible();
 });
 
 test('says nothing on the dashboard about services that nobody has set up', async ({ page, startOwnFleet }) => {
-  const problem = 'It is not set up. See Settings > Integrations';
+  const problem = 'It is not set up. Connect it in Settings > Integrations';
   const { address } = await startOwnFleet({
     prepare: (database) =>
       database
@@ -98,7 +102,7 @@ test('says nothing on the dashboard about services that nobody has set up', asyn
 test('changes a limit, and refuses one that makes no sense', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
   await openPage(page, `${address}/settings/health`);
-  const disk = page.getByLabel('Disk used');
+  const disk = page.getByLabel('Disk usage');
   await expect(disk).toHaveValue('85');
   await disk.fill('');
   await page.getByRole('button', { name: 'Save' }).click();

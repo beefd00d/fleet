@@ -19,13 +19,13 @@ export async function readNewMachine(
   const { database, settings, signal, log } = context;
   try {
     const audit = parseAudit(await runAudit(context, openWayIn(context)));
-    if (!audit) throw new Error('fleet-audit gave an answer in an unknown form');
+    if (!audit) throw new Error('fleet-audit returned data in an unknown format');
     const reading = { database, settings, signal, machineId: target.id };
     return { audit, outside: await lookFromOutside(reading, target, listPortsInUse(audit)), now: new Date() };
   } catch (error) {
     signal.throwIfAborted();
     log(`The expected state could not be saved: ${describeError(error)}`);
-    log('The page Checks asks you to look at the users, keys and ports of this machine');
+    log('The Checks page asks you to review the users, keys and ports of this machine');
     return null;
   }
 }

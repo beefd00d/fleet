@@ -55,7 +55,7 @@ export function openAccess(context: SetupContext): TrueNasAccess {
   const { address, port, username, fingerprint } = readTrueNasJob(database, job.id);
   const apiKey = readQueuedTemporaryKey(settings, job);
   if (!username || !fingerprint || !apiKey) {
-    throw new StepFailure('Fleet does not have the temporary key any more. Start again with a new look');
+    throw new StepFailure('Fleet no longer has the temporary key. Start again with a new check');
   }
   protectKey(context, apiKey);
   return { address, port, username, fingerprint, apiKey };
@@ -101,8 +101,8 @@ export async function checkTemporaryKey(
   const { privilege } = await askFor(client, 'auth.me', loginSchema);
   if (!privilege.roles.$set.includes(fullAdminRole)) {
     throw new StepFailure(
-      `This is no key of an administrator: the user ${username} does not have the role "Full Admin". Fleet has changed nothing. ` +
-        'Make a temporary key for a user who has it, and delete this one if you made it for the setup',
+      `This is not an administrator's key: the user ${username} does not have the role "Full Admin". Fleet has changed nothing. ` +
+        'Create a temporary key for a user who has this role, and delete this one if you created it for the setup',
     );
   }
   const [key] = await listKeys(client, ['id', '=', idOfKey(apiKey)]);

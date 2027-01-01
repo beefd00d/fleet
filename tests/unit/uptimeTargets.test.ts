@@ -200,7 +200,7 @@ describe('the script for another machine', () => {
     const answerOf = (number: number) => answers.find((line) => line.number === number);
     expect(answerOf(1)).toMatchObject({ answer: { kind: 'answered', statusCode: 200, redirectTo: null } });
     expect(answerOf(3)).toMatchObject({ answer: { statusCode: 302 } });
-    expect(answerOf(4)).toMatchObject({ answer: { kind: 'failed', reason: 'No answer in time' } });
+    expect(answerOf(4)).toMatchObject({ answer: { kind: 'failed', reason: 'No response in time' } });
     expect(answerOf(5)).toMatchObject({ answer: { kind: 'failed' } });
     expect(answerOf(6)).toMatchObject({ answer: { statusCode: 200 } });
     expect(seen).toContain(`shop.example.dev:${port} /`);

@@ -32,7 +32,7 @@ const answerWithLogin: Step = ({ database, job }) => {
     excludedBy: null,
     statusCode: 401,
     responseMs: 35,
-    error: 'It answered with 401',
+    error: 'It responded with status 401',
     certificateExpiresAt: null,
   };
   database.transaction((transaction) =>
@@ -55,13 +55,13 @@ test('a monitor is tried, saved, paused, changed and deleted', async ({ page, st
   await expect(form.getByText('Enter what to check')).toBeVisible();
   await form.getByLabel('Address', { exact: true }).fill('http://127.0.0.1/"');
   await form.getByRole('button', { name: 'Try it' }).click();
-  await expect(form.getByText('Spaces, quotes and letters outside of English')).toBeVisible();
+  await expect(form.getByText('An address cannot contain spaces, quotes or non-ASCII characters')).toBeVisible();
   await form.getByLabel('Address', { exact: true }).fill('shop.example.dev');
   await form.getByLabel('Name of the monitor').fill('Shop');
   await form.getByRole('button', { name: 'Try it' }).click();
-  await expect(form.getByText('Fleet checks it from each place')).toBeVisible();
+  await expect(form.getByText('Fleet is checking from each location')).toBeVisible();
   await work(dataDirectory, { try_monitor: answerWithLogin });
-  await expect(form.getByText('atlas, IPv4: Fails. It answered with 401')).toBeVisible();
+  await expect(form.getByText('atlas, IPv4: Fails. It responded with status 401')).toBeVisible();
   await takeScreenshot(page, 'uptime-form');
   await form.getByRole('button', { name: 'Expect 401 from now on' }).click();
   await form.getByRole('button', { name: 'Save' }).click();
@@ -104,9 +104,9 @@ test('a machine shows its own monitors, with the state of each address family', 
   await expect(card.getByRole('region', { name: 'IPv4' }).getByText('Up', { exact: true })).toBeVisible();
   const other = card.getByRole('region', { name: 'IPv6' });
   await expect(other.getByText('Down', { exact: true })).toBeVisible();
-  await expect(other.getByText('atlas: It answered with 502')).toBeVisible();
+  await expect(other.getByText('atlas: It responded with status 502')).toBeVisible();
   await card.getByText('Past incidents (1)').click();
-  await expect(card.getByText('It answered with 502, from atlas')).toBeVisible();
+  await expect(card.getByText('It responded with status 502, from atlas')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause alerts for this machine' })).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
@@ -191,7 +191,7 @@ test('the address of the heartbeat is entered in the setup, tested and removed',
   const card = page.getByTestId('heartbeat');
   await card.getByLabel('Ping URL').fill(signalAddress);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(page.getByText('The outside service does not know this check')).toBeVisible();
+  await expect(page.getByText('The external service does not recognize this check')).toBeVisible();
   isKnown = true;
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('Done', { exact: true })).toBeVisible();

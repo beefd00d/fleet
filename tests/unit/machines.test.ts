@@ -436,7 +436,7 @@ describe('a Proxmox node or TrueNAS system', () => {
     const id = add();
     const refusal = {
       ok: false,
-      problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
+      problem: "Proxmox and TrueNAS are a machine's whole operating system, so they can only be its main role",
     };
     expect(save(id, { additionalRoleCodes: ['prx', 'pve'] })).toEqual(refusal);
     expect(save(id, { additionalRoleCodes: ['nas'] })).toEqual(refusal);

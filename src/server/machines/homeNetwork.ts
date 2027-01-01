@@ -37,11 +37,11 @@ export function findHomeNetwork(database: Reader, machineId: string): HomeNetwor
 
 export const unknownHomeNetworkProblem =
   'Fleet does not know the home network of this machine, so SSH from there would be closed too. It finds the network on the ' +
-  'machine during a setup. With several, make the address in the right one the primary address, under Addresses. Only a private IPv4 network counts';
+  'machine during a setup. If there are several, make the address in the right network the primary address on the Addresses tab. Only a private IPv4 network counts';
 
 const unfinishedLockdownProblem =
-  'The last time that public SSH was closed on this machine did not end well, so Fleet does not know which home network can still ' +
-  'reach SSH. On the page of the machine, press "Close public SSH" or "Check it now" first, whichever it shows';
+  'The last attempt to close public SSH on this machine did not finish properly, so Fleet does not know which home network can still ' +
+  `reach SSH. On the machine's page, first press "Close public SSH" or "Check it now", whichever is shown`;
 
 /** The lockdown that began last, of all or only of those that succeeded. */
 const findLastLockdown = (database: Reader, machineId: string, status?: 'succeeded') => {

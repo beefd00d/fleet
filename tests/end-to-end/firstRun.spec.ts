@@ -125,7 +125,7 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   // A machine that does not exist yet cannot have a name already.
   await goToName('I have not ordered it yet');
   await page.getByLabel('Choose a name').fill('marble');
-  await expect(page.getByText('so a machine has it already')).toBeVisible();
+  await expect(page.getByText('so another machine already has it')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reserve this name' })).toBeDisabled();
 

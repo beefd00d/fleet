@@ -116,7 +116,7 @@ function showNodeRule(rule: unknown, index: number): ShownRule {
 }
 
 function findRuleProblem(rule: UfwRule): string | null {
-  if (rule.comment === fleetComment) return 'The setup of Fleet needs this rule';
+  if (rule.comment === fleetComment) return "Fleet's setup needs this rule";
   if (rule.interface_in === tailnetInterface && isLettingIn(rule)) return 'You and Fleet get in with this rule';
   return null;
 }
@@ -222,13 +222,13 @@ function describeAllowed(
   isOff: boolean,
   findPlaces: PortSources['findPlaces'],
 ): Pick<ShownPort, 'allowed' | 'isOpenToEverybody'> {
-  if (entry.scope === 'loopback') return { allowed: 'Nobody from outside', isOpenToEverybody: false };
-  if (isOff) return { allowed: 'Everybody, because the firewall is off', isOpenToEverybody: true };
+  if (entry.scope === 'loopback') return { allowed: 'No one from outside', isOpenToEverybody: false };
+  if (isOff) return { allowed: 'Everyone, because the firewall is off', isOpenToEverybody: true };
   // Docker sends these past the rules of UFW.
-  if (isDocker) return { allowed: 'Decided by the rules for Docker', isOpenToEverybody: false };
+  if (isDocker) return { allowed: 'Depends on the Docker rules', isOpenToEverybody: false };
   const found = findPlaces(entry);
   if (!found) return { allowed: 'See the rules', isOpenToEverybody: false };
-  if (found.isForEverybody) return { allowed: 'Everybody', isOpenToEverybody: true };
+  if (found.isForEverybody) return { allowed: 'Everyone', isOpenToEverybody: true };
   const names = [...new Set(found.places)].map(showText);
-  return { allowed: names.length > 0 ? `Only ${names.join(', ')}` : 'Nobody', isOpenToEverybody: false };
+  return { allowed: names.length > 0 ? `Only ${names.join(', ')}` : 'No one', isOpenToEverybody: false };
 }

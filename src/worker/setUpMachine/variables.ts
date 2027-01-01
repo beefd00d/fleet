@@ -26,7 +26,7 @@ export function readVariables(
     .where(eq(machine.id, job.machineId ?? ''))
     .get();
   const fleetKey = readFleetPublicKeys(database)?.ed25519;
-  if (!target?.name || !target.role || !fleetKey) throw new StepFailure('The machine has no name or role any more');
+  if (!target?.name || !target.role || !fleetKey) throw new StepFailure('The machine no longer has a name or role');
   const home =
     target.hosting === 'home' && confirmedHomeNetwork === null ? findNetworkForRoles(database, target.id) : null;
   // The firewall of a Proxmox node then stays off, and its role says why.

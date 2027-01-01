@@ -116,7 +116,7 @@ const ofNetwork = (host: string, name: string): Metric[] =>
         return place.problems.in === 'route' ? networkProblemLabels.route : 'No answer to ping';
       }
       const found = place[key];
-      if (found) return `Too short to say: ${found.seconds} s`;
+      if (found) return `Too short to rate: ${found.seconds} s`;
       const problem = place.problems[key];
       return problem && networkProblemLabels[problem];
     },

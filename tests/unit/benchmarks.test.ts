@@ -200,7 +200,7 @@ describe('the comparison with the first runs', () => {
     const ofNetwork = listMetrics([run]).filter(({ isJudged }) => !isJudged);
     expect(ofNetwork.map((metric) => metric.read(run.results))).toEqual([null, null, 100]);
     expect(ofNetwork.slice(0, 2).map((metric) => metric.explain?.(run.results))).toEqual([
-      'Too short to say: 1 s',
+      'Too short to rate: 1 s',
       networkProblemLabels.limit,
     ]);
   });
@@ -509,7 +509,7 @@ describe('a run', () => {
     vi.setSystemTime(Date.now() + 4 * 3_600_000);
     expect(await work()).toMatchObject({
       status: 'skipped',
-      error: expect.stringContaining('Its time was over') as string,
+      error: expect.stringContaining('Its time ran out') as string,
     });
     // The owner asked for it, and can do so again.
     expect(findBenchmarkJob(database, other)).toBeUndefined();
@@ -675,7 +675,7 @@ describe('a run', () => {
     expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 1).toDateString());
     vi.setSystemTime(notBefore);
     expect(await queueBenchmarkTask({ database, settings, signal, machineId })).toMatchObject({
-      skipped: 'A benchmark waits or runs already',
+      skipped: 'A benchmark is already waiting or running',
     });
     await work();
     expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('"limitBytes"');
@@ -692,7 +692,7 @@ describe('a run', () => {
     expect(findBenchmarkJob(database, machineId)?.parameters).toMatchObject({ benchmark: { isRepetition: false } });
   });
 
-  it('gives up when the machine does not answer any more', async () => {
+  it('gives up when the machine no longer responds', async () => {
     says({ lines: ['Writing the test file of 2 GB'] });
     start();
     beforeLooks.push(seesProgress, () => write('cut'));
@@ -763,7 +763,7 @@ describe('a run', () => {
     saveBenchmarkChoice(database, { machineId: node, key: 'schedule', isOn: true }, actor);
     expect(await run(node)).toBeUndefined();
     expect(await run(machineId)).toBeUndefined();
-    expect(await run(machineId)).toMatchObject({ skipped: 'A benchmark waits or runs already' });
+    expect(await run(machineId)).toMatchObject({ skipped: 'A benchmark is already waiting or running' });
   });
 
   it('comes after a setup only when the schedule is on', () => {

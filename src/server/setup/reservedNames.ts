@@ -30,7 +30,8 @@ export function saveReservedNames(
       const inFleet = names.find(({ name }) =>
         transaction.select({ id: machine.id }).from(machine).where(eq(machine.name, name)).get(),
       );
-      if (inFleet) return { ok: false, problem: `${inFleet.name} is a machine in Fleet, so it needs no reservation` };
+      if (inFleet)
+        return { ok: false, problem: `${inFleet.name} is a machine in Fleet, so it does not need to be reserved` };
 
       const current = listReservedNames(transaction);
       const known = `${seen}\n${formatReservedNames(names)}`.split('\n');
@@ -38,7 +39,7 @@ export function saveReservedNames(
       if (unseen) {
         return {
           ok: false,
-          problem: `${unseen.name} was put on the list after you opened it. Add it here too, or load the page again`,
+          problem: `${unseen.name} was added to the list after you opened it. Add it here too, or reload the page`,
         };
       }
       const before = current.map(({ name }) => name);

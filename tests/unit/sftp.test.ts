@@ -398,7 +398,7 @@ describe('a login that does not work', () => {
     expect(await work()).toBe('failed');
     expect(endpoint()?.status).toBe('refused');
     expect(findings('sftp_login')).toEqual(['The storage refused the login']);
-    expect(page()?.problem?.text).toContain('said nothing about the login');
+    expect(page()?.problem?.text).toContain('gave no result for the login');
     expect(await checkSftpLogin(reading())).toMatchObject({ skipped: expect.any(String) as string });
   });
 
@@ -469,7 +469,7 @@ describe('a login that does not work', () => {
     storage.set({ folders: {}, messages: [loggedIn, 'subsystem request failed on channel 0'], endsWith: 255 });
     await checkSftpLogin(reading());
     expect(findings('sftp_login')).toEqual(['The login works, but the storage cannot be read']);
-    expect(page()?.problem?.text).toContain('starts no SFTP. The password may have expired');
+    expect(page()?.problem?.text).toContain('does not start SFTP. The password may have expired');
     storage.set({ folders: {}, forbidden: ['.'] });
     await checkSftpLogin(reading());
     expect(page()?.problem?.text).toContain('the folder cannot be opened by this login');
@@ -496,7 +496,7 @@ describe('a login that does not work', () => {
     storage.set({ folders: {}, messages: refused, endsWith: 5 });
     const running = checkSftpLogin(reading());
     expect(save({ username: 'newer' })).toMatchObject({ ok: true });
-    expect(await running).toMatchObject({ skipped: 'Its login was changed or refused meanwhile' });
+    expect(await running).toMatchObject({ skipped: 'Its login was changed or refused in the meantime' });
     expect(endpoint()).toMatchObject({ username: 'newer', status: 'untested' });
   });
 
@@ -576,7 +576,7 @@ describe('watched folders', () => {
     });
     await checkSftpFolders(reading());
     expect(findings('sftp_folders')).toEqual(['No new files in backups']);
-    expect(checkOf('sftp_folders')?.differences[0]?.meaning).toContain('may not open every folder inside');
+    expect(checkOf('sftp_folders')?.differences[0]?.meaning).toContain('has no permission to open some folders inside');
   });
 
   it('are unknown and no alert when they have more than Fleet can look at', async () => {

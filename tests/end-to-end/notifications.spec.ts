@@ -23,7 +23,7 @@ test('addresses are tested, saved, never shown and removed', async ({ page, star
     environment: { FLEET_SECRET_KEY: 'a'.repeat(64), FLEET_DISCORD_ADDRESS: receiver.address },
   });
   await openPage(page, `${address}/settings/notifications`);
-  await expect(page.getByText('Fleet sends no messages until')).toBeVisible();
+  await expect(page.getByText('Fleet sends no notifications until')).toBeVisible();
   const secrets = [`${receiver.address}/hook/very-secret`, `${receiver.address}/example-topic`, exampleDiscordAddress];
   const enter = async (format: string, label: string, secret: string) => {
     const card = page.getByTestId(format);
@@ -34,7 +34,7 @@ test('addresses are tested, saved, never shown and removed', async ({ page, star
   await expect(page.getByText('Has the form https://discord.com')).toBeVisible();
   receiver.answer = answerWith(500);
   await enter('webhook', 'Webhook', secrets[0] ?? '');
-  await expect(page.getByText('The server answered with HTTP 500')).toBeVisible();
+  await expect(page.getByText('The server responded with HTTP 500')).toBeVisible();
   await expect(page.getByTestId('webhook-state')).toHaveText('Not set');
   receiver.answer = answerWith(200);
   receiver.received.length = 0;

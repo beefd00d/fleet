@@ -123,7 +123,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await expect(page.getByText('Pulse does not read this TrueNAS system yet')).toBeVisible();
   await enterKey('not a key');
   await button(page, 'Save').click();
-  await expect(access.getByText('A key of TrueNAS is a number')).toBeVisible();
+  await expect(access.getByText('A TrueNAS API key is a number')).toBeVisible();
   await enterKey(trueNasKeyText);
   await button(page, 'Save').click();
   await expect(page.getByText('Fleet is reading TrueNAS')).toBeVisible();
@@ -212,7 +212,7 @@ test('shows a TrueNAS system that Pulse reads, without a key in Fleet', async ({
   await expect(pools).toContainText('SUSPENDED');
   await expect(page.getByText('Read by Pulse', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'System' })).toContainText('25.10.10');
-  await expect(page.getByText('You do not need this when Pulse reads the system', { exact: false })).toBeVisible();
+  await expect(page.getByText('You do not need this if Pulse reads the system', { exact: false })).toBeVisible();
   await expect(page.locator('.ant-page-header')).toContainText('Critical finding: Storage');
   await expectToFit(page);
   await expectReadableText(page);
@@ -223,7 +223,7 @@ test('shows a TrueNAS system that Pulse reads, without a key in Fleet', async ({
   await expect(button(page, 'Fix it')).toHaveCount(0);
   await openPage(page, `${machinePage}?tab=updates`);
   await expect(page.getByRole('region', { name: 'TrueNAS version' })).toContainText(
-    'It is not known whether there is a newer version',
+    'It is unknown whether there is a newer version',
   );
   await expectToFit(page);
   await openPage(page, `${address}/updates`);

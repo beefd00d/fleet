@@ -52,8 +52,8 @@ describe('the health status, by the order of the rules in section 8 of the spec'
       { warnings: [warning], sources: [pulse(true, old)] },
       'warning',
       false,
-      [warning, 'Only old data from Pulse'],
-      'Only old data from Pulse',
+      [warning, 'Only outdated data from Pulse'],
+      'Only outdated data from Pulse',
     ],
     ['unknown without a service', { sources: [] }, 'unknown', false, ['Not monitored yet'], 'Not monitored yet'],
     [
@@ -61,16 +61,16 @@ describe('the health status, by the order of the rules in section 8 of the spec'
       { sources: [pulse(true, old), tailscale(false, old)] },
       'unknown',
       false,
-      ['Only old data from Pulse and Tailscale'],
-      'Only old data from Pulse and Tailscale',
+      ['Only outdated data from Pulse and Tailscale'],
+      'Only outdated data from Pulse and Tailscale',
     ],
     [
       'unknown when nobody reads the service',
       { sources: [tailscale(true, { age: 'off' })] },
       'unknown',
       false,
-      ['Reading Tailscale is switched off'],
-      'Reading Tailscale is switched off',
+      ['Reading Tailscale is turned off'],
+      'Reading Tailscale is turned off',
     ],
     [
       'unknown when the service does not say',
@@ -114,7 +114,7 @@ describe('a machine that may be switched off', () => {
     expect(describeStatus(off)).toEqual({
       status: 'offline',
       isDown: false,
-      reasons: ['Switched off or not reachable. It is not always on'],
+      reasons: ['Switched off or unreachable. It is not always on'],
       unknownReason: null,
     });
   });

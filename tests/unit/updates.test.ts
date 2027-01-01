@@ -190,7 +190,7 @@ describe('settleUpdate', () => {
     settleUpdate(database, hostDirectory);
     expect(isUpdating(database, hostDirectory)).toBe(false);
     expect(listMessages(database)).toEqual([
-      `Asked to update to Fleet ${newer}`,
+      `Requested to update to Fleet ${newer}`,
       `Change to Fleet ${newer}: undone. It did not start.`,
     ]);
   });

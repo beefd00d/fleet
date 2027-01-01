@@ -37,7 +37,7 @@ export const notRegistered = 'The Fleet host is not registered yet, so nothing c
  */
 export const checkMonitors: FleetTask = async (database, settings, signal) => {
   // Tests and `pnpm dev` ask nothing outside by themselves.
-  if (settings.NODE_ENV !== 'production') return { skipped: 'Fleet checks no monitors while it runs for development' };
+  if (settings.NODE_ENV !== 'production') return { skipped: 'Fleet does not check monitors in development mode' };
   return checkDueMonitors(database, settings, { signal });
 };
 
@@ -109,7 +109,7 @@ function announceFault(transaction: Transaction, faults: Faults, now: Date) {
     severity: null,
     machineId: null,
     title: 'Fleet cannot check some of your monitors',
-    body: `${describeFault(faults)}. This is a fault of Fleet and not of your sites. Until it is repaired, no outage of these monitors is sure to be reported${isLast ? '. This is the last message about it today, also when it reaches other monitors. The page Schedules shows all of them' : ''}`,
+    body: `${describeFault(faults)}. This is a fault in Fleet, not in your sites. Until it is fixed, outages of these monitors may not be reported${isLast ? '. This is the last message about it today, even if other monitors are affected. The Schedules page shows all of them' : ''}`,
   });
   const monitorIds = [...new Set([...told.monitorIds, ...faults.keys()])];
   writeSavedSetting(transaction, faultSettingKey, { day, messages, monitorIds });

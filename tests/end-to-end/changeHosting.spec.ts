@@ -106,7 +106,7 @@ test('corrects a machine at home that was entered as rented', async ({ page, sta
   await button(page, 'Edit Hosting').click();
   await page.getByRole('dialog', { name: 'This machine is not at home' }).getByText('Review changes').click();
   await question.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('First add its public address, under Addresses')).toBeVisible();
+  await expect(page.getByText('First add its public address on the Addresses tab')).toBeVisible();
   await page
     .getByRole('dialog', { name: 'This machine is not at home' })
     .getByRole('button', { name: 'Close' })
@@ -121,7 +121,7 @@ test('says why it cannot be corrected any more, and what to do', async ({ page, 
   await button(page, 'Edit Hosting').click();
   const drawer = page.getByRole('dialog', { name: 'This machine is at home' });
   await expect(drawer).toContainText('Fleet has already worked on this machine as one that is rented');
-  await expect(drawer).toContainText('add it as a new machine with another name');
+  await expect(drawer).toContainText('add it as a new machine with a different name');
   await expect(drawer.getByRole('button', { name: 'Review changes' })).toHaveCount(0);
   await takeScreenshot(page, 'change-hosting-refused');
 });

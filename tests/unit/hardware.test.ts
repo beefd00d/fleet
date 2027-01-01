@@ -195,11 +195,11 @@ describe('what a real machine with damage says', () => {
   it('says that the provider manages the hardware of a virtual machine', async () => {
     await look();
     expect(describeHardware(database, machineId)).toMatchObject({
-      owner: { title: 'Hardware is managed by the provider' },
+      owner: { title: 'The hardware is managed by the provider' },
       unseen: [expect.stringContaining('ext4 and XFS do not verify')],
     });
     database.update(machine).set({ hosting: 'home' }).run();
-    expect(describeHardware(database, machineId)?.owner?.title).toContain('the machine that this one runs on');
+    expect(describeHardware(database, machineId)?.owner?.title).toContain('the machine that hosts this one');
   });
 
   it('reports nothing again while it stays, also when the numbers grow', async () => {
@@ -654,7 +654,7 @@ describe('what was read before and cannot be read now', () => {
     await look();
     expect(findings()).toMatchObject({ disks: before.disks, raid: before.raid });
     expect(findings().read_only).toBeUndefined();
-    expect(everythingTold()).not.toContain('Not checked any more');
+    expect(everythingTold()).not.toContain('No longer checked');
   });
 
   it('takes a disk that stops saying how it is for no better than before', async () => {
@@ -1358,7 +1358,7 @@ describe('the end of what cannot be read any more', () => {
       await look();
       expect(findings()[key.replace('hardware_', '')]).toHaveLength(1);
     }
-    expect(everythingTold()).not.toMatch(/As expected again|Not checked any more/);
+    expect(everythingTold()).not.toMatch(/As expected again|No longer checked/);
     accept(key);
     await look();
     expect(findings()[key.replace('hardware_', '')]).toBe('ok');
@@ -1398,7 +1398,7 @@ describe('the end of what cannot be read any more', () => {
       expect(findings()).toMatchObject(expected);
       laterBy(7 * 24 * hour);
     }
-    expect(everythingTold()).not.toMatch(/As expected again|Not checked any more/);
+    expect(everythingTold()).not.toMatch(/As expected again|No longer checked/);
     accept('hardware_disk_errors');
     await look();
     expect(findings()).not.toHaveProperty('disk_errors');
@@ -1545,10 +1545,10 @@ describe('the messages of the kernel over several looks', () => {
     const until = iso(Date.now() + 30 * 60_000);
     await goOn([], { is_behind: true, until });
     expect(findings().disk_errors).toBe('unknown');
-    expect(actualOf()).toMatchObject({ notChecked: expect.stringContaining('are not read yet') as string });
+    expect(actualOf()).toMatchObject({ notChecked: expect.stringContaining('have not been read yet') as string });
     for (let count = 0; count < 6; count += 1) await goOn([], { is_behind: true, until });
     expect(findings().disk_errors).toEqual(['warning: Some messages of the kernel were not read']);
-    expect(meaningOf('hardware_disk_errors')).toContain('are not read yet');
+    expect(meaningOf('hardware_disk_errors')).toContain('have not been read yet');
     const told = everythingTold();
     await goOn([message('disk_error', 'sdb', 3)], { is_behind: true, until });
     expect(findings().disk_errors).toContain('critical: Repeated errors on sdb');
@@ -1897,9 +1897,9 @@ describe('self-tests', () => {
     change('health.scrubs', [{ name: 'tank', type: 'zfs', state: 'rebuilding', finished_at: null, errors: null }]);
     expect(plan()).toMatchObject({ skipped: expect.stringContaining('pool') as string });
     audit = structuredClone(failing);
-    expect(plan()).toMatchObject({ skipped: expect.stringContaining('runs already') as string });
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('already running') as string });
     audit.sections.health = { ...audit.sections.health, arrays: { status: 'unknown', reason: 'timed out' } };
-    expect(plan()).toMatchObject({ skipped: expect.stringContaining('does not say') as string });
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('does not report') as string });
   });
 
   it.each([

@@ -601,7 +601,7 @@ function withMessages(audit: Audit, log: KernelLog | null, isForgotten: boolean)
   const problems = {
     partial: () => (answer.status === 'partial' ? answer.problems : []),
     unknown: () => [answer.status === 'unknown' ? answer.reason : ''],
-    absent: () => ['not on this machine any more'],
+    absent: () => ['no longer on this machine'],
     missing: () => ['not known to the fleet-audit of this machine'],
   };
   const messages =

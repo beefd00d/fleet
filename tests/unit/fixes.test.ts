@@ -567,7 +567,7 @@ describe('the tab Firewall', () => {
     expect(problem).toBeNull();
     expect(rules).toHaveLength(3);
     expect(rules[0]).toMatchObject({ madeBy: 'owner', isUnused: true, problem: null, form: rule });
-    expect(rules[0]?.text).toBe('Lets in TCP port 8080 from everywhere');
+    expect(rules[0]?.text).toBe('Allows TCP port 8080 from everywhere');
     expect(rules[1]).toMatchObject({ madeBy: 'fleet', problem: expect.stringContaining('setup'), form: null });
     expect(rules[2]).toMatchObject({ madeBy: 'other', form: null });
     expect(rules[2]?.comment).not.toContain('\u001b');
@@ -733,7 +733,7 @@ describe('the tab Firewall', () => {
     const isBack = 'The settings from before the change are back';
     const answers = [
       ['"result":"open","ssh":"open to the internet"', 'The undo ran, and SSH is open to the internet'],
-      ['"result":"restored","ssh":"not known"', 'could not read whether SSH is closed now'],
+      ['"result":"restored","ssh":"not known"', 'could not determine whether SSH is closed now'],
       ['"result":"restored","ssh":"as before"', isBack],
     ] as const;
     for (const [answer, expected] of answers) {
@@ -803,14 +803,14 @@ describe('the tab Firewall', () => {
       const result = remove(other);
       expect(result).toMatchObject({ start: { commands: ['sudo ufw status numbered', 'sudo ufw delete <number>'] } });
       const reason = result.ok && result.start.kind === 'by_hand' ? result.start.reason : '';
-      expect(reason).toContain('Delete only the rule that "Lets in TCP port 9000 from everywhere, only over IPv4"');
-      expect(reason).toContain(`what the machine said at ${formatMoment(checkedAt)}`);
+      expect(reason).toContain('Delete only the rule that "Allows TCP port 9000 from everywhere, only over IPv4"');
+      expect(reason).toContain(`what the machine reported at ${formatMoment(checkedAt)}`);
       expect(reason).toContain('sudo systemctl start fleet-audit');
       expect(reason).not.toContain('Then run');
     });
 
     it.each([
-      ['firewall', 'ufw_rules', 'the rules of the firewall'],
+      ['firewall', 'ufw_rules', 'the firewall rules'],
       ['firewall', 'ufw_settings', 'the settings of UFW'],
       ['ssh', 'settings', 'the settings of the SSH server'],
     ])('gives no command while %s.%s is not known', (section, name, text) => {
@@ -863,7 +863,7 @@ describe('the tab Firewall', () => {
       defaults.incoming = 'allow';
       check();
       expect(fix('firewall_rules', '9999')).toMatchObject({
-        start: { commands: [], reason: expect.stringContaining('what no rule refuses') },
+        start: { commands: [], reason: expect.stringContaining('everything that no rule blocks') },
       });
       defaults.incoming = before;
       const files = valueOf<{ other_files_sha256: Record<string, string> }>(
@@ -881,7 +881,7 @@ describe('the tab Firewall', () => {
       setRules(other);
       generatedAt = new Date(Date.now() - 11 * 60_000);
       check();
-      expect(remove(other)).toMatchObject(refuses(`it did that at ${formatMoment(generatedAt)}`));
+      expect(remove(other)).toMatchObject(refuses(`the last check was at ${formatMoment(generatedAt)}`));
       expect(remove(other)).toMatchObject(refuses('sudo systemctl start fleet-audit'));
       generatedAt = new Date(Date.now() + 3 * 24 * 60 * 60_000);
       check();
@@ -896,7 +896,7 @@ describe('the tab Firewall', () => {
       check();
       setUnknown('firewall', 'ufw_rules');
       check();
-      expect(remove(other)).toMatchObject(refuses('does not know all of the rules of the firewall'));
+      expect(remove(other)).toMatchObject(refuses('does not know all of the firewall rules'));
     });
 
     it('names the line of a file that the machine could not judge', () => {
@@ -1100,14 +1100,14 @@ describe('the tab Firewall', () => {
       setRules(web, opening, ...home);
       setLoaded([...fromSetup, web, ...home]);
       check();
-      expect(remove(web)).toMatchObject(refuses('can make UFW load all its rules from its files again'));
+      expect(remove(web)).toMatchObject(refuses('can make UFW reload all its rules from its files'));
       expect(remove(opening)).toMatchObject(deleted);
       // It is there for both address families, and the first delete would load the other one.
       const six = { ...opening, family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
       setRules(web, opening, ...home, six);
       setLoaded([...fromSetup, web, ...home]);
       check();
-      expect(remove(opening)).toMatchObject(refuses('Take all its lines out of /etc/ufw/user.rules'));
+      expect(remove(opening)).toMatchObject(refuses('remove all its lines from /etc/ufw/user.rules'));
       setLoaded([...fromSetup, web, opening, ...home, six]);
       check();
       expect(remove(opening).ok).toBe(true);
@@ -1396,7 +1396,7 @@ it('reads from a preview what would change, without the names of temporary files
   read('Needs the file', { failed: true, action: 'command', msg: 'not there' }, 'failed');
   expect(report).toMatchObject({
     changes: ['Write the file\n- old\n+ new'],
-    notes: ['Cannot be shown before it runs: Run it'],
+    notes: ['Cannot be previewed: Run it'],
     reason: 'not there',
     isRefused: false,
   });

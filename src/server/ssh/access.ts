@@ -87,7 +87,7 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   const isActive = target.lifecycle === 'active';
   const ways = listAccess(database, machineId);
   if (isActive && ways.some(({ status }) => status === 'working') && !isLostToFleet(database, machineId, ways)) {
-    return 'This machine is set up already. Run its last setup again from Jobs';
+    return 'This machine is already set up. Run its last setup again from the Jobs tab';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
   if (!settings.FLEET_SECRET_KEY || !settings.FLEET_ADMIN_USER || settings.FLEET_ADMIN_SSH_KEYS.length === 0) {

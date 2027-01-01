@@ -65,11 +65,11 @@ const explanations: Readonly<Record<string, string>> = {
   IP_NOT_ALLOWED:
     'Porkbun does not accept this key from the address of the Fleet host. Add the address to the key at Porkbun',
   DOMAIN_NOT_ALLOWED: 'This key may not be used for the domain. Add the domain to the key at Porkbun',
-  API_ACCESS_DISABLED: 'API access is off for this domain. Turn it on in the settings of the domain at Porkbun',
+  API_ACCESS_DISABLED: "API access is off for this domain. Turn it on in the domain's settings at Porkbun",
   INSUFFICIENT_SCOPE: 'This key may not change DNS records. Give it the DNS permission at Porkbun',
 };
 
-const noReasonProblem = 'Porkbun refused this and gives no reason';
+const noReasonProblem = 'Porkbun refused this without giving a reason';
 /** Porkbun says this about many things, such as a value that it does not accept. */
 const emptyRefusal = /unable to \w+ the DNS record\.?$/i;
 
@@ -226,15 +226,15 @@ async function send<Schema extends z.ZodType>(
     const answer = schema.safeParse(content);
     if (answer.success) return { answer: answer.data };
     // The answer itself is not repeated, only which fields are wrong.
-    const fields = answer.error.issues.map(({ path }) => path.join('.') || 'the whole answer').join(', ');
-    const problem = `Porkbun gave an answer that Fleet does not understand: ${fields}`;
+    const fields = answer.error.issues.map(({ path }) => path.join('.') || 'the whole response').join(', ');
+    const problem = `Porkbun sent a response that Fleet does not understand: ${fields}`;
     return { problem, wasRefused: false, canRepeat: false };
   }
   const pauseSeconds = Number(response.headers.get('retry-after') ?? Number.NaN);
   const details = failure.data;
   const isServerError = response.status >= serverErrors;
   return {
-    problem: details ? explainRefusal(details) : `Porkbun answered with HTTP ${response.status}`,
+    problem: details ? explainRefusal(details) : `Porkbun responded with HTTP ${response.status}`,
     wasRefused: !isServerError,
     canRepeat: response.status === tooManyRequests || isServerError || Boolean(details?.next_action?.retryable),
     pauseMilliseconds: Number.isFinite(pauseSeconds) ? pauseSeconds * 1000 : undefined,

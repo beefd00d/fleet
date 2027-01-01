@@ -127,7 +127,7 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   await expect(chart).toContainText('400 MB/s');
   const shortTest = results.getByRole('figure').filter({ hasText: 'Disk, 1 MB blocks' });
   await expect(shortTest).toContainText('over 0.4 s');
-  await expect(shortTest).toContainText('not judged, because the test was too short');
+  await expect(shortTest).toContainText('not rated, because the test was too short');
   await expect(results.getByRole('figure').filter({ hasText: 'Network, from London' })).toContainText(
     'Unavailable: the server was busy',
   );
@@ -147,7 +147,7 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   await expect(results.getByRole('cell', { name: '260 (slow)' })).toBeVisible();
 
   await page.getByRole('switch', { name: 'Network test' }).click();
-  await expect(page.getByText('You turned the network test off for this machine')).toBeVisible();
+  await expect(page.getByText('You turned off the network test for this machine')).toBeVisible();
   await page.getByRole('button', { name: 'Benchmark now' }).click();
   const dialog = page.getByRole('dialog', { name: 'Benchmark now?' });
   await expect(dialog).toContainText('Some providers limit heavy use');

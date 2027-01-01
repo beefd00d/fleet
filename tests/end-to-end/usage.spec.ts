@@ -69,12 +69,12 @@ test('shows the use and the traffic of a machine', async ({ page, startOwnFleet 
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=usage`);
-  const now = page.getByRole('region', { name: 'Use now' });
+  const now = page.getByRole('region', { name: 'Current usage' });
   await expect(now).toContainText('12.3% of 4 threads');
   await expect(now).toContainText('3.0 of 8.0 GB (37%)');
   await expect(now).toContainText('41.0 of 80.0 GB (51%)');
-  await expect(now.getByRole('list', { name: 'Alerts of Pulse' }).getByRole('listitem')).toHaveCount(1);
-  await expect(now.getByText(/^Old data/)).toHaveCount(0);
+  await expect(now.getByRole('list', { name: 'Pulse alerts' }).getByRole('listitem')).toHaveCount(1);
+  await expect(now.getByText(/^Outdated data/)).toHaveCount(0);
   const traffic = page.getByRole('region', { name: 'Traffic' });
   await expect(traffic).toContainText('Counting method not confirmed');
   await expect(traffic).toContainText('Counted of 2 TB');
@@ -92,8 +92,8 @@ test('keeps the last use of a machine and calls it old when Pulse is stopped', a
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=usage`);
-  const now = page.getByRole('region', { name: 'Use now' });
-  await expect(now.getByText(/^Old data, read from Pulse/)).toBeVisible();
+  const now = page.getByRole('region', { name: 'Current usage' });
+  await expect(now.getByText(/^Outdated data, read from Pulse/)).toBeVisible();
   await expect(now).toContainText('12.3% of 4 threads');
 });
 

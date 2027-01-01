@@ -71,9 +71,9 @@ function findProblemOfAdded(
 ): string | null {
   if (action === 'deny') {
     if (source === null)
-      return 'This would refuse your tailnet too, over which you get in. What no rule allows is refused already, so remove the rule that lets it in, or name the address to refuse';
+      return 'This would also block your tailnet, which is your way in. Anything that no rule allows is blocked already, so remove the rule that allows it, or enter the address to block';
     return overlapsTailnet(readNetwork(source))
-      ? `${source} has addresses of your tailnet, over which you get in, so this would refuse your tailnet too. Name only addresses outside it`
+      ? `${source} contains addresses of your tailnet, which is your way in, so this would also block your tailnet. Enter only addresses outside it`
       : null;
   }
   const opened = protocol === 'udp' ? undefined : sshPorts.find((one) => fitsPort({ to_port: port ?? 'any' }, one));
@@ -90,13 +90,13 @@ function describeDifference(before: readonly UfwRule[], after: readonly UfwRule[
   if (!difference) return null;
   const { kind, port, rule } = difference;
   if (kind === 'closed_to_tailnet')
-    return `After this change port ${port} would be closed to your tailnet, over which you get in`;
+    return `After this change port ${port} would be closed to your tailnet, which is your way in`;
   if (kind === 'closed_to_home') {
     return `After this change port ${port} for SSH would be closed to your home network, which is your way in when Tailscale does not work`;
   }
   const advice = rule
-    ? `This rule lets it in, so remove that one first: ${describeRule(rule)}${rule.comment === fleetComment ? '. It has the comment of Fleet, so the setup takes it away: close public SSH on this machine again' : ''}`
-    : 'UFW is set to let in what no rule refuses, so put the finding about that right first';
+    ? `This rule allows it, so remove that one first: ${describeRule(rule)}${rule.comment === fleetComment ? ". It has Fleet's comment, so the setup removes it: close public SSH on this machine again" : ''}`
+    : 'UFW is set to allow everything that no rule blocks, so fix that finding first';
   return `Public SSH is closed on this machine, and after this change port ${port} for SSH would be open to the internet again. ${advice}`;
 }
 
@@ -138,7 +138,7 @@ export const newAuditAdvice = 'run "sudo systemctl start fleet-audit" on the mac
 export const adviceFor = ({ isCentral }: { isCentral: boolean }) => (isCentral ? newAuditAdvice : 'press "Check now"');
 
 const factsForCommands = {
-  'firewall.ufw_rules': 'the rules of the firewall',
+  'firewall.ufw_rules': 'the firewall rules',
   'firewall.ufw_loaded': 'what the firewall has loaded',
   'firewall.ssh_openings': 'what lets SSH in',
   'firewall.ufw_settings': 'the settings of UFW',
@@ -154,8 +154,8 @@ function findOldAnswer(audit: Audit | null): string | null {
   // A time that is still to come says nothing about the age.
   if (seenAt && Math.abs(Date.now() - seenAt.getTime()) <= freshMinutes * minuteMilliseconds) return null;
   return (
-    `Nothing on this machine judges a command again, so Fleet shows one only when the machine has looked at itself in the last ${freshMinutes} minutes` +
-    `${seenAt ? `, and it did that at ${formatMoment(seenAt)}` : ''}. First ${newAuditAdvice}`
+    `Nothing on this machine checks a command before it runs, so Fleet shows one only if the machine has checked itself in the last ${freshMinutes} minutes` +
+    `${seenAt ? `, and the last check was at ${formatMoment(seenAt)}` : ''}. First ${newAuditAdvice}`
   );
 }
 
@@ -165,14 +165,14 @@ function findUnreadable(rules: readonly UfwRule[]): string | null {
     [one.from_address, one.to_address].some((address) => !isEverywhere(address) && !isNetwork(address)),
   );
   return rule
-    ? `Fleet cannot read an address in this rule, so it cannot say who would get in. Remove it on the machine first: ${describeRule(rule)}`
+    ? `Fleet cannot read an address in this rule, so it cannot tell who would get in. Remove it on the machine first: ${describeRule(rule)}`
     : null;
 }
 
 /** What the machine says about a file of UFW that it cannot judge, with the line. */
 function readReason(audit: Audit | null): string {
   const openings = audit && readAuditCheck(audit, 'firewall.ssh_openings');
-  return openings?.status === 'partial' ? ` The machine says: ${showText(openings.problems.join('. '))}.` : '';
+  return openings?.status === 'partial' ? ` The machine reports: ${showText(openings.problems.join('. '))}.` : '';
 }
 
 /** Why Fleet cannot judge a command that the owner runs, or null. Nothing on the machine judges it again, so a guess is not enough. */
@@ -185,7 +185,7 @@ export function findUnknownFact(
   const unknown = names.filter((name) => !audit || readAuditCheck(audit, name).status !== 'known');
   if (unknown.length > 0) {
     const facts = unknown.map((name) => factsForCommands[name]).join(' and ');
-    return `Fleet does not know all of ${facts}, so it cannot say whether a command would open SSH or cut you off.${readReason(audit)} To look again, ${adviceFor({ isCentral })}`;
+    return `Fleet does not know all of ${facts}, so it cannot tell whether a command would open SSH or lock you out.${readReason(audit)} To check again, ${adviceFor({ isCentral })}`;
   }
   return (
     (isCentral ? findOldAnswer(audit) : null) ?? (hosting === 'home' ? findNetworkForRoles(database, id).problem : null)
@@ -219,9 +219,9 @@ function describeFileOpening(opening: Opening, target: Target): string {
   const wayOut =
     files === defaultsFile
       ? `Set DEFAULT_INPUT_POLICY to "DROP" in ${defaultsFile} first`
-      : `Take it out of ${files} first, with the line "### tuple ###" before it if that one is for the same port${loadedToo}`;
+      : `Take it out of ${files} first, with the line "### tuple ###" before it if that line is for the same port${loadedToo}`;
   return (
-    `UFW loads its files again with such a change or with the next start, and this in them would then open SSH to the internet: ` +
+    `UFW reloads its files with such a change or at the next start, and this entry in them would then open SSH to the internet: ` +
     `${showText(opening.rule)}. ${wayOut}. After that, ${adviceFor(target)}`
   );
 }
@@ -306,7 +306,7 @@ function findProblemBeforeDeleting(
   const between = applyChange({ ...change, remove: [] }, known.rules);
   const problem = describeDifference(loaded, between, machine);
   return problem
-    ? `The new rule has to be added before the old one is deleted, and that can make UFW load all its rules from its files again. ${problem}`
+    ? `The new rule has to be added before the old one is deleted, and that can make UFW reload all its rules from its files. ${problem}`
     : findProblemOfOtherLines(target, between, loaded, { machine, known });
 }
 
@@ -322,7 +322,7 @@ const readLoadedRules = (audit: Audit | null): UfwRule[] =>
   addressFamilies.flatMap((family) => readLoadedWays(family, readLoadedLines(audit, family)).atLeast);
 
 /** Two rules that are only in the files would each have to go before the other one. */
-const wayOutOfTwo = `. If Fleet refuses that too, take the lines of both out of ${fileOf.ipv4} and ${fileOf.ipv6}`;
+const wayOutOfTwo = `. If Fleet refuses that too, remove the lines of both from ${fileOf.ipv4} and ${fileOf.ipv6}`;
 
 /** Lets in the tailnet and nobody else. */
 const loadTailnetCommands: Readonly<Record<AddressFamily, string>> = {
@@ -351,7 +351,7 @@ function findProblemOfDeleting(
   const problemOfFiles = describeDifference(loaded, after, machine);
   if (problemOfFiles) {
     const wayOut = compareWaysIn(loaded, after, machine)?.kind === 'opened' ? wayOutOfTwo : '';
-    return `To delete a rule can make UFW load all its rules from its files again. ${problemOfFiles}${wayOut}`;
+    return `Deleting a rule can make UFW reload all its rules from its files. ${problemOfFiles}${wayOut}`;
   }
   // The owner deletes the one with the highest number first, and each delete can load what is still there of the others.
   const gone = known.rules.filter((rule) => !after.includes(rule));
@@ -364,7 +364,7 @@ function findProblemOfDeleting(
     );
   });
   if (isOpenBetween) {
-    return 'This rule is in the files of UFW more than once, and it is not loaded as it is there. To delete one can make UFW load the others, which opens SSH or cuts you off. Take all its lines out of /etc/ufw/user.rules and /etc/ufw/user6.rules instead, with the line "### tuple ###" before each, and then run: sudo ufw reload';
+    return 'This rule is in the UFW files more than once, and it is not loaded the way it is written there. Deleting one can make UFW load the others, which opens SSH or locks you out. Instead, remove all its lines from /etc/ufw/user.rules and /etc/ufw/user6.rules, with the line "### tuple ###" before each, and then run: sudo ufw reload';
   }
   const problemOfOtherLines = findProblemOfOtherLines(target, after, loaded, { machine, known });
   if (problemOfOtherLines) return problemOfOtherLines;
@@ -376,14 +376,14 @@ function findProblemOfDeleting(
       )
     : undefined;
   if (unexplained) {
-    return `This rule may be all that keeps public SSH closed, because something that is not among the rules of UFW can let it in. Put that right first: ${showText(unexplained.rule)}`;
+    return `This rule may be all that keeps public SSH closed, because something outside the UFW rules can let it in. Fix that first: ${showText(unexplained.rule)}`;
   }
   for (const family of addressFamilies) {
     const lines = readLoadedLines(known.audit, family);
     const present = readLoadedWays(family, lines);
     const left = readLoadedWays(family, leaveOut(ofSsh, family, lines));
     const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
-    if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
+    if (opened) return `${opened}. This is based on the loaded rules, which "sudo ufw show raw" shows`;
     const isLost = (kind: Difference['kind']) =>
       (['atLeast', 'atMost', 'withoutJumps'] as const).some(
         (sure) =>
@@ -419,7 +419,7 @@ function findProblemOfReplacing(change: RuleChange, rules: readonly UfwRule[]): 
   // Also the one that an edit replaces, because the commands add first.
   const other = rules.find((rule) => added.some((one) => keyOf(one) === keyOf(rule) && one.action !== rule.action));
   return other
-    ? `There is a rule for the same port and sender that does something else, and UFW would not put this one before it. Remove that one first: ${describeRule(other)}`
+    ? `There is a rule for the same port and source that does something else, and UFW would not put this one before it. Remove that one first: ${describeRule(other)}`
     : null;
 }
 
@@ -466,12 +466,12 @@ export function findReloadProblem(database: Reader, target: Target, known: Known
   const unknown = findUnknownFact(database, target, audit) ?? findUnreadable(rules);
   if (unknown) return unknown;
   if (changedFiles.length > 0) {
-    return `Do not load the files of UFW again before the findings about ${changedFiles.join(' and ')} are right. Fleet does not know what is in there, and it can open SSH`;
+    return `Do not reload the UFW files until the findings about ${changedFiles.join(' and ')} are resolved. Fleet does not know what is in those files, and they can open SSH`;
   }
   const machine = readMachineOfRules(database, target, audit);
   const atNextStart = readOpenings(audit, machine).find((opening) => readFilesOf(opening) !== null);
   if (machine.isLocked && atNextStart) {
-    return `Do not load the files of UFW again, because they open SSH. Put this right first: ${showText(atNextStart.rule)}`;
+    return `Do not reload the UFW files, because they open SSH. Fix this first: ${showText(atNextStart.rule)}`;
   }
   return (
     findProblemOfLoading(rules, machine) ??

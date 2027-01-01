@@ -66,7 +66,7 @@ export async function askOtherMachine(
   const adminUser = settings.FLEET_ADMIN_USER;
   const access = findWayIn(database, machineId, adminUser);
   if (!access?.hostKey || !canLogInAlone(database, machineId, adminUser)) {
-    return { problem: 'Fleet has no login that works there' };
+    return { problem: 'Fleet has no working login there' };
   }
   const directory = mkdtempSync(join(tmpdir(), 'fleet-look-'));
   try {
@@ -89,14 +89,15 @@ export async function askOtherMachine(
       save: null,
       answerBytes: Buffer.byteLength(output.trim()),
     });
-    if (hasTimedOut) return { problem: 'no answer in time' };
+    if (hasTimedOut) return { problem: 'no response in time' };
     const found = parseAnswers(output);
-    if (!found) return { problem: problems.trim().split('\n').at(-1)?.slice(0, mostProblemCharacters) || 'no answer' };
+    if (!found)
+      return { problem: problems.trim().split('\n').at(-1)?.slice(0, mostProblemCharacters) || 'no response' };
     const answers = asked.flatMap((target) => {
       const answer = found.find(({ address, port }) => address === target.address && port === target.port);
       return answer ? [{ ...target, answer: answer.answer, isSsh: answer.isSsh }] : [];
     });
-    return answers.length === asked.length ? answers : { problem: 'it left out a part of the answer' };
+    return answers.length === asked.length ? answers : { problem: 'part of the response is missing' };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

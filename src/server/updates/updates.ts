@@ -106,10 +106,12 @@ export function startUpdate(
         return 'A job is running. Try again when it has finished.';
       }
       if (isUpdating(transaction, hostDirectory)) {
-        return 'An update is running already.';
+        return 'An update is already running.';
       }
       writeSavedSetting(transaction, requestKey, request);
-      const message = isGoingBack ? `Asked to go back to Fleet ${version}` : `Asked to update to Fleet ${version}`;
+      const message = isGoingBack
+        ? `Requested to go back to Fleet ${version}`
+        : `Requested to update to Fleet ${version}`;
       recordEvent(transaction, { machineId: null, type: 'fleet_update', message, actor });
       return null;
     },
@@ -121,7 +123,7 @@ export function startUpdate(
   try {
     writeUpdateRequest(hostDirectory, version);
   } catch (error) {
-    writeLog('error', 'Could not ask the updater', { error: describeError(error) });
+    writeLog('error', 'The updater could not be contacted', { error: describeError(error) });
     const problem = isDiskFull(error) ? diskFullProblem : 'Fleet could not write the request for the updater.';
     writeSavedSetting(database, requestKey, { ...request, isRunning: false, problem });
     return { ok: false, problem };
@@ -147,8 +149,8 @@ export function settleUpdate(database: Database, hostDirectory: string | undefin
       return;
     }
     problem = answer
-      ? 'The updater did not finish. Look at its log on the machine: journalctl -u fleet-updater'
-      : 'The updater on the machine did not react. Look at: systemctl status fleet-updater.path';
+      ? 'The updater did not finish. Check its log on the Fleet host: journalctl -u fleet-updater'
+      : 'The updater on the Fleet host did not react. Check: systemctl status fleet-updater.path';
     if (hostDirectory) {
       removeUpdateRequest(hostDirectory);
     }

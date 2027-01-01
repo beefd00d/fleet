@@ -10,7 +10,7 @@ const longestLine = 300;
 /** One line of a list, short enough for a message. */
 const shorten = (text: string) => (text.length > longestLine ? `${text.slice(0, longestLine)}…` : text);
 export const describeDifference = ({ expected, actual }: CheckDifference) =>
-  shorten(actual ?? `not there any more: ${expected ?? 'unknown'}`);
+  shorten(actual ?? `no longer there: ${expected ?? 'unknown'}`);
 export const joinLines = (lines: string[], separator: string) =>
   [...lines.slice(0, mostLines), ...(lines.length > mostLines ? [`and ${lines.length - mostLines} more`] : [])].join(
     separator,
@@ -24,7 +24,7 @@ export function endChecks(
   transaction: Transaction,
   machineId: string,
   keys: readonly CheckKey[],
-  event: 'Not checked any more' | 'As expected again' = 'Not checked any more',
+  event: 'No longer checked' | 'As expected again' = 'No longer checked',
 ) {
   const ended = transaction
     .delete(checkResult)

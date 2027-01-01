@@ -262,7 +262,7 @@ describe('a TrueNAS system that Pulse reads', () => {
     agentIn(pulse.trueNas).incidents = [];
     await poll();
     expect(findings()).toEqual([]);
-    expect(status()).toMatchObject({ status: 'unknown', reasons: ['Only old data from Pulse'] });
+    expect(status()).toMatchObject({ status: 'unknown', reasons: ['Only outdated data from Pulse'] });
     expect(status()?.lastSeen?.sortKey).toBeLessThan(Date.now() - hour / 2);
   });
 
@@ -313,7 +313,7 @@ describe('a TrueNAS system that Pulse reads', () => {
     Object.assign(pool ?? {}, { storage: {} });
     await poll();
     expect(page()?.reading?.data).toMatchObject({ pools: null, apps: [{ name: 'hello' }] });
-    expect(page()?.reading?.data.notRead.join()).toContain('Pools: Pulse gave an answer in a form');
+    expect(page()?.reading?.data.notRead.join()).toContain('Pools: Pulse sent a response in a format');
     // It must not look repaired.
     expect(findings()[0]).toBe('critical: The pool vault is SUSPENDED');
   });
@@ -324,7 +324,7 @@ describe('a TrueNAS system that Pulse reads', () => {
     await poll();
     expect(page()?.reading?.data).toMatchObject({
       replications: null,
-      notRead: ['Replications: Pulse answered with HTTP 500'],
+      notRead: ['Replications: Pulse responded with HTTP 500'],
     });
     expect(findings()).toContain('warning: The replication nightly failed');
     expect(page()?.reading?.data.pools).toHaveLength(3);
@@ -463,7 +463,7 @@ describe('the look from outside', () => {
     await look();
     expect(ofOutside()).toEqual([]);
     expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
-      'Not checked any more, Public SSH is closed: Port 22 over IPv4: Open to the internet',
+      'No longer checked, Public SSH is closed: Port 22 over IPv4: Open to the internet',
     );
     expect(listDue()).toEqual([]);
     expect(database.select().from(checkResult).all().length).toBeGreaterThan(0);

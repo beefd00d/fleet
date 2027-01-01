@@ -33,7 +33,7 @@ test('the note of a skipped task links to the page that it names', async ({ page
         .values({
           integration: 'pulse',
           lastAttemptAt: new Date(),
-          problem: 'Pulse is not set up. See Settings > Integrations <b>& more</b>',
+          problem: 'Pulse is not set up. Connect it in Settings > Integrations <b>& more</b>',
         })
         .run();
     },
@@ -41,7 +41,7 @@ test('the note of a skipped task links to the page that it names', async ({ page
   await openPage(page, `${address}/settings/schedules`);
   const card = page.getByTestId('schedule-pulse_read');
   // Nothing in the text is taken for markup.
-  await expect(card).toContainText('Pulse is not set up. See Settings > Integrations <b>& more</b>');
+  await expect(card).toContainText('Pulse is not set up. Connect it in Settings > Integrations <b>& more</b>');
   await expectNoSidewaysScrolling(page);
   await follow(page, card.getByRole('link', { name: 'Settings > Integrations' }), /\/settings\/integrations$/);
   await expect(page.getByTestId('pulse')).toBeVisible();
@@ -89,9 +89,9 @@ test('a job links to the tabs of its machine, and never to a page of Pulse', asy
           order: 0,
           key: 'pulse',
           status: 'failed',
-          error: 'Fleet has no login that works on this machine. Run its setup again from Jobs',
+          error: 'Fleet has no working login on this machine. Run its setup again from the Jobs tab',
           output:
-            'The new token could not be removed from Pulse. Remove it there, under Settings > API Tokens\nMeasured. The results are on the tab Benchmarks of the machine\n',
+            "The new token could not be removed from Pulse. Remove it there, under Settings > API Tokens\nDone. The results are on the machine's Benchmarks tab\n",
           startedAt: at,
           finishedAt: at,
         })
@@ -119,7 +119,7 @@ test('a job links to the tabs of its machine, and never to a page of Pulse', asy
   await page.getByRole('link', { name: 'Jobs', exact: true }).click();
   await expect(output).toBeVisible();
   // The rest of the note still does.
-  const note = page.getByText('Fleet has no login that works on this machine');
+  const note = page.getByText('Fleet has no working login on this machine');
   await note.click({ position: { x: 5, y: 5 } });
   await expect(output).toBeHidden();
   await note.click({ position: { x: 5, y: 5 } });

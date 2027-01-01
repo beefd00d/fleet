@@ -91,7 +91,7 @@ describe('a task that runs for each machine', () => {
     expect(dueMachines(inHours(6.1))).toEqual([id]);
   });
 
-  it('follows the schedule of the machine before the default, whether that is slower, faster or off', () => {
+  it('follows the schedule of the previous machine the default, whether that is slower, faster or off', () => {
     const [slow, fast, off, usual] = ['atlas', 'boreas', 'cronus', 'delos'].map(addManaged);
     for (const id of [slow, fast, off, usual]) saveRun(id ?? '', hoursAgo(3));
     changeDefault({ intervalSeconds: 3600 });

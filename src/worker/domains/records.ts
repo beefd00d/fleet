@@ -10,7 +10,7 @@ export const readAllDomains: Step = async ({ database, settings, log, signal }) 
   const result = await oneAtATime(() => readDomains(database, settings, signal));
   if (result.status === 'skipped') return skipped(result.note);
   if (result.status === 'failed') throw new StepFailure(result.problem);
-  if (result.lines.length === 0) log('No domain is managed by Fleet yet');
+  if (result.lines.length === 0) log('Fleet does not manage any domains yet');
   result.lines.forEach(log);
   return succeeded;
 };

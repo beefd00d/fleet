@@ -104,11 +104,11 @@ async function showChanges(page: Page, dataDirectory: string, outside: Outside) 
   await expect(setup.getByText(outside.trueNas.fingerprint)).toBeVisible();
   // No key can be entered before the certificate is confirmed.
   await expect(setup.getByLabel('Temporary key')).toHaveCount(0);
-  await button(page, 'It is the same').click();
+  await button(page, 'The fingerprint matches').click();
   await setup.getByLabel('Administrator').fill(administrator);
   await setup.getByLabel('Temporary key').fill(temporaryKeyText);
   await button(page, 'Show what Fleet would change').click();
-  await expect(page.getByText('Nothing is changed yet', { exact: false })).toBeVisible();
+  await expect(page.getByText('Nothing has been changed yet', { exact: false })).toBeVisible();
   await work(dataDirectory, outside);
 }
 
@@ -237,7 +237,7 @@ test('asks which connection of Pulse is this system before a key is deleted', as
   await page.getByLabel('basalt at nas.example.dev:443', { exact: false }).check();
   const changes = page.getByRole('region', { name: 'What Fleet would change' });
   await expect(changes.getByRole('listitem').filter({ hasText: '"basalt"' })).toContainText(
-    'is this system, as you say',
+    'you identified as this system',
   );
   await expect(changes).toContainText('stops working. In Pulse this can be "marble"');
   await button(page, 'Make these changes').click();

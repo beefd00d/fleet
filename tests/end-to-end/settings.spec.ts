@@ -92,7 +92,7 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
     ].map(([name = '', label = '']) =>
       textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
     ),
-  health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
+  health: (page) => [textForm(page, 'Save', 'Disk usage', '70', '85')],
   benchmarks: (page) => [textForm(page, 'Save', 'Traffic limit per run', '4', '10')],
   diagnostics: (page) => [textForm(page, 'Save', 'Machines at the same time', '8', '4')],
 };
@@ -166,7 +166,7 @@ test('a form follows what is saved elsewhere, and is refused when something was 
   await openPage(page, health);
   const other = await page.context().newPage();
   await openPage(other, health);
-  const fieldOf = (on: Page) => on.getByLabel('Disk used');
+  const fieldOf = (on: Page) => on.getByLabel('Disk usage');
   const saveOf = (on: Page) => on.getByRole('button', { name: 'Save' });
 
   await fieldOf(page).fill('070');
@@ -202,7 +202,7 @@ test('a value that is typed while another one is saved stays, also the one from 
     if (route.request().method() === 'POST') await isAnswered;
     await route.continue();
   });
-  const disk = page.getByLabel('Disk used');
+  const disk = page.getByLabel('Disk usage');
   const save = page.getByRole('button', { name: 'Save' });
   await disk.fill('70');
   await save.click();

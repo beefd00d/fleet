@@ -185,7 +185,7 @@ describe('moving a service', () => {
     expect(read(jobId)).toMatchObject({ state: 'succeeded', move: { machineName: 'copper', problem: null } });
     expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('agree');
     expect(stepOf(jobId, 'test_site')?.note).toBe(
-      '203.0.113.30 answers for photos.example.com with 200 over HTTPS, and 203.0.113.20 with 200 over HTTPS',
+      '203.0.113.30 responds for photos.example.com with 200 over HTTPS, and 203.0.113.20 with 200 over HTTPS',
     );
   });
 
@@ -199,7 +199,7 @@ describe('moving a service', () => {
     expect(read(jobId)).toMatchObject({ state: 'running', isActive: true });
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'running',
-      note: "Porkbun's nameservers have it; waiting for public DNS. 9.9.9.9 still gives 203.0.113.20 for A",
+      note: "Porkbun's nameservers have it; waiting for public DNS. 9.9.9.9 still returns 203.0.113.20 for A",
     });
     expect(stepOf(jobId, 'test_site')?.state).toBe('pending');
     expect(await work()).toBe(false);
@@ -228,8 +228,8 @@ describe('moving a service', () => {
     pass(5000);
     await work();
     expect(stepOf(jobId, 'wait_for_dns')?.note).toBe(
-      "Waiting for Porkbun's nameservers. maceio.porkbun.com still gives no address for A. " +
-        'maceio.porkbun.com still gives no address for AAAA',
+      "Waiting for Porkbun's nameservers. maceio.porkbun.com still returns no address for A. " +
+        'maceio.porkbun.com still returns no address for AAAA',
     );
     expect(wereAskedInPublic()).toBe(false);
     isPublished = true;
@@ -256,7 +256,7 @@ describe('moving a service', () => {
       return wasPublicAsked;
     };
     expect(await lookAfter(5000)).toBe(false);
-    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('asks them once more before public DNS');
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('queries them once more before public DNS');
     // One of them gives the old answer again, so the count starts anew.
     isOld = true;
     expect(await lookAfter(15_000)).toBe(false);
@@ -298,7 +298,7 @@ describe('moving a service', () => {
     await work();
     pass(5000);
     await work();
-    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('asks them once more');
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('queries them once more');
     if (how === 'killed') {
       database.update(job).set({ status: 'running' }).where(eq(job.id, jobId)).run();
       const isWait = and(eq(jobStep.jobId, jobId), eq(jobStep.key, 'wait_for_dns'));
@@ -373,7 +373,7 @@ describe('moving a service', () => {
     expect(wereAskedInPublic()).toBe(false);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringContaining('not as this job left them') as string,
+      note: expect.stringContaining('have changed since this job set them') as string,
     });
   });
 
@@ -385,7 +385,7 @@ describe('moving a service', () => {
     await finish(jobId);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/do not agree yet after 20 minutes.*does not answer|no nameservers/) as string,
+      note: expect.stringMatching(/do not agree yet after 20 minutes.*does not respond|no nameservers/) as string,
     });
     expect(wereAskedInPublic()).toBe(false);
   });
@@ -418,7 +418,7 @@ describe('moving a service', () => {
     isOldAt = '';
     await work();
     pass(5000);
-    expect(stepOf(jobId, 'wait_for_dns')?.note).toMatch(/asks them once more.*Without salvador/);
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toMatch(/queries them once more.*Without salvador/);
     // One that was given up and answers again has to give the new addresses twice too.
     isSilent = false;
     await work();
@@ -435,7 +435,7 @@ describe('moving a service', () => {
     await finish(jobId);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'succeeded',
-      note: expect.stringContaining('Without salvador.porkbun.com, which did not answer 3 times') as string,
+      note: expect.stringContaining('Without salvador.porkbun.com, which did not respond 3 times') as string,
     });
 
     const soon = move();
@@ -460,7 +460,7 @@ describe('moving a service', () => {
     await work();
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'running',
-      note: 'Fleet has to read the domain first, to know its nameservers',
+      note: 'Fleet has to read the domain first to learn its nameservers',
     });
     database.update(job).set({ status: 'queued' }).where(eq(job.id, id)).run();
     await finish(jobId);
@@ -515,7 +515,7 @@ describe('moving a service', () => {
     expect(await finish(jobId)).toBeLessThanOrEqual(21);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/do not agree yet after 20 minutes.*1\.1\.1\.1 does not answer/) as string,
+      note: expect.stringMatching(/do not agree yet after 20 minutes.*1\.1\.1\.1 does not respond/) as string,
     });
     expect(stepOf(jobId, 'test_site')?.state).toBe('succeeded');
   });
@@ -526,7 +526,9 @@ describe('moving a service', () => {
     const jobId = move();
     expect(await finish(jobId)).toBeGreaterThanOrEqual(5);
     expect(read(jobId).state).toBe('failed');
-    expect(stepOf(jobId, 'test_site')?.note).toMatch(/The records are changed, but.*203\.0\.113\.30 gives no answer/);
+    expect(stepOf(jobId, 'test_site')?.note).toMatch(
+      /The records have been changed, but.*203\.0\.113\.30 does not respond/,
+    );
     sites['203.0.113.30'] = working;
     const changes = porkbun.changes.length;
     const options = { actor, settings };
@@ -578,7 +580,7 @@ describe('moving a service', () => {
     await finish(jobId);
     expect(stepOf(jobId, 'test_site')).toMatchObject({
       state,
-      note: expect.stringContaining('another answer than before') as string,
+      note: expect.stringContaining('differs from the one before') as string,
     });
   });
 
@@ -587,7 +589,7 @@ describe('moving a service', () => {
     sites['203.0.113.30'] = { ...working, protocol: 'http' };
     const jobId = move();
     await finish(jobId);
-    const note = expect.stringContaining('no answer over HTTPS') as string;
+    const note = expect.stringContaining('does not respond over HTTPS') as string;
     expect(stepOf(jobId, 'test_site')).toMatchObject({ state: 'failed', note });
   });
 
@@ -601,7 +603,7 @@ describe('moving a service', () => {
     if (!back.ok) throw new Error(back.problem);
     await finish(back.jobId);
     expect(read(back.jobId).state).toBe('succeeded');
-    expect(stepOf(back.jobId, 'test_site')?.note).toContain('no answer over HTTPS');
+    expect(stepOf(back.jobId, 'test_site')?.note).toContain('does not respond over HTTPS');
   });
 
   it('fails after an undo when the old machine gives an error now', async () => {
@@ -635,7 +637,7 @@ describe('moving a service', () => {
     await finish(jobId);
     expect(stepOf(jobId, 'test_site')).toMatchObject({
       state: 'failed',
-      note: expect.stringContaining('2001:db8::30 answers for photos.example.com with 404') as string,
+      note: expect.stringContaining('2001:db8::30 responds for photos.example.com with 404') as string,
     });
   });
 
@@ -645,7 +647,7 @@ describe('moving a service', () => {
     sites['203.0.113.30'] = { ...working, status: 403 };
     const jobId = move();
     await finish(jobId);
-    const refusal = { state: 'skipped', note: expect.stringContaining('look at the site yourself') as string };
+    const refusal = { state: 'skipped', note: expect.stringContaining('check the site yourself') as string };
     expect(stepOf(jobId, 'test_site')).toMatchObject(refusal);
     sites = { '203.0.113.20': { ...working, status: 401 }, '203.0.113.30': working };
     sites['2001:db8::20'] = { ...working, status: 401 };
@@ -666,7 +668,7 @@ describe('moving a service', () => {
     publicDns = (_, type) => atPorkbun(type);
     await finish(point({ machineId: silverId }));
     await finish(jobId);
-    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('not as this job left them');
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('have changed since this job set them');
   });
 
   it('does not speak of a move that was not made', async () => {
@@ -796,7 +798,7 @@ describe('a worker that stops in the middle', () => {
     porkbun.beforeAnswer = () => undefined;
     expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], ['2001:db8::20']]);
     expect(read(jobId)).toMatchObject({ state: 'queued', isActive: true });
-    expect(outputOf(jobId).join('\n')).toContain('goes on with this step by itself');
+    expect(outputOf(jobId).join('\n')).toContain('continues this step automatically');
     expect(outputOf(jobId).join('\n')).not.toContain('Run it again');
     await finish(jobId);
     expect(read(jobId).state).toBe('succeeded');
@@ -822,7 +824,7 @@ describe('a worker that stops in the middle', () => {
     await finish(moving);
     expect(stepOf(moving, 'change_records')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/^You changed the same again.*Already done by this job: A photos/) as string,
+      note: expect.stringMatching(/^You changed this again.*Already done by this job: A photos/) as string,
     });
     await finish(back);
     expect(read(back).state).toBe('succeeded');
@@ -862,7 +864,7 @@ describe('a worker that stops in the middle', () => {
     expect(read(other.jobId).state).toBe('succeeded');
     expect(outputOf(other.jobId)).toEqual(['TXT hello.example.com: none → some text']);
     expect(outputOf(jobId)).toEqual([
-      'Fleet goes on with this step by itself after its worker stopped',
+      'Fleet continues this step automatically after its worker stopped',
       'Found out later: AAAA photos.example.com: 2001:db8::20 → none',
     ]);
     await finish(jobId);
@@ -984,7 +986,7 @@ describe('Point back', () => {
     await finish(moving);
     expect(stepOf(moving, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringContaining('not as this job left them') as string,
+      note: expect.stringContaining('have changed since this job set them') as string,
     });
     expect(read(moving).move?.problem).not.toBeNull();
 
@@ -1000,7 +1002,7 @@ describe('Point back', () => {
     await finish(move());
     const saveId = photos()?.lastMove?.saveId ?? '';
     const back = pointBack(saveId);
-    const problem = 'A job is undoing it already';
+    const problem = 'A job is already undoing it';
     expect(undoSave(database, { saveId, isEmailConfirmed: false }, actor)).toEqual({ ok: false, problem });
     expect(photos()?.lastMove).toBeNull();
     expect(database.select().from(job).where(eq(job.status, 'queued')).all()).toHaveLength(1);

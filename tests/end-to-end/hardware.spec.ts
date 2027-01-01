@@ -90,12 +90,12 @@ test('the tab Hardware shows failing disks with a message for the provider', asy
   const message = page.getByRole('region', { name: 'Message for the provider' });
   await expect(message).toContainText('serial number EXAMPLE-SATA-0001');
   const disks = page.getByRole('region', { name: 'Disks' });
-  await expect(disks).toContainText('Self-test (Short offline) failed after 35,010 hours of running');
+  await expect(disks).toContainText('Self-test (Short offline) failed after 35,010 hours of operation');
   await expect(disks).toContainText('Fleet did not wake it');
   await disks.getByText('The last 30 days').first().click();
   await expect(disks.getByText('Replaced sectors 1,288').first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'What Fleet cannot check here' })).toContainText('ext4 and XFS');
-  await expect(page.getByText('Hardware is managed by')).toHaveCount(0);
+  await expect(page.getByText(/hardware (is managed by|belongs to)/i)).toHaveCount(0);
   await expect(page.getByText('Test the disks yourself')).toHaveCount(0);
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
@@ -106,7 +106,7 @@ test('the tab Hardware shows failing disks with a message for the provider', asy
   await expect(page.getByRole('dialog')).toContainText('First the backup');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByText('Fleet reads the hardware now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the hardware')).toBeVisible();
 });
 
 test('a virtual machine says who manages its hardware, and the central machine has commands', async ({
@@ -115,7 +115,7 @@ test('a virtual machine says who manages its hardware, and the central machine h
 }) => {
   const { address } = await startOwnFleet({ prepare });
   await openHardware(page, address, 'granite');
-  await expect(page.getByText('Hardware is managed by the provider')).toBeVisible();
+  await expect(page.getByText('The hardware is managed by the provider')).toBeVisible();
   const attention = page.getByRole('region', { name: 'Needs attention' });
   await expect(attention).toContainText('/mnt/ro became read-only');
   await expect(attention).toContainText('md0 (raid5) is not complete');

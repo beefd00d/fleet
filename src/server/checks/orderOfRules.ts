@@ -94,7 +94,7 @@ export function judgeOrder(
     value: describePairs(swapped),
     expected: null,
     severity: 'critical' as const,
-    meaning: 'The first rule that fits counts, so another order lets in others.',
+    meaning: 'The first matching rule applies, so a different order lets in different connections.',
   };
   const wanted = describePairs(swapped.map(([first, second]) => [second, first]));
   return {

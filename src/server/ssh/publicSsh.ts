@@ -78,14 +78,14 @@ export function findLockdownProblem(database: Reader, machineId: string, setting
   }
   // UFW would cut off the guests.
   if (isProxmoxNode(mainRoleCode))
-    return 'The setup of a Proxmox node closes SSH to the internet itself. Run it again from Jobs';
-  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and does not manage SSH on it';
+    return 'The setup of a Proxmox node closes SSH to the internet itself. Run it again from the Jobs tab';
+  if (isTrueNas(mainRoleCode)) return 'Fleet only monitors a TrueNAS system, and does not manage SSH on it';
   if (!isServer(target.kind)) return 'Fleet does not manage SSH on this kind of machine';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
   if (!findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER)) {
     return (
       'Fleet has never logged in to this machine over Tailscale, so public SSH is the only way in. Run its setup again ' +
-      'from Jobs once Tailscale is connected to Fleet'
+      'from the Jobs tab once Tailscale is connected to Fleet'
     );
   }
   if (target.hosting === 'home' && !findHomeNetwork(database, machineId)) return unknownHomeNetworkProblem;
@@ -97,8 +97,8 @@ export function findHomeNetworkProblem(database: Reader, machineId: string, seen
   const network = findHomeNetwork(database, machineId)?.network ?? null;
   if (network === seenNetwork) return null;
   return (
-    `The home network of this machine is ${network ?? 'unknown'} now, and not the one that you confirmed` +
-    `${seenNetwork ? ` (${seenNetwork})` : ''}. Close public SSH again from the page of the machine`
+    `The home network of this machine is now ${network ?? 'unknown'}, not the one you confirmed` +
+    `${seenNetwork ? ` (${seenNetwork})` : ''}. Close public SSH again from the machine's page`
   );
 }
 
@@ -146,7 +146,7 @@ export function findFirstLoginProblem(
     return `${username} is not turned off, because you and Fleet need it to get in`;
   }
   if (!listFirstLogins(database, machineId, adminUser).includes(username)) {
-    return `${username} is turned off already, or no setup has used it`;
+    return `${username} is already turned off, or no setup has used it`;
   }
   const wayIn = findWayIn(database, machineId, adminUser);
   if (wayIn?.username !== adminUser || wayIn.port !== fleetSshPort || wayIn.status !== 'working') {
@@ -185,9 +185,9 @@ const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
   addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
 const openedAgainReasons =
-  'The machine may have undone its last change by itself, because nobody confirmed it in time. Otherwise somebody opened SSH on ' +
+  'The machine may have undone its last change by itself, because the change was not confirmed in time. Otherwise, someone opened SSH on ' +
   'the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find lets the internet in.';
-const closeAgainAdvice = '"Close public SSH" closes it again, or says what is in the way.';
+const closeAgainAdvice = '"Close public SSH" closes it again, or says what prevents it.';
 
 type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
 
@@ -200,7 +200,7 @@ function describeState(
   const { isCentral, hosting } = target;
   if (!lockdown) {
     const finding = isCentral
-      ? 'The last look at this machine did not say on which ports SSH listens and which rules of the firewall let it in. If the ' +
+      ? 'The last check of this machine did not show which ports SSH listens on and which firewall rules let it in. If the ' +
         'machine was set up by an older version, run install.sh again.'
       : null;
     return { state: 'unknown', openPorts: [], finding };
@@ -213,8 +213,8 @@ function describeState(
       state: 'unknown',
       openPorts: [],
       finding:
-        `SSH was open to the internet on ${listPorts(openPorts)}. The last look from outside, at ${formatMoment(new Date(lockdown.silentAt))}, got no ` +
-        'answer there. Fleet could not check the machine itself at that time, and silence can have other reasons, so it does not know whether SSH is closed.' +
+        `SSH was open to the internet on ${listPorts(openPorts)}. The last check from outside, at ${formatMoment(new Date(lockdown.silentAt))}, got no ` +
+        'response there. Fleet could not check the machine itself at that time, and a missing response can have other causes, so it does not know whether SSH is closed.' +
         (problem ? ` At the last check of the machine itself: ${problem}` : ''),
     };
   }
@@ -227,8 +227,8 @@ function describeState(
       // After a check that did not end, Fleet knows whether the machine was ever locked down only when the machine has said so.
       finding:
         failure && !lockdown.since
-          ? `SSH was open at the last look that got an answer. ${problem ?? `The last check did not get to its end. ${failure}`}`
-          : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgain}`,
+          ? `SSH was open at the last check that got a response. ${problem ?? `The last check did not finish. ${failure}`}`
+          : `The machine was locked down, but SSH responds from outside. ${problem ?? openedAgain}`,
     };
   }
   if (problem)
@@ -238,17 +238,15 @@ function describeState(
     return { state: 'unknown', openPorts, finding };
   }
   if (refusedPorts.length > 0) {
-    const refused = `The machine is locked down, but SSH was not silent from outside. ${describeRefusals(refusedPorts)}`;
+    const refused = `The machine is locked down, but there was still a response on the SSH ports from outside. ${describeRefusals(refusedPorts)}`;
     const finding = lockdown.silentAt
-      ? `${refused} The last look from outside, at ${formatMoment(new Date(lockdown.silentAt))}, got no answer any more. The next check that can log in says whether SSH is closed.`
+      ? `${refused} The last check from outside, at ${formatMoment(new Date(lockdown.silentAt))}, no longer got a response. The next check that can log in will show whether SSH is closed.`
       : refused;
     return { state: 'unknown', openPorts, finding };
   }
   const reasons: string[] = [];
   if (!hasCheckFinished) {
-    reasons.push(
-      'No check of Fleet has got to its end since the last change or problem. If a job failed, it says why.',
-    );
+    reasons.push('No check has finished since the last change or problem. If a job failed, it says why.');
   }
   const addresses = listPublicAddresses(database, target);
   const isSeen = ({ address }: { address: string }) => closedAddresses.includes(address);
@@ -261,30 +259,31 @@ function describeState(
     const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
       ' and ',
     );
-    if (seen.length > 0) reasons.push(`From outside, Fleet has seen it closed over ${describeAddresses(seen)}.`);
-    if (unseen.length > 0) reasons.push(`Nobody has looked from outside over ${describeAddresses(unseen)}.`);
+    if (seen.length > 0)
+      reasons.push(`From outside, Fleet has confirmed that it is closed over ${describeAddresses(seen)}.`);
+    if (unseen.length > 0) reasons.push(`It has not been checked from outside over ${describeAddresses(unseen)}.`);
     if (unproven.length > 0) {
       reasons.push(
-        `Fleet's connections to ${describeAddresses(unproven)} get no answer, but there is no earlier answer from every port ` +
-          'of SSH there either. So the silence does not show that SSH is closed: the network of the Fleet host can be the ' +
-          'reason, or SSH was closed there before Fleet first looked.',
+        `Fleet's connections to ${describeAddresses(unproven)} get no response, but there is no earlier response from every port ` +
+          'of SSH there either. So this does not show that SSH is closed: the network of the Fleet host can be the ' +
+          'cause, or SSH was closed there before Fleet first checked.',
       );
     }
     reasons.push(`To be sure, try it from another computer that has ${families}.`);
   } else if (addresses.length === 0) {
     reasons.push(
       hosting === 'home'
-        ? 'Fleet has not looked from outside: at home the public IPv4 address is that of the router, and it knows no other one.'
-        : 'Fleet knows no public address of this machine, so it has not looked from outside.',
+        ? 'Fleet has not checked from outside: at home, the public IPv4 address belongs to the router, and Fleet knows no other one.'
+        : 'Fleet does not know a public address of this machine, so it has not checked from outside.',
     );
   }
   const state = reasons.length === 0 ? 'closed' : 'closed_unseen';
   reasons.push(
     lockdown.isRestartChecked
       ? 'When the machine was last checked, SSH listened on no other port, none was set up for the next restart, and no rule ' +
-          'of the firewall, loaded or saved, let a stranger in.'
-      : 'When the machine was last checked, SSH listened on no other port, and no loaded rule of the firewall let a stranger ' +
-          'in. What a restart would load was not checked.',
+          'of the firewall, loaded or saved, let in connections from the internet.'
+      : 'When the machine was last checked, SSH listened on no other port, and no loaded firewall rule let in connections from the ' +
+          'internet. What a restart would load was not checked.',
   );
   return { state, openPorts, finding: reasons.join(' ') };
 }
@@ -317,7 +316,7 @@ export function readPublicSsh(
     checkedAt: lockdown ? formatMoment(lockdown.seenAt) : null,
     problem:
       isCentral && isJobRunning(database)
-        ? 'A job is running, and the restart would cut it off. Wait until it has ended'
+        ? 'A job is running, and the restart would interrupt it. Wait until it has finished'
         : lockdownProblem,
     command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
     adminUser: adminUser ?? null,

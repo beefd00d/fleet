@@ -44,7 +44,7 @@ export function readTrueNasAccess(settings: KeySettings, machineId: string): Sav
     return { state: 'set', access: accessSchema.parse(JSON.parse(readSealedFile(file, settings.FLEET_SECRET_KEY))) };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The API key of a TrueNAS system cannot be opened', {
+    writeLog('error', 'The API key of a TrueNAS system cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -52,7 +52,7 @@ export function readTrueNasAccess(settings: KeySettings, machineId: string): Sav
 }
 
 export const noSecretKeyProblem =
-  'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one';
+  'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one';
 export const notTrueNasProblem = 'This machine no longer exists, or its main role is not TrueNAS';
 export const isActiveTrueNas = (database: Reader, machineId: string) =>
   isTrueNas(readMainRoleCode(database, machineId)) &&
@@ -74,7 +74,7 @@ export function saveTrueNasAccess(
     (transaction): ChangeResult => {
       if (!isActiveTrueNas(transaction, machineId)) return { ok: false, problem: notTrueNasProblem };
       if (!listTrueNasAddresses(transaction, machineId).includes(entered.address)) {
-        return { ok: false, problem: 'This is no address of the machine. Add it on the tab Addresses first' };
+        return { ok: false, problem: 'This address does not belong to the machine. Add it on the Addresses tab first' };
       }
       const saved = readTrueNasAccess(settings, machineId);
       const before = saved.state === 'set' ? saved.access : null;
@@ -84,7 +84,7 @@ export function saveTrueNasAccess(
         recordEvent(transaction, {
           machineId,
           type: 'integration_changed',
-          message: `Saved the API key of TrueNAS at ${entered.address}`,
+          message: `Saved the TrueNAS API key for ${entered.address}`,
           actor,
         });
         // What the old key or address did wrong says nothing about the new one.
@@ -117,14 +117,14 @@ export function trustTrueNasCertificate(
       const { FLEET_SECRET_KEY: secretKey } = settings;
       const shown = readTrueNasSnapshot(transaction, machineId)?.problem?.fingerprint;
       if (saved.state !== 'set' || !secretKey || !isActiveTrueNas(transaction, machineId) || shown !== fingerprint) {
-        return { ok: false, problem: 'TrueNAS shows another certificate now. Load the page again and compare it' };
+        return { ok: false, problem: 'TrueNAS now shows a different certificate. Reload the page and compare it' };
       }
       const access: TrueNasAccess = { ...saved.access, fingerprint };
       writeSealedFile(accessFileOf(settings, machineId), JSON.stringify(access), secretKey, () => {
         recordEvent(transaction, {
           machineId,
           type: 'integration_changed',
-          message: `Trusted the certificate of TrueNAS with the fingerprint ${fingerprint}`,
+          message: `Trusted the TrueNAS certificate with the fingerprint ${fingerprint}`,
           actor,
         });
         requestReading(transaction, actor);
@@ -146,7 +146,7 @@ export function removeTrueNasAccess(
     recordEvent(transaction, {
       machineId,
       type: 'integration_changed',
-      message: 'Removed the API key of TrueNAS',
+      message: 'Removed the TrueNAS API key',
       actor,
     });
     transaction

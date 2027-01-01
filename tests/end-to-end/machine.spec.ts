@@ -60,7 +60,7 @@ test('shows what a device answers, and the open ports of a home without its addr
       if (!gateway) throw new Error('No gateway');
       const found = {
         machine: gateway,
-        audit: { problem: 'Only the home was looked at' },
+        audit: { problem: 'Only the home address was checked' },
         outside: { answers: [], problems: [], notChecked: [] },
         homeLook: { openPorts, problem: null, notChecked: null },
         now,
@@ -95,7 +95,7 @@ test('shows what a device answers, and the open ports of a home without its addr
   await takeScreenshot(page, 'home-ports-finding');
   await openPage(page, address);
   await openMachine(page, 'machine-02');
-  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It answers in 3 ms');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It responds in 3 ms');
   await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page answers');
   await takeScreenshot(page, 'network-check');
 });
@@ -490,7 +490,7 @@ test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
   await alwaysOn.getByRole('button', { name: 'Save' }).click();
   await expect(alwaysOn).toBeHidden();
   await purpose.getByRole('button', { name: 'Save' }).click();
-  await expect(purpose.getByRole('alert')).toContainText('The change was in another field');
+  await expect(purpose.getByRole('alert')).toContainText('Another field was changed');
   await purpose.getByRole('button', { name: 'Save' }).click();
   await expect(purpose).toBeHidden();
 

@@ -85,11 +85,11 @@ describe('the address of the heartbeat', () => {
 
   it('is not saved when the signal does not arrive or Fleet cannot lock it', async () => {
     answer = (response) => void response.writeHead(404).end();
-    expect(await save()).toEqual({ ok: false, problem: 'The outside service answered with HTTP 404' });
+    expect(await save()).toEqual({ ok: false, problem: 'The external service responded with HTTP 404' });
     answer = (response) => void response.end('OK (not found)');
-    expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('does not know') as string });
+    expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('does not recognize') as string });
     answer = (response) => void response.writeHead(302, { location: 'http://127.0.0.1:1/' }).end();
-    expect(await save()).toMatchObject({ ok: false, problem: 'The outside service answered with HTTP 302' });
+    expect(await save()).toMatchObject({ ok: false, problem: 'The external service responded with HTTP 302' });
     settings = { ...settings, FLEET_SECRET_KEY: undefined };
     expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('FLEET_SECRET_KEY') as string });
     expect(readHeartbeatAddress(settings).state).toBe('missing');
@@ -125,9 +125,9 @@ describe('the signal', () => {
     await runOnSchedule();
     expect(received).toHaveLength(2);
     answer = (response) => void response.writeHead(503).end();
-    await expect(runOnSchedule()).rejects.toThrow('The outside service answered with HTTP 503');
+    await expect(runOnSchedule()).rejects.toThrow('The external service responded with HTTP 503');
     const poll = database.select().from(integrationState).all();
-    expect(poll).toMatchObject([{ integration: 'heartbeat', problem: 'The outside service answered with HTTP 503' }]);
+    expect(poll).toMatchObject([{ integration: 'heartbeat', problem: 'The external service responded with HTTP 503' }]);
     expect(JSON.stringify(poll)).not.toContain(secretPart);
     expect(readHeartbeatAccess(database, settings).problem).toContain('503');
   });

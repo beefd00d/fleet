@@ -77,7 +77,7 @@ export async function createJoinKey(
   if (problem) return { ok: false, problem };
   const saved = readTailscaleClient(settings);
   if (saved.state === 'missing') {
-    return { ok: false, problem: 'Tailscale is not set up. Enter its client in Settings > Integrations' };
+    return { ok: false, problem: 'Tailscale is not set up. Enter its OAuth client in Settings > Integrations' };
   }
   if (saved.state === 'unreadable') return { ok: false, problem: unreadableClientProblem };
   try {

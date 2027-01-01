@@ -13,7 +13,7 @@ import { lookFromOutside } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from '../readMachine/auditAlone';
 import type { MachineTask } from './task';
 
-const notChecked = 'Fleet does not check this machine any more';
+const notChecked = 'Fleet no longer checks this machine';
 
 /** Whether public SSH is closed and the firewall is on. Reads only those two parts of the machine, and saves only those two checks. */
 export const quickCheck: MachineTask = async (reading) => {
@@ -22,7 +22,7 @@ export const quickCheck: MachineTask = async (reading) => {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target || !isChecked(reading)) return { skipped: notChecked };
   if (target.isCentral && !settings.FLEET_AUDIT_DIRECTORY) {
-    return { skipped: 'fleet-audit does not run beside this Fleet' };
+    return { skipped: 'fleet-audit is not installed alongside this Fleet' };
   }
   const answer = await askMachine(reading, target).catch((error: unknown) => {
     signal.throwIfAborted();
@@ -37,7 +37,7 @@ export const quickCheck: MachineTask = async (reading) => {
       if (!current || !isChecked(reading)) return { skipped: notChecked };
       // The full check that follows each job looks at the same.
       if (hasJobWorkedSince(transaction, machineId, startedAt)) {
-        return { skipped: 'A job worked on the machine meanwhile' };
+        return { skipped: 'A job ran on the machine in the meantime' };
       }
       const now = 'problem' in answer ? new Date() : answer.seenAt;
       const audit = 'problem' in answer ? answer : answer.audit;
@@ -59,7 +59,9 @@ async function askMachine(
   { isCentral }: typeof machine.$inferSelect,
 ): Promise<{ audit: Audit; seenAt: Date } | { problem: string }> {
   const { FLEET_AUDIT_DIRECTORY: directory } = reading.settings;
-  const unknownForm = { problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
+  const unknownForm = {
+    problem: 'The answer of fleet-audit has a format that this version of Fleet does not recognize',
+  };
   if (isCentral && directory) {
     const { audit, seenAt } = readCentralAudit(directory);
     const parsed = parseAudit(audit);

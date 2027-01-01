@@ -15,7 +15,7 @@ const mostRedirects = 5;
 const shortestQuestionMilliseconds = 500;
 /** Never said of an answer of the world, so that a fault of Fleet does not look like a place that could not ask. */
 export const faultOfFleet =
-  'Fleet itself failed during this check, so it says nothing about the target. See the log of the worker';
+  'Fleet itself failed during this check, so it says nothing about the target. See the worker log';
 const redirectStatuses: readonly number[] = [301, 302, 303, 307, 308];
 
 type Found = Pick<PlaceResult, 'ok' | 'excludedBy' | 'error'> & Partial<PlaceResult>;
@@ -91,7 +91,7 @@ export async function checkFrom(
 
 const endWith = (limit: AbortSignal) =>
   new Promise<never>((_resolve, reject) => {
-    const end = () => reject(new PlaceProblem('This machine gave no answer in time'));
+    const end = () => reject(new PlaceProblem('This machine did not respond in time'));
     if (limit.aborted) end();
     else limit.addEventListener('abort', end, { once: true });
   });
@@ -139,8 +139,8 @@ function describeMissing(host: string, family: AddressFamily, seen: Lookup) {
   const label = addressFamilyLabels[family];
   if (!seen.unanswered.includes(family)) return `${host} has no ${label} address`;
   return hasAddress(seen)
-    ? `The name servers of ${host} do not say whether it has an ${label} address`
-    : `The name servers of ${host} give no answer`;
+    ? `The nameservers of ${host} do not report whether it has an ${label} address`
+    : `The nameservers of ${host} do not respond`;
 }
 
 /** The address to ask, or what there is to say without asking. */
@@ -162,7 +162,7 @@ function chooseAddress(
   const problem = own.map(({ address }) => findAddressProblem(address, reach)).find((text) => text !== null);
   if (problem) return failed(problem);
   if (own.some(({ address, route }) => route === 'own' || place.ownAddresses.has(normalizeAddress(address)))) {
-    return excluded('This is its own address, and that says nothing about visitors');
+    return excluded('This is its own address, so the result says nothing about visitors');
   }
   const usable = own.find(({ route }) => route === 'usable');
   if (usable) return { address: usable.address };
@@ -187,7 +187,7 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
     }
     const timeoutMilliseconds = redirects === 0 ? timeoutSeconds * 1000 : Math.floor(until - performance.now());
     if (timeoutMilliseconds < shortestQuestionMilliseconds)
-      return failed('No answer in time', { certificateExpiresAt });
+      return failed('No response in time', { certificateExpiresAt });
     const { address } = chosen;
     const probe: Probe = url
       ? { type: 'http', url, address, verifyTls, timeoutMilliseconds }
@@ -207,16 +207,16 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
     if (!target.followRedirects || !isRedirect) {
       return isExpectedStatus(statusCode, target.expectedStatus)
         ? { ...found, ok: true, excludedBy: null, error: null }
-        : failed(`It answered with ${statusCode}`, found);
+        : failed(`It responded with status ${statusCode}`, found);
     }
-    if (redirects === mostRedirects) return failed('It leads from one address to the next without an end', found);
+    if (redirects === mostRedirects) return failed('It redirects endlessly', found);
     const next = readRedirect(answer.redirectTo ?? '', url);
-    if (!next) return failed('It leads to an address that Fleet does not ask', found);
+    if (!next) return failed('It redirects to an address that Fleet does not check', found);
     url = next;
     seen = await lookUp(place, hostOf(next), target, { signal, resolver });
     // A name without an address in a redirect is a broken site, for each family.
     if (!seen.addresses.some((entry) => entry.family === family)) {
-      const text = `It leads to another address. ${describeMissing(hostOf(next), family, seen)}`;
+      const text = `It redirects to another address. ${describeMissing(hostOf(next), family, seen)}`;
       return isUnclear(family, seen) ? { ...unknown(text), certificateExpiresAt } : failed(text, found);
     }
   }

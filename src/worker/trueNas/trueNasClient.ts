@@ -33,7 +33,7 @@ export class TrueNasError extends Error {
 /** One answer did not come, and the connection still works, so the others can. */
 export class SlowAnswerError extends TrueNasError {
   constructor(what: string) {
-    super('unreachable', `${what}: TrueNAS did not answer in time`);
+    super('unreachable', `${what}: TrueNAS did not respond in time`);
   }
 }
 
@@ -45,7 +45,10 @@ export class RefusedKeyError extends TrueNasError {
 }
 
 const unreachable = (place: string) =>
-  new TrueNasError('unreachable', `TrueNAS does not answer at ${place}. Check that it is on, and its address and port`);
+  new TrueNasError(
+    'unreachable',
+    `TrueNAS does not respond at ${place}. Check that it is on, and its address and port`,
+  );
 
 /** Ends when TLS is ready. Nothing has been sent to TrueNAS then but the greeting of TLS. */
 function openTls(socket: Duplex, place: string, limit: AbortSignal): Promise<TLSSocket> {
@@ -81,9 +84,9 @@ function checkCertificate(socket: TLSSocket, { fingerprint: trusted }: TrueNasAc
   if (!shown) throw new TrueNasError('answer', 'TrueNAS shows no certificate, so Fleet did not send the key');
   if (shown === trusted) return;
   const text = trusted
-    ? 'TrueNAS shows another certificate than the one that you trusted, so Fleet did not send the key. If you renewed ' +
-      'it, compare the fingerprint and trust it. If not, somebody may be between Fleet and TrueNAS'
-    : 'Compare the certificate of TrueNAS and trust it. Fleet sends the key only after that';
+    ? 'TrueNAS shows a different certificate than the one you trusted, so Fleet did not send the key. If you renewed ' +
+      'it, compare the fingerprint and trust it. If not, someone may be intercepting the connection between Fleet and TrueNAS'
+    : 'Compare the TrueNAS certificate and trust it. Fleet sends the key only after that';
   throw new TrueNasError('certificate', text, shown);
 }
 
@@ -148,7 +151,7 @@ function createClient(
         reject(
           isConnected
             ? new SlowAnswerError(what)
-            : new TrueNasError('unreachable', `TrueNAS stopped answering while Fleet asked for ${what}`),
+            : new TrueNasError('unreachable', `TrueNAS stopped responding while Fleet requested ${what}`),
         );
       };
       if (limit.aborted || socket.readyState !== WebSocket.OPEN) {
@@ -204,8 +207,8 @@ function openWebSocket(secure: TLSSocket, { address, port }: TrueNasAccess, plac
         new TrueNasError(
           'answer',
           statusCode === notFoundStatus
-            ? `What answers at ${place} has no API that Fleet knows. Fleet needs TrueNAS 25.04 or newer`
-            : `What answers at ${place} is not the API of TrueNAS (HTTP ${statusCode})`,
+            ? `The server at ${place} has no API that Fleet supports. Fleet needs TrueNAS 25.04 or newer`
+            : `The server at ${place} does not provide the TrueNAS API (HTTP ${statusCode})`,
         ),
       );
     });
@@ -215,7 +218,7 @@ function openWebSocket(secure: TLSSocket, { address, port }: TrueNasAccess, plac
 }
 
 const refusals: Readonly<Record<string, string>> = {
-  EXPIRED: 'The API key has expired. Make a new one in TrueNAS',
+  EXPIRED: 'The API key has expired. Create a new one in TrueNAS',
   OTP_REQUIRED: 'TrueNAS asks for a second factor, which an API key cannot give. Use a user without one',
 };
 
@@ -227,7 +230,7 @@ async function logIn(client: TrueNasClient, { username, apiKey }: TrueNasAccess)
   const text = typeof type === 'string' ? refusals[type] : undefined;
   throw text
     ? new TrueNasError('key', text)
-    : new TrueNasError('answer', 'TrueNAS answered the login in a way that Fleet does not know');
+    : new TrueNasError('answer', 'TrueNAS responded to the login in a way that Fleet does not recognize');
 }
 
 interface TrueNasConnectionOptions {

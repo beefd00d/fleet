@@ -36,7 +36,7 @@ export function readPorkbunKeys(settings: KeySettings): SavedKeys {
     return { state: 'set', keys };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The keys of Porkbun cannot be opened', {
+    writeLog('error', 'The Porkbun API keys cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -78,7 +78,7 @@ async function findDomainProblems(porkbun: ReturnType<typeof connectToPorkbun>, 
   if (!found.isApiAccessOn) return [`API access is off for ${domain}. Turn it on in its settings at Porkbun`];
   const { areNameserversOk } = await porkbun.checkDomain(domain);
   return areNameserversOk === false
-    ? [`${domain} does not use the nameservers of Porkbun, so names that Fleet creates there have no effect`]
+    ? [`${domain} does not use Porkbun's nameservers, so names that Fleet creates there have no effect`]
     : [];
 }
 
@@ -93,7 +93,7 @@ export async function savePorkbunKeys(
   if (!secretKey) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   try {
@@ -104,7 +104,7 @@ export async function savePorkbunKeys(
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',
-          message: 'Saved the API key of Porkbun',
+          message: 'Saved the Porkbun API key',
           actor,
         });
       }),
@@ -121,7 +121,7 @@ export async function testPorkbunKeys(
   settings: PorkbunSettings,
 ): Promise<ChangeResult<{ hasProblems: boolean }>> {
   const saved = readPorkbunKeys(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the keys of Porkbun first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the Porkbun API keys first' };
   let check: PorkbunCheck;
   try {
     check = await checkKeys(saved.keys, settings);
@@ -136,7 +136,7 @@ export async function testPorkbunKeys(
 
 function describeFailure(error: unknown): { ok: false; problem: string } {
   if (!(error instanceof DnsProviderError)) throw error;
-  logProviderFailure('Porkbun could not be asked', error);
+  logProviderFailure('Porkbun could not be contacted', error);
   return { ok: false, problem: error.message };
 }
 
@@ -144,7 +144,7 @@ export function removePorkbunKeys(database: Database, settings: PorkbunSettings,
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: 'Removed the API key of Porkbun',
+    message: 'Removed the Porkbun API key',
     actor,
   });
   // Last, because it also works on a full disk, where the event does not.

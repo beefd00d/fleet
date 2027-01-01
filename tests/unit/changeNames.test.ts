@@ -367,7 +367,7 @@ it('says once what is in the way of both records of a name', async () => {
     ttl: '600',
   });
   const problem =
-    'photos.example.com already has a CNAME record to target.example.net, and nothing else can be beside one';
+    'photos.example.com already has a CNAME record to target.example.net, and a name with a CNAME cannot have other records';
   await expect(point()).rejects.toThrow(new Error(`${problem}. Nothing was changed`));
   expect(porkbun.changes).toEqual([]);
 });
@@ -476,7 +476,7 @@ describe('two changes of one name', () => {
       throw new Error('The answer is lost');
     };
     await expect(runSave()).rejects.toThrow(
-      'Already done by this job: A photos.example.com was changed to 192.0.2.30. Not known yet, because no answer came: AAAA photos.example.com',
+      'Already done by this job: A photos.example.com was changed to 192.0.2.30. Result unknown, because Porkbun did not respond: AAAA photos.example.com',
     );
   });
 
@@ -512,7 +512,7 @@ describe('two changes of one name', () => {
     const saveId = await runSave(-1);
     expect(undo(saveId)).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('did not lead to the same place') as string,
+      problem: expect.stringContaining('did not point to the same place') as string,
     });
     expect(nameOf('photos.example.com').lastMove).toBeNull();
   });
@@ -568,7 +568,7 @@ describe('two changes of one name', () => {
       follow();
       setMain(copperId, '192.0.2.20');
       const note = await runLast();
-      expect(note).toContain('is not the one that the record should have any more');
+      expect(note).toContain('is no longer the right one for the record');
       expect(note).toContain('Already done by this job: A music.example.com was changed to 192.0.2.31');
       expect(note).toContain('Not changed: A photos.example.com');
       expect(present()).toEqual(['A music.example.com 192.0.2.31', 'A photos.example.com 192.0.2.20']);
@@ -625,7 +625,7 @@ describe('two changes of one name', () => {
     const records = listOutdatedRecords(database).map(({ recordId, newAddress }) => ({ recordId, newAddress }));
     expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
     await runSave(-2);
-    await expect(runSave(-1)).rejects.toThrow('You decided something else');
+    await expect(runSave(-1)).rejects.toThrow('You made a different choice');
     expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
   });
 
@@ -661,7 +661,7 @@ describe('two changes of one name', () => {
       await read();
       const extra = page().names.find(({ owner }) => owner === 'external');
       takeOverRecords(database, extra?.records.map(({ id }) => id) ?? [], actor);
-      await expect(runSave(-1)).rejects.toThrow('Another record of this name was added');
+      await expect(runSave(-1)).rejects.toThrow('Another record for this name was added');
       expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
     },
   );
@@ -680,7 +680,7 @@ describe('two changes of one name', () => {
     const record = { id: '7', type: 'AAAA', name: 'photos.example.com', content: '2001:db8::99', ttl: '600' };
     porkbun.records.push({ ...record, prio: '0' });
     await read();
-    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('another entry') as string });
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('a different entry') as string });
   });
 
   /** Changes a record at Porkbun and settles it on the page. */
@@ -781,7 +781,7 @@ describe('two changes of one name', () => {
       if (looks === 3 && saveId) answers.push(undo(saveId));
     };
     await runSave();
-    expect(answers).toMatchObject([{ ok: false, problem: expect.stringContaining('not ended') as string }]);
+    expect(answers).toMatchObject([{ ok: false, problem: expect.stringContaining('not finished') as string }]);
     expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
   });
 
@@ -994,13 +994,13 @@ describe('other records', () => {
   });
 
   it('cannot lead back to themselves over a wildcard', async () => {
-    const refused = { ok: false, problem: expect.stringContaining('would lead back to itself') as string };
+    const refused = { ok: false, problem: expect.stringContaining('would point back to itself') as string };
     const alias = (name: string, target: string, seen: SeenRecord | null = null) =>
       save({ type: 'CNAME', name, content: target, seen });
     // Nothing has this name, so the wildcard itself answers for it.
     expect(alias('*', 'one.example.com')).toMatchObject(refused);
     expect(alias('*', 'one.example.com')).toMatchObject({
-      problem: expect.stringContaining('Fleet knows no record of one.example.com') as string,
+      problem: expect.stringContaining('Fleet does not know of a record for one.example.com') as string,
     });
     expect(alias('one', 'example.net')).toMatchObject({ ok: true });
     await runSave();
@@ -1027,7 +1027,8 @@ describe('other records', () => {
     await add('b', 'c.example.com');
     expect(save({ type: 'CNAME', name: 'c', content: 'A.example.com.' })).toEqual({
       ok: false,
-      problem: 'c.example.com would lead back to itself: c.example.com → a.example.com → b.example.com → c.example.com',
+      problem:
+        'c.example.com would point back to itself: c.example.com → a.example.com → b.example.com → c.example.com',
     });
     setDomainManaged(database, { domainId: findDomainId('example.dev'), managed: true }, actor);
     porkbun.records.push({ id: '8', type: 'CNAME', name: 'there.example.dev', content: 'c.example.com', ttl: '600' });
@@ -1037,7 +1038,7 @@ describe('other records', () => {
     save({ type: 'CNAME', name: 'x', content: 'y.example.com' });
     save({ type: 'CNAME', name: 'y', content: 'x.example.com' });
     await runSave(-2);
-    await expect(runSave(-1)).rejects.toThrow('would lead back to itself');
+    await expect(runSave(-1)).rejects.toThrow('would point back to itself');
   });
 
   it('of type SRV that have no service in their name can be given one', async () => {
@@ -1110,7 +1111,7 @@ describe('an extra address record of others', () => {
     });
     expect(pointName(database, change, actor)).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('Delete the records that should not be there') as string,
+      problem: expect.stringContaining('First delete the records that should not be there') as string,
     });
     expect(remove(foreign()[0])).toMatchObject({ ok: true });
     await runSave();
@@ -1122,7 +1123,7 @@ describe('an extra address record of others', () => {
     addForeign('7', '203.0.113.9');
     addForeign('8', '192.0.2.20');
     await read();
-    expect(nameOf('photos.example.com').takeOverProblem).toContain('Delete those that should not be there');
+    expect(nameOf('photos.example.com').takeOverProblem).toContain('Delete the ones that should not be there');
     remove(foreign().find(({ content }) => content === '203.0.113.9'));
     await runSave();
     expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
@@ -1167,7 +1168,7 @@ describe('an extra address record of others', () => {
     await read();
     remove(foreign()[0]);
     expect(takeOverRecords(database, [foreign()[0]?.id ?? ''], actor)).toEqual({ ok: true });
-    await expect(runSave()).rejects.toThrow('You decided something else');
+    await expect(runSave()).rejects.toThrow('You made a different choice');
     expect(present()).toHaveLength(1);
   });
 
@@ -1298,7 +1299,7 @@ it('neither edits, deletes nor undoes the names of a machine', async () => {
   ).toMatchObject({ ok: false });
   expect(undo(shown.history[0]?.saveId ?? '')).toMatchObject({
     ok: false,
-    problem: 'The names of machines follow the machine',
+    problem: 'Machine names follow the machine and cannot be undone here',
   });
   expect(porkbun.records).toEqual(before);
   expect(database.select().from(job).all()).toHaveLength(jobs);

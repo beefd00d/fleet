@@ -49,7 +49,7 @@ const pulseSnapshotSchema = z.object({
 
 /** The home gateway takes the logins of Fleet into the home. Nothing of the home goes out through it. */
 export const offTailnetNote =
-  'This machine is not on the tailnet, and Pulse can only be reached there. A machine behind a home gateway needs Tailscale of its own for it';
+  'This machine is not on the tailnet, and Pulse can only be reached there. A machine behind a home gateway needs its own Tailscale for this';
 
 const findTarget = (database: Reader, machineId: string) =>
   database
@@ -72,7 +72,7 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
   }
   const { state } = describePulseAccess(settings);
   if (state === 'unreadable') return unreadablePulseProblem;
-  if (state === 'missing') return 'Pulse is not connected to Fleet yet. See Settings > Integrations';
+  if (state === 'missing') return 'Pulse is not connected to Fleet yet. Connect it in Settings > Integrations';
   return isOnTailnet(database, machineId) ? null : offTailnetNote;
 }
 

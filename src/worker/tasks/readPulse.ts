@@ -60,14 +60,14 @@ async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promi
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof PulseError)) throw error;
-    writeLog('error', 'Pulse did not say how the TrueNAS systems are', { error: describeError(error) });
+    writeLog('error', 'Pulse did not report the state of the TrueNAS systems', { error: describeError(error) });
     return new Map();
   }
 }
 
 const readMachines: FleetTask = async (database, settings, signal) => {
   const saved = readPulseAccess(settings);
-  if (saved.state === 'missing') return { skipped: 'Pulse is not set up. See Settings > Integrations' };
+  if (saved.state === 'missing') return { skipped: 'Pulse is not set up. Connect it in Settings > Integrations' };
   if (saved.state === 'unreadable') throw new Error(unreadablePulseProblem);
 
   const pulse = createPulseIntegration(saved.access);

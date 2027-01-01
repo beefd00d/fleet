@@ -78,7 +78,7 @@ test('the client of Tailscale is entered in the setup, tested and removed', asyn
   await card.getByLabel('Client secret').fill(exampleClient.clientSecret);
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('The client may not use tag:server')).toBeVisible();
-  await expect(card.getByText('The client may not read devices')).toBeVisible();
+  await expect(card.getByText('The client has no permission to read devices')).toBeVisible();
   await expect(card.getByText('To do', { exact: true })).toBeVisible();
   tailscale.hasServerTag = true;
   await card.getByRole('button', { name: 'Test the saved client' }).click();
@@ -105,5 +105,5 @@ test('says what is missing when the machine has no key for secrets', async ({ pa
   await card.getByLabel('API key', { exact: true }).fill(exampleKeys.apiKey);
   await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(page.getByText('Fleet has no key to lock secrets with')).toBeVisible();
+  await expect(page.getByText('Fleet has no key to encrypt secrets with')).toBeVisible();
 });

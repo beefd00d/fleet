@@ -119,7 +119,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await takeScreenshot(page, 'sftp-login');
   await page.getByText('Ed25519', { exact: true }).hover();
   await expectReadableText(page);
-  await page.getByText('The same key in the form RFC 4716').click();
+  await page.getByText('The same key in RFC 4716 format').click();
   await expect(page.getByText('BEGIN SSH2 PUBLIC KEY')).toBeVisible();
   await expectToFit(page);
 
@@ -128,7 +128,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await login.getByLabel('User').fill('backup');
   await login.getByRole('radio', { name: 'A password' }).check();
   await button(page, 'Save and read the fingerprint').click();
-  await expect(login.getByText('Enter a host name or an IP address')).toBeVisible();
+  await expect(login.getByText('Enter a hostname or an IP address')).toBeVisible();
   await expect(login.getByText('Enter the password')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-password');
@@ -155,7 +155,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await button(page, 'Yes, it matches').click();
   await expect(page.locator('.ant-alert-title', { hasText: 'Fleet is logging in' })).toBeVisible();
   await workOnce(dataDirectory);
-  await expect(page.getByText(/^The login works, last tried/)).toBeVisible();
+  await expect(page.getByText(/^The login works, last tested/)).toBeVisible();
   // The server says its size itself, so nobody is asked for it before Fleet has read it.
   const seen = page.getByRole('region', { name: 'What Fleet sees' });
   await expect(seen).toContainText('Fleet has not read it yet');
@@ -169,7 +169,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await pick(page, 'shop');
   await watched.getByLabel('What is in it?').fill('database');
   await button(page, 'Watch this folder').click();
-  await expect(watched.getByText('Not known now')).toBeVisible();
+  await expect(watched.getByText('Currently unknown')).toBeVisible();
   await tasks();
   await openPage(page, `${machinePage}?tab=storage`);
   await expect(watched.getByText('database (shop)')).toBeVisible();
