@@ -79,6 +79,9 @@ function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
           )}
           {space && <span className="text-text-secondary">{space.text}</span>}
           {testProblem && <span className="text-text-secondary">No test now: {testProblem}</span>}
+          {installProblem && (
+            <span className="text-text-secondary">Cannot be installed again now: {installProblem}</span>
+          )}
         </li>
       ))}
     </ul>

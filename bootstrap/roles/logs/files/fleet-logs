@@ -25,8 +25,11 @@ METRICS = "http://127.0.0.1:9429/metrics"
 # 4D looks for this line: logSignText in src/shared/logs.ts. The unit gives it its name.
 SIGN = "This machine sends its logs"
 
-# vlagent has saved or sent everything that is older than some seconds. The rest was only in its memory.
+# What vlagent got in the last seconds may be only in its memory.
 REWIND_SECONDS = 60
+# The blocks that vlagent is sending are only in its memory too, and while a server is away it holds the same ones until the server is back. A try
+# takes a minute at most, and so does the pause before the next one, so one that is stuck is counted as a retry within this time.
+PROOF_SECONDS = 200
 ANSWER_SECONDS = 10
 COMMAND_SECONDS = 120
 SECONDS_PER_DAY = 86_400
@@ -123,8 +126,16 @@ def find_cursor_before(seconds):
     return next((line.partition("=")[2] for line in answer.stdout.splitlines() if line.startswith("__CURSOR=")), None)
 
 
-def rewind_upload(last_rewind):
-    """Sends the last minute again, because vlagent ended without saving what was in its memory. Returns where it goes on from."""
+def find_rewind(cursor, delivered):
+    """Before everything that vlagent can have had only in its memory: what it got last, and what it was sending to a server that was away.
+    None is the beginning of the journal."""
+    places = [find_cursor_before(read_cursor_time(cursor) - REWIND_SECONDS), *delivered.values()]
+    times = [read_cursor_time(place) for place in places]
+    return None if None in times else places[times.index(min(times))]
+
+
+def rewind_upload(last_rewind, delivered):
+    """Sends a part of the journal again, because vlagent ended without saving what was in its memory. Returns where it goes on from."""
     if read_cursor_time(read_upload_cursor()) is None:
         return last_rewind
     # It remembers its place, and would write it over ours.
@@ -134,11 +145,12 @@ def rewind_upload(last_rewind):
         # Nothing has arrived since the last time, so going back further would only repeat more and more.
         if cursor == last_rewind:
             return last_rewind
-        earlier = find_cursor_before(read_cursor_time(cursor) - REWIND_SECONDS)
+        earlier = find_rewind(cursor, delivered)
         # Written in place, because the file belongs to a user that exists only while the service runs. Without a cursor it begins with the oldest entry.
         with open(UPLOAD_STATE_FILE, "w") as file:
             file.write(f"# This is private data. Do not parse.\nLAST_CURSOR={earlier}\n" if earlier else "")
-        print("vlagent did not end in order, so the last minute of the journal is sent again")
+        start = describe_moment(read_cursor_time(earlier)) if earlier else "its beginning"
+        print(f"vlagent did not end in order, so the journal is sent again from {start}")
         return earlier
     finally:
         if run("systemctl", "is-enabled", UPLOAD_UNIT).returncode == 0:
@@ -147,16 +159,18 @@ def rewind_upload(last_rewind):
 
 def prepare(buffer_bytes, urls):
     state = read_state()
+    known = state.get("delivered") or {}
+    delivered = {url: known.get(url, read_upload_cursor()) for url in urls}
     try:
         state["queues"] = arrange_queues(QUEUE_FOLDER, state.get("queues") or {}, state.get("urls") or [], urls)
     except OSError as error:
         print(f"What waits for the log servers could not be put in order: {error.strerror}")
     if state.get("is_running"):
         try:
-            state["rewound_to"] = rewind_upload(state.get("rewound_to"))
+            state["rewound_to"] = rewind_upload(state.get("rewound_to"), delivered)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"The last minute of the journal could not be sent again: {type(error).__name__}")
-    state.update(urls=urls, buffer_bytes=buffer_bytes, is_running=True)
+            print(f"The last part of the journal could not be sent again: {type(error).__name__}")
+    state.update(urls=urls, buffer_bytes=buffer_bytes, is_running=True, prepared_at=time.time(), delivered=delivered)
     save_state(state)
 
 
@@ -223,6 +237,26 @@ def update_server(server, numbers, others, now):
         server["bytes_per_day"] = round(made / (now - started) * SECONDS_PER_DAY)
 
 
+def prove_delivery(state, metrics, now):
+    """Up to where each server has the journal for sure, and the checkpoint for the next time. Without a retry since the last checkpoint nothing was
+    stuck, so everything arrived that vlagent had got before it."""
+    checkpoint = state.get("checkpoint") or {}
+    begun = state.get("prepared_at", 0)
+    # One from before the last start says nothing, because the counters began again, and what was in the memory may be lost.
+    if checkpoint.get("at", 0) <= begun:
+        checkpoint = {}
+    if now - checkpoint.get("at", begun) < PROOF_SECONDS:
+        return {}, checkpoint
+    tries, delivered = {}, {}
+    for place, url in enumerate(state.get("urls") or [], 1):
+        numbers = metrics.get(place, {})
+        tries[url] = sum(numbers.get(f"vlagent_remotewrite_{name}_total", 0) for name in ("retries_count", "errors"))
+        is_waiting = numbers.get("vlagent_remotewrite_pending_data_bytes", 0) > 0
+        if checkpoint.get("cursor") and not is_waiting and checkpoint["tries"].get(url) == tries[url]:
+            delivered[url] = checkpoint["cursor"]
+    return delivered, {"at": now, "cursor": read_upload_cursor(), "tries": tries}
+
+
 def find_oldest_entry():
     """The time of the first entry that the journal still has."""
     command = ["journalctl", "--quiet", "--no-pager", "--output=export", "--output-fields=MESSAGE"]
@@ -268,6 +302,7 @@ def look():
     delivery = state.get("delivery") or {}
     urls = state.get("urls") or []
     servers = {server["url"]: server for server in delivery.get("servers") or []}
+    delivered, checkpoint = {}, state.get("checkpoint")
     try:
         metrics, others = ask_vlagent()
         delivery["servers"] = []
@@ -277,6 +312,7 @@ def look():
             update_server(server, metrics.get(place, {}), others, now)
             delivery["servers"].append(server)
         delivery["answered_at"] = describe_moment(now)
+        delivered, checkpoint = prove_delivery(state, metrics, now)
     except OSError as error:
         print(f"vlagent does not answer: {error}")
     try:
@@ -286,7 +322,9 @@ def look():
         print(f"The journal could not be read: {type(error).__name__}")
     delivery.update(looked_at=describe_moment(now), buffer_bytes=state.get("buffer_bytes"))
     # Again, because vlagent can have started or ended meanwhile.
-    save_state({**read_state(), "delivery": delivery, "looked_at": now})
+    latest = read_state()
+    known = {**(latest.get("delivered") or {}), **delivered}
+    save_state({**latest, "delivery": delivery, "looked_at": now, "checkpoint": checkpoint, "delivered": known})
 
 
 def main():

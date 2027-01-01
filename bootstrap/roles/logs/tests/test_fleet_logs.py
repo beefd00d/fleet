@@ -148,6 +148,20 @@ class Rewinding(WithFolders):
                 self.assertEqual(self.commands[0][:2], ("systemctl", "stop"))
                 self.assertEqual(self.commands[-1][:2], ("systemctl", "start"))
 
+    def test_a_crash_while_a_server_is_away_goes_back_to_what_it_has_for_sure(self):
+        self.write_cursor(cursor_at(1_798_790_100))
+        self.prepare()
+        long_ago = cursor_at(1_798_700_000, 9)
+        logs.save_state({**logs.read_state(), "delivered": {FIRST: long_ago}})
+        self.prepare()
+        self.assertEqual(logs.read_upload_cursor(), long_ago)
+
+    def test_a_crash_before_anything_was_proven_goes_back_to_where_the_server_was_added(self):
+        self.prepare()
+        self.write_cursor(cursor_at(1_798_790_100))
+        self.prepare()
+        self.assertEqual(self.cursor_file.read_text(), "")
+
     def test_crashes_in_a_row_do_not_go_back_further_and_further(self):
         self.write_cursor(cursor_at(1_798_790_100))
         self.prepare()
@@ -220,6 +234,28 @@ class Looking(WithFolders):
         first, second = self.look(METRICS % 0, now=20_000)["servers"]
         self.assertEqual((first["behind_since"], second["behind_since"]), (None, "1970-01-01T02:46:40Z"))
         self.assertIsNone(self.look((METRICS % 0).replace("4096", "0"))["servers"][1]["behind_since"])
+
+    def test_what_a_server_has_for_sure(self):
+        def look(now, cursor, metrics):
+            self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(cursor)}\n")
+            self.look(metrics, now=now)
+            delivered = logs.read_state()["delivered"]
+            return [round(logs.read_cursor_time(delivered[url])) for url in (FIRST, SECOND)]
+
+        idle = (METRICS % 0).replace("4096", "0")
+        # A block that is being sent again and again is in no number of what waits.
+        stuck = idle + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} %d\n'
+        logs.save_state({**logs.read_state(), "prepared_at": 9000, "delivered": {url: cursor_at(1) for url in (FIRST, SECOND)}})
+        self.assertEqual(look(10_000, 100, idle), [1, 1])
+        self.assertEqual(look(10_050, 150, idle), [1, 1])
+        self.assertEqual(look(10_300, 200, idle), [100, 100])
+        self.assertEqual(look(10_600, 300, stuck % 4), [200, 100])
+        self.assertEqual(look(10_900, 400, stuck % 9), [300, 100])
+        self.assertEqual(look(11_200, 500, (METRICS % 0) + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} 9\n'), [400, 100])
+        # After a start it needs two looks again.
+        logs.save_state({**logs.read_state(), "prepared_at": 11_250})
+        self.assertEqual(look(11_500, 600, idle), [400, 100])
+        self.assertEqual(look(11_800, 700, idle), [600, 600])
 
     def test_how_much_a_day_makes(self):
         soon_after_a_start = (METRICS % 0).replace("seconds 1000", "seconds 86000")
