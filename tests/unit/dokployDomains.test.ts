@@ -70,8 +70,14 @@ describe('the records that Fleet suggests for the domains in Dokploy', () => {
         present: null,
       },
       // Fleet can edit only its own records.
-      expect.objectContaining({ host: 'example.dev', present: { machineName: 'copper', recordId: null } }),
-      expect.objectContaining({ host: 'blog.example.dev', present: { machineName: 'copper', recordId } }),
+      expect.objectContaining({
+        host: 'example.dev',
+        present: { machineName: 'copper', recordId: null, isAlias: false },
+      }),
+      expect.objectContaining({
+        host: 'blog.example.dev',
+        present: { machineName: 'copper', recordId, isAlias: false },
+      }),
     ]);
   });
 
@@ -92,6 +98,33 @@ describe('the records that Fleet suggests for the domains in Dokploy', () => {
     addRecord({ name: 'mail.apps', type: 'TXT', content: 'text' });
     // A record of its own, even of another type, keeps the wildcard away.
     expect(suggested()).toEqual([['mail.apps.example.dev', 'atlas', null]]);
+  });
+
+  it('are also for a name of which only some records are right, and say when it is an alias', () => {
+    serve(atlas, ['half.example.dev', 'alias.example.dev']);
+    addRecord({ name: 'half', content: '192.0.2.10' });
+    addRecord({ name: 'half', content: '192.0.2.20' });
+    addRecord({ name: 'copper', content: '192.0.2.20' });
+    addRecord({ name: 'alias', type: 'CNAME', content: 'copper.example.dev' });
+    expect(suggestRecords(database).map(({ host, present }) => [host, present])).toEqual([
+      ['half.example.dev', { machineName: 'copper', recordId: null, isAlias: false }],
+      ['alias.example.dev', { machineName: 'copper', recordId: null, isAlias: true }],
+    ]);
+  });
+
+  it('are not for a name that another DNS server answers for', () => {
+    addDomain('lab.example.dev', null, false);
+    addRecord({ name: 'sub', type: 'NS', content: 'ns.example.net' });
+    addRecord({ name: '', type: 'NS', content: 'ns.example.org' });
+    serve(atlas, ['x.lab.example.dev', 'x.sub.example.dev', 'sub.example.dev', 'here.example.dev']);
+    expect(suggested()).toEqual([['here.example.dev', 'atlas', null]]);
+  });
+
+  it('do not follow a wildcard past a name that exists', () => {
+    serve(atlas, ['x.b.example.dev', 'x.c.example.dev']);
+    addRecord({ name: '*', content: '192.0.2.10' });
+    addRecord({ name: 'b', content: '192.0.2.10' });
+    expect(suggested()).toEqual([['x.b.example.dev', 'atlas', null]]);
   });
 
   it('say nothing about a service behind another machine, a move, or an address of somebody else', () => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.81.0 |
+| Version | 0.82.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:54 CST |
+| Last modified | 2027-01-01 04:21 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1154,7 +1154,7 @@ still uses nothing from outside itself.
 Prepares a machine that Dokploy will manage. Without `fleet_dokploy_public_key` it prints a note and does nothing.
 It does not register the machine. The step `dokploy` of Fleet does, see "Dokploy" in `docs/architecture.md`.
 
-- **Stops before it changes anything when port 80 or 443 is taken** by something other than `dokploy-traefik`, and names it.
+- **Leaves the machine alone when port 80 or 443 is taken** by something other than `dokploy-traefik`, and names it in a note that begins with `Skipped:`. Dokploy's setup would not notice, and its Traefik would not start.
 - Adds the key to the admin user, on one line only, because each line would be another login. **Changing the key does
   not remove the old one.** Take it out of `authorized_keys` by hand.
 - Starts the Swarm on `127.0.0.1`. Dokploy's setup would announce the public address, and leaves a running Swarm alone.

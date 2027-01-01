@@ -1991,6 +1991,72 @@ describe('preparing a machine for Dokploy', () => {
     expect(dokploy.requests.filter(({ method }) => method === 'POST')).toEqual([]);
   });
 
+  it('knows the machine by its other addresses, and adds no second server beside one that the owner made', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const server = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '192.0.2.10',
+      port: fleetSshPort,
+      username: adminUser,
+      sshKeyId: null,
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    const publicAddress = database.select().from(machineAddress).where(eq(machineAddress.scope, 'public')).get();
+    server.ipAddress = publicAddress?.address ?? '';
+    expect(server.ipAddress).not.toBe('');
+    dokploy.state.servers.push(server);
+    expect(noteOf(await prepare())).toContain('Change it there to 100.64.0.9, its address on the tailnet');
+    expect(dokploy.state.servers).toHaveLength(1);
+
+    // One that Fleet registered gets its address back.
+    server.ipAddress = '100.64.0.9';
+    await prepare();
+    server.ipAddress = publicAddress?.address ?? '';
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ serverId: 'server-9', ipAddress: '100.64.0.9' }]);
+  });
+
+  it('leaves alone a server that the owner adds while the role runs', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const own = {
+      serverId: 'server-9',
+      name: 'by hand',
+      ipAddress: '100.64.0.9',
+      port: fleetSshPort,
+      username: adminUser,
+      sshKeyId: 'key-own',
+      serverType: 'deploy',
+      enableDockerCleanup: true,
+    };
+    const list = dokploy.answers.get('server.all');
+    dokploy.answers.set('server.all', (response, body) => {
+      list?.(response, body);
+      if (dokploy.state.servers.length === 0) dokploy.state.servers.push({ ...own });
+    });
+    expect(noteOf(await prepare())).toContain('got another SSH key in Dokploy meanwhile');
+    Object.assign(dokploy.state.servers[0] ?? {}, { username: 'root' });
+    expect(noteOf(await prepare())).toContain('logs in as root');
+    expect(dokploy.state.servers).toEqual([{ ...own, username: 'root' }]);
+  });
+
+  it('goes on looking when Dokploy gives no answer during its own setup', async () => {
+    await setUp(passwordLogin);
+    connect();
+    const validate = dokploy.answers.get('server.validate');
+    let looks = 0;
+    dokploy.answers.set('server.validate', (response, body) => {
+      looks += 1;
+      // The client asks a few times by itself.
+      if (dokploy.state.setups > 0 && looks < 5) return response.writeHead(503).end();
+      return validate?.(response, body);
+    });
+    expect(read(await prepare())?.state).toBe('succeeded');
+  }, 30_000);
+
   it('uses the key that the server has in Dokploy, and gives one to a server without', async () => {
     await setUp(passwordLogin);
     connect();

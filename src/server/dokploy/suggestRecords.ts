@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { RecordSuggestion } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain, machine, service } from '../database/schema';
+import { findAnswering } from '../dns/findConflict';
 import { machineNamePurpose } from '../dns/machineNames';
 import { isAddressType, wholeName } from '../dns/planRecords';
 import { findOwners, readAddresses, type KnownAddress } from '../dns/recordAddresses';
@@ -50,15 +51,17 @@ function listRecords(database: Reader) {
 type Records = ReturnType<typeof listRecords>;
 
 /** What DNS answers for a name: its own records, else those of the nearest wildcard. */
-function findRecords(records: Records, name: string) {
-  const own = records.get(name);
-  if (own) return own;
-  const parts = name.split('.');
-  for (let index = 1; index < parts.length; index += 1) {
-    const wildcard = records.get(`*.${parts.slice(index).join('.')}`);
-    if (wildcard) return wildcard;
-  }
-  return [];
+const findRecords = (records: Records, name: string) => records.get(findAnswering(records, name) ?? '') ?? [];
+
+/** Whether another DNS server answers for the name, because it or a name above it in the domain has NS records. */
+function isDelegated(records: Records, host: string, domainName: string) {
+  const labels = host.slice(0, -domainName.length - 1).split('.');
+  return (
+    host !== domainName &&
+    labels.some((_, index) =>
+      records.get([...labels.slice(index), domainName].join('.'))?.some(({ type }) => type === 'NS'),
+    )
+  );
 }
 
 /** The address records that a name leads to, or null when an alias goes to a name whose records Fleet does not have. */
@@ -73,16 +76,23 @@ function followName(records: Records, name: string) {
   return null;
 }
 
-/** The machines that the records lead to, also through another one that passes visitors on. Null when one is not of Fleet. */
-function findMachines(known: readonly KnownAddress[], found: NonNullable<ReturnType<typeof followName>>) {
-  const machines = new Map<string, string>();
+/** The records that lead to none of these machines, with where they lead. Null when one leads to an address that is not of Fleet. */
+function findWrongRecords(
+  known: readonly KnownAddress[],
+  found: NonNullable<ReturnType<typeof followName>>,
+  servedFrom: ReadonlySet<string>,
+) {
+  const wrong: { recordId: string; machineNames: string[] }[] = [];
   for (const { row, type, content } of found) {
     const owners = findOwners(known, { ...row, type, content }).filter(({ address }) => address.status === 'active');
     if (owners.length === 0) return null;
-    for (const { address, machineName } of owners) machines.set(address.machineId, machineName);
-    if (row.runsOnMachineId) machines.set(row.runsOnMachineId, '');
+    const isRight =
+      owners.some(({ address }) => servedFrom.has(address.machineId)) ||
+      // Another machine that passes visitors on.
+      (row.runsOnMachineId !== null && servedFrom.has(row.runsOnMachineId));
+    if (!isRight) wrong.push({ recordId: row.id, machineNames: owners.map(({ machineName }) => machineName) });
   }
-  return machines;
+  return wrong;
 }
 
 /**
@@ -93,27 +103,38 @@ export function suggestRecords(database: Reader): RecordSuggestion[] {
   const domains = database
     .select()
     .from(domain)
-    .where(eq(domain.managed, true))
     .all()
-    .filter(({ lastSyncedAt }) => lastSyncedAt !== null)
-    // Of two that fit, such as `example.dev` and `lab.example.dev`, the longer one has the record.
+    // Of two that fit, such as `example.dev` and `lab.example.dev`, the longer one has the record, also when Fleet does not manage it.
     .sort((first, second) => second.name.length - first.name.length);
   const records = listRecords(database);
   const known = readAddresses(database);
   return [...listServedHosts(database)].flatMap(([host, places]): RecordSuggestion[] => {
     const owner = domains.find(({ name }) => host === name || host.endsWith(`.${name}`));
     const [first] = places;
-    if (!owner || !first || isWildcardHost(host)) return [];
+    if (!owner?.managed || !owner.lastSyncedAt || !first || isWildcardHost(host)) return [];
+    if (isDelegated(records, host, owner.name)) return [];
     const suggestion = { host, domainName: owner.name, ...first };
     const found = followName(records, host);
     if (found === null) return [];
     if (found.length === 0) return [{ ...suggestion, present: null }];
-    const machines = findMachines(known, found);
-    if (!machines || places.some(({ machineId }) => machines.has(machineId))) return [];
-    const own = records
-      .get(host)
-      ?.find(({ row, type }) => isAddressType(type) && row.owner === 'fleet' && row.purpose !== machineNamePurpose);
-    const machineName = [...new Set([...machines.values()].filter(Boolean))].join(' and ');
-    return [{ ...suggestion, present: { machineName, recordId: own?.row.id ?? null } }];
+    const wrong = findWrongRecords(known, found, new Set(places.map(({ machineId }) => machineId)));
+    if (!wrong || wrong.length === 0) return [];
+    const own = records.get(host) ?? [];
+    const editable = own.find(
+      ({ row }) =>
+        wrong.some(({ recordId }) => recordId === row.id) &&
+        row.owner === 'fleet' &&
+        row.purpose !== machineNamePurpose,
+    );
+    return [
+      {
+        ...suggestion,
+        present: {
+          machineName: [...new Set(wrong.flatMap(({ machineNames }) => machineNames))].join(' and '),
+          recordId: editable?.row.id ?? null,
+          isAlias: own.some(({ type }) => aliasTypes.includes(type)),
+        },
+      },
+    ];
   });
 }

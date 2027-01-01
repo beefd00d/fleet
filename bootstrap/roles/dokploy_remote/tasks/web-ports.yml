@@ -1,6 +1,8 @@
 ---
+# Docker names a container of a service `dokploy-traefik.1.<id>`.
 - name: Look for Dokploy's own Traefik
-  ansible.builtin.command: docker ps --quiet --filter name=^dokploy-traefik$
+  ansible.builtin.command:
+    argv: [docker, ps, --quiet, --filter, 'name=^dokploy-traefik(\.|$)']
   register: dokploy_remote_traefik
   changed_when: false
   failed_when: false # Docker can be missing in a preview.
@@ -13,20 +15,32 @@
   changed_when: false
   check_mode: false
 
+# For HTTP/3, which Traefik answers too.
+- name: Look at UDP port 443
+  ansible.builtin.command:
+    argv: [ss, --no-header, --listening, --numeric, --udp, --processes, "sport = :443"]
+  register: dokploy_remote_web_ports_udp
+  changed_when: false
+  check_mode: false
+
 - name: Look for containers that publish them
   ansible.builtin.command:
-    argv: [docker, ps, --filter, publish=80, --filter, publish=443, --format, "{{ '{{.Names}}' }}"]
+    argv: [docker, ps, --filter, publish=80, --filter, publish=443, --filter, publish=443/udp, --format, "{{ '{{.Names}}' }}"]
   register: dokploy_remote_web_containers
   changed_when: false
   failed_when: false # As above.
   check_mode: false
 
-- name: Stop when somebody else has them
-  ansible.builtin.assert:
-    that: dokploy_remote_traefik.stdout | length > 0 or dokploy_remote_web_ports.stdout | trim | length == 0
-    fail_msg: >-
-      Dokploy needs ports 80 and 443 for its Traefik, and {{
+- name: Decide whether the ports are free for Dokploy
+  ansible.builtin.set_fact:
+    dokploy_remote_sockets: "{{ (dokploy_remote_web_ports.stdout ~ '\n' ~ dokploy_remote_web_ports_udp.stdout) | trim }}"
+    dokploy_remote_has_traefik: "{{ dokploy_remote_traefik.stdout | default('') | trim | length > 0 }}"
+
+- name: Say who has them
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: Dokploy needs ports 80 and 443 for its Traefik, and {{
       (dokploy_remote_web_containers.stdout_lines | default([]) | map('regex_replace', '^', 'the container ') | list
-      or dokploy_remote_web_ports.stdout | regex_findall('\(\("([^"]+)"') | unique | list
-      or ['another program']) | join(' and ') }} uses one of them. Nothing was changed. Move it away during planned downtime, or leave Dokploy off this machine
-    quiet: true
+      or dokploy_remote_sockets | regex_findall('\(\("([^"]+)"') | unique | list
+      or ['another program']) | join(' and ') }} uses one of them. Nothing was changed for Dokploy. Move it away during planned downtime, then run this again
+  when: not dokploy_remote_has_traefik and dokploy_remote_sockets | length > 0

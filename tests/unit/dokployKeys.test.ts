@@ -102,6 +102,24 @@ describe('the keys of Dokploy', () => {
     expect(isDokployReady(database, settings)).toBe(true);
   }, 30_000);
 
+  it('do not come back when they were removed during their test, and are tested once at a time', async () => {
+    await test(keys);
+    expect(startKeyTest(database, settings, { keys: null, actor })).toMatchObject({ ok: true });
+    expect(startKeyTest(database, settings, { keys, actor })).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('at the moment') as string,
+    });
+    const claimed = claimJob(database, ['test_dokploy_keys']);
+    if (!claimed) throw new Error('There is no job');
+    const answer = dokploy.answers.get('server.all');
+    dokploy.answers.set('server.all', (response, body) => {
+      removeKeys(database, settings, actor);
+      answer?.(response, body);
+    });
+    await runJob(claimed, { database, settings, definitions: jobDefinitions, stopping: new AbortController().signal });
+    expect(state().state).toBe('missing');
+  });
+
   it('show a warning when a saved one does not work any more', async () => {
     await test(keys);
     dokploy.answers.set('server.all', (response) => response.writeHead(401).end());

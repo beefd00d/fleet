@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:54 CST |
+| Last modified | 2027-01-01 04:21 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -407,7 +407,7 @@ With `coversNames` the job also stops when a record was added to the entry after
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
 - A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the certificate on the new machine is always `unchecked`, because the check does not ask for it, and so is
   IPv6 when the central machine has none.
-- **One line says whether Dokploy has the name on the machine** that the service runs on (`findDomainInDokploy`). It asks Dokploy at that moment, for at most 60 seconds and 300 services. A wildcard counts. When a service could not be read, the line is `unchecked` and never says that the name is missing.
+- **One line says whether Dokploy has the name on the machine** that the service runs on (`findDomainInDokploy`). It asks Dokploy at that moment, for at most 60 seconds and 300 services. A wildcard counts for the names below it, and a single name never for a wildcard. When a service or a server could not be read, the line is `unchecked` and never says that the name is missing.
 - **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason, and with why nobody knows whether it is online now, such as only old data. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
   When the service runs on another machine than the one that visitors reach, that one has a line too.
   These lines have `isAboutMachine`, because a healthy machine does not mean that Fleet looked at the service: the button then still says **Move without the check** when nothing else could be looked at.
@@ -1422,17 +1422,17 @@ Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it
 
 **The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
 
-1. Looks with the setup key for servers with the address of the machine on the tailnet, or with the saved ID. Two or more stop it, because Dokploy accepts an address twice. So does one that logs in as another user or on another port, because the owner made it.
+1. Looks with the setup key for servers with any public or tailnet address of the machine, now or earlier, with one of its names, or with the saved ID. Two or more stop it, because Dokploy accepts an address twice. So does one that logs in as another user or on another port, or that the owner added with another address than the one on the tailnet. The message says what to change there.
 2. Takes the SSH key of that server, else the one with the name `Fleet`, else makes that one. Fleet keeps only the public half.
-3. Runs the role `dokploy_remote`, which adds the key to the admin user.
-4. Looks again, then creates the server, or changes its address or key. So a job that was cut off after this goes on with the same server.
+3. Runs the role `dokploy_remote`, which adds the key to the admin user. When another program has port 80 or 443, the role changes nothing. In a setup the step is then skipped, and in the job it fails.
+4. Looks again with the same rules, then creates the server, or changes its address or key. So a job that was cut off after this goes on with the same server.
 5. Asks `server.validate`, and runs Dokploy's own setup **only when a part is missing**, because that restarts Dokploy's agent. What `server.setup` answers does not count. Only `server.validate` decides.
 6. Saves the ID, the address, and the fingerprint of the key.
 
 - It comes before the lockdown, as in the spec. When it fails, the setup stops with public SSH still open, until **Run again**. See `KNOWN_ISSUES.md` 520.
 - **After a change of the address on the tailnet** the page of the machine says so, and **Prepare it again** brings the new one to Dokploy. Nothing does it by itself.
 - **Suggestions make nothing.** They are links to the form for a record or a monitor.
-- A record is suggested only in a managed domain that Fleet has read, when the name has none or leads to another machine of Fleet. Wildcards and aliases are followed. Nothing is said when an address belongs to nobody in Fleet, such as a CDN, or when `runsOnMachineId` names the machine.
+- A record is suggested only in a managed domain that Fleet has read, when the name has none or leads to another machine of Fleet. Wildcards and aliases are followed as DNS does. A name of which one record leads to another machine counts too. Nothing is said below a name with NS records, in a domain of its own that Fleet does not manage, when an address belongs to nobody in Fleet, such as a CDN, or when `runsOnMachineId` names the machine.
 
 ## SFTP storage
 

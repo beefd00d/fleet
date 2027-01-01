@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.117.0 |
+| Version | 0.118.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:54 CST |
+| Last modified | 2027-01-01 04:21 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -538,9 +538,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 631 | The two keys are saved together, and only after the first was shown unable to write | A full key in the place of the read-only one would be used all day by tasks |
 | 632 | Which server each machine is in Dokploy is kept in the setting `dokploy_servers` and not in a column | It is a cache that each job proves again, and package 4B was to add no migration |
 | 633 | One SSH key with the name `Fleet` in Dokploy for all machines. A server that the owner gave another key keeps that | One line on each machine. A key for each machine adds little, because Dokploy has all of them |
-| 634 | Two servers with the address of a machine stop the job, and so does one with another user or port. Fleet removes and changes neither | Apps hang on a server, and only the owner knows which one is right |
+| 634 | Two servers for a machine stop the job, and so does one of the owner with another user, port, key or address of the same machine. Fleet changes only what it registered itself, and gives a key to a server without one | Apps hang on a server, and only the owner knows which one is right |
 | 635 | Dokploy's own setup runs only when `server.validate` says that a part is missing | It restarts the agent each time, and a second run has to change nothing |
 | 636 | `server.update` always gets back the saved value of `enableDockerCleanup` | Without it, Dokploy v0.32.1 turns the cleanup on, which deletes images |
-| 637 | `dokploy_remote` stops before it adds the key when something other than Dokploy's Traefik uses port 80 or 443 | Traefik could not start, and the machine would be left half prepared |
+| 637 | `dokploy_remote` changes nothing when something other than Dokploy's Traefik uses port 80 or 443. In a setup the step is then skipped with the name of the program. In the job of its own it fails | Traefik could not start. In a setup the steps after it, such as closing public SSH, are worth more |
 | 638 | What the step brings is expected by exact value: the key by fingerprint, the group `docker`, and the ports of Traefik and Swarm | Otherwise each registration gave 9 critical findings about a break-in. Anything else that came at the same time still alerts |
 | 639 | The check before a move asks Dokploy itself and not the saved list | The saved list can be old, and the owner has just deployed the service |

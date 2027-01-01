@@ -1,5 +1,7 @@
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DokployKeys } from '../../shared';
 import type { Database } from '../database/connection';
+import { job } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { queueJob, withLogin, type JobStarted } from '../jobs/changeJobs';
 import { readDokployPlace } from './dokployAccess';
@@ -23,6 +25,14 @@ export function startKeyTest(
   }
   if (!keys && !readSavedKeys(settings)) return { ok: false, problem: unreadableKeysProblem };
   return withLogin(database, settings, keys, (transaction) => {
+    const isTesting = transaction
+      .select({ id: job.id })
+      .from(job)
+      .where(and(eq(job.type, 'test_dokploy_keys'), inArray(job.status, ['queued', 'running'])))
+      .get();
+    // The one that ends last would save its keys over the newer ones.
+    if (isTesting)
+      return { ok: false, problem: 'Fleet tests keys of Dokploy at the moment. Try again when that has ended' };
     recordEvent(transaction, {
       machineId: null,
       type: 'job_started',

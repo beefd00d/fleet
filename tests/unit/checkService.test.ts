@@ -8,6 +8,7 @@ import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
 import { readServiceCheck } from '../../src/server/jobs/readJobs';
 import { checkResult, job, machine } from '../../src/server/database/schema';
 import { addAddressTo } from '../../src/server/machines/addresses';
+import { saveRegistration } from '../../src/server/dokploy/registration';
 import { dokployReadAccess } from '../../src/server/dokploy/dokployAccess';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import type { CheckRequest } from '../../src/shared';
@@ -175,6 +176,26 @@ describe('the check before a name points at a machine', () => {
         state: 'passed',
         text: 'Dokploy has photos.example.com set up on atlas, for web',
       });
+    });
+
+    it('wants the wildcard itself for a wildcard', async () => {
+      serveDomains(['one.example.com']);
+      expect(await lineOf({ name: '*.example.com' })).toEqual({
+        state: 'warning',
+        text: 'Dokploy has no *.example.com set up on silver. It has only one.example.com',
+      });
+      serveDomains(['*.example.com']);
+      expect(await lineOf({ name: '*.example.com' })).toMatchObject({ state: 'passed' });
+    });
+
+    it('does not know when a server could not be read, or is registered and not shown', async () => {
+      const [server] = dokployAnswers.readKey['server.withSSHKey'];
+      dokploy.answerWith('server.withSSHKey', [{ ...server, ipAddress: 7 }]);
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
+      dokploy.answerWith('server.withSSHKey', []);
+      expect(await lineOf()).toMatchObject({ state: 'warning' });
+      saveRegistration(database, machineId, { serverId: 'gone', address: '100.64.0.7', loginKey: 'x' });
+      expect(await lineOf()).toMatchObject({ state: 'unchecked' });
     });
 
     it('never says that it is missing when it could not read everything', async () => {

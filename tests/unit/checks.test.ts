@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
@@ -19,6 +19,7 @@ import {
   checkResult,
   expectedState,
   job,
+  jobStep,
   machine,
   machineAddress,
   notification,
@@ -1515,6 +1516,12 @@ describe('a machine that Fleet made a server of Dokploy', () => {
       loginKey: `ssh-ed25519 ${fingerprint}`,
     });
 
+  const finishStep = (type: JobType, status: 'succeeded' | 'skipped' = 'succeeded') => {
+    finishJob(type);
+    const { id: jobId } = database.select().from(job).orderBy(desc(job.finishedAt)).get() ?? { id: '' };
+    database.insert(jobStep).values({ jobId, key: 'dokploy', order: 1, status }).run();
+  };
+
   beforeEach(() => {
     set('exposure.container_ports', { containers: [], services: [] });
     set('accounts.admin_groups', { sudo: ['alex'] });
@@ -1525,11 +1532,19 @@ describe('a machine that Fleet made a server of Dokploy', () => {
   it.each<JobType>(['register_in_dokploy', 'set_up_machine'])('expects what the job %s brought', (type) => {
     becomeServer();
     register();
-    finishJob(type);
+    finishStep(type);
     check();
     expect(open()).toEqual([]);
     check();
     expect(open()).toEqual([]);
+  });
+
+  it('expects nothing of a setup that skipped the step', () => {
+    becomeServer();
+    register();
+    finishStep('set_up_machine', 'skipped');
+    check();
+    expect(open()).toHaveLength(9);
   });
 
   it('still tells of everything else that came at the same time', () => {
@@ -1539,7 +1554,7 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     addContainerPorts(port('tcp', 8080), port('tcp', 80, 'other'));
     addListening(listensOn('tcp', 4444), listensOn('tcp', 7946, ['nc']));
     register();
-    finishJob('register_in_dokploy');
+    finishStep('register_in_dokploy');
     check();
     expect(
       ['ssh_keys', 'accounts_sudo', 'exposure_containers', 'exposure_programs'].map((key) =>
@@ -1559,7 +1574,7 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     const found = open();
     expect(found).toHaveLength(9);
     register();
-    finishJob('register_in_dokploy');
+    finishStep('register_in_dokploy');
     check();
     expect(open()).toEqual(found);
   });
@@ -1571,7 +1586,7 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     set('exposure.container_ports', { containers: [], services: [] });
     becomeServer();
     register();
-    finishJob('register_in_dokploy');
+    finishStep('register_in_dokploy');
     check();
     addContainerPorts(port('tcp', 9000, 'site'));
     check();

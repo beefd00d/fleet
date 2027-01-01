@@ -35,9 +35,13 @@ export function RecordSuggestions({ isShown, chosen }: RecordSuggestionsProps) {
             return (
               <li key={host} className="wrap-anywhere">
                 <strong>{host}</strong> {describe(suggestion)}.{' '}
-                <Link to="/domains/point" search={search} aria-label={`Point ${host} at ${suggestion.machineName}`}>
-                  {present ? 'Move it' : 'Add a record'}
-                </Link>
+                {present?.isAlias ? (
+                  'It is an alias. Change its target below, or the record of that name.'
+                ) : (
+                  <Link to="/domains/point" search={search} aria-label={`Point ${host} at ${suggestion.machineName}`}>
+                    {present ? 'Move it' : 'Add a record'}
+                  </Link>
+                )}
               </li>
             );
           })}

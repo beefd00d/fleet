@@ -59,6 +59,12 @@ export const testDokployKeys: Step = async ({ database, settings, job, signal, l
     if (!entered) saveCheck(database, problems);
     throw new StepFailure(problems.join('. '));
   }
+  // The owner can have cancelled the job, or removed or replaced the saved keys meanwhile.
+  signal.throwIfAborted();
+  const now = readSavedKeys(settings);
+  if (!entered && (now?.readKey !== keys.readKey || now.setupKey !== keys.setupKey)) {
+    throw new StepFailure('The keys were changed while Fleet tested them. Nothing was saved');
+  }
   log('The read-only key can look and change nothing, and the key for setups can add servers');
   const saved = saveTestedKeys(database, settings, { address: place.address, keys, isNew: entered !== null });
   if (!saved.ok) throw new StepFailure(saved.problem);

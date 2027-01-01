@@ -27,5 +27,10 @@ export interface RecordSuggestion {
   machineId: string;
   machineName: string;
   /** Where the name leads now, and a record of it to edit. Null without any record. */
-  present: { machineName: string; recordId: string | null } | null;
+  present: {
+    machineName: string;
+    recordId: string | null;
+    /** The name is an alias of another one, so no address can be beside it. */
+    isAlias: boolean;
+  } | null;
 }

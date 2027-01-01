@@ -43,7 +43,7 @@ export async function findDomainInDokploy(
 
   const dokploy = connectToDokploy(access.access, AbortSignal.any([signal, AbortSignal.timeout(limitMilliseconds)]));
   try {
-    const { servers } = await dokploy.listServers();
+    const { servers, unreadable: unreadableServers } = await dokploy.listServers();
     const address = findTailnetAddress(database, machineId);
     const registered = readRegistration(database, machineId)?.serverId;
     // Null is Dokploy's own server.
@@ -53,6 +53,9 @@ export async function findDomainInDokploy(
           .filter(({ serverId, ipAddress }) => serverId === registered || ipAddress === address)
           .map(({ serverId }) => serverId);
     if (serverIds.length === 0) {
+      if (unreadableServers > 0) return unknown('Fleet could not read every server there');
+      // Such as one that lost its SSH key there, which a read-only key does not see.
+      if (registered) return unknown('the machine is registered there, but the read-only key does not see it');
       return {
         state: 'warning',
         text: `Dokploy has no ${name} on ${machineName}, because that machine is not registered there`,
@@ -76,6 +79,9 @@ export async function findDomainInDokploy(
       .slice(0, mostServices);
     let isIncomplete = unreadable > 0 || asked.length < withDomains.length;
     const elsewhere = new Set<string>();
+    const wanted = normalizeHost(name);
+    /** For a wildcard: single names below it. The others would not work. */
+    const below = new Set<string>();
     for (let start = 0; start < asked.length; start += askedAtOnce) {
       const places = await Promise.all(
         asked.slice(start, start + askedAtOnce).map(async (entry) => {
@@ -93,7 +99,9 @@ export async function findDomainInDokploy(
         if (!found) continue;
         const { entry, place } = found;
         const hosts = place.domains.map(({ host }) => normalizeHost(host));
-        if (!hosts.some((host) => isHostFor(host, normalizeHost(name)) || isHostFor(normalizeHost(name), host))) {
+        if (serverIds.includes(place.serverId))
+          hosts.filter((host) => isHostFor(wanted, host)).forEach((host) => below.add(host));
+        if (!hosts.some((host) => isHostFor(host, wanted))) {
           isIncomplete ||= place.unreadable > 0;
           continue;
         }
@@ -107,7 +115,10 @@ export async function findDomainInDokploy(
       }
     }
     if (isIncomplete) return unknown('Fleet could not read every service there');
-    const present = elsewhere.size > 0 ? `. It is on ${[...elsewhere].join(' and ')}` : '';
+    const present = [
+      ...(elsewhere.size > 0 ? [`. It is on ${[...elsewhere].join(' and ')}`] : []),
+      ...(below.size > 0 ? [`. It has only ${[...below].join(', ')}`] : []),
+    ].join('');
     return { state: 'warning', text: `Dokploy has no ${name} set up on ${machineName}${present}` };
   } catch (error) {
     signal.throwIfAborted();

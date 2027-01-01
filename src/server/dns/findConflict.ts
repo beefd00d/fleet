@@ -88,7 +88,7 @@ export function findAliasLoop(
 }
 
 /** The name whose records are given for this one: its own, or those of the nearest `*` above it when it has none. */
-function findAnswering(names: ReadonlyMap<string, unknown>, name: string): string | undefined {
+export function findAnswering(names: ReadonlyMap<string, unknown>, name: string): string | undefined {
   // A name also exists when only names below it have records.
   const exists = (one: string) => names.has(one) || [...names.keys()].some((other) => other.endsWith(`.${one}`));
   if (exists(name)) return name;
