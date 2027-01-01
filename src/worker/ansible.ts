@@ -7,7 +7,7 @@ import { findGatewayFault } from './home/gatewayConnection';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand } from './runCommand';
 import { saveFinding } from './saveFinding';
-import { shellQuote } from './shellQuote';
+import { shellQuote } from '../shared/shellQuote';
 import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
 /** How a role begins the line that says why it does nothing. */

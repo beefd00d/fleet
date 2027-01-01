@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:39 CST |
+| Last modified | 2026-12-31 23:25 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -298,3 +298,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 464 | One benchmark takes about 5 minutes, and they run one after the other. About 30 machines fit into the window of 3 hours | The others are skipped in that month, and the reason says so. Each machine has its own fixed time in the window, so a machine whose time is late can be skipped every month | Make the window longer, or give that machine a schedule of its own |
 | 465 | On a virtual machine the host can keep the test file in its memory, so large blocks show the speed of that memory. YABS has the same fault | The values for 512 KB and 1 MB change from run to run more than the disk does | Go by 4 KB and the response time |
 | 466 | A disk that needs more than 4 minutes for 2 GB is not measured | The values for the disk are empty, and no warning comes from them. The job says why | Measure it by hand |
+| 439 | Without `mdadm` or its answer, an array is known by its number only | A new number after a start is then reported as an array that is gone | Press **This is expected** |
+| 470 | On a machine with very many messages of the kernel, the count of a message is the highest that one look saw, and not the sum | The number can be too low. Whether there is a finding is right | None |
+| 471 | On such a machine with Linux 6.8 or older, a filesystem that stopped itself and was mounted again can be shown as read-only for up to 7 days | A false critical finding | Press **This is expected** |
+| 472 | When two disks with the same serial number are there and one is taken out during a restart, Linux can give its name to the other one | Fleet names the wrong one of the two as gone | Compare the disks with the labels |

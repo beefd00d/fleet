@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
   formatBytes,
   readAuditCheck,
@@ -91,7 +91,7 @@ function listDiskHistory(database: Reader, machineId: string, now: Date) {
     .all();
 }
 
-function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHistory>) {
+function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHistory>, isSerialShared: boolean) {
   const { name, kind, model, serial, size_bytes: size, state, problem, health } = disk;
   return {
     name,
@@ -116,7 +116,7 @@ function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHisto
       : [],
     selfTest: describeSelfTest(disk),
     history: history
-      .filter((row) => (serial ? row.serial === serial : row.device === name && row.serial === ''))
+      .filter((row) => row.serial === (serial ?? '') && (row.device === name || (serial !== null && !isSerialShared)))
       .map((row) => ({
         day: row.checkedOn,
         readings: describeCounts({
@@ -146,7 +146,11 @@ const describeMissingDisk = ({ name, detail, serial }: Part): ReturnType<typeof 
 function describeOwner(
   { hosting, virtualization }: typeof machine.$inferSelect,
   health: Audit,
+  knowsDisks: boolean,
 ): { title: string; text: string } | null {
+  // Without an answer nobody knows that there is nothing to see.
+  const answer = readAuditCheck(health, 'health.disks').status;
+  if (knowsDisks || answer === 'missing' || answer === 'unknown') return null;
   const found = valueOf(health, 'health.virtualization');
   const isVirtual = found
     ? found.type !== noVirtualization
@@ -166,6 +170,7 @@ function describeOwner(
 
 function describeUnseenDisks(health: Audit): string[] {
   const disks = readAuditCheck(health, 'health.disks');
+  if (valueOf(health, 'health.virtualization')?.is_container) return [];
   if (disks.status === 'absent') {
     return [
       'The health of the disks. The program for it is not installed. Install it on the machine: sudo apt install smartmontools',
@@ -181,7 +186,7 @@ function listUnseen({ kernel, health }: { kernel: Audit; health: Audit }, isVirt
   const isMemoryUnseen = !isVirtual && readAuditCheck(kernel, 'kernel.memory_errors').status === 'absent';
   const mounts = valueOf(kernel, 'kernel.mounts') ?? [];
   return [
-    ...(isVirtual ? [] : describeUnseenDisks(health)),
+    ...(isVirtual && readAuditCheck(health, 'health.disks').status !== 'absent' ? [] : describeUnseenDisks(health)),
     ...(isMemoryUnseen
       ? ['Errors of the memory. This machine has no memory that reports them (ECC), or its system cannot read them.']
       : []),
@@ -257,6 +262,22 @@ const isReading = (database: Reader, machineId: string) => {
   );
 };
 
+/** Why a last look gave nothing, or null when both did. */
+function findSkipReason(database: Reader, machineId: string): string | null {
+  for (const taskKey of hardwareTasks) {
+    const last = database
+      .select({ result: scheduleRun.result, skipReason: scheduleRun.skipReason })
+      .from(scheduleRun)
+      .where(
+        and(eq(scheduleRun.machineId, machineId), eq(scheduleRun.taskKey, taskKey), isNotNull(scheduleRun.finishedAt)),
+      )
+      .orderBy(desc(scheduleRun.finishedAt))
+      .get();
+    if (last?.result === 'skipped' && last.skipReason) return last.skipReason;
+  }
+  return null;
+}
+
 const auditOfSection = (snapshot: HardwareSnapshot, section: 'kernel' | 'health') =>
   auditOf(section, snapshot[section]?.checks ?? {});
 
@@ -268,20 +289,25 @@ export function describeHardware(database: Reader, machineId: string, now = new 
   const kernel = auditOfSection(saved, 'kernel');
   const health = auditOfSection(saved, 'health');
   const disks = valueOf(health, 'health.disks') ?? [];
-  const owner = describeOwner(target, health);
+  const owner = describeOwner(
+    target,
+    health,
+    saved.parts.some(({ kind }) => kind === 'disk'),
+  );
   const history = listDiskHistory(database, machineId, now);
   const checks = readMachineChecks(database, machineId, now).checks.filter(({ area }) => area === 'hardware');
   const memory = valueOf(kernel, 'kernel.memory_errors');
   const openIds = checks.flatMap(({ differences }) => differences.map(({ id }) => id));
   const missing = saved.parts.filter(
-    ({ kind, reference, isMissing }) =>
-      kind === 'disk' && isMissing && openIds.includes(makeId('disk', reference, 'gone')),
+    ({ kind, reference, state }) =>
+      kind === 'disk' && state === 'missing' && openIds.includes(makeId('disk', reference, 'gone')),
   );
   return {
     isReading: isReading(database, machineId),
     canRead: listCheckedMachines(database).some(({ id }) => id === machineId),
     kernelReadAt: saved.kernel && formatMoment(new Date(saved.kernel.seenAt)),
     healthReadAt: saved.health && formatMoment(new Date(saved.health.seenAt)),
+    skipReason: findSkipReason(database, machineId),
     owner,
     unseen: saved.kernel ? listUnseen({ kernel, health }, owner !== null) : [],
     checks: checks.filter(({ differences, state }) => differences.length > 0 || state !== 'ok'),
@@ -293,7 +319,12 @@ export function describeHardware(database: Reader, machineId: string, now = new 
         .filter(({ key }) => matterOfProvider.includes(key))
         .flatMap(({ differences }) => differences.flatMap(({ actual }) => (actual ? [actual] : []))),
     }),
-    disks: [...missing.map(describeMissingDisk), ...disks.map((disk) => describeDisk(disk, history))],
+    disks: [
+      ...missing.map(describeMissingDisk),
+      ...disks.map((disk) =>
+        describeDisk(disk, history, disk.serial !== null && saved.sharedSerials.includes(disk.serial)),
+      ),
+    ],
     arrays: (valueOf(health, 'health.arrays') ?? []).map((array) => ({
       name: array.name,
       level: array.level,

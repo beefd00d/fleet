@@ -472,6 +472,8 @@ const laterChecks = {
       last_message: text,
     }),
   ),
+  /** From when on all messages were read. A machine that writes very many is not read further back. */
+  'kernel.messages_read': z.object({ since: moment }),
   /** Since the last start. Only where the memory can report its errors. */
   'kernel.memory_errors': z.object({ corrected: count, uncorrected: count }),
   'kernel.temperatures': z.array(
@@ -486,6 +488,8 @@ const laterChecks = {
   'kernel.filesystem_errors': z.array(
     z.object({
       name: text,
+      /** Of a ZFS pool. It keeps it under another name. */
+      identifier: maybeText,
       type: text,
       device: maybeText,
       errors: count,
@@ -516,6 +520,8 @@ const laterChecks = {
   'health.arrays': z.array(
     z.object({
       name: text,
+      /** The UUID. Linux can give an array another number at a start. */
+      identifier: maybeText,
       level: maybeText,
       is_running: z.boolean(),
       expected_members: count.nullable(),

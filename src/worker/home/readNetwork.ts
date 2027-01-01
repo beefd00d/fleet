@@ -2,7 +2,7 @@ import type { Gateway } from '../../server/home/homeGateway';
 import { forgetOthers, networkKey, readNetworkSnapshot, saveHomeSnapshot } from '../../server/home/homeSnapshots';
 import { listWatchedDevices, type WatchedDevice } from '../../server/home/watchedDevices';
 import { defaultSshPort, httpPort, httpsPort, type NetworkSnapshot } from '../../shared';
-import { shellQuote } from '../shellQuote';
+import { shellQuote } from '../../shared/shellQuote';
 import { hasAnswered, probePort } from '../ssh';
 import type { FleetTask } from '../tasks/task';
 import { withGateway, type GatewayRunning } from './gatewaySession';

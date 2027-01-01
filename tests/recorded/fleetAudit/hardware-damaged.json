@@ -139,7 +139,8 @@
             "errors": 319,
             "last_error_at": null,
             "lost_files": 0,
-            "state": "ONLINE"
+            "state": "ONLINE",
+            "identifier": "1000000000000000001"
           },
           {
             "name": "/mnt/em",
@@ -148,7 +149,8 @@
             "errors": 1,
             "last_error_at": "2027-01-01T03:12:21Z",
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           },
           {
             "name": "/mnt/ro",
@@ -157,7 +159,8 @@
             "errors": 0,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           },
           {
             "name": "/mnt/ext",
@@ -166,7 +169,8 @@
             "errors": 3,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           },
           {
             "name": "/boot",
@@ -175,7 +179,8 @@
             "errors": 0,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           },
           {
             "name": "/",
@@ -184,7 +189,8 @@
             "errors": 0,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           },
           {
             "name": "/mnt/bt",
@@ -193,7 +199,8 @@
             "errors": 12800,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           }
         ]
       },
@@ -203,6 +210,12 @@
           "id": "c1c0f168-8552-4ef1-abbd-d2fa93af8421",
           "started_at": "2027-01-01T03:10:36Z",
           "stopped_in_order": null
+        }
+      },
+      "messages_read": {
+        "status": "known",
+        "value": {
+          "since": "2026-12-25T03:13:00Z"
         }
       }
     },
@@ -244,7 +257,8 @@
             "work": "recovery",
             "work_percent": 8.5,
             "mismatches": 0,
-            "is_broken": false
+            "is_broken": false,
+            "identifier": "00000000:00000000:00000000:00000001"
           }
         ]
       },

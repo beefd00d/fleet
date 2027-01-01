@@ -1,5 +1,5 @@
 import { portOf } from '../../shared';
-import { shellQuote } from '../shellQuote';
+import { shellQuote } from '../../shared/shellQuote';
 import type { Probe, ProbeAnswer, SeenAddress } from './place';
 
 /**
