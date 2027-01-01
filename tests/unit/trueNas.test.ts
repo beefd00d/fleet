@@ -400,6 +400,21 @@ describe('the checks', () => {
     ]);
   });
 
+  it('are not ended by a pool that is missing in the list, or by one that does not say how its disks are', async () => {
+    breakPool();
+    await connect();
+    const before = findings().toSorted();
+    expect(before).toHaveLength(2);
+    trueNas.answers['pool.query'] = degradedPools.map((pool) =>
+      pool.name === 'tank' ? { ...pool, topology: null } : pool,
+    );
+    await poll();
+    expect(findings().toSorted()).toEqual(before);
+    trueNas.answers['pool.query'] = degradedPools.filter(({ name }) => name !== 'tank');
+    await poll();
+    expect(findings().toSorted()).toEqual(before);
+  });
+
   it('find a failed replication once, critical alerts, and a key that can do too much', async () => {
     const [replication] = trueNas.answers['replication.query'] as [object];
     trueNas.answers['replication.query'] = [{ ...replication, state: failedReplication }];

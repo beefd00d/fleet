@@ -1,5 +1,7 @@
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import {
+  checkDefinitions,
+  isCheckKey,
   outsideCheckKeys,
   readPulseTrueNas,
   trueNasCheckKeys,
@@ -7,6 +9,7 @@ import {
   type TrueNasData,
   type TrueNasSource,
 } from '../../shared';
+import { endChecks } from '../checks/endChecks';
 import { saveResults } from '../checks/saveResults';
 import { readSubject, type CheckSettings } from '../checks/subject';
 import type { Reader, Transaction } from '../database/connection';
@@ -14,6 +17,10 @@ import { checkResult, machine, service, snapshot } from '../database/schema';
 import { readPollState } from '../integrations/integrationHealth';
 import { listTrueNasMachines, readTrueNasSnapshot } from './trueNasSnapshot';
 
+const keysOfTrueNas: readonly string[] = [...trueNasCheckKeys, ...outsideCheckKeys];
+const keysOfOthers = Object.keys(checkDefinitions)
+  .filter(isCheckKey)
+  .filter((key) => !keysOfTrueNas.includes(key));
 const bytesPerMegabyte = 1024 ** 2;
 
 export interface TrueNasReading {
@@ -113,21 +120,10 @@ export function applyTrueNasAnswer(
   const own = readTrueNasSnapshot(transaction, machineId);
   if (!target) return;
   // Those of a machine that got this main role later.
-  transaction
-    .delete(checkResult)
-    .where(
-      and(
-        eq(checkResult.machineId, machineId),
-        notInArray(checkResult.checkKey, [...trueNasCheckKeys, ...outsideCheckKeys]),
-      ),
-    )
-    .run();
+  endChecks(transaction, machineId, keysOfOthers);
   if (!reading && !own) {
     // Nobody reads it, such as after its item in Pulse was unlinked. What was found then says nothing any more.
-    transaction
-      .delete(checkResult)
-      .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, trueNasCheckKeys)))
-      .run();
+    endChecks(transaction, machineId, trueNasCheckKeys);
     transaction.delete(service).where(isTrueNasApp(machineId)).run();
     return;
   }
@@ -159,10 +155,12 @@ function forgetFormerTrueNas(transaction: Transaction) {
     .delete(service)
     .where(and(eq(service.source, 'truenas'), notInArray(service.machineId, current)))
     .run();
-  transaction
-    .delete(checkResult)
+  const former = transaction
+    .selectDistinct({ machineId: checkResult.machineId })
+    .from(checkResult)
     .where(and(inArray(checkResult.checkKey, trueNasCheckKeys), notInArray(checkResult.machineId, current)))
-    .run();
+    .all();
+  for (const { machineId } of former) endChecks(transaction, machineId, trueNasCheckKeys);
 }
 
 /** After each reading of Pulse, whether it worked or not. */

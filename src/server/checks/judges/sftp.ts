@@ -12,7 +12,8 @@ import { makeId, type Judge, type ObservedItem, type SftpLook } from '../observa
 
 const nothing = { items: [], problem: null, notChecked: null };
 const unknown = (problem: string) => ({ ...nothing, problem });
-const notChecked = (reason: string) => ({ ...nothing, notChecked: reason });
+/** What was found before is not proved wrong by it. */
+const notChecked = (reason: string) => ({ ...nothing, notChecked: reason, cannotTell: () => true });
 
 /** Runs a judge only on SFTP storage that Fleet has looked at. */
 const ofStorage =
@@ -86,16 +87,14 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
     }
     return space.isComplete
       ? nothing
-      : {
-          ...notChecked('Fleet could not add up all files, so more may be used than it knows'),
-          // An earlier count that saw more is not proved wrong by this one.
-          cannotTell: () => true,
-        };
+      : notChecked('Fleet could not add up all files, so more may be used than it knows');
   }),
   sftp_folders: ofStorage((look, now) => {
     const block = findBlock(look);
     if (block) return unknown(block);
-    if (look.folders.length === 0) return notChecked('No folder is watched. Choose the folders on the tab Storage');
+    if (look.folders.length === 0) {
+      return { ...nothing, notChecked: 'No folder is watched. Choose the folders on the tab Storage' };
+    }
     const problems = look.folders.flatMap((folder) => {
       const problem = look.folderProblems[folder.path];
       return problem ? [`${describeFolder(folder)} ${problem}`] : [];

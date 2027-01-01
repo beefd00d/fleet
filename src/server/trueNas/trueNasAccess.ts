@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   certificateFingerprintSchema,
@@ -11,8 +11,9 @@ import {
   type TrueNasAccessInput,
   type TrustedCertificate,
 } from '../../shared';
+import { endChecks } from '../checks/endChecks';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { checkResult, machine, service, snapshot } from '../database/schema';
+import { machine, service, snapshot } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { writeLog } from '../log';
 import { readMainRoleCode } from '../machines/mainRole';
@@ -87,10 +88,7 @@ export function saveTrueNasAccess(
           actor,
         });
         // What the old key or address did wrong says nothing about the new one.
-        transaction
-          .delete(checkResult)
-          .where(and(eq(checkResult.machineId, machineId), eq(checkResult.checkKey, 'truenas_access')))
-          .run();
+        endChecks(transaction, machineId, ['truenas_access']);
         const known = readTrueNasSnapshot(transaction, machineId);
         saveTrueNasSnapshot(
           transaction,
@@ -158,10 +156,7 @@ export function removeTrueNasAccess(
     // What Pulse still sees goes on, and is not told again.
     const isInPulse = readTrueNasReading(transaction, machineId) !== null;
     const ended = isInPulse ? (['truenas_access'] as const) : trueNasCheckKeys;
-    transaction
-      .delete(checkResult)
-      .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, ended)))
-      .run();
+    endChecks(transaction, machineId, ended);
     if (!isInPulse) transaction.delete(service).where(isTrueNasApp(machineId)).run();
   });
   // Last, because it also works on a full disk.

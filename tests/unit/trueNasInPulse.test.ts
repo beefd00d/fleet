@@ -14,6 +14,7 @@ import {
 } from '../../src/server/database/schema';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import { readTrueNasOfPulse } from '../../src/server/integrations/pulseTrueNas';
+import { listEvents } from '../../src/server/events/events';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { linkItem, readDiscovered } from '../../src/server/matching/discovered';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
@@ -461,6 +462,9 @@ describe('the look from outside', () => {
     database.delete(machineAddress).where(eq(machineAddress.address, publicAddress)).run();
     await look();
     expect(ofOutside()).toEqual([]);
+    expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
+      'Not checked any more, Public SSH is closed: Port 22 over IPv4: Open to the internet',
+    );
     expect(listDue()).toEqual([]);
     expect(database.select().from(checkResult).all().length).toBeGreaterThan(0);
   });

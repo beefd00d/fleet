@@ -20,7 +20,7 @@ const dayMilliseconds = 24 * 60 * 60 * 1000;
 const changeDays = 7;
 const changeMilliseconds = changeDays * dayMilliseconds;
 /** A disk that sleeps or a pool that is not there for a while keeps its history for this long. */
-const forgetMilliseconds = 90 * dayMilliseconds;
+export const forgetMilliseconds = 90 * dayMilliseconds;
 /** The start of a job and that of a machine are read from two clocks. */
 const restartToleranceMilliseconds = 5 * 60 * 1000;
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
@@ -18,8 +19,10 @@ import {
   machine,
   machineAddress,
   notification,
+  role,
   updateState,
 } from '../../src/server/database/schema';
+import { listEvents } from '../../src/server/events/events';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
@@ -991,6 +994,271 @@ describe('a machine that Fleet has set up', () => {
         .flatMap(({ differences }) => differences.map(({ actual }) => actual));
       expect(new Set(found)).toEqual(new Set(row?.reasons));
       expect(found).toHaveLength(3);
+    });
+  });
+
+  describe('when what a finding is about is not there any more', () => {
+    const notInstalled = { status: 'unknown', reason: 'not installed' };
+    const ufw = ['firewall.ufw_loaded', 'firewall.ufw_settings', 'firewall.ufw_rules', 'firewall.docker_rules'];
+    const docker = ['services.docker', 'exposure.container_ports'];
+    const takeAway = (names: string[]) => names.forEach((name) => setAnswer(name, notInstalled));
+    const forgetPart = (names: string[]) =>
+      names.forEach((name) => {
+        const { parts, part } = place(name);
+        delete parts[part];
+      });
+    const ended = () =>
+      listEvents(database, machineId)
+        .map(({ message }) => message)
+        .filter((message) => /^(As expected again|Not checked any more)/.test(message));
+    const change = <Value extends object>(name: string, values: Partial<Value>) =>
+      set(name, { ...valueOf<Value>(name), ...values });
+    const has = (key: CheckKey) =>
+      readMachineChecks(database, machineId, now).checks.some((found) => found.key === key);
+    const daysAgo = (count: number) => new Date(now.getTime() - count * 24 * hour);
+    const saveUpdates = (values: Partial<typeof updateState.$inferInsert>) => {
+      const row = { machineId, packages: [], restartNeeded: false, listsRefreshedAt: now, checkedAt: now, ...values };
+      database.insert(updateState).values(row).onConflictDoUpdate({ target: updateState.machineId, set: row }).run();
+    };
+    const becomeNode = () => {
+      const node = database.select().from(role).where(eq(role.code, 'pve')).get();
+      database
+        .update(machine)
+        .set({ primaryRoleId: node?.id ?? null })
+        .run();
+    };
+    const nodeFirewall = (values: object) =>
+      set('proxmox.firewall', {
+        is_on: true,
+        policy_in: 'DROP',
+        policy_out: 'ACCEPT',
+        rules: [],
+        guests: [],
+        ...values,
+      });
+
+    const cases: [CheckKey, string, string[], () => void][] = [
+      [
+        'firewall_defaults',
+        'UFW',
+        ufw,
+        () =>
+          change('firewall.ufw_settings', {
+            default_policies: { incoming: 'allow', outgoing: 'allow', routed: 'deny' },
+          }),
+      ],
+      ['firewall_rules', 'UFW', ufw, () => addRule(rule('8080'))],
+      ['firewall_docker_rules', 'UFW', ufw, () => dockerRules({ in_file: [], loaded: [] })],
+      ['firewall_docker_rules', 'Docker', docker, () => dockerRules({ in_file: [], loaded: [] })],
+      [
+        'exposure_containers',
+        'Docker',
+        docker,
+        () =>
+          set('exposure.container_ports', {
+            containers: [
+              {
+                scope: 'any',
+                protocol: 'tcp',
+                port: 8088,
+                container_port: 80,
+                container: 'web',
+                image: 'nginx',
+                address: '0.0.0.0',
+              },
+            ],
+            services: [],
+          }),
+      ],
+      [
+        'updates_security',
+        'what reads the packages',
+        ['updates.waiting'],
+        () => {
+          set('updates.waiting', []);
+          const firstSeenAt = daysAgo(31).toISOString();
+          saveUpdates({ packages: [{ name: 'curl', isSecurity: true, installed: '1', available: '2', firstSeenAt }] });
+        },
+      ],
+      [
+        'updates_restart',
+        'what says it',
+        ['updates.restart'],
+        () => {
+          set('updates.restart', { needed: true, reasons: [], since: null });
+          saveUpdates({ restartNeeded: true, restartNeededSince: daysAgo(8) });
+        },
+      ],
+      [
+        'firewall_on',
+        'the firewall of the node',
+        ['proxmox.firewall'],
+        () => {
+          becomeNode();
+          nodeFirewall({ is_on: false });
+        },
+      ],
+      [
+        'firewall_defaults',
+        'the firewall of the node',
+        ['proxmox.firewall'],
+        () => {
+          becomeNode();
+          nodeFirewall({ policy_in: 'ACCEPT' });
+        },
+      ],
+    ];
+    const dockerRules = (values: object) => {
+      const both = valueOf<{ ipv4: object }>('firewall.docker_rules');
+      change('firewall.docker_rules', { ipv4: { ...both.ipv4, ...values } });
+    };
+
+    it.each(
+      cases.flatMap(([key, what, names, breakIt]) =>
+        [
+          { how: 'without', remove: takeAway },
+          { how: 'when fleet-audit does not know', remove: forgetPart },
+        ].map((way) => ({ key, what, names, breakIt, ...way })),
+      ),
+    )('keeps the finding of $key open and is unknown, $how $what', ({ key, names, breakIt, remove }) => {
+      breakIt();
+      check();
+      const found = read(key);
+      expect(found.state).toBe('changed');
+      expect(found.differences).not.toEqual([]);
+      const before = structuredClone(sections);
+
+      remove(names);
+      check();
+      expect(read(key)).toMatchObject({ state: 'unknown', isUnknownTooLong: false, differences: found.differences });
+      const told = messages().length;
+      for (let round = 0; round < 5; round += 1) check();
+      expect(read(key)).toMatchObject({ isUnknownTooLong: true, differences: found.differences });
+      expect(messages()).toHaveLength(told);
+      // Another check may say that something else of it is right again.
+      expect(ended().filter((message) => message.includes(found.title))).toEqual([]);
+
+      // Back as it was, it is the same finding and no news.
+      sections = before;
+      check();
+      expect(read(key)).toMatchObject({ state: 'changed', differences: found.differences });
+      expect(messages()).toHaveLength(told);
+    });
+
+    it('lets the owner end such a finding, and is silent then about what another check says', () => {
+      addRule(rule('8080'));
+      check();
+      takeAway(ufw);
+      check();
+      expect(read('firewall_on').differences).toMatchObject([{ actual: 'UFW is not installed' }]);
+      expect(accept('firewall_rules')).toEqual({ ok: true });
+      check();
+      expect(has('firewall_rules')).toBe(false);
+      expect(has('firewall_defaults')).toBe(false);
+      expect(has('firewall_on')).toBe(true);
+      expect(ended()).toEqual([]);
+    });
+
+    it('is silent at once about Docker and UFW where nothing was open, because other checks say that they are gone', () => {
+      check();
+      takeAway([...ufw, ...docker]);
+      check();
+      const left = readMachineChecks(database, machineId, now).checks.filter(({ state }) => state === 'unknown');
+      expect(left).toEqual([]);
+      expect(read('firewall_on').state).toBe('changed');
+      expect(read('services_docker').differences).toMatchObject([{ actual: 'Not installed any more' }]);
+    });
+
+    it('goes away after 90 days where nothing was open, and never while something is', () => {
+      set('updates.waiting', []);
+      saveUpdates({});
+      becomeNode();
+      nodeFirewall({ policy_in: 'ACCEPT' });
+      check();
+      takeAway(['updates.waiting', 'proxmox.firewall']);
+      check();
+      now = new Date(now.getTime() + 89 * 24 * hour);
+      check();
+      expect(read('updates_security').state).toBe('unknown');
+      now = new Date(now.getTime() + 2 * 24 * hour);
+      check();
+      expect(has('updates_security')).toBe(false);
+      expect(has('firewall_on')).toBe(false);
+      expect(read('firewall_defaults').differences).toHaveLength(1);
+    });
+
+    it('applies nothing to a machine that never had it', () => {
+      database.delete(checkResult).run();
+      takeAway([...docker, 'updates.waiting', 'updates.restart']);
+      check();
+      for (const key of [
+        'services_docker',
+        'exposure_containers',
+        'firewall_docker_rules',
+        'updates_security',
+      ] as const) {
+        expect(has(key)).toBe(false);
+      }
+    });
+
+    it.each([
+      [
+        'its own option for the start',
+        'ssh_logins',
+        ['ssh.start'],
+        () => change('ssh.start', { options: '-f /root/other' }),
+      ],
+      ['what Docker uses while UFW is off', 'firewall_docker_rules', [], () => dockerRules({ used_by_docker: false })],
+    ] as const)('keeps a finding about %s that nobody could look at again', (_, key, names, breakIt) => {
+      breakIt();
+      check();
+      const found = read(key);
+      expect(found.differences).toHaveLength(1);
+      takeAway([...names]);
+      if (names.length === 0) {
+        valueOf<{ ipv4: { active: boolean } }>('firewall.ufw_loaded').ipv4.active = false;
+        dockerRules({ used_by_docker: true });
+      }
+      check();
+      expect(read(key)).toMatchObject({ state: 'changed', differences: found.differences });
+    });
+
+    it('takes a default that was loaded for right only when UFW is on again', () => {
+      const loaded = valueOf<{ ipv4: { active: boolean; policies: { input: string } } }>('firewall.ufw_loaded').ipv4;
+      loaded.policies.input = 'ACCEPT';
+      check();
+      loaded.active = false;
+      check();
+      expect(read('firewall_defaults').differences).toHaveLength(1);
+      loaded.policies.input = 'DROP';
+      loaded.active = true;
+      check();
+      expect(read('firewall_defaults').state).toBe('ok');
+    });
+
+    it('does not take a program for removed that fleet-audit does not look for', () => {
+      check();
+      forgetPart(['services.docker', 'services.time_sync', 'tailscale.service']);
+      check();
+      for (const key of ['services_docker', 'services_clock', 'tailscale_connected'] as const) {
+        expect(read(key)).toMatchObject({ state: 'unknown', differences: [] });
+      }
+    });
+
+    it('keeps the end of support while the machine does not say its system, and ends it with an event for another one', () => {
+      saveUpdates({ supportEnds: '2026-01-31' });
+      check();
+      const { differences } = read('updates_support');
+      expect(differences).toHaveLength(1);
+      const system = valueOf('system.operating_system');
+      takeAway(['system.operating_system']);
+      saveUpdates({ supportEnds: null });
+      check();
+      expect(read('updates_support')).toMatchObject({ state: 'unknown', differences });
+      set('system.operating_system', system);
+      check();
+      expect(has('updates_support')).toBe(false);
+      expect(ended()).toEqual([expect.stringMatching(/^Not checked any more, .*No security updates since/)]);
     });
   });
 

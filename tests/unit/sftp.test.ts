@@ -626,6 +626,14 @@ describe('the space', () => {
     expect(findings('sftp_space')).toEqual([]);
   });
 
+  it('stays an alert when the size is not known any more', async () => {
+    saveSftpCapacity(database, { machineId, capacityGb: 10 }, actor);
+    await look({ folders: { '.': [{ name: 'c', size: 9 * 1024 ** 3 }] }, extensions: [] });
+    database.update(sftpEndpoint).set({ capacityGb: null, capacitySource: null }).run();
+    await look({ extensions: [] });
+    expect(findings('sftp_space')).toEqual(['85% or more of the storage is full']);
+  });
+
   it('stays an alert when the server does not say it once', async () => {
     await look({ space: [100, 5, 5] });
     await look({});

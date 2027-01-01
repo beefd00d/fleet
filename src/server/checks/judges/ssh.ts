@@ -186,17 +186,22 @@ export const judgeSshLogins: Judge = (subject) => {
     }
   }
   const start = evidence.readIfPresent('ssh.start');
+  const startId = makeId('start');
   const options = start && typeof start === 'object' ? (start.options ?? '') : '';
   if (/(^|\s)-\w*[of]/.test(options)) {
     items.push({
-      id: makeId('start'),
+      id: startId,
       value: `sshd starts with ${showText(options)}`,
       expected: 'no options',
       severity: 'critical',
       meaning: 'Options at the start win over the settings files, so they can turn passwords or root on again.',
     });
   }
-  return evidence.found(items);
+  return {
+    ...evidence.found(items),
+    // A machine can start its SSH server in another way, so this is no problem by itself.
+    cannotTell: ({ id }) => id === startId && typeof start === 'string',
+  };
 };
 
 const allUsers = 'every user';

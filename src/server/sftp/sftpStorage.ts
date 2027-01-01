@@ -6,15 +6,15 @@ import {
   sftpCheckKeys,
   sftpTaskKeys,
   type ChangeResult,
-  type CheckKey,
   type ConfirmedSftpHostKey,
   type FolderToWatch,
   type JobType,
   type SftpAccessInput,
   type SftpCapacity,
 } from '../../shared';
+import { endChecks } from '../checks/endChecks';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { checkResult, machine, sftpEndpoint, taskRequest } from '../database/schema';
+import { machine, sftpEndpoint, taskRequest } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { busyProblem, queueJob, type JobStarted } from '../jobs/changeJobs';
 import { hasJobAhead } from '../jobs/runningJobs';
@@ -39,12 +39,6 @@ export const isActiveStorage = (database: Reader, machineId: string) => {
   const row = database.select().from(machine).where(eq(machine.id, machineId)).get();
   return row?.kind === 'sftp' && row.lifecycle === 'active';
 };
-
-const forgetChecks = (transaction: Transaction, machineId: string, keys: readonly CheckKey[] = sftpCheckKeys) =>
-  transaction
-    .delete(checkResult)
-    .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, [...keys])))
-    .run();
 
 const updateEndpoint = (
   transaction: Transaction,
@@ -107,7 +101,7 @@ export function saveSftpAccess(
           .onConflictDoUpdate({ target: sftpEndpoint.machineId, set: values })
           .run();
         saveSftpSnapshot(transaction, machineId, emptySftpSnapshot());
-        forgetChecks(transaction, machineId);
+        endChecks(transaction, machineId, sftpCheckKeys);
         recordEvent(transaction, {
           machineId,
           type: 'sftp_changed',
@@ -253,7 +247,7 @@ export const saveSftpCapacity = (database: Database, { machineId, capacityGb }: 
     }
     updateEndpoint(transaction, machineId, { capacityGb, capacitySource: 'entered' });
     // It was judged by the size before.
-    forgetChecks(transaction, machineId, ['sftp_space']);
+    endChecks(transaction, machineId, ['sftp_space']);
     recordEvent(transaction, {
       machineId,
       type: 'sftp_changed',
@@ -289,7 +283,7 @@ export function removeSftpAccess(
         .delete(taskRequest)
         .where(and(eq(taskRequest.machineId, machineId), inArray(taskRequest.taskKey, [...sftpTaskKeys])))
         .run();
-      forgetChecks(transaction, machineId);
+      endChecks(transaction, machineId, sftpCheckKeys);
       return { ok: true };
     },
     { behavior: 'immediate' },

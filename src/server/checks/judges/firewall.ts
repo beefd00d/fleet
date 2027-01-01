@@ -1,5 +1,14 @@
 import { isProxmoxNode, type AddressFamily, type AuditValue } from '../../../shared';
-import { Evidence, makeId, portId, showText, type ItemOrigin, type Judge, type ObservedItem } from '../observation';
+import {
+  Evidence,
+  makeId,
+  notThere,
+  portId,
+  showText,
+  type ItemOrigin,
+  type Judge,
+  type ObservedItem,
+} from '../observation';
 
 const refusing = ['deny', 'reject'];
 const refusingPolicies = ['DROP', 'REJECT'];
@@ -18,7 +27,7 @@ export const judgeFirewallOn: Judge = (subject) => {
   const evidence = new Evidence(subject);
   if (isProxmoxNode(subject.roleCode)) {
     const firewall = evidence.readIfPresent('proxmox.firewall');
-    if (firewall === 'absent' || firewall === 'missing') return null;
+    if (firewall === 'absent' || firewall === 'missing') return notThere('proxmox.firewall', firewall);
     return evidence.found(firewall && !firewall.is_on ? [isOff] : []);
   }
   const loaded = evidence.readIfPresent('firewall.ufw_loaded');
@@ -49,6 +58,8 @@ export const judgeFirewallOn: Judge = (subject) => {
   return evidence.found(items);
 };
 
+const loadedDefault = (family: string) => `loaded ${family}`;
+
 export const judgeFirewallDefaults: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const lets = (id: string, value: string, what: string): ObservedItem => ({
@@ -60,15 +71,14 @@ export const judgeFirewallDefaults: Judge = (subject) => {
   });
   if (isProxmoxNode(subject.roleCode)) {
     const firewall = evidence.readIfPresent('proxmox.firewall');
-    if (firewall === 'absent' || firewall === 'missing') return null;
+    if (firewall === 'absent' || firewall === 'missing') return notThere('proxmox.firewall', firewall);
     const isOpen = firewall?.is_on && !isRefusing(firewall.policy_in);
     return evidence.found(
       isOpen ? [lets('incoming', `Incoming: ${showText(firewall.policy_in ?? 'not set')}`, 'What comes in')] : [],
     );
   }
-  // Without UFW there are no defaults, and `firewall_on` says so.
   const settings = evidence.readIfPresent('firewall.ufw_settings');
-  if (settings === 'absent') return null;
+  if (settings === 'absent') return notThere('firewall.ufw_settings', settings, 'firewall_on');
   if (settings === 'missing') evidence.read('firewall.ufw_settings');
   const items: ObservedItem[] = [];
   if (settings && settings !== 'missing') {
@@ -80,19 +90,24 @@ export const judgeFirewallDefaults: Judge = (subject) => {
     if (!settings.ipv6) items.push(lets('ipv6', 'IPv6 is left out', 'Everything over IPv6'));
   }
   const loaded = evidence.read('firewall.ufw_loaded');
-  for (const [family, state] of Object.entries(loaded ?? {})) {
+  const families = Object.entries(loaded ?? {});
+  for (const [family, state] of families) {
     // While UFW is off, everything is let in, which `firewall_on` says already.
     if (!state.active || isRefusing(state.policies.input)) continue;
     const label = family === 'ipv6' ? 'IPv6' : 'IPv4';
     items.push(
       lets(
-        `loaded ${family}`,
+        loadedDefault(family),
         `${label}, loaded now: ${showText(state.policies.input ?? 'not set')}`,
         `What comes in over ${label}`,
       ),
     );
   }
-  return evidence.found(items);
+  return {
+    ...evidence.found(items),
+    cannotTell: ({ id }) =>
+      families.some(([family, { active }]) => !active && id === makeId('default', loadedDefault(family))),
+  };
 };
 
 type UfwRule = AuditValue<'firewall.ufw_rules'>['rules'][number];
@@ -157,7 +172,7 @@ export const judgeFirewallRules: Judge = (subject) => {
   const evidence = new Evidence(subject);
   if (isProxmoxNode(subject.roleCode)) {
     const firewall = evidence.readIfPresent('proxmox.firewall');
-    if (firewall === 'absent' || firewall === 'missing') return null;
+    if (firewall === 'absent' || firewall === 'missing') return notThere('proxmox.firewall', firewall);
     return evidence.found(
       (firewall?.rules ?? []).map((rule) => {
         const text = showText(
@@ -179,7 +194,7 @@ export const judgeFirewallRules: Judge = (subject) => {
     );
   }
   const answer = evidence.readIfPresent('firewall.ufw_rules');
-  if (answer === 'absent') return null;
+  if (answer === 'absent') return notThere('firewall.ufw_rules', answer, 'firewall_on');
   const items: ObservedItem[] = [];
   const add = (id: string, value: string, meaning: string, origin?: ItemOrigin) =>
     items.push({ id, value, expected: null, severity: critical, meaning, ...(origin && { origin }) });
@@ -236,24 +251,28 @@ export const judgeFirewallRules: Judge = (subject) => {
   };
 };
 
+type DockerFault = 'file' | 'loaded' | 'unused' | 'tailnet';
+
 export const judgeDockerRules: Judge = (subject) => {
   if (isProxmoxNode(subject.roleCode)) return null;
   const evidence = new Evidence(subject);
   const docker = evidence.readIfPresent('services.docker');
-  if (docker === 'absent' || docker === 'missing') return null;
+  if (docker === 'absent' || docker === 'missing') return notThere('services.docker', docker, 'services_docker');
   const ufw = evidence.readIfPresent('firewall.ufw_loaded');
-  // `firewall_on` says it, and what is loaded then says nothing about what UFW would load.
-  if (ufw === 'absent') return null;
+  // What is loaded then says nothing about what UFW would load.
+  if (ufw === 'absent') return notThere('firewall.ufw_loaded', ufw, 'firewall_on');
   const isUfwOff = ufw !== null && ufw !== 'missing' && ufw.ipv4?.active === false;
   const rules = evidence.read('firewall.docker_rules');
   const meaning =
     'Docker opens published ports past UFW. These rules keep them closed, so without them such a port is open to the internet.';
+  const idOf = (fault: DockerFault, family: string) => makeId('docker', fault, family);
+  const families = Object.entries(rules ?? {});
   const items: ObservedItem[] = [];
-  for (const [family, state] of Object.entries(rules ?? {})) {
+  for (const [family, state] of families) {
     const label = family === 'ipv6' ? 'IPv6' : 'IPv4';
-    const add = (id: string, value: string) =>
+    const add = (id: DockerFault, value: string) =>
       items.push({
-        id: makeId('docker', id, family),
+        id: idOf(id, family),
         value: `${label}: ${value}`,
         expected: 'In place',
         severity: critical,
@@ -266,5 +285,13 @@ export const judgeDockerRules: Judge = (subject) => {
     if (docker?.running && !state.tailnet_rules_come_first)
       add('tailnet', 'a container can use the Tailscale rights of the machine');
   }
-  return evidence.found(items);
+  const notLookedAt: DockerFault[] = isUfwOff
+    ? ['loaded', 'unused', 'tailnet']
+    : docker?.running
+      ? []
+      : ['unused', 'tailnet'];
+  return {
+    ...evidence.found(items),
+    cannotTell: ({ id }) => families.some(([family]) => notLookedAt.some((fault) => id === idOf(fault, family))),
+  };
 };

@@ -1,5 +1,7 @@
+import { isProxmoxNode } from '../../../shared';
+import { identifySystem } from '../../updatesOfMachines/systemSupport';
 import { areListsOld, findUpdateProblems } from '../../updatesOfMachines/updateUrgency';
-import { Evidence, makeId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
+import { Evidence, makeId, notThere, showText, type Judge, type ObservedItem, type Subject } from '../observation';
 
 const mostNames = 10;
 
@@ -17,7 +19,8 @@ export const judgeSecurityUpdates: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const waiting = evidence.readIfPresent('updates.waiting');
   // Only the table knows since when an update waits.
-  if (waiting === 'absent' || waiting === 'missing' || !updates) return null;
+  if (waiting === 'absent' || waiting === 'missing') return notThere('updates.waiting', waiting);
+  if (!updates) return null;
   if (areListsOld(updates, now)) {
     evidence.problems.push('The lists of packages on this machine are old, so nobody knows which updates wait');
   }
@@ -54,7 +57,8 @@ export const judgeRestart: Judge = (subject) => {
   const { updates } = subject;
   const evidence = new Evidence(subject);
   const restart = evidence.readIfPresent('updates.restart');
-  if (restart === 'absent' || restart === 'missing' || !updates) return null;
+  if (restart === 'absent' || restart === 'missing') return notThere('updates.restart', restart);
+  if (!updates) return null;
   const reasons = showText(updates.restartReasons.slice(0, mostNames).join(', '));
   return evidence.found(
     toItems(findProblems(subject)?.restart, {
@@ -66,8 +70,16 @@ export const judgeRestart: Judge = (subject) => {
 };
 
 export const judgeSupport: Judge = (subject) => {
-  if (!subject.updates?.supportEnds) return null;
-  return new Evidence(subject).found(
+  const { updates, audit, roleCode } = subject;
+  if (!updates?.supportEnds) {
+    // Nobody has said yet when the support of some systems ends, such as the newest one.
+    const isKnownSystem = 'sections' in audit && identifySystem(audit).id !== null;
+    return isKnownSystem ? null : { notThere: 'The machine does not say which system it has' };
+  }
+  const evidence = new Evidence(subject);
+  // Without its own answer a node looks like the Debian that it is made of, whose support ends on another day.
+  if ('sections' in audit && isProxmoxNode(roleCode)) evidence.read('proxmox.node');
+  return evidence.found(
     toItems(findProblems(subject)?.support, {
       id: makeId('support'),
       expected: 'Supported',
