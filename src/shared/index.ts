@@ -34,3 +34,4 @@ export * from './schedules';
 export * from './supportEnd';
 export * from './systemDetails';
 export * from './diagnostics';
+export * from './uptime';

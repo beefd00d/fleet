@@ -245,7 +245,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(minute),
     minimumSeconds: minute,
     minimumReason: 'Once a minute is enough. The outside service must be set to the same time',
-    isBuilt: false,
     integration: 'heartbeat',
     offWarning: 'Nobody notices when Fleet itself is down',
   },

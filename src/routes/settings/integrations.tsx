@@ -1,9 +1,10 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
+import { HeartbeatCard } from '../../components/integrations/HeartbeatForm';
 import { PorkbunCard } from '../../components/integrations/PorkbunForm';
 import { PulseCard } from '../../components/integrations/PulseForm';
 import { TailscaleCard } from '../../components/integrations/TailscaleForm';
-import { porkbunQuery, tailscaleQuery } from '../../functions/integrations';
+import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 import { serviceHealthQuery } from '../../functions/monitoring';
 import { pulseQuery } from '../../functions/pulse';
 
@@ -12,6 +13,7 @@ export const Route = createFileRoute('/settings/integrations')({
     Promise.all([
       queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
       queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
+      queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
       queryClient.query({ ...pulseQuery(), staleTime: 'static' }),
       queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
     ]),
@@ -21,6 +23,7 @@ export const Route = createFileRoute('/settings/integrations')({
         <TailscaleCard />
         <PorkbunCard />
         <PulseCard />
+        <HeartbeatCard />
       </div>
     </PageContainer>
   ),
