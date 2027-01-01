@@ -1,5 +1,7 @@
 ## What changed
 
+- **Services.** A new page, and a tab on each machine, list what runs on your machines: the services of Dokploy with whether their containers really run, the apps of TrueNAS, and containers that Dokploy does not manage. The dashboard
+  counts them. Fleet needs the read-only key of Dokploy for it. An app that Dokploy could not deploy is a warning of its machine.
 - **Uptime.** The page **Uptime** checks your websites, ports and machines every minute, from Fleet's own machine and from others that you choose. Nothing is installed on them. You get one message when something is down and one when it works again.
 - **Fleet can tell you when it is down itself,** through a free check at an outside service. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
 - **Updating several machines stops** when a monitor of a machine that was updated stays down.

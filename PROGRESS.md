@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 ## Standing rules for everyone working on this
 
@@ -125,11 +125,12 @@ Open points:
 | 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are being written. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
 
-## Phase 4: Services and logs (the foundation is built, the packages are not)
+## Phase 4: Services and logs (being built)
 
 | Part | State |
 |---|---|
 | Foundation | Built: the migration `0010_services_and_certificates` for 4 and 4b, the clients of Dokploy and VictoriaLogs, and the places where each package adds its work. Both clients were tried against the real programs or with their recorded answers. No page shows anything of it |
+| 4A, services | Built on the branch `p4-services`: the page Services, the tab of a machine, the count on the dashboard, and the warning for an app in error. Proved on two Proxmox guests. Recent errors come with 4D |
 
 ## Next
 

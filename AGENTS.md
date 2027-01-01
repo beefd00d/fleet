@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 ## What Fleet is
 
@@ -25,6 +25,7 @@ to build. This file and `docs/` describe only what exists now.
 - SFTP storage: on the tab Storage of the machine. Login with a password or Fleet's key after the owner has compared the fingerprint, then the space, the speed
   and whether new backups arrive in the folders that are watched. Fleet only looks there.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
+- Services: at `/services` and in a tab of each machine, what runs there: the services of Dokploy with their live state, the apps of TrueNAS, and containers that Dokploy does not manage. The dashboard counts them.
 - Checks: at `/checks` and in a tab of each machine. Every 6 hours Fleet compares each machine with its expected state (SSH, firewall, users, keys, sudo, open ports, containers, services), every hour SSH and the firewall, and looks from outside. The owner accepts what is right with **This is expected**.
   Everything critical that is new is sent at once. See "Checks" in `docs/architecture.md`.
 - Fixes: **Fix it** on a finding, and the tab Firewall of a machine, where rules are added, edited and removed. The owner sees the exact change first, and the machine undoes it by itself when Fleet cannot log in again. See "Fixes" in `docs/architecture.md`.

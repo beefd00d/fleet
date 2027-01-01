@@ -508,7 +508,13 @@ describe('the containers of Pulse', () => {
     expect(byName.get('loops')).toMatchObject({ state: 'stopped', cpuPercent: null });
     expect(byName.get('shop-local-faf59i')).toMatchObject({ state: 'running', containers: { running: 1, total: 1 } });
     expect(byName.get('shop-local-faf59i-2')?.state).toBe('stopped');
-    expect(byName.get('pair-local-yipn4j-web-1')).toMatchObject({ state: 'running', project: 'pair-local-yipn4j' });
+    expect(byName.get('pair-local-yipn4j-web-1')).toMatchObject({
+      state: 'running',
+      project: 'pair-local-yipn4j',
+      // An idle one, for which Pulse leaves out the percentage.
+      cpuPercent: 0,
+      isUsageIncomplete: false,
+    });
     expect(list(atlasId).own[0]?.names).toEqual(['dokploy', 'dokploy-traefik', 'fleet-web-1']);
   });
 

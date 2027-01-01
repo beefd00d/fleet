@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.116.0 |
+| Version | 0.117.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -534,3 +534,10 @@ Choices made where the spec left room, with the reason. Newest last.
 | 716 | What refuses visitors from outside for private names is put on a machine by a role, not through the API of Dokploy | It works without Fleet, and a second run shows a change by hand |
 | 717 | The database of Dokploy is not backed up by Fleet in Phase 4. The owner has not confirmed this. | No phase of the spec names it. See `KNOWN_ISSUES.md` 513 |
 | 718 | Names that have a certificate of Dokploy keep it until the owner turns on HTTPS by Fleet for each | A switch for all at once could break sites |
+| 620 | The live state of a service is worked out when a page is read, from the rows of Dokploy and the last list of containers. It is not saved in `service`, and containers that nothing manages have no row there. This departs from section 4 of the spec | A saved state would be wrong as soon as one of the two sources is newer. Nothing points at an unmanaged container |
+| 621 | The containers of Pulse are read in the poll of Pulse, and a failure there leaves the rest of the poll as it is | One reading gives the use of a machine and of its containers. They are an extra part, as the pools of TrueNAS are |
+| 622 | A service without containers is "Stopped" only when the list is complete and newer than its last deployment. Else it is "Cannot tell" | No data must never look like an outage |
+| 623 | "Not managed by Dokploy" is said only while Dokploy answers and all of its list could be read | A container of a service that Fleet could not read would be called unmanaged |
+| 624 | Fleet's own containers on the central machine are in the line with those of Dokploy, and not in the list | They would stand there for good as "Not managed by Dokploy". What they use is still counted |
+| 625 | A Compose service with a container that does not run is "Partly running", also when that container had only one task and ended | Docker does not say which containers are meant to end. See `KNOWN_ISSUES.md` 514 |
+| 626 | The name of a domain opens without HTTPS | `service.domains` does not say whether Dokploy gives the name a certificate, and Traefik leads on to HTTPS when it does |

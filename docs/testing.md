@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 ## The web app
 
@@ -82,7 +82,8 @@ Code of the worker that reads a variable which only `web` has fails on a real ma
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it, the hidden fields of a machine at home |
 | `tests/end-to-end/addMachine.spec.ts` | Adding a server at home, a network device and SFTP storage, and what their pages leave out. A rented server and an order are in `roles.spec.ts` |
 | `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
-| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines take under 500 ms |
+| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines with 1000 services take under 500 ms |
+| `tests/end-to-end/services.spec.ts` | The page Services with its search and filters, a name that must not become a link, the list of apps on the dashboard, and the tab of a machine |
 | `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, no alert for services without an access, Settings > Health limits |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
@@ -133,6 +134,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
 | `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
+| `tests/unit/services.test.ts` | What runs on the machines: the poll of Dokploy with incomplete, missing and planted answers, the containers of Pulse from `tests/recorded/pulseContainers.json`, which state follows from which source, and 5000 containers on one machine |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |

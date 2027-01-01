@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 | Service | Client |
 |---|---|
@@ -358,6 +358,17 @@ A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scop
 - **A machine that stopped keeps its last values.** Its source is `stale` after about 40 seconds and it is `offline` after about 165. Fleet then shows it as offline without values.
 - One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
 - Pulse kept one entry for a machine that got another machine ID and an empty state of the agent. If it ever shows one twice, `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
+
+### Containers
+
+`GET /api/resources?type=app-container&limit=100&page=N`, read by `src/server/integrations/pulseContainers.ts`, at most 100 pages. Recorded in `tests/recorded/pulseContainers.json`.
+
+- `parentId` is the `id` of the machine's item. That item has `docker.containerCount`, so Fleet sees when containers are missing in the list. The apps of TrueNAS have the same type and a parent without `docker`.
+- **`docker.containerState` is the state** (`running`, `exited`, `created`, `paused`, `restarting`). `status` is not: it is `warning` for a container that runs on a machine that is silent.
+- `docker.labels` has `com.docker.swarm.service.name`, and `docker.composeProject` the project. The other labels can hold passwords, and Fleet reads none of them. Environment variables are not in the answer.
+- `metrics.cpu.value` is in percent of the whole machine, and `docker.cpuRawPercent` of one processor. **`metrics.cpu.percent` is left out when it is 0**, and a container that just started has 0 too.
+- **When the agent stops, every container keeps its state and its numbers.** Only `lastSeen` stays behind, and `sourceStatus.docker.status` becomes `stale`. Fleet goes by `lastSeen`.
+- Swarm keeps the stopped containers of earlier starts, so an application that was restarted has one that runs and others that do not.
 
 ### What Pulse says about a TrueNAS system
 

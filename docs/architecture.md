@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -201,6 +201,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/services` | `services.tsx` | `services/ServicesView`, also the tab Services of a machine. The dashboard has the number of apps (`AppsText`), and a click lists them. See "What runs on the machines" | `services.ts` |
 | `/uptime` | `uptime.tsx` | `uptime/UptimeView`: a `MonitorCard` for each monitor, and `MonitorForm` in a window. The tab Uptime of a machine shows its own. See "Uptime" | `uptime.ts` |
 | `/updates` | `updates.tsx` | `machineUpdates/UpdatesPage`: the updates of all servers in use, the most urgent first. `?show=` is the filter. See "The updates of a machine" | `machineUpdates.ts` |
 | `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
@@ -971,7 +972,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
 - **100 monitored machines** take about 130 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
 - The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
-- **Not there yet:** apps in error and monitors, which later phases add to `listWarnings`, and the columns for apps and errors.
+- **Not there yet:** the column for errors.
 
 `listWarnings` in `warnings.ts` finds what is wrong without any service:
 
@@ -992,7 +993,27 @@ What else the app can show now is in other places:
 
 No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
 
-### Finding the machine of a device
+#### What runs on the machines
+
+`src/server/services/` and the page `/services`, which the tab Services of a machine shows for one machine.
+
+| Part | Where |
+|---|---|
+| Services of Dokploy | The poll `dokploy_read` (`src/worker/services/readDokploy.ts`) writes rows of `service`. The list comes each minute. Where a service runs, its names and its last deployment are asked once for a new one and then once an hour, at most 20 or a thirtieth of all in one run. One that gives no usable answer waits 10 minutes |
+| Containers now | `readPulse` keeps them in `snapshot` under the key `containers`. Without them, or when they are older, the last check of the machine (`system_details`, section `containers`) counts |
+| The two together | `listServices.ts`, when a page is read. Nothing about the live state is saved with the service, so it cannot be out of date by itself |
+
+- **Only whole names count.** Dokploy gives an application or a database as service of Swarm its `app_name`, and a Compose service as project. A container `shop-2` is never the app `shop`.
+- **Without an answer the state is "Cannot tell", and never "Stopped".** A service without containers is stopped only when the list is complete and was made after the last deployment that Fleet knows of.
+- **"Not managed by Dokploy" needs a complete and current answer of Dokploy,** and a machine of which Fleet knows which server of Dokploy it is. Otherwise the page says that it cannot tell.
+- A row goes only when Fleet could read the whole list and the service is not in it. Rows are changed in place, because monitors and DNS records point at them.
+- The setting `dokploy_reading` has what has no row: how much could not be read, how many wait for their place, and services on a server that is no machine in Fleet. The page says each of them. The servers of Dokploy are matched like the devices of Pulse, and the others wait on Discovered.
+- The containers of Dokploy, its Traefik and, on the central machine, of Fleet are in a line of their own, with what they use. Of other containers at most 500 for each machine are listed, and the number of the rest is given.
+- CPU is in percent of the whole machine. When a container that runs gives no number, the sum says so.
+- An app that Dokploy calls `error` is a warning of its machine (`serviceWarnings.ts`). One that does not run while Dokploy says `done` is shown and is no warning, because the owner can have stopped it.
+- **Look now** is the full check of the machine, and is there only while Pulse does not show its containers.
+
+## Finding the machine of a device
 
 `readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online, also as another device, or that the owner has just linked. When
 Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.
@@ -1219,7 +1240,6 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 
 | Package | Where its work goes | Keys and types |
 |---|---|---|
-| 4A, services | `worker/services/`, `components/services/ServicesTab` | Task `dokploy_read`; tab `services`; `connectToDokploy`, `dokployReadAccess` |
 | 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
 | 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
@@ -1364,7 +1384,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 | Part | Where |
 |---|---|
 | The page | `describeTrueNas` for the tab TrueNAS, which names the source. The tabs System and Disks are hidden, because only an audit fills them |
-| Apps | Rows of `service` with the source `truenas`. No page lists services yet |
+| Apps | Rows of `service` with the source `truenas`. Listed on the page Services with the state that TrueNAS gives, and a link when Fleet has a key |
 | Virtual machines | Only on the tab, as guests of a Proxmox node are only on the page of their node |
 | Checks | `judges/trueNas.ts`. A pool that is neither `ONLINE` nor `DEGRADED` is critical and comes first, all others are warnings |
 | The look from outside | `lookAtTrueNasFromOutside`, by the task `full_check`, for a system with a public address (`listTrueNasSeenFromOutside`). The usual ports and those of its apps, never a login |
@@ -1758,6 +1778,7 @@ type that the worker does not know stays queued.
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 | `location_database_refresh` | `0 4 2 * *` | Beside the loop |
 | `pulse_read` | Every 30 seconds | Beside the loop. A poll. Does nothing until Pulse is connected |
+| `dokploy_read` | Every minute | Beside the loop. A poll. Does nothing without the read-only key of Dokploy |
 | `tailscale_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a client of Tailscale |
 | `notifications_send` | Every 30 seconds | Beside the loop. A poll: see `integration_state` |
 | `monitors_check` | Every 30 seconds | Beside the loop. A poll. Checks the monitors whose own interval is over |

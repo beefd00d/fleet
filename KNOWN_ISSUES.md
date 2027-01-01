@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:51 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -335,3 +335,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
 | 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400, such as a wrong address behind the gateway. With 401 and 502 it waits and tries again | Logs are missing on that server and nothing looks broken | Set up the server first and the machines after it |
 | 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |
+| 514 | A Compose service with a container that ends after its task, such as one that prepares a database, is always "Partly running" | The state looks worse than it is. It gives no warning | Look at the containers in Dokploy |
+| 515 | An application of which Dokploy should run several copies is "Running" as soon as one runs, because Fleet does not read how many there should be | A missing copy is not seen | Look at the service in Dokploy |
+| 516 | The names, the server and the last deployment of a service are up to an hour old. The list, its status and its name are at most a minute old | A new domain in Dokploy appears late | Wait an hour |
+| 517 | Without live data of Pulse, which today only the central machine has (`TODO.md` row 12), the state of containers is from the last full check, without CPU and RAM | A container that stopped since is still shown as running, with the time of the check | **Look now** on the tab Services |

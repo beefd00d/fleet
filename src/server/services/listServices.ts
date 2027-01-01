@@ -234,11 +234,19 @@ function describeDokploy({ reading, lastSuccessAt, isCurrent, isOff }: DokploySt
   if (reading.waiting > 0) {
     notes.push(`Fleet does not know yet where ${plural(reading.waiting, 'service runs', 'services run')}`);
   }
-  const ofServers = new Set(reading.elsewhere.map(({ serverName }) => serverName ?? 'the server of Dokploy itself'));
-  if (ofServers.size > 0) {
-    const count = plural(reading.elsewhere.length, 'service is', 'services are');
+  const ofDokployItself = reading.elsewhere.filter(({ serverId }) => serverId === null).length;
+  if (ofDokployItself > 0) {
+    const count = plural(ofDokployItself, 'service', 'services');
+    notes.push(`${count} beside Dokploy itself: not listed until the central machine is set up in Settings > Setup`);
+  }
+  const ofOthers = reading.elsewhere.filter(({ serverId }) => serverId !== null);
+  if (ofOthers.length > 0) {
+    const names = new Set(
+      ofOthers.map(({ serverName }) => serverName ?? 'a server that Dokploy does not show to Fleet'),
+    );
+    const count = plural(ofOthers.length, 'service is', 'services are');
     notes.push(
-      `${count} not listed, because Fleet does not know the machine: ${[...ofServers].join(', ')}. Link it on the page Discovered`,
+      `${count} not listed, because Fleet does not know the machine: ${[...names].join(', ')}. Link it on the page Discovered`,
     );
   }
   return notes;

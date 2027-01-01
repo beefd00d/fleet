@@ -19,8 +19,8 @@ const containerSchema = z.object({
   id: z.string(),
   name: shownText,
   parentId: orNull(z.string()),
-  /** The use of the whole machine, not of one processor. */
-  metrics: orNull(z.object({ cpu: orNull(z.object({ percent: amount })), memory: orNull(z.object({ used: amount })) })),
+  /** In percent of the whole machine, not of one processor. Pulse leaves out `percent` when it is 0, and not `value`. */
+  metrics: orNull(z.object({ cpu: orNull(z.object({ value: amount })), memory: orNull(z.object({ used: amount })) })),
   docker: orNull(
     z.object({
       containerState: orNull(z.string()),
@@ -65,7 +65,7 @@ export async function readContainersOfPulse(
   for (const { id, name, parentId, metrics, docker } of listed) {
     if (!parentId) continue;
     const isRunning = docker?.containerState === 'running';
-    const cpuPercent = metrics?.cpu?.percent ?? null;
+    const cpuPercent = metrics?.cpu?.value ?? null;
     const ofMachine = byMachine.get(parentId) ?? new Map<string, SeenContainer>();
     // One that moved to the next page while Fleet was reading comes twice.
     ofMachine.set(id, {
