@@ -8,7 +8,7 @@ import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
 import { diskFullProblem, serverProblem } from '../shared';
 import { seedDatabase } from '../server/seed/seedDatabase';
-import { backupDirectoryIn, databaseFileIn, getWebSettings } from '../server/settings';
+import { backupDirectoryIn, databaseFileIn, getWebSettings, readDefaultTimezone } from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
 
 const browserFilesDirectory = 'dist/client';
@@ -43,8 +43,9 @@ const protectPages: ServerMiddleware = async (request, next) => {
 
 async function start() {
   const settings = getWebSettings();
-  // Before the first request, so that a wrong setting stops the start instead of refusing every sign-in.
+  // Before the first request, so that a wrong setting stops the start instead of refusing every sign-in or page.
   getTrustedProxies();
+  readDefaultTimezone();
 
   const { database, isCopy } = openDatabaseOrCopy(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
   try {

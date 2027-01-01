@@ -2,6 +2,7 @@ import type { Transaction } from '../../server/database/connection';
 import type { Job } from '../../server/jobs/claimJob';
 import { findUpdatesProblem } from '../../server/updatesOfMachines/findUpdatesProblem';
 import { readWantedUpdates, saveApplyProblem } from '../../server/updatesOfMachines/automaticUpdates';
+import { getTimezone } from '../../server/timezone';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { runRoles } from '../setUpMachine/runRoles';
 
@@ -12,7 +13,7 @@ const apply: Step = async (context) => {
   const wanted = readWantedUpdates(database, machineId);
   const problem = findUpdatesProblem(database, machineId, settings) ?? wanted.problem;
   if (problem) throw new StepFailure(problem);
-  const when = wanted.time ? `at ${wanted.time}, ${settings.FLEET_TIMEZONE}` : 'at the time of the system';
+  const when = wanted.time ? `at ${wanted.time}, ${getTimezone()}` : 'at the time of the system';
   log(wanted.isOn ? `Automatic security updates: on, daily ${when}` : 'Automatic security updates: off');
   await runRoles(context, 'automatic_updates');
   return succeeded;

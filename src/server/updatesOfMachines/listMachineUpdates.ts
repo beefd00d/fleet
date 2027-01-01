@@ -18,15 +18,11 @@ const toMoment = (moment: Date | null | undefined) =>
   moment ? { text: formatMoment(moment), sortKey: moment.getTime() } : null;
 
 /** What the page Updates shows: every machine whose page has the tab Updates, the most urgent first. */
-export function listMachineUpdates(
-  database: Database,
-  settings: AccessSettings & { FLEET_TIMEZONE: string },
-  now = new Date(),
-): AllMachineUpdates {
+export function listMachineUpdates(database: Database, settings: AccessSettings, now = new Date()): AllMachineUpdates {
   const checked = new Set(listCheckedMachines(database).map(({ id }) => id));
   const monitoring = readMonitoring(database, { now });
   const problemOf = readUpdatesProblems(database, settings);
-  const automaticOf = readAutomaticStates(database, settings.FLEET_TIMEZONE);
+  const automaticOf = readAutomaticStates(database);
   const machines = database
     .select({ target: machine, roleCode: role.code, state: updateState })
     .from(machine)

@@ -8,9 +8,10 @@ import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { claimJob, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { saveWhenPossible } from '../server/saveWhenPossible';
-import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
+import { databaseFileIn, parseWorkerSettings, readDefaultTimezone, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
+import { followSavedTimezone } from '../server/timezone';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
 import { cleanUp, eraseLeftLogins } from './cleanUp';
@@ -70,6 +71,8 @@ function refreshAtStart(database: Database, { FLEET_AUDIT_DIRECTORY }: WorkerSet
 
 async function work() {
   const settings = parseWorkerSettings(process.env);
+  // Now, so that a wrong one stops the start.
+  readDefaultTimezone();
   const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
   // Only the web process creates and changes the tables.
   while (!existsSync(databaseFile) && !isStopping()) {
@@ -94,6 +97,7 @@ async function work() {
     if (isStopping()) {
       return;
     }
+    followSavedTimezone(database);
     const interruptedJobs = await saveUntilItWorks(() => cleanUp(database, settings), {
       signal: stopping.signal,
       problem: 'The worker cannot start its work yet',

@@ -8,7 +8,7 @@ import { jobParametersSchema } from '../jobs/jobParameters';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
-import { getTimezone } from '../settings';
+import { getTimezone } from '../timezone';
 import { findCountedInterfaces } from '../traffic/countedInterfaces';
 import { isOnTailnet } from './tailnet';
 import { countTraffic, toTerabytes } from './traffic';

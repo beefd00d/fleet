@@ -30,7 +30,8 @@ function listRuns(timing: Timing, after: string, count: number, spread: number |
 }
 
 beforeEach(() => {
-  vi.stubEnv('TZ', 'America/Chicago');
+  // Not that of Fleet, which is America/Chicago here. Nothing may follow it.
+  vi.stubEnv('TZ', 'Asia/Tokyo');
 });
 afterEach(() => {
   vi.unstubAllEnvs();

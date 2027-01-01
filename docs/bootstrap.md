@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:37 CST |
+| Last modified | 2027-01-01 14:13 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -423,7 +423,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 Hostname, `/etc/hosts`, full upgrade, standard packages and time sync. The clock of every machine is
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
-Fleet shows times and when its schedules run. When it is not a timezone, the role stops before it changes anything.
+Fleet shows times and when its schedules run, until the owner saves another timezone in **Settings > Schedules**. When it is not a timezone, the role stops before it changes anything.
 
 - **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
   `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,

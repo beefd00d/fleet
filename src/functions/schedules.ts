@@ -13,14 +13,17 @@ import { saveFormChange } from '../server/savedSettings';
 import { readScheduleValues } from '../server/schedules/schedules';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { applyKeptSchedule } from '../server/updatesOfMachines/automaticUpdates';
+import { getTimezone, saveTimezone } from '../server/timezone';
+import { applyKeptSchedule, applyTimezone } from '../server/updatesOfMachines/automaticUpdates';
 import {
+  formChangeSchema,
   machineIdSchema,
   noInputSchema,
   previewScheduleSchema,
   saveScheduleSchema,
   scheduleTargetSchema,
   taskDefinitions,
+  timezoneSchema,
   type ChangeResult,
   type ScheduleTarget,
   type Timing,
@@ -39,7 +42,7 @@ const schedulesKey = ['schedules'];
 
 export const fetchSchedules = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
-  .handler(() => ({ schedules: listSchedules(getDatabase()), timezone: getWebSettings().FLEET_TIMEZONE }));
+  .handler(() => ({ schedules: listSchedules(getDatabase()), timezone: getTimezone() }));
 
 export const schedulesQuery = () =>
   queryOptions({
@@ -98,6 +101,15 @@ export const resetTaskSchedule = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     bringToMachines(data, resetSchedule(getDatabase(), data, actorOf(context)), actorOf(context)),
   );
+
+export const changeTimezone = createServerFn({ method: 'POST' })
+  .validator(formChangeSchema(timezoneSchema))
+  .handler(({ data, context }) => {
+    const actor = actorOf(context);
+    const result = saveFormChange(data, getTimezone(), (timezone) => saveTimezone(getDatabase(), timezone, actor));
+    if (result.ok) applyTimezone(getDatabase(), { actor, settings: getWebSettings() });
+    return result;
+  });
 
 export const startTaskNow = createServerFn({ method: 'POST' })
   .validator(scheduleTargetSchema)

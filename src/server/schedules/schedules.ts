@@ -3,12 +3,14 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import {
   fleetTaskKeys,
   machineTaskKeys,
+  isMachineTask,
   oldestAcceptable,
   taskDefinitions,
   type MachineTaskKey,
   type RunTimings,
   type ScheduleTarget,
   type TaskKey,
+  type Timing,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { integrationState, machine, schedule, scheduleRun, taskRequest } from '../database/schema';
@@ -16,7 +18,8 @@ import { describeError, writeLog } from '../log';
 import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
 import { readTaskMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
-import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
+import { readTimezoneChange } from '../timezone';
+import { findDueRun, findLongestPause, findNextRun, findPauseAround, spreadOf } from './timing';
 
 const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
@@ -64,6 +67,7 @@ export const isTarget = (
 export function findDueTasks(database: Database, now = new Date(), noteClosed?: (due: DueTask) => void): DueTask[] {
   const rows = database.select().from(schedule).all();
   const requests = database.select().from(taskRequest).all();
+  const timezoneChange = readTimezoneChange(database);
   const machinesOf = readTaskMachines(database);
   const fleetTargets = fleetTaskKeys.map((taskKey) => ({ taskKey, machineId: null }));
   const machineTargets = machineTaskKeys
@@ -90,9 +94,9 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
         : findLastRun(database, target.taskKey, target.machineId)?.startedAt;
       // The clock was set back. A poll must not wait until it is that late again.
       if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
-      const after = countFrom({ ...row, taskKey: target.taskKey }, lastStart ?? null);
+      const after = countFrom({ ...row, taskKey: target.taskKey }, lastStart ?? null, timezoneChange);
       // Nobody knows since when a machine without a run could have had one.
-      const waitsFrom = lastStart ? row.updatedAt : now;
+      const waitsFrom = lastStart ? latestOf(row.updatedAt, timezoneChange) : now;
       const dueAt = findDueRun(row, after, now, spread);
       if (dueAt) return [{ ...target, dueAt, waitsFrom }];
       // With a cron expression a run that missed its window is given up.
@@ -127,21 +131,30 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
  * After a change, half of the shortest pause of the task must have passed since the last run: a daily summary that is moved from 08:00 to 09:00
  * comes no second time on that day, and one that is moved to 06:00 comes on the next.
  * A machine that goes back to the default gets the change of the default, so a run that it missed since then starts at once.
+ * After a change of the timezone, half of the schedule's own pause must have passed since the last run. The same time of day then comes up to 26 hours
+ * earlier or later, so this is what keeps it from running twice. One that the change has put into the past starts at once.
  */
 export function countFrom(
-  {
-    taskKey,
-    cronExpression,
-    updatedAt,
-    createdAt,
-  }: Pick<Schedule, 'cronExpression' | 'updatedAt' | 'createdAt'> & { taskKey: TaskKey },
+  row: Pick<Schedule, 'updatedAt' | 'createdAt'> & Timing & { taskKey: TaskKey },
   lastStart: Date | null,
+  timezoneChange: Date | null,
 ): Date {
+  const { taskKey, cronExpression, windowStart, updatedAt, createdAt } = row;
   const from = lastStart ?? createdAt;
-  if (!cronExpression || updatedAt <= from) return from;
-  const halfPause = (taskDefinitions[taskKey].minimumSeconds * millisecondsPerSecond) / 2;
-  return new Date(Math.max(updatedAt.getTime(), lastStart ? lastStart.getTime() + halfPause : 0));
+  const { minimumSeconds } = taskDefinitions[taskKey];
+  const afterChange =
+    cronExpression && updatedAt > from
+      ? latestOf(updatedAt, lastStart && halfwayAfter(lastStart, minimumSeconds * millisecondsPerSecond))
+      : from;
+  // An interval without a window is the same in every timezone, and that of Fleet itself counts from the last run.
+  const followsTimezone = cronExpression !== null || (windowStart !== null && isMachineTask(taskKey));
+  if (!lastStart || !timezoneChange || timezoneChange <= lastStart || !followsTimezone) return afterChange;
+  return latestOf(afterChange, halfwayAfter(lastStart, findPauseAround(row, lastStart) ?? 0));
 }
+
+const halfwayAfter = (start: Date, pause: number) => new Date(start.getTime() + pause / 2);
+
+const latestOf = (moment: Date, other: Date | null) => (other && other > moment ? other : moment);
 
 /** Null for a task that is no poll, and for a service that was never asked. */
 function findLastPoll(database: Reader, taskKey: TaskKey): Date | 'off' | null {

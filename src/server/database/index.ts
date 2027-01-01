@@ -1,6 +1,7 @@
 import { isDiskFull } from '../disk';
 import { writeLog } from '../log';
 import { databaseFileIn, getWebSettings } from '../settings';
+import { followSavedTimezone } from '../timezone';
 import { openDatabase, openDatabaseOrCopy, type Database } from './connection';
 
 let database: Database | undefined;
@@ -15,6 +16,7 @@ export function getDatabase(): Database {
   const databaseFile = databaseFileIn(getWebSettings().FLEET_DATA_DIRECTORY);
   if (!copy) {
     const opened = openDatabaseOrCopy(databaseFile);
+    followSavedTimezone(opened.database);
     if (!opened.isCopy) return (database = opened.database);
     writeLog('warning', 'The disk is full, so Fleet shows a copy of its database and saves nothing');
     return (copy = opened.database);
@@ -25,6 +27,7 @@ export function getDatabase(): Database {
     if (!isDiskFull(error)) throw error;
     return copy;
   }
+  followSavedTimezone(database);
   // Not closed here, because a request may still be reading from it.
   copy = undefined;
   writeLog('info', 'The disk has room again, so Fleet saves changes again');

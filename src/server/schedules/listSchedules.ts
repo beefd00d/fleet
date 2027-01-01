@@ -13,6 +13,7 @@ import { integrationState, machine, role, schedule, taskRequest } from '../datab
 import { formatMoment } from '../formatMoment';
 import { readTaskMachines, type listCheckedMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
+import { readTimezoneChange } from '../timezone';
 import { describeUnapplied } from '../updatesOfMachines/automaticUpdates';
 import { readUpdatesProblems } from '../updatesOfMachines/findUpdatesProblem';
 import {
@@ -218,6 +219,7 @@ interface RunsOptions {
 function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOptions): ShownRun[] {
   const { taskKey, machineId } = target;
   const { values, now, machines, rows, lastRuns } = options;
+  const timezoneChange = readTimezoneChange(database);
   const findRuns = (place: ScheduleTarget) => {
     const lastStart =
       place.machineId === null ? findLastStart(database, taskKey) : (lastRuns.get(place.machineId)?.startedAt ?? null);
@@ -229,7 +231,7 @@ function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOp
       createdAt: (machineId === null ? usual : own)?.createdAt ?? now,
       updatedAt: now,
     };
-    const after = countFrom({ ...row, taskKey }, lastStart);
+    const after = countFrom({ ...row, taskKey }, lastStart, timezoneChange);
     const spread = place.machineId === null ? null : spreadOf(taskKey, place.machineId);
     return listNextRuns(values, { after, now, spread }, runsShown);
   };

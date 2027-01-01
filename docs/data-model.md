@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.59.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:10 CST |
+| Last modified | 2027-01-01 14:13 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -63,6 +63,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `uptime_exclusions` | By monitor: the places that do not check it, and why |
 | `uptime_rolled_until` | Until when the results of monitors are added up by hour |
 | `work_limits` | On how many machines tasks work at once, and how many jobs run at once. Without it, or when it is damaged, 4 and 3 |
+| `timezone` | The timezone of Fleet that the owner chose. Without it, or when it is damaged, `FLEET_TIMEZONE`. Its `updated_at` is the moment of the last change, from which the schedules count: see "The timezone" in `docs/architecture.md` |
 | `benchmark_settings` | The traffic limit and the locations of the network test. Without it, those in `src/shared/benchmarks.ts` |
 | `benchmark_choices` | By the ID of the machine: whether the owner turned the network test, or the schedule of a Proxmox node, on or off. Without an entry the rules decide |
 

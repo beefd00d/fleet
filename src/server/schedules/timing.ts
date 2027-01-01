@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Cron } from 'croner';
 import type { Timing } from '../../shared';
+import { getTimezone } from '../timezone';
 
 const millisecondsPerSecond = 1000;
 const millisecondsPerMinute = 60_000;
@@ -14,6 +15,9 @@ const comparedMilliseconds = 8 * millisecondsPerDay;
 const fewestRunsCompared = 13;
 const mostRunsCompared = 2500;
 
+/** In the timezone of Fleet, never in that of the process. */
+const cronOf = (expression: string) => new Cron(expression, { timezone: getTimezone() });
+
 const add = (moment: Date, milliseconds: number) => new Date(moment.getTime() + milliseconds);
 
 /**
@@ -25,7 +29,7 @@ export const spreadOf = (taskKey: string, machineId: string): number =>
 
 /**
  * When a task runs next after this moment, or null for never. `spread` moves it within the interval or the window, for a task that runs once for
- * each machine. A cron expression without a window is exact. It follows the timezone of the process (`TZ`): a time that is
+ * each machine. A cron expression without a window is exact. It follows the timezone that the owner chose: a time that is
  * left out when the clocks change runs at the next one that exists, and a time that comes twice runs once.
  */
 export function findNextRun(timing: Timing, after: Date, spread: number | null): Date | null {
@@ -34,7 +38,7 @@ export function findNextRun(timing: Timing, after: Date, spread: number | null):
 }
 
 function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date, spread: number | null): Date | null {
-  if (cronExpression) return new Cron(cronExpression).nextRun(after);
+  if (cronExpression) return cronOf(cronExpression).nextRun(after);
   const interval = (intervalSeconds ?? 0) * millisecondsPerSecond;
   if (spread === null) return add(after, interval);
   // On a grid, so that the machines stay apart also after they all waited for Fleet.
@@ -47,7 +51,7 @@ function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date,
 function findWindow({ windowStart, windowEnd }: Timing, moment: Date): { start: Date; end: Date; next: Date } | null {
   if (windowStart === null || windowEnd === null) return null;
   const everyDayAt = (minuteOfDay: number) =>
-    new Cron(`${minuteOfDay % minutesPerHour} ${Math.floor(minuteOfDay / minutesPerHour)} * * *`);
+    cronOf(`${minuteOfDay % minutesPerHour} ${Math.floor(minuteOfDay / minutesPerHour)} * * *`);
   const followingRun = (cron: Cron, after: Date) => cron.nextRun(after) ?? add(after, millisecondsPerDay);
   const starts = everyDayAt(windowStart);
   let start = followingRun(starts, add(moment, -longestDayMilliseconds - millisecondsPerMinute));
@@ -89,7 +93,7 @@ export function findDueRun(timing: Timing, after: Date, now: Date, spread: numbe
     return dueAt && dueAt <= now && isInWindow(timing, now, spread) ? dueAt : null;
   }
   // The runs before the given moment, which must count itself.
-  const [last] = new Cron(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
+  const [last] = cronOf(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
   if (!last || last <= after) return null;
   const dueAt = placeInWindow(timing, last, spread ?? 0);
   const window = findWindow(timing, dueAt);
@@ -100,12 +104,27 @@ export function findDueRun(timing: Timing, after: Date, now: Date, spread: numbe
 export function findOpenWindowEnd(timing: Timing, now: Date): Date | null {
   let opened = now;
   if (timing.cronExpression) {
-    const [last] = new Cron(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
+    const [last] = cronOf(timing.cronExpression).previousRuns(1, add(now, millisecondsPerSecond));
     if (!last) return null;
     opened = placeInWindow(timing, last, 0);
   }
   const window = findWindow(timing, opened);
   return window && window.start <= now && opened <= now && now < window.end ? window.end : null;
+}
+
+/**
+ * The shortest time between the runs around this moment in milliseconds, or null when it never runs again. Not the shortest of all, because one
+ * that runs on weekdays has a long pause on only some days.
+ */
+export function findPauseAround({ cronExpression, intervalSeconds }: Timing, moment: Date): number | null {
+  if (!cronExpression) return (intervalSeconds ?? 0) * millisecondsPerSecond;
+  const cron = cronOf(cronExpression);
+  const next = cron.nextRun(moment);
+  if (!next) return null;
+  const runs = [...cron.previousRuns(1, add(moment, millisecondsPerSecond)), next, cron.nextRun(next)];
+  const moments = runs.flatMap((run) => (run ? [run.getTime()] : []));
+  const pauses = moments.slice(1).map((run, index) => run - (moments[index] ?? run));
+  return pauses.length > 0 ? Math.min(...pauses) : null;
 }
 
 /** The longest time between two runs in seconds, or null when it never runs again. */
@@ -115,7 +134,7 @@ export function findLongestPause(timing: Timing, now: Date): number | null {
     // The window comes once a day, so a run can wait for the next one.
     return (intervalSeconds ?? 0) + (windowStart === null ? 0 : millisecondsPerDay / millisecondsPerSecond);
   }
-  const cron = new Cron(cronExpression);
+  const cron = cronOf(cronExpression);
   const end = add(now, comparedMilliseconds);
   let longest = 0;
   let previous = cron.previousRuns(1, now)[0] ?? now;

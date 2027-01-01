@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.120.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:37 CST |
+| Last modified | 2027-01-01 14:13 CST |
 
 ## The web app
 
@@ -28,7 +28,7 @@
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
 - A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
-  cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
+  cuts days in the timezone of Fleet, and in the evening in America the day in UTC is already the next one.
 - A test that leaves the page of a job after its end waits for that end, not for a step that says Done. A step can say so a moment before.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.

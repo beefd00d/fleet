@@ -32,6 +32,7 @@ export * from './trueNas';
 export * from './trueNasSetup';
 export * from './notifications';
 export * from './schedules';
+export * from './timezones';
 export * from './supportEnd';
 export * from './systemDetails';
 export * from './sftp';

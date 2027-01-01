@@ -8,6 +8,8 @@ import { readSchedule } from '../schedules/schedules';
 import { findNextRun, findOpenWindowEnd, spreadOf } from '../schedules/timing';
 import { findWayIn, type AccessSettings } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
+import { dayOf, endOfDay } from '../systemDetails/dayBounds';
+import { getTimezone } from '../timezone';
 import { findBenchmarkProblem, isOnSchedule } from './findBenchmarkProblem';
 
 const minute = 60_000;
@@ -127,7 +129,8 @@ function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, 
     windowStart,
     windowEnd,
   };
-  const startOfNextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const timezone = getTimezone();
+  const startOfNextDay = endOfDay(dayOf(now, timezone), timezone);
   // A moment earlier, because a window can begin at midnight.
   const at = findNextRun(daily, new Date(startOfNextDay.getTime() - 1), spreadOf('benchmark', machineId));
   const end = at && findOpenWindowEnd(daily, at);

@@ -47,7 +47,8 @@ const addManaged = (name: string, id?: string) =>
   machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage', ...(id && { id }) }).id;
 
 beforeEach(async () => {
-  vi.stubEnv('TZ', 'America/Chicago');
+  // Not that of Fleet, which is America/Chicago here. Nothing may follow it.
+  vi.stubEnv('TZ', 'Asia/Tokyo');
   onTestFinished(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();

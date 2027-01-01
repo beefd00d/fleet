@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
 import { findNetworkForRoles } from '../../server/machines/homeNetwork';
+import { getTimezone } from '../../server/timezone';
 import { readWantedUpdates } from '../../server/updatesOfMachines/automaticUpdates';
 import { isTailscaleSsh, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
@@ -41,7 +42,7 @@ export function readVariables(
   return {
     fleet_name: target.name,
     fleet_base_domain: settings.FLEET_BASE_DOMAIN ?? '',
-    fleet_timezone: settings.FLEET_TIMEZONE,
+    fleet_timezone: getTimezone(),
     fleet_roles: [target.role, ...additionalRoles.map(({ code }) => code)],
     fleet_location: target.location ?? '',
     fleet_hosting: target.hosting,
