@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.114.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:19 CST |
+| Last modified | 2026-12-31 23:40 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -270,6 +270,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 420 | The roles `firewall`, `lockdown` and `sshd` look at the files of UFW just before the undo is armed, and not again afterwards as `firewall_rules` does | A line that somebody writes in the seconds after that look is loaded, by the change or by its undo. At the end `lockdown` finds it, the installer names it, and the next check of Fleet reports it | Take it out of its file, then close public SSH again |
 | 421 | The judgement of what UFW would load knows loaded rules that refuse SSH only when they are in the list of UFW. One that is loaded in another chain, such as `ufw-before-input`, and no longer in its file is not known | When a rule of yours that lets SSH in is behind it, the next change opens SSH | The check "Public SSH is closed" names that rule as critical before that. Remove it |
 | 422 | With a default of UFW that lets everything in, the judgement of what it would load refuses more than it has to: when only one port for SSH is refused and the other is open already, when only the default for IPv6 is in the file while IPv6 is off in UFW, and for each change of a rule while rules refuse SSH in the files too | A change is refused although it would open nothing new | Set `DEFAULT_INPUT_POLICY` to "DROP" in `/etc/default/ufw` and take out the line that the message names |
+| 423 | While IPv6 is off in UFW, UFW adds rules of its own for `lo` with `ip6tables`, and the role `firewall` takes them for another firewall | The role stops with "Another firewall is active on this machine" and changes nothing, so it cannot turn IPv6 on there | Set `IPV6` to "yes" in `/etc/default/ufw`, run `ufw disable`, delete the rules that the message names with `ip6tables -D`, run `ufw enable`, then run the setup again |
 | 430 | No real failing disk, self-test of an NVMe disk, ECC memory, overheating or sleeping disk was there to test the tab Hardware. Their answers were written by hand from the source of smartmontools and the kernel | A disk of another maker may say something in a form that Fleet does not know, and its value is then missing | On the first physical machine, compare the tab with `smartctl -x` |
 | 431 | The central machine has the new checks only after its `fleet-audit` was updated. An update of Fleet does not do that | Its tab Hardware stays empty, and the two tasks say that the program is too old | Run `install.sh` there again |
 | 432 | Linux does not say when an md array was last checked, so Fleet does not either | An array that nobody checks has no finding | Debian and Ubuntu check arrays each month by themselves: `systemctl list-timers mdcheck_start.timer` |
