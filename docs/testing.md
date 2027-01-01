@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.101.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:57 CST |
+| Last modified | 2026-12-31 22:48 CST |
 
 ## The web app
 
@@ -125,6 +125,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
+| `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
+| `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
+| `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
@@ -206,6 +209,8 @@ The four projects share the server with the three machines, so a test that chang
 | `bootstrap/roles/fleet_app/tests/test_preflight.py` | Which listeners make `preflight.sh` refuse a machine, also while its SSH server is stopped or missing |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/unwrapNotes.test.ts` | The notes of a release with one line for each paragraph, as GitHub needs them |
+| `tests/unit/benchmarks.test.ts` | The comparison with the first runs, the rules for the network, and the whole job with a stand-in for `ssh`: skipped, waiting, cancelled, a worker that stops, a machine that is gone |
+| `tests/end-to-end/benchmarks.spec.ts` | The tab Benchmarks with charts and table, a retired machine, and Settings > Benchmarks |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -278,6 +283,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
+| `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too: add one there, and both sides are tested. Runs no `ufw` |
@@ -558,6 +564,16 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
 
+### A benchmark on a VM
+
+Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
+
+- **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '/var/lib/#*'` finds nothing, and `df` says what it said before.
+- **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
+- **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
+- **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.
+- **Two machines at once:** the second waits until the first has ended.
+
 ### The audit on a schedule
 
 Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker. Repeat it after a change to `readMachine` or `auditAlone`:
@@ -588,6 +604,17 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 - Delete the key in use, and look at the page: the text, and the pools from before.
 - The setup with a temporary key needs a pool for apps, a Pulse on another machine that may reach `tag:server`, and a real tailnet. Compare users, groups, keys, apps and services before and after. Then stop the worker with `kill -9`, cancel, revoke the key and turn TrueNAS off in each step. After each, ask TrueNAS for the key, and search the data folder and the log of the worker for it.
 - Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
+
+### Uptime monitors on real machines
+
+Four VMs: the central machine with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
+
+- Save `dpkg-query -W` of every VM before, and compare at the end. Ubuntu updates itself meanwhile: `/var/log/apt/history.log` says who installed what.
+- Stop the service, and start it again. One message each, the first within 3 minutes.
+- A page with 500, a redirect to `http://169.254.169.254/`, a certificate that nobody signed: all down, and the target of the redirect is never asked.
+- Open the port of a monitor that expects it closed.
+- Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
+- Stop both containers and ask the API of healthchecks.io for the state of the check.
 
 ### SFTP storage
 

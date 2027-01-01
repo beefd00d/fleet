@@ -4,9 +4,13 @@ import {
   checkResult,
   event,
   expectedState,
+  incident,
   location,
   machine,
   machineAddress,
+  monitor,
+  monitorResult,
+  monitorState,
   provider,
   role,
   systemDetails,
@@ -52,6 +56,46 @@ const exampleFilesystems: FilesystemSection = {
     },
   ],
 };
+
+/** One that is down over IPv6 and up over IPv4. */
+function addSampleMonitors(transaction: Transaction, machineId: string, now: Date) {
+  const hour = 3_600_000;
+  const { id: monitorId } = transaction
+    .insert(monitor)
+    .values({
+      name: 'Photo library',
+      machineId,
+      type: 'http',
+      target: 'https://photos.example.dev/',
+      reach: 'internet',
+      expectedStatus: ['200-299'],
+    })
+    .returning({ id: monitor.id })
+    .get();
+  const row = { monitorId, checkedAt: now };
+  const up = { ...row, addressFamily: 'ipv4' as const };
+  const down = { ...row, addressFamily: 'ipv6' as const };
+  const problem = 'It answered with 502';
+  const certificateExpiresAt = new Date(now.getTime() + 60 * 24 * hour);
+  transaction
+    .insert(monitorState)
+    .values([
+      { ...up, state: 'up', stateSince: new Date(now.getTime() - 48 * hour), certificateExpiresAt },
+      { ...down, state: 'down', stateSince: now, failuresInARow: 2, locationsFailing: ['atlas'] },
+    ])
+    .run();
+  transaction
+    .insert(monitorResult)
+    .values([
+      { ...up, fromMachineId: machineId, ok: true, statusCode: 200, responseMs: 84 },
+      { ...down, fromMachineId: machineId, ok: false, statusCode: 502, error: problem },
+    ])
+    .run();
+  transaction
+    .insert(incident)
+    .values({ monitorId, addressFamily: 'ipv6', startedAt: now, locationsFailing: ['atlas'], cause: problem })
+    .run();
+}
 
 /** One of each kind: something new, a list that nobody has looked at, one that cannot run, one that nobody can try and one that is right. */
 function addSampleChecks(transaction: Transaction, machineId: string, now: Date) {
@@ -232,6 +276,7 @@ export function addSampleData(database: Database) {
       ])
       .run();
     addSampleChecks(transaction, central.id, now);
+    addSampleMonitors(transaction, central.id, now);
     transaction
       .insert(event)
       .values({

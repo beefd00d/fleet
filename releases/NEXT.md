@@ -1,5 +1,8 @@
 ## What changed
 
+- **Uptime.** The page **Uptime** checks your websites, ports and machines every minute, from Fleet's own machine and from others that you choose. Nothing is installed on them. You get one message when something is down and one when it works again.
+- **Fleet can tell you when it is down itself,** through a free check at an outside service. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
+- **Updating several machines stops** when a monitor of a machine that was updated stays down.
 - **Pulse is in the backup,** when it is installed with `install.sh --pulse`. Each night and with **Back up now**, Fleet's own machine also makes a backup of the history, settings
   and secrets of Pulse. **Pulse is stopped for some seconds each time,** and measurements of that time are missing.
   **Settings > Backups** lists the backups. `sudo fleet restore <file>` goes back to one.
@@ -12,6 +15,10 @@
 
 - **SFTP storage is watched.** Enter its login on the new tab **Storage** of the machine, and compare the fingerprint. Fleet then tells you when the login is refused,
   the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
+- **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
+  Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. It installs `fio` and `iperf3` on the machine, without a server.
+- **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
+  The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 
 ## To do by hand
 

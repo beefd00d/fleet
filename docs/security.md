@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:34 CST |
+| Last modified | 2026-12-31 22:13 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -116,7 +116,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 ## Keys of outside services
 
 The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
-`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`. The one from the installer is a file that Fleet can only read.
+`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -131,6 +131,7 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
 - **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+- **The address of the heartbeat is a secret too:** whoever has it can keep the outside service quiet while Fleet is down.
 - An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
 - **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
 
@@ -192,6 +193,17 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
+
+## What a monitor may ask
+
+A monitor makes Fleet and other machines send requests to an address that somebody typed, so it could be used to look into places that only they can reach.
+
+- **The target is data.** `src/shared/uptime.ts` accepts only the signs of a name, an address or a URL. It goes to another machine through the input of a fixed script, never into a command.
+- **Refused:** loopback, link-local with the metadata services of providers, networks of Docker on that machine, private networks, and multicast, also when they are written as IPv4 inside IPv6. An address of the tailnet needs a monitor that says so.
+- **The address is checked, not the name,** and the request goes to the address that was checked, so DNS cannot change in between. Every redirect goes through the same.
+- **Each place asks its own routes too:** an address that leads to the machine itself is left out, whatever it looks like. A container network is refused by its private range.
+- Fleet reads the status code, the time, and where a redirect leads. It saves and shows nothing of the page.
+- Places are other machines that Fleet logs in to anyway. They get no key, no package and no new right.
 
 ## Pulse
 

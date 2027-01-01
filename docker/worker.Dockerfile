@@ -22,7 +22,7 @@ RUN printf '%s\n' \
     > /etc/apt/sources.list \
   && rm --force /etc/apt/sources.list.d/debian.sources \
   && apt-get update \
-  && apt-get install --yes --no-install-recommends openssh-client python3 sshpass \
+  && apt-get install --yes --no-install-recommends iputils-ping openssh-client python3 sshpass \
   && rm --recursive --force /var/lib/apt/lists/*
 
 FROM system AS ansible

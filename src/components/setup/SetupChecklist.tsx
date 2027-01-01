@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { setupQuery, skipItem } from '../../functions/setup';
 import type { SetupItem, SetupStatus } from '../../shared';
 import { useChange } from '../common/useChange';
+import { HeartbeatForm } from '../integrations/HeartbeatForm';
 import { PorkbunForm } from '../integrations/PorkbunForm';
 import { TailscaleForm } from '../integrations/TailscaleForm';
 import { CentralMachineForm } from './CentralMachineForm';
@@ -30,6 +31,7 @@ export function SetupChecklist() {
     },
     { item: 'tailscale', title: 'Tailscale', content: <TailscaleForm /> },
     { item: 'porkbun', title: 'Porkbun', content: <PorkbunForm /> },
+    { item: 'heartbeat', title: 'Heartbeat', content: <HeartbeatForm /> },
   ];
   return (
     <div className="flex flex-col gap-4">

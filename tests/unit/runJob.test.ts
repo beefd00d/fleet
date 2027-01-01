@@ -465,6 +465,14 @@ describe('runCommand', () => {
   it('rejects when the program does not exist', async () => {
     await expect(runCommand('there-is-no-such-program', [], options)).rejects.toThrow(/ENOENT/);
   });
+
+  it('stops a command that says more than it may, also when its lines are only passed on', async () => {
+    const lines: string[] = [];
+    const limits = { mostOutputBytes: 100_000, onLine: (line: string) => lines.push(line) };
+    const result = await runCommand('sh', ['-c', 'echo first; exec cat /dev/zero'], { ...options, ...limits });
+    expect(result.problems).toContain('The answer is too long');
+    expect(lines[0]).toBe('first');
+  });
 });
 
 it('starts no job while an update runs', () => {

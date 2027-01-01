@@ -1,5 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { saveResults } from '../../server/checks/saveResults';
+import { queueAfterSetup } from '../../server/benchmarks/queueBenchmark';
 import { readSubject } from '../../server/checks/subject';
 import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
@@ -65,6 +66,7 @@ export const finishSetup: Step = async (context) => {
       }
       const message = 'The setup has finished';
       recordEvent(transaction, { machineId: ready.id, type: 'machine_set_up', message, actor: 'fleet' });
+      queueAfterSetup(transaction, ready.id, settings);
     },
     { behavior: 'immediate' },
   );

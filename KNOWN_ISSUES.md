@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:57 CST |
+| Last modified | 2026-12-31 22:39 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -235,7 +235,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
 | 306 | TrueNAS that loses power right after it deleted the temporary key can have the key again after its start. Seen once, before the login that proves the deletion | Fleet says that it could not prove it. When the power goes only after the proof, Fleet calls the key gone | Look under "My API Keys" after a loss of power during a setup |
-| 322 | While Fleet updates several machines, alerts about uptime are not paused, because Fleet has no uptime monitors yet. For the health of a machine it uses Tailscale, Pulse and the full check. A machine that neither of the two knows is judged by the full check alone | A machine whose services run and whose site is broken counts as good, and the next one is updated | Pause and ask the monitors in `advanceRun.ts` when they are built |
 | 323 | A job without a machine that asks through one, such as the look for a service before a name is pointed, and a scheduled check that runs already, do not count for the rule about home gateways | A gateway can restart while Fleet asks a machine behind it. The look fails and changes nothing. When it was the check after an update, the run over several machines stops there | Ask again, or press "Go on with the rest" |
 | 324 | A restart that the owner asks for is not refused while updates are installed on another machine with the same main role, and updates of one machine not while another restarts | Both machines can be away for a moment, when the updates restart their services | Wait until the job of the other has ended |
 | 325 | "Go on with the rest" is refused when one of the remaining machines cannot be updated any more, such as after it was set to be only watched | The rest cannot go on from there | Choose the others again on the page Updates |
@@ -274,6 +273,15 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 436 | The findings of a disk begin with its name in Linux. When the name changes at a start, they are reported once more, and one that was accepted comes back | One more message, and one more press | Press **This is expected** again |
 | 437 | Messages such as "Power-on or device reset occurred" are not counted, because SAS disks say it at every start | A disk that is reset and says nothing else is not noticed | None |
 | 438 | A replacement or balance of a Btrfs filesystem does not hold back a self-test. Those of md and ZFS do | The replacement takes longer | Switch the self-tests off in the tab Schedules before it |
+| 440 | With only the central machine as a place, a fault of its own connection looks like an outage of every target | False messages. The page and the guide say so | Choose a second place |
+| 441 | Certificates are read only from the central machine | The end of a certificate that only an IPv6 address shows, or a target that the central machine cannot reach, is not known | Look at it by hand |
+| 442 | IPv6 is not checked from the central machine, because its containers have none | A monitor without another place says nothing about IPv6 | Choose a place with IPv6 |
+| 443 | A monitor of a tailnet address, checked from another machine, needs a Tailscale policy that lets this machine reach the target. Fleet does not check the policy | It fails from that place only, so it shows `partial` | Check it from the central machine only |
+| 444 | The machine of a monitor is what the owner chose. Pointing a name at another machine does not change it | Pauses and the message for a machine follow the old one | Change the machine in the form |
+| 445 | Percentages count results and not time. After a failure Fleet looks more often, so a short outage weighs a little more than its minutes | 50 good and 11 failed looks for 10 minutes of an hour | None needed |
+| 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
+| 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |
+| 448 | While a chosen place cannot be reached, an outage that the only other place sees shows as `partial` and sends no message. It is on the dashboard as a warning | One place alone cannot tell its own fault from one of the target | Choose two places beside the central machine, or remove one that stays away |
 | 450 | SFTP storage: Fleet logs in only with the method `password` or a key. A server that offers only "keyboard-interactive" refuses the password | The storage shows a refused login although the password is right | Use Fleet's key |
 | 451 | SFTP storage: some servers report the whole disk of the provider and not the share of the account, and the size cannot be entered by hand then | The storage looks emptier than it is, so the alert for a full one does not come | Look at the provider's panel |
 | 452 | SFTP storage: programs that keep the time of a file, such as `rsync -a`, make new backups look old | Fleet says that no new files come | Watch a folder in which each backup writes something new, such as its logs |
@@ -283,3 +291,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 456 | SFTP storage: in a login that is locked into a folder, OpenSSH shows numbers in place of names of users. Fleet then cannot tell whether it can delete files there | The page says that Fleet cannot tell | Ask the provider for a login that can only read |
 | 457 | SFTP storage: at most 200,000 files and 5 minutes for each look, shared by all watched folders. Above that Fleet sees only a part | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |
 | 458 | SFTP storage: "Fleet can only read here" goes by what the server offers. One that only leaves out renaming, such as `internal-sftp -P posix-rename`, looks the same and still lets this login delete | The page can say that Fleet can only read where it could delete. Fleet does neither | Ask the provider what the login may do |
+| 460 | A benchmark knows backups by the names of common programs and by units with `backup` in the name that are starting | A backup made in another way is not seen, unless it loads the CPU or the disk. The benchmark slows it down and measures too little | Choose another window in Settings > Schedules |
+| 461 | With a low traffic limit or a fast connection a network test is shorter than 10 seconds, or not possible at all | The speed of a short test is a little too low. The page does not mark it, and no warning comes from the network | Raise the limit in Settings > Benchmarks |
+| 462 | The servers of the network test belong to others. They can be full, slow or gone | The result says "unavailable", or is low through no fault of the machine | Look at several runs, or enter other locations |
+| 463 | The usual speed is the middle one of the first three runs. A machine that was slow from the beginning counts as normal | No warning comes | Compare it with other machines of the same plan |
+| 464 | One benchmark takes about 5 minutes, and they run one after the other. About 30 machines fit into the window of 3 hours | The others are skipped in that month, and the reason says so. Each machine has its own fixed time in the window, so a machine whose time is late can be skipped every month | Make the window longer, or give that machine a schedule of its own |
+| 465 | On a virtual machine the host can keep the test file in its memory, so large blocks show the speed of that memory. YABS has the same fault | The values for 512 KB and 1 MB change from run to run more than the disk does | Go by 4 KB and the response time |
+| 466 | A disk that needs more than 4 minutes for 2 GB is not measured | The values for the disk are empty, and no warning comes from them. The job says why | Measure it by hand |

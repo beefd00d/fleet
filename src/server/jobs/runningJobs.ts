@@ -18,6 +18,10 @@ export const isHeldByWorker = (database: Reader) =>
 const isWaitingForWindow = sql`(${job.type} = 'restart_machine' and ${job.status} = 'queued'
   and json_extract(${job.parameters}, '$.restartUntil') is not null and json_extract(${job.parameters}, '$.restart') is null)`;
 
+/** A benchmark that has a time to begin or waits for another one. It asks everything again when it begins, so nothing waits for it. */
+const isWaitingBenchmark = sql`(${job.type} = 'run_benchmark' and ${job.status} = 'queued'
+  and json_extract(${job.parameters}, '$.notBefore') is not null)`;
+
 /** Whether a job of this machine waits or runs. */
 export const hasJobAhead = (database: Reader, machineId: string) =>
   Boolean(
@@ -29,6 +33,7 @@ export const hasJobAhead = (database: Reader, machineId: string) =>
           eq(job.machineId, machineId),
           or(eq(job.status, 'queued'), isHeldByWorker(database)),
           sql`not ${isWaitingForWindow}`,
+          sql`not ${isWaitingBenchmark}`,
         ),
       )
       .limit(1)

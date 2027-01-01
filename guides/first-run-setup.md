@@ -1,13 +1,13 @@
 ---
 title: First-run setup
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 18:50 CST
+modified: 2026-12-31 21:59 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** check one form, and enter two keys. About 10 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
+**Your part:** check one form, and enter two keys and one address. About 15 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
 
 Dokploy is not part of Fleet yet. These come afterwards, each on a page of its own:
 
@@ -80,6 +80,15 @@ With this, Fleet creates the names of your machines in DNS. Without it, that ste
 1. **You:** create a key on [Porkbun's page for API keys](https://porkbun.com/account/api), with the DNS permission only. It has to cover the domain of your machines, such as `example.dev`. When Porkbun has API access switched off for that domain, turn it on there.
 2. **You:** copy the **API key** and the **Secret key** into Fleet and press **Test and save**.
 3. **You:** Fleet now shows the address from which Porkbun sees it. Limit the key to this address at Porkbun.
+
+## Heartbeat
+
+With this, an outside service tells you when Fleet itself is down. Nothing else can.
+
+1. **You:** create a free check at [healthchecks.io](https://healthchecks.io), with a period of 1 minute and a grace time of 5 minutes.
+2. **You:** copy its address into Fleet and press **Test and save**. **Fleet:** sends a test signal, and then one every minute.
+
+More is in [Uptime monitoring](uptime-monitoring.md#the-heartbeat).
 
 ## Afterwards
 

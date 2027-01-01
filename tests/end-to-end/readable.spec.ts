@@ -10,12 +10,14 @@ const paths = [
   '/guides',
   '/guides/locked-out',
   '/updates',
+  '/uptime',
   '/settings/setup',
   '/settings/updates',
   '/settings/backups',
   '/settings/integrations',
   '/settings/checks',
   '/settings/health',
+  '/settings/benchmarks',
 ];
 
 for (const path of paths) {

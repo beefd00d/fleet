@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.103.0 |
+| Version | 0.104.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:57 CST |
+| Last modified | 2026-12-31 22:39 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -443,6 +443,16 @@ Choices made where the spec left room, with the reason. Newest last.
 | 537 | The self-tests of a machine run one after the other in a transient unit there, and Fleet does not wait. Whether one runs is read from the disk each time | A long test takes hours or days, longer than a connection or a worker lives. A mark in Fleet would be wrong after a test that somebody else started |
 | 538 | A disk that sleeps is not woken, neither to read nor to test it. One that says it is failing is not tested | Waking wears a disk. A test puts load on one whose data should be copied first |
 | 539 | A pool or Btrfs filesystem that was never verified is a warning at once, and not after the 35 days | Nobody knows how old it is, and nothing will verify it by itself |
+| 540 | The central machine checks monitors with Node, and with `ping` from its image. Other machines use what they have: `bash`, `curl`, `ping`, `getent` and `ip` | The spec wants nothing installed on machines. The image of `worker` is Fleet's own, and ping works there without any right of the container |
+| 541 | The task looks every 30 seconds, and each monitor has an interval of its own. After a failure it is looked at every 30 seconds until it is known | An outage must be known within three minutes at the usual interval of 60 seconds. With a longer one only the first failure is seen later |
+| 542 | Exactly half of the places failing is `partial`. So is a failure seen by the only place that could check while others could not | The spec says more than half for `down`. One place alone cannot tell its own fault from one of the target |
+| 543 | A place that cannot check counts for nothing, neither for the state nor for the percentage, and the page shows how much was unknown | A percentage that counts it as good or as bad would be wrong |
+| 544 | Alerts are paused until a time that the owner picks. There are no planned windows that repeat | The spec asks for pausing. What Fleet itself does on a machine pauses them without the owner |
+| 545 | Places are chosen in the form of each monitor, not on the page of a machine | Who chooses them thinks about one target. The form suggests two far apart |
+| 546 | One message for a machine when all its monitors are down, at least two. The first one waits up to 75 seconds for the others | A machine that is off would send one for each of its services |
+| 547 | An outage has no severity and is sent at once. A certificate that ends soon is a warning in the daily summary | The levels are for findings of checks. An outage has its own two messages and must not be in the summary again |
+| 548 | The heartbeat is sent by `worker` after a write to the database, and the guide says 5 minutes of grace time | It shall stop when the part that works stops. An update of Fleet takes longer than one minute |
+| 549 | What was told about outages, which places are left out and until when results are added up are in `setting` | The shared migration of the phases 3a to 3d has no columns for it, and it is small and has no history |
 | 550 | **Another way than the plan recommended.** Fleet speaks the SFTP protocol itself over `ssh -s`, in `src/worker/sftp/sftpClient.ts`, and does not use the program `sftp` in batch mode | Tried with OpenSSH 10.6: `ls -l` in batch mode prints a line break in a file name as it is, so one name can forge a whole line with another file and time. Commands would also need quotes around hostile names. The client can send five kinds of request, none of which changes anything, and needs no new dependency. `ssh` still does the login and the encryption |
 | 551 | A refused login and another fingerprint are critical. A storage that does not answer is unknown, and a warning after 24 hours | After a refusal Fleet stops looking, so the daily summary would come too late. Silence is often a restart at the provider |
 | 552 | A login that got the password or key and no yes counts as refused, whatever ended it: a server that hangs up, says nothing until the time is over, or asks a second time | Trying again each 5 minutes could get the address of Fleet blocked. A server that hangs up before the login only does not answer. A test of the owner that gets no answer does not lift the stop either |
@@ -453,3 +463,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 557 | The size that the server says cannot be changed by hand. It is what the login can use: used and free for it, as in `df` | The plan of Phase 3c. What only the administrator of the server can use is no room for a backup |
 | 558 | Only files count as new, never a folder or a link. A file whose time is more than a day ahead does not count | Deleting a file also changes the time of its folder, and a time in the future would hide for that long that no backup comes |
 | 559 | When a folder has more than Fleet can look at and the rest has nothing new, the check is unknown and no alert. With a part that Fleet may not open it is an alert, which says so. A size that was not added up to the end raises an alert when that part alone is enough, and never ends one | A limit of Fleet is no fault of the backup. A closed folder such as `lost+found` stays closed, and would hide for ever that backups stopped |
+| 560 | No benchmark on the central machine. The spec does not say it | It installs packages and writes up to 10 GB, and Fleet never changes its own machine. It would also slow down Fleet |
+| 561 | `fio`, `iperf3` and `openssl` come from a small role with a tag of its own, at the first benchmark, and stay installed. The program that measures is sent for each run and not installed | The setup does not need them. An old copy on a machine would measure something else than the page says |
+| 562 | On a Proxmox node the switch for the schedule is a choice of its own, off until the owner turns it on. The pages of schedules show the time that would count | The default row of a schedule holds for all machines and cannot be off for one kind |
+| 563 | The repeat on the next day shows whether the first slow run was chance. The warning needs every run to be slow over at least 7 days. The spec asks for both the repeat on the next day and two runs a week or more apart | A repeat on the next day is not a week apart, so it alone gives no warning. One good run ends the count. A repeat is never repeated and leaves the network out, or chance would measure some machines every day |
+| 564 | For the daily average of steal a task `steal_read` reads the counters of the kernel once a day, and only the average of the last day is kept. The spec does not list the task | No table of the spec has a history of CPU, and Pulse does not say the steal |
+| 565 | No network test on a rented machine when its allowance, or how much of it is used, is not known, until the owner turns it on for that machine | It could cost money. The spec says only when less than 20% is left |
+| 566 | The traffic limit is shared equally between the tests, counts in and out and all other traffic of the machine, and ends a test early. A short result is kept, with its seconds | The limit then holds in every way in which a provider can count, also when a test is repeated |
+| 567 | A benchmark that waits for its turn holds up no job and gives up at the end of its window. A failed run keeps the others waiting for 2 minutes more | The lock must hold also when the worker was killed while the machine still measured. It ends there by itself after 90 seconds |
+| 568 | A new baseline begins only for the values of the program that changed. A change of the plan begins none, except for all threads together when their number changes | A new `iperf3` says nothing about the disk. The owner measures before and after a change of the plan to see the difference, which a new baseline would hide |
+| 569 | The test file has no name on the disk, and the test ends by itself when Fleet does not ask any more. `trap` is not used for the cleanup of a run | No way to end it, not even a power cut, leaves a file. A `trap` does not run after `kill -9` |

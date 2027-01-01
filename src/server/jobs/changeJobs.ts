@@ -685,6 +685,7 @@ function findRepetitionProblem(
     );
   }
   if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
+  if (type === 'run_benchmark') return 'Start a new one with "Benchmark now" on the tab Benchmarks of the machine';
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }

@@ -1,6 +1,7 @@
 import {
   CloudDownloadOutlined,
   DashboardOutlined,
+  FieldTimeOutlined,
   GlobalOutlined,
   MenuOutlined,
   PlusCircleOutlined,
@@ -20,6 +21,7 @@ const navigation = [
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/checks', name: 'Checks', icon: <SafetyCertificateOutlined /> },
+  { path: '/uptime', name: 'Uptime', icon: <FieldTimeOutlined /> },
   { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
   { path: '/updates', name: 'Updates', icon: <CloudDownloadOutlined /> },
   { path: '/discovered', name: 'Discovered', icon: <RadarChartOutlined /> },
@@ -37,6 +39,7 @@ const navigation = [
       { path: '/settings/schedules', name: 'Schedules' },
       { path: '/settings/notifications', name: 'Notifications' },
       { path: '/settings/health', name: 'Health limits' },
+      { path: '/settings/benchmarks', name: 'Benchmarks' },
       { path: '/settings/diagnostics', name: 'Diagnostics' },
     ],
   },

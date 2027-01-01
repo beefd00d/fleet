@@ -35,3 +35,5 @@ export * from './supportEnd';
 export * from './systemDetails';
 export * from './sftp';
 export * from './diagnostics';
+export * from './benchmarks';
+export * from './uptime';

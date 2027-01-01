@@ -3,6 +3,7 @@ import { findSetupExclusion, isProxmoxNode } from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, role, sshAccess } from '../database/schema';
 import { listMachinesReachedFromOutside } from '../ssh/lockdownState';
+import { listMonitorWarnings } from '../uptime/readUptime';
 
 /**
  * What Fleet has already seen going wrong on machines in use, by machine, as short sentences for the dashboard. The page
@@ -45,5 +46,6 @@ export function listWarnings(database: Reader): Map<string, string[]> {
   new Set(changed.map(({ machineId }) => machineId)).forEach((id) =>
     warn(id, 'The fingerprint of its SSH server has changed'),
   );
+  listMonitorWarnings(database).forEach(({ machineId, text }) => warn(machineId, text));
   return warnings;
 }
