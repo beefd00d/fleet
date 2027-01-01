@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createSocket, type Socket as DatagramSocket } from 'node:dgram';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createTcpServer, Socket, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -271,6 +272,26 @@ describe('another machine over one session', () => {
     expect((await Promise.all(hanging)).every(({ kind }) => kind === 'failed')).toBe(true);
     // The login and one for everything else.
     expect(countSessions()).toBe(2);
+  });
+
+  it('has the keys of Fleet only in a folder of its own that nobody else can open, and removes it', async () => {
+    const { other } = await openPlace('exec sh -c "$last"');
+    expect(await ask(other, '/')).toMatchObject({ kind: 'answered' });
+    const files = readdirSync(tmpdir(), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    const keys = files.filter(({ parentPath, name }) =>
+      readFileSync(join(parentPath, name), 'latin1').includes('PRIVATE KEY'),
+    );
+    const [folder] = readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'));
+    const ownFolder = join(tmpdir(), folder ?? '');
+    expect(keys.map(({ parentPath, name }) => join(parentPath, name)).sort()).toEqual([
+      join(ownFolder, 'ed25519'),
+      join(ownFolder, 'rsa4096'),
+    ]);
+    const modeOf = (path: string) => statSync(path).mode & 0o777;
+    expect(modeOf(ownFolder)).toBe(0o700);
+    expect(keys.map(({ parentPath, name }) => modeOf(join(parentPath, name)))).toEqual([0o600, 0o600]);
+    other.close();
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'))).toEqual([]);
   });
 
   it('is at fault itself when the session ends, and begins another one for the next question', async () => {
