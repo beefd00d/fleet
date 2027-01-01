@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:42 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 | Service | Client |
 |---|---|
@@ -23,9 +23,11 @@
 | Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | SFTP storage | `src/worker/sftp/sftpClient.ts`, over `ssh` |
-| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
+| Dokploy | `src/server/integrations/dokploy.ts`, for the worker only. The two keys: `src/server/dokploy/dokployAccess.ts`. `fleet-pulse` on the central machine has a small client of its own |
+| VictoriaLogs | `src/server/integrations/victoriaLogs.ts`. The servers and tokens: `src/server/logServers/logServers.ts` |
+| Tailscale otherwise | None in the app. The roles use the commands on the machine |
 
-A new client goes into `src/server/integrations/`. For Dokploy, and for the Services of Tailscale, this file records what was
+A new client goes into `src/server/integrations/`. For the setup of Dokploy, and for the Services of Tailscale, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes a client.
 
 ## Webhook, ntfy and Discord
@@ -546,9 +548,17 @@ key. What such a key can read:
 
 - `server.withSSHKey`: ID, name and address of each server
 - `project.all`: services with their status, without the server
-- `application.one`: includes `serverId`, but also environment variables and build secrets. Drop those at once
+- `application.one`, `compose.one` and the same for each kind of database: `serverId` (null for Dokploy's own server), `appName`, and `domains`, which databases do not have
 
-So either join through `application.one`, or poll with a full key, which can change everything.
+**Secrets in these answers are `[redacted]` for such a key** (tried on 2027-01-01 with v0.32.1): `env`, `buildArgs`, `buildSecrets`, `composeFile`, `databasePassword` and the token of the agent. A full key gets them in clear. On 2026-12-29
+we wrote that the read-only key gets them too. Fleet does not rely on the difference.
+
+So the read-only key is enough for all reading. `tests/recorded/dokploy.json` has the answers to both keys, and `tests/fakeDokploy.ts` plays them.
+
+- `project.all` has no `appName`, no server and no domains, so each new service needs a question of its own.
+- Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. Fleet asks `server.all` to learn whether a key can do more than look, because that changes nothing.
+- A service that is gone answers 404. A wrong key answers 401.
+- Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
 
 ### What server setup does to the remote machine
 
@@ -577,3 +587,32 @@ a problem. **Tailnet names do not resolve inside the container**, so register se
 
 Do not turn off `AllowStreamLocalForwarding` in the remote's `sshd`. The panel receives monitoring data through a
 forwarded socket on the same SSH connection (read from the source, not tested by turning it off).
+
+## VictoriaLogs
+
+Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines that send over the tailnet.
+
+| What | Version |
+|---|---|
+| `victoriametrics/victoria-logs` | `v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a` |
+| `victoriametrics/vmauth`, the gateway | `v1.159.0@sha256:67f64c6321c1703cb9c0f80e65c5ba337ff620c2b995c9feb3ccf75281ae3666` |
+| `vlagent`, in `vlutils-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9`, arm64 `df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d` |
+
+### Reading
+
+`POST /select/logsql/query` with `query`, `start`, `end`, `limit` and `timeout`, and the read token as `Authorization: Bearer`. The answer has one object of JSON in each line, and every value is a text, also numbers.
+
+- **A text in a question goes through `quoteForLogsQl`.** The form of JSON is what LogsQL reads too: a line with `" or * | x \ end` was found by its exact text, and `a" or *` found nothing.
+- A question that cannot be read answers 400 and repeats the question. So Fleet never shows that text.
+- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`.
+
+### Sending
+
+`systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
+
+- **Two servers do not wait for each other.** While one was away, the other got everything, and the first got the rest after its start.
+- **What a server answers decides:** after 401 and 502 `vlagent` tries again, and nothing was lost. **After 400 it throws the block away.** A missing route of `vmauth` answers 400.
+- **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
+- While `vlagent` was away for 100 seconds, `systemd-journal-upload` was started again and again by systemd, and then sent everything. A line can arrive twice. A longer time was not tried.
+- The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
+- `vmauth` answers `/metrics` to both tokens.

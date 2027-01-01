@@ -1,22 +1,12 @@
 ---
-# Dokploy's own port answers on every address of the machine, so this way has another one.
-- name: Let Fleet's worker reach Dokploy
-  ansible.builtin.include_tasks: worker-way.yml
-  vars:
-    tailnet_services_way:
-      label: Dokploy
-      unit: fleet-dokploy-worker
-      port: "{{ tailnet_services_dokploy_port }}"
-      target_port: 3000
-      comment: fleet dokploy
-
 - name: Read the tailnet name and certificates
   ansible.builtin.include_role:
     name: fleet_app
     tasks_from: tailnet.yml
 
-# Without a key. The owner enters that in Fleet.
-- name: Tell Fleet where Dokploy is
+# Dokploy publishes 3000 on every address of the machine. The rules of the role firewall let containers through to it, and nothing
+# from outside. Without a key, which the owner enters in Fleet.
+- name: Write where Dokploy is
   ansible.builtin.copy:
     content: "{{ tailnet_services_dokploy_place | to_nice_json }}\n"
     dest: /var/lib/fleet/app/status/dokploy.json
@@ -25,5 +15,5 @@
     mode: "0644"
   vars:
     tailnet_services_dokploy_place:
-      address: http://{{ tailnet_services_worker_gateway }}:{{ tailnet_services_dokploy_port }}
+      address: http://{{ tailnet_services_network.stdout }}:3000
       panelAddress: "{{ 'https' if fleet_app_has_certificates else 'http' }}://{{ fleet_app_tailnet_name }}:{{ fleet_dokploy_panel_serve_port }}"

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:07 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -98,13 +98,13 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet |
+| `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet. `app_name`, `dokploy_server_id`, `placed_at` and `domains_read_at` are for the services of Dokploy and empty today. `dokploy_server_id` null means Dokploy's own server only when `placed_at` is set |
 | `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
 | `monitor_state` | How each monitor is now, one row for each address family. Lists and the dashboard read this and not the results | `monitor` |
 | `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour. Each is of one address family | `monitor`, `machine` |
 | `incident` | Times in which a monitor was `down`, at most one open per monitor and address family. `partial` makes none | `monitor` |
-| `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo | `machine`, `machine_address`, `service` |
+| `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo. `dns_record.https` (`fleet` or `elsewhere`, without a check in the database) is for Phase 4b and empty today | `machine`, `machine_address`, `service` |
 | `certificate`, `certificate_target` | Certificates, and where they are delivered | `machine` |
 
 ### Work (`work.ts`)
@@ -533,7 +533,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. Reserved for Phase 4: `dokploy_read`, `log_counts`, `log_silence` and `log_space`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -577,8 +577,8 @@ the code.
 ## Migrations
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
-- **Never change a migration that is on `master` or on the branch of the current phase** (`phase-3` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **Never change a migration that is on `master` or on the branch of the current phase** (`phase-4` now). Databases that have it will not run it again.
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

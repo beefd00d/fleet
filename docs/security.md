@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:04 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -116,7 +116,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 ## Keys of outside services
 
 The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
-`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
+`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`, the two keys of Dokploy go to `integrations/dokploy-read` and `integrations/dokploy-setup`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -129,6 +129,9 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
 - **The temporary key of a TrueNAS setup is no saved access.** See "The temporary key of TrueNAS".
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
+- **Secrets of Dokploy never leave its client.** An answer can have environment variables, passwords and private keys of apps in it. `src/server/integrations/dokploy.ts` gives on only the fields that it names, and its errors have no cause
+  and no text of Dokploy. `tests/unit/dokploy.test.ts` puts a marked secret into every answer, whole, broken, refused and cut off, and looks for it in what is returned, logged, thrown and saved.
+- **A crash writes no memory to a disk:** the containers of Fleet have a limit of 1 byte for core dumps. With 0, Linux still gives a dump to a program that takes them, as on Ubuntu. With 1 it makes none.
 - The clients follow no redirect, which would take the keys to another address.
 - **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
 - **The address of the heartbeat is a secret too:** whoever has it can keep the outside service quiet while Fleet is down.
@@ -267,6 +270,21 @@ Until then agents report to the machine's own name, which needs this rule instea
 ```
 
 **Neither text was tried,** because the tests may not change the policy. They ran with a central machine that had `tag:server`.
+
+### The log servers
+
+Machines send logs to port 9427 of a log machine, and Fleet reads them there. TrueNAS can send only syslog, to port 5514. Both ports are on the address of the tailnet only.
+
+```json
+{"src": ["tag:server", "tag:fleet"], "dst": ["tag:server"], "ip": ["tcp:9427"]},
+{"src": ["tag:server"], "dst": ["tag:server"], "ip": ["tcp:5514"]},
+```
+
+**This text was not tried.** The policy of the test machines lets `tag:server` and `tag:fleet` reach every port of `tag:server`, so both ports answered without it (2027-01-01).
+
+- On 9427 stands the gateway `vmauth`, and not VictoriaLogs. One token may only write, and every machine has it. One may only read, and only Fleet has it, in `integrations/log-servers`.
+  Tried: each token got a refusal for what the other may do, for deleting and for the page of VictoriaLogs.
+- On 5514 everybody on the tailnet who may reach it can write lines, because syslog has no login.
 
 ## Proxmox nodes
 

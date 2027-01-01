@@ -1,5 +1,6 @@
 ---
-# Pulse answers only on 127.0.0.1. Tailscale publishes it on the tailnet, and Fleet's worker has a way of its own.
+# Pulse answers only on 127.0.0.1. Tailscale publishes it on the tailnet, and Fleet's worker has a way of its own, because a
+# container cannot reach what Tailscale publishes on the same machine.
 - name: Install the programs that set up Pulse and back it up
   ansible.builtin.copy:
     src: "{{ item }}"
@@ -62,14 +63,42 @@
   when: not ansible_check_mode and not (tailnet_services_deployed.stdout | from_json).running
 
 - name: Let Fleet's worker reach Pulse
-  ansible.builtin.include_tasks: worker-way.yml
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [fleet-pulse-worker.socket, fleet-pulse-worker.service]
+  register: tailnet_services_worker_units
   vars:
-    tailnet_services_way:
-      label: Pulse
-      unit: fleet-pulse-worker
-      port: "{{ tailnet_services_pulse_port }}"
-      target_port: "{{ tailnet_services_pulse_port }}"
-      comment: fleet pulse
+    tailnet_services_worker_gateway: "{{ tailnet_services_network.stdout }}"
+
+# The service must stop before its socket can get another address.
+- name: Stop the old way of the worker
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    daemon_reload: true
+  loop: [fleet-pulse-worker.service, fleet-pulse-worker.socket]
+  when: tailnet_services_worker_units is changed and not ansible_check_mode # noqa: no-handler
+
+- name: Turn the way of the worker on
+  ansible.builtin.systemd_service:
+    name: fleet-pulse-worker.socket
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+# With a comment of its own, because the role firewall removes every rule with the comment "fleet" that it does not know.
+- name: Let the worker through the firewall
+  community.general.ufw:
+    rule: allow
+    interface_in: "{{ tailnet_services_worker_bridge }}"
+    to_ip: "{{ tailnet_services_network.stdout }}"
+    to_port: "{{ tailnet_services_pulse_port }}"
+    proto: tcp
+    comment: fleet pulse
 
 - name: Publish Pulse on the machine's own tailnet name
   ansible.builtin.include_role:
@@ -92,7 +121,7 @@
   failed_when: false # The next task says what is wrong.
   when: not ansible_check_mode
   vars:
-    tailnet_services_fleet_address: http://{{ tailnet_services_worker_gateway }}:{{ tailnet_services_pulse_port }}
+    tailnet_services_fleet_address: http://{{ tailnet_services_network.stdout }}:{{ tailnet_services_pulse_port }}
 
 - name: Stop when Pulse could not be connected
   ansible.builtin.fail:

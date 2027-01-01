@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:25 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -506,3 +506,27 @@ Choices made where the spec left room, with the reason. Newest last.
 | 594 | Messages go out in the order in which they were made. Only one that the target itself refuses (HTTP 400, 413, 422) goes behind the others | "Works again" came before "is down" after the receiver was away. Any other failure is about the target, so the next message would fail too |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |
+| 610 | All code that talks to Dokploy is one file, and only chosen fields leave it. Its errors are sentences of Fleet without a cause, and a broken answer is named by its field at most | Answers can have environment variables, passwords and private keys in them. The error of `JSON.parse` repeats the start of the text, and a cause would be printed by a crash. A test fills every answer with a marked secret and searches what is returned, logged, thrown and saved |
+| 611 | Questions to Dokploy are repeated twice while it is away or busy. A change is never repeated | A request can have worked although its answer was lost, and a second one would make a second server or service |
+| 612 | `web` and `worker` write no core dumps (`ulimits` in `compose.yaml`, with a limit of 1 byte and not 0) | The key of Fleet and what it opens are in their memory. Ubuntu hands a dump to a program on the machine, which can save it. Linux ignores a limit of 0 then: a program of ours got 19 MB with 0, and nothing with 1 |
+| 613 | Fleet reaches Dokploy on port 3000 at the address of the machine in the network of the worker. The plan wanted a socket of its own, as for Pulse | Dokploy publishes 3000 for containers anyway, and the rules of the role `firewall` let every container through to it. A socket was built and tried: it protected nothing, and its firewall rule would have been a critical finding on each central machine |
+| 614 | Of two log servers the second is asked only when the first fails, and there is no function that adds two answers together | Each holds a full copy, so a sum counts every line twice |
+| 615 | The list of log servers has a fixed order, and a new one goes to the end | vlagent names the folder of what waits by the position and the address. After the order was changed while a server was away, what waited for it was lost for good |
+| 616 | A line of a log server that is longer than 64 KB is left out and counted. Text that is no JSON after HTTP 200 makes the whole answer invalid | One line must not hide the others. VictoriaLogs can tell of an error only inside an answer that has begun, and half an answer must not look like a whole one |
+| 617 | The access to an outside service that needs no more than a locked file is made by `defineSealedAccess` | Dokploy has two and the log servers one, and each was the same code. The older ones stay as they are |
+| 618 | `0010_services_and_certificates` has all columns of the Phases 4 and 4b and no check beside them | One migration for both phases. See "Migrations" in `docs/data-model.md` for why a check cannot be in it |
+| 619 | The jobs, tasks and checks of Phase 4b get their keys with Phase 4b | A key that nothing uses for a whole phase is noise in every list and test |
+| 705 | Dokploy is asked with the read-only key, also for the server and the domains of a service. The owner has not confirmed this. | A key that can change everything does not belong in a request each minute. Version 0.32.1 sends such a key `[redacted]` in the place of secrets, which was tried on 2027-01-01. Fleet does not rely on that (610) |
+| 706 | Whether a service runs comes from Pulse. Without Pulse it comes from the last list of containers of `fleet-audit`, with its age, and without both Fleet says that it cannot tell. The owner has not confirmed this. | Until the rule in `TODO.md` 12 exists, Pulse knows only the central machine |
+| 707 | A gateway (`vmauth`, by the makers of VictoriaLogs) stands in front of each log server. One token may only write and one may only read. The owner has not confirmed this. | Otherwise every machine that sends logs, and whoever takes one over, can read the logs of all. The policy of Tailscale cannot tell reading from writing on one port. The spec does not name this program |
+| 708 | Of log lines Fleet saves only the groups that somebody asked for, for one hour, at most 50 for each machine with samples of 500 characters | `web` asks no outside service, and storing logs is no aim of Fleet |
+| 709 | The disk limit of VictoriaLogs is 70% of the disk, worked out once and given in bytes | It refuses to start with a limit in percent and one in bytes together. The spec names the one in bytes |
+| 710 | What waits for a log server may take 2 GB, at most 5% of the disk and at least 500 MB | The journal and two buffers would fill a small disk |
+| 711 | Log servers and servers of Dokploy are addressed by their IPv4 address on the tailnet | Names of the tailnet do not resolve inside the container of Dokploy, and logs should not depend on DNS |
+| 712 | Log machines have `tag:server`, as all others. The owner has not confirmed this. | A tag of their own is tighter, but needs a change of the tags and of the client of Tailscale |
+| 713 | No TLS to the log servers | They answer only on the tailnet, which encrypts |
+| 714 | In Phase 4b Fleet gives certificates to the Dokploy of the central machine too, through its API. The owner has not confirmed this. | Without it private names there have no HTTPS. Read strictly, "Fleet must not run jobs that change the central machine" forbids it |
+| 715 | A wildcard certificate is suggested for names on the tailnet only, and never chosen by Fleet. The owner has not confirmed this. | One stolen key then opens every name below it |
+| 716 | What refuses visitors from outside for private names is put on a machine by a role, not through the API of Dokploy | It works without Fleet, and a second run shows a change by hand |
+| 717 | The database of Dokploy is not backed up by Fleet in Phase 4. The owner has not confirmed this. | No phase of the spec names it. See `KNOWN_ISSUES.md` 513 |
+| 718 | Names that have a certificate of Dokploy keep it until the owner turns on HTTPS by Fleet for each | A switch for all at once could break sites |

@@ -103,7 +103,7 @@ export type DokployAccess = z.infer<typeof dokployAccessSchema>;
 
 /** What the role `tailnet_services` leaves for Fleet. Nothing in it is secret. */
 export const dokployPlaceSchema = z.object({
-  /** Where the worker reaches Dokploy. Nothing else can use it. */
+  /** Where the containers of Fleet reach Dokploy. */
   address: serviceAddressSchema,
   /** Where the owner opens the panel. */
   panelAddress: serviceAddressSchema,

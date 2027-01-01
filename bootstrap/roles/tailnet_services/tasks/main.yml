@@ -41,11 +41,7 @@
     fail_msg: "Fleet is not installed on this machine yet. Run the role fleet_app first: --tags fleet_app"
     quiet: true
 
-- name: Keep that address
-  ansible.builtin.set_fact:
-    tailnet_services_worker_gateway: "{{ tailnet_services_network.stdout }}"
-
-- name: Let Fleet's worker reach Dokploy
+- name: Tell Fleet where Dokploy is
   ansible.builtin.import_tasks: dokploy.yml
 
 - name: Set up Pulse

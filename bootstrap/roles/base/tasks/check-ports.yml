@@ -23,6 +23,6 @@
   loop_control:
     label: "{{ item.setting }}"
   vars:
-    # SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, the worker's way to Dokploy, Fleet, Pulse's
-    # agent, and the sender of logs. As USED_PORTS in install.sh.
-    base_used_ports: [22, 80, 443, 2377, 3000, 7655, 7656, 7946, 8700, 9191, 9429]
+    # SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, Fleet, and the sender
+    # of logs. As USED_PORTS in install.sh.
+    base_used_ports: [22, 80, 443, 2377, 3000, 7655, 7946, 8700, 9191, 9429]

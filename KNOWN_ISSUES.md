@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:07 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -325,3 +325,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 487 | A machine that keeps its journal only in memory loses up to an hour of messages at each restart, and Fleet says so for 7 days | A warning after each restart | Keep the journal on the disk: create `/var/log/journal` |
 | 488 | When more than 500 programs were stopped for lack of memory within 7 days, the event about them can say "As expected again" for some that only had no room | Nothing about disks is affected | None needed |
 | 489 | The errors that a pool or filesystem counts are told again only when the number gains a digit, such as from 9 to 10 or from 10 to 100. This also holds after **This is expected** | Up to ten times as many errors stay without a message. An accepted finding also covers new errors after you cleared the counter between two looks, and as many errors of another ext4 or Btrfs disk that is mounted at the same place. The tab Hardware shows the number | Look at the tab Hardware after you accepted such a finding, or clear the counter after the repair |
+| 510 | With a read-only key Dokploy does not say which servers it has through `server.all`, and a later version could send secrets to such a key again | None today: `server.withSSHKey` has what Fleet needs, and Fleet keeps only chosen fields | None needed |
+| 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
+| 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400, such as a wrong address behind the gateway. With 401 and 502 it waits and tries again | Logs are missing on that server and nothing looks broken | Set up the server first and the machines after it |
+| 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |

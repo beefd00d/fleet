@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:03 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 ## Standing rules for everyone working on this
 
@@ -125,6 +125,12 @@ Open points:
 | 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are being written. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
 
+## Phase 4: Services and logs (the foundation is built, the packages are not)
+
+| Part | State |
+|---|---|
+| Foundation | Built: the migration `0010_services_and_certificates` for 4 and 4b, the clients of Dokploy and VictoriaLogs, and the places where each package adds its work. Both clients were tried against the real programs or with their recorded answers. No page shows anything of it |
+
 ## Next
 
 1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
@@ -135,7 +141,7 @@ Open points:
    decides by what would be reachable and by whether the files are those that were last loaded, and not by single spellings.
    0.3.0 is not released before a separate tester has tried it.
 3. The fixes of 3b and 3d, then one acceptance test of 3a to 3d on the merged state, and the documentation test by a fresh agent.
-4. Phase 4. Its plan is being written.
+4. Phase 4: the packages 4A to 4E.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

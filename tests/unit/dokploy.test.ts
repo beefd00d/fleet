@@ -318,7 +318,7 @@ describe('the access to Dokploy', () => {
     const directory = createTemporaryDirectory();
     expect(readDokployPlace({ FLEET_HOST_DIRECTORY: directory })).toBeNull();
     mkdirSync(join(directory, 'status'));
-    const place = { address: 'http://172.30.0.1:7656', panelAddress: 'https://harbor.example.ts.net:8444' };
+    const place = { address: 'http://172.30.0.1:3000', panelAddress: 'https://harbor.example.ts.net:8444' };
     writeFileSync(join(directory, 'status', 'dokploy.json'), JSON.stringify(place));
     expect(readDokployPlace({ FLEET_HOST_DIRECTORY: directory })).toEqual(place);
     writeFileSync(join(directory, 'status', 'dokploy.json'), '{"address":"file:///etc"}');

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.107.0 |
+| Version | 0.108.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:25 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -557,6 +557,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
+| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -1214,7 +1215,17 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
 | 3d, benchmarks | Built. See "Benchmarks" | |
 
-  The checks are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
+- **Phase 4** has its foundation: names without work behind them (`isBuilt: false`, `isNotBuilt`, `isNotJudged`), the columns and the clients. Each package replaces its own files:
+
+| Package | Where its work goes | Keys and types |
+|---|---|---|
+| 4A, services | `worker/services/`, `components/services/ServicesTab` | Task `dokploy_read`; tab `services`; `connectToDokploy`, `dokployReadAccess` |
+| 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
+| 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
+| 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
+
+  Both tabs are hidden in `MachinePage` until they are built. A page, a card or a column is added together with its work, never before.
+- The checks of Phase 3 are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
 ## Uptime

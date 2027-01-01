@@ -5,8 +5,6 @@ tailnet_services_pulse_image: "rcourtman/pulse:6.11.1@sha256:31571c65f479726000a
 tailnet_services_pulse_memory: 2g
 tailnet_services_pulse_port: 7655
 tailnet_services_pulse_service: svc:pulse
-# Where Fleet's worker reaches Dokploy, which itself has 3000.
-tailnet_services_dokploy_port: 7656
 # As in roles/firewall/vars/main.yml and roles/fleet_app/files/compose.yaml.
 tailnet_services_worker_network: fleet-worker
 tailnet_services_worker_bridge: br-fleet-worker

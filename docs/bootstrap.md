@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:13 CST |
+| Last modified | 2027-01-01 02:43 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -36,7 +36,7 @@ The role sections below are in the order in which the roles run.
 | 6 | `docker` | Yes | Yes | |
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
-| 8b | `tailnet_services` | | Yes | Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
+| 8b | `tailnet_services` | | Yes | Tells Fleet where Dokploy is. Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
 | 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. `logs` is empty |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
@@ -831,7 +831,10 @@ Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 
 ## Role: tailnet_services
 
-Runs Pulse on the central machine. `install.sh --pulse` writes `fleet_tailnet_services: [pulse]` into the settings and asks for an API key of the Dokploy
+Always writes `/var/lib/fleet/app/status/dokploy.json`, with two addresses and no key: `address`, where the containers of Fleet reach Dokploy (port 3000 at the address of this machine in the network `fleet-worker`), and `panelAddress`, which
+the owner opens. Dokploy publishes 3000 on every address. The role `firewall` lets containers through to it and nobody from outside. The role stops when Fleet is not installed.
+
+It also runs Pulse on the central machine. `install.sh --pulse` writes `fleet_tailnet_services: [pulse]` into the settings and asks for an API key of the Dokploy
 panel. Any other name in that list stops the role. A new machine refuses `--pulse`, because the panel needs its admin first.
 
 | Step | What |
@@ -882,6 +885,7 @@ machine and record `tests/recorded/pulse.json` again. An older agent goes on wor
 
 Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
 
+- `fleet_log_servers` and `fleet_log_write_token_file` are settings of the role `logs`, which is empty today. The port 9429 is kept free for it.
 - `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
 - **It first connects to Pulse from the machine,** for at most 25 seconds, and stops before it installs anything when the tailnet does not let it through. Only when that works it asks a question, with 60 seconds for each answer, because Tailscale can need long for its first certificate. Without the first look a setup waited 4 minutes here for nothing. On the central machine, where the agent is there already, it leaves it as it is and goes on.
 - One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
@@ -1014,7 +1018,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 |---|---|---|
 | `data` | `/data` | Database and backups. Owned by user 1000 |
 | `request` | `/host/request` | `version` and `pulse-backup`, the only two requests that the machine accepts. Owned by user 1000 |
-| `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. With Pulse also `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
+| `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. Also `dokploy.json`, and with Pulse `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
 
 - Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
   another member. See `docs/security.md` for why.
