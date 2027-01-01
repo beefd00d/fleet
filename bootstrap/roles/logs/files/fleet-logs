@@ -18,9 +18,10 @@ import subprocess
 import sys
 import time
 import urllib.request
-import uuid
 
 STATE_FILE = "/var/lib/fleet/logs/state.json"
+# Only there after vlagent ended in order. It is deleted at each start, which works on a full disk too.
+ENDED_FILE = "/var/lib/fleet/logs/ended-in-order"
 QUEUE_FOLDER = "/var/lib/vlagent/persistent-queue"
 UPLOAD_STATE_FILE = "/var/lib/private/systemd/journal-upload/state"
 UPLOAD_UNIT = "systemd-journal-upload.service"
@@ -64,13 +65,20 @@ def read_state():
         return {}
 
 
+class StateNotSaved(Exception):
+    pass
+
+
 def save_state(state):
     new_file = STATE_FILE + ".new"
-    with open(new_file, "w") as file:
-        json.dump(state, file, indent=1)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(new_file, STATE_FILE)
+    try:
+        with open(new_file, "w") as file:
+            json.dump(state, file, indent=1)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(new_file, STATE_FILE)
+    except OSError as error:
+        raise StateNotSaved(error.strerror) from error
 
 
 @contextlib.contextmanager
@@ -178,8 +186,10 @@ def rewind_upload(state, places, was_killed):
         if earlier and oldest and oldest > read_cursor_time(earlier):
             report_gap(state)
         # Written in place, because the file belongs to a user that exists only while the service runs. Without a cursor it begins with the oldest entry.
-        with open(UPLOAD_STATE_FILE, "w") as file:
+        # Over what is there, because that needs no space on a full disk.
+        with open(UPLOAD_STATE_FILE, "r+") as file:
             file.write(f"# This is private data. Do not parse.\nLAST_CURSOR={earlier}\n" if earlier else "")
+            file.truncate()
         start = describe_moment(read_cursor_time(earlier)) if earlier else "its beginning"
         print(f"The journal is sent again from {start}, because a log server may not have everything after it")
         state["rewound_to"] = earlier
@@ -194,37 +204,49 @@ def report_gap(state):
 
 
 def prepare(buffer_bytes, urls):
-    """Without this vlagent does not start, because it would delete what waits. systemd tries again, and the journal keeps the lines."""
-    with change_state() as state:
-        old_urls = state.get("urls") or []
-        state["queues"] = name_queues(QUEUE_FOLDER, state.get("queues") or {}, old_urls)
-        save_state(state)
-        arrange_queues(QUEUE_FOLDER, state["queues"], urls)
-        known = state.get("delivered") or {}
-        # vlagent deletes what waits for an address that is gone. When another one comes at the same time, it can be the same server, so that one
-        # gets everything since then.
-        gone = [known.get(url) for url in old_urls if url not in urls]
-        start = find_earliest(gone) if gone else read_upload_cursor()
-        delivered = {url: known.get(url, start) for url in urls}
-        is_replaced = bool(gone) and any(url not in old_urls for url in urls)
-        was_killed = bool(state.get("is_running"))
-        if was_killed or is_replaced:
-            try:
-                rewind_upload(state, list(delivered.values()) if was_killed else [start], was_killed)
-            except subprocess.SubprocessError as error:
-                print(f"The last part of the journal could not be sent again: {type(error).__name__}")
-                report_gap(state)
-        queues = {mark: url for mark, url in state["queues"].items() if url in urls}
-        # The place of the last look counts for the vlagent before this one only.
-        state.update(urls=urls, buffer_bytes=buffer_bytes, is_running=True, start=uuid.uuid4().hex, started_at=time.monotonic(),
-                     delivered=delivered, queues=queues, checkpoint=None)
+    """Only when what waits cannot be put in order does vlagent not start, because it would delete it. On a full disk it has to start: journald then has
+    new lines only in memory, and they are lost unless they are sent."""
+    try:
+        with change_state() as state:
+            prepare_state(state, buffer_bytes, urls)
+    except StateNotSaved as error:
+        print(f"The state could not be saved: {error}")
+
+
+def prepare_state(state, buffer_bytes, urls):
+    old_urls = state.get("urls") or []
+    state["queues"] = name_queues(QUEUE_FOLDER, state.get("queues") or {}, old_urls)
+    if urls != old_urls:
+        try:
+            save_state(state)
+        except StateNotSaved as error:
+            raise SystemExit(f"What waits cannot be put in order: {error}") from error
+    arrange_queues(QUEUE_FOLDER, state["queues"], urls)
+    known = state.get("delivered") or {}
+    # vlagent deletes what waits for an address that is gone. When another one comes at the same time, it can be the same server, so that one gets
+    # everything since then.
+    gone = [known.get(url) for url in old_urls if url not in urls]
+    start = find_earliest(gone) if gone else read_upload_cursor()
+    delivered = {url: known.get(url, start) for url in urls}
+    is_replaced = bool(gone) and any(url not in old_urls for url in urls)
+    was_killed = bool(old_urls) and not os.path.exists(ENDED_FILE)
+    if was_killed or is_replaced:
+        try:
+            rewind_upload(state, list(delivered.values()) if was_killed else [start], was_killed)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"The last part of the journal could not be sent again: {type(error).__name__}")
+            report_gap(state)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(ENDED_FILE)
+    queues = {mark: url for mark, url in state["queues"].items() if url in urls}
+    state.update(urls=urls, buffer_bytes=buffer_bytes, delivered=delivered, queues=queues)
 
 
 def ended():
     """Only after an orderly end is everything saved. A power failure never gets here, and without a code vlagent had not even started."""
     if os.environ.get("SERVICE_RESULT") == "success" and os.environ.get("EXIT_CODE") == "exited":
-        with change_state() as state:
-            state["is_running"] = False
+        with open(ENDED_FILE, "w"):
+            pass
 
 
 # --- Every 5 minutes
@@ -284,11 +306,14 @@ def update_server(server, numbers, others, now):
         server["bytes_per_day"] = round(made / (now - started) * SECONDS_PER_DAY)
 
 
-def prove_delivery(state, metrics, now):
+def prove_delivery(state, metrics, started, now):
     """Up to where each server has the journal for sure, and the checkpoint for the next time. `now` is of the clock that nobody sets. Without a retry since the last checkpoint nothing was
     stuck, so everything arrived that vlagent had got before it."""
     checkpoint = state.get("checkpoint") or {}
-    if now - checkpoint.get("at", state.get("started_at", 0)) < PROOF_SECONDS:
+    # The counters begin again with each start of vlagent, and what was in its memory may be lost.
+    if not checkpoint or checkpoint["started"] != started:
+        checkpoint = {}
+    elif now - checkpoint["at"] < PROOF_SECONDS:
         return {}, checkpoint
     tries, delivered = {}, {}
     for place, url in enumerate(state.get("urls") or [], 1):
@@ -297,7 +322,7 @@ def prove_delivery(state, metrics, now):
         is_waiting = numbers.get("vlagent_remotewrite_pending_data_bytes", 0) > 0
         if checkpoint.get("cursor") and not is_waiting and checkpoint["tries"].get(url) == tries[url]:
             delivered[url] = checkpoint["cursor"]
-    return delivered, {"at": now, "cursor": read_upload_cursor(), "tries": tries}
+    return delivered, {"at": now, "started": started, "cursor": read_upload_cursor(), "tries": tries}
 
 
 def find_oldest_entry():
@@ -356,7 +381,7 @@ def look():
             update_server(server, metrics.get(place, {}), others, now)
             delivery["servers"].append(server)
         delivery["answered_at"] = describe_moment(now)
-        delivered, checkpoint = prove_delivery(state, metrics, time.monotonic())
+        delivered, checkpoint = prove_delivery(state, metrics, others.get("process_start_time_seconds"), time.monotonic())
     except OSError as error:
         print(f"vlagent does not answer: {error}")
     try:
@@ -369,10 +394,10 @@ def look():
     with change_state() as latest:
         gaps = [found.get("journal_gap_at") for found in (delivery, latest.get("delivery") or {})]
         delivery["journal_gap_at"] = max(filter(None, gaps), default=None)
-        latest.update(delivery=delivery, counted_until=counted_until)
-        # What was seen of a vlagent that has ended meanwhile says nothing about the next one.
-        if latest.get("start") == state.get("start"):
-            latest.update(checkpoint=checkpoint, delivered={**(latest.get("delivered") or {}), **delivered})
+        known = {**(latest.get("delivered") or {}), **delivered}
+        # vlagent can have started with another list meanwhile.
+        latest.update(delivery=delivery, counted_until=counted_until, checkpoint=checkpoint,
+                      delivered={url: known.get(url) for url in latest.get("urls") or []})
 
 
 def main():
@@ -380,8 +405,11 @@ def main():
     command, arguments = sys.argv[1], sys.argv[2:]
     if command == "prepare":
         prepare(int(arguments[0]), arguments[1:])
-    else:
+        return
+    try:
         {"ended": ended, "look": look, "sign": sign}[command]()
+    except StateNotSaved as error:
+        raise SystemExit(f"The state could not be saved: {error}") from error
 
 
 if __name__ == "__main__":

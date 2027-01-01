@@ -36,7 +36,7 @@ class WithFolders(unittest.TestCase):
         (self.folder / "logs").mkdir()
         self.cursor_file = self.folder / "upload-state"
         patcher = mock.patch.multiple(
-            logs, STATE_FILE=str(self.folder / "logs" / "state.json"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file))
+            logs, STATE_FILE=str(self.folder / "logs" / "state.json"), ENDED_FILE=str(self.folder / "logs" / "ended"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -128,7 +128,6 @@ class Rewinding(WithFolders):
         self.write_cursor(cursor_at(1_798_790_100))
         self.prepare()
         self.assertEqual(self.commands, [])
-        self.assertTrue(logs.read_state()["is_running"])
 
     def test_after_an_orderly_end_nothing_is_sent_again(self):
         self.write_cursor(cursor_at(1_798_790_100))
@@ -231,12 +230,13 @@ class Rewinding(WithFolders):
         self.prepare()
         with mock.patch.dict("os.environ", {"SERVICE_RESULT": "success"}, clear=True):
             logs.ended()
-        self.assertTrue(logs.read_state()["is_running"])
+        self.prepare()
+        self.assertEqual(logs.read_upload_cursor(), self.earlier)
 
     def test_an_interruption_after_the_folders_got_their_places(self):
         for position, url in enumerate((FIRST, SECOND), 1):
             (self.queues / f"{position}_{HASH[url]}").mkdir()
-        logs.save_state({"urls": [FIRST, SECOND], "is_running": True})
+        logs.save_state({"urls": [FIRST, SECOND]})
         with mock.patch.object(logs, "rewind_upload", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             logs.prepare(1000, [SECOND, FIRST])
         self.prepare_for(SECOND, FIRST)
@@ -249,6 +249,22 @@ class Rewinding(WithFolders):
         with mock.patch.object(logs.os, "rename", side_effect=OSError), self.assertRaises(OSError):
             self.prepare_for(SECOND, FIRST)
         self.assertEqual(logs.read_state()["urls"], [FIRST, SECOND])
+
+    def test_a_full_disk(self):
+        self.write_cursor(cursor_at(1_798_790_100))
+        self.prepare()
+        self.end("success")
+        full = mock.patch.object(logs.os, "fsync", side_effect=OSError(28, "No space left on device"))
+        with full:
+            self.prepare()
+        # The state still says nothing of this start, and after a crash the last part is sent again all the same.
+        self.prepare()
+        self.assertEqual(logs.read_upload_cursor(), self.earlier)
+        # With another list what waits could be deleted, so there it does not start.
+        (self.queues / f"1_{HASH[FIRST]}").mkdir()
+        with full, self.assertRaises(SystemExit):
+            self.prepare_for(SECOND, FIRST)
+        self.assertTrue((self.queues / f"1_{HASH[FIRST]}").exists())
 
     def test_the_earliest_place_after_the_clock_was_set_back(self):
         newer, older = cursor_at(1000, 20), cursor_at(2000, 10)
@@ -273,7 +289,7 @@ strange NaN text
 class Looking(WithFolders):
     def setUp(self):
         super().setUp()
-        logs.save_state({"urls": [FIRST, SECOND], "buffer_bytes": 1000, "is_running": True})
+        logs.save_state({"urls": [FIRST, SECOND], "buffer_bytes": 1000})
 
     def look(self, metrics, now=10_000, oldest=None, suppressed=""):
         answer = subprocess.CompletedProcess([], 0, suppressed, "")
@@ -310,7 +326,7 @@ class Looking(WithFolders):
         idle = (METRICS % 0).replace("4096", "0")
         # A block that is being sent again and again is in no number of what waits.
         stuck = idle + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} %d\n'
-        logs.save_state({**logs.read_state(), "start": "one", "started_at": 9000, "delivered": {url: cursor_at(1) for url in (FIRST, SECOND)}})
+        logs.save_state({**logs.read_state(), "delivered": {url: cursor_at(1) for url in (FIRST, SECOND)}})
         self.assertEqual(look(10_000, 100, idle), [1, 1])
         self.assertEqual(look(10_050, 150, idle), [1, 1])
         self.assertEqual(look(10_300, 200, idle), [100, 100])
@@ -318,9 +334,9 @@ class Looking(WithFolders):
         self.assertEqual(look(10_900, 400, stuck % 9), [300, 100])
         self.assertEqual(look(11_200, 500, (METRICS % 0) + 'vlagent_remotewrite_retries_count_total{url="2:secret-url"} 9\n'), [400, 100])
         # After a start it needs two looks again.
-        logs.save_state({**logs.read_state(), "start": "two", "started_at": 11_250, "checkpoint": None})
-        self.assertEqual(look(11_500, 600, idle), [400, 100])
-        self.assertEqual(look(11_800, 700, idle), [600, 600])
+        restarted = idle.replace("seconds 1000", "seconds 11250")
+        self.assertEqual(look(11_500, 600, restarted), [400, 100])
+        self.assertEqual(look(11_800, 700, restarted), [600, 600])
 
     def test_how_much_a_day_makes(self):
         soon_after_a_start = (METRICS % 0).replace("seconds 1000", "seconds 86000")
@@ -344,29 +360,17 @@ class Looking(WithFolders):
         delivery = self.look(METRICS % 0, suppressed="\n".join([*map(json.dumps, lines), "{"]))
         self.assertEqual((delivery["suppressed_lines"], delivery["suppressed_from"]), (12, "docker.service"))
 
-    def test_a_start_during_the_look_is_not_undone(self):
+    def test_a_start_with_another_list_during_the_look_is_not_undone(self):
         def ask():
-            logs.save_state({**logs.read_state(), "is_running": False})
+            changed = {"urls": [THIRD], "delivered": {THIRD: cursor_at(1)}, "delivery": {"journal_gap_at": "2026-01-01T00:00:00Z"}}
+            logs.save_state({**logs.read_state(), **changed})
             return {}, {}
 
-        with mock.patch.multiple(logs, ask_vlagent=ask, find_oldest_entry=lambda: None, run=lambda *_: subprocess.CompletedProcess([], 0, "", "")), \
-                mock.patch("builtins.print"):
-            logs.look()
-        self.assertFalse(logs.read_state()["is_running"])
-
-    def test_what_was_proven_before_a_start_is_not_written_after_it(self):
-        self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(5000)}\n")
-
-        def ask():
-            logs.save_state({**logs.read_state(), "start": "two", "checkpoint": None, "delivery": {"journal_gap_at": "2026-01-01T00:00:00Z"}})
-            return {}, {}
-
-        logs.save_state({**logs.read_state(), "start": "one", "delivered": {FIRST: cursor_at(1)}})
         with mock.patch.multiple(logs, ask_vlagent=ask, find_oldest_entry=lambda: None, run=lambda *_: subprocess.CompletedProcess([], 0, "", "")), \
                 mock.patch("builtins.print"):
             logs.look()
         state = logs.read_state()
-        self.assertEqual((state["checkpoint"], state["delivered"]), (None, {FIRST: cursor_at(1)}))
+        self.assertEqual((state["urls"], state["delivered"]), ([THIRD], {THIRD: cursor_at(1)}))
         self.assertEqual(state["delivery"]["journal_gap_at"], "2026-01-01T00:00:00Z")
 
     def test_lines_are_counted_later_when_the_journal_could_not_be_read(self):
