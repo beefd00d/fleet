@@ -1,8 +1,9 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { listTrueNasSeenFromOutside } from '../../server/checks/judgedMachines';
+import { endChecks } from '../../server/checks/endChecks';
 import { saveResults } from '../../server/checks/saveResults';
 import { readSubject } from '../../server/checks/subject';
-import { checkResult, machine } from '../../server/database/schema';
+import { machine } from '../../server/database/schema';
 import type { TaskOutcome } from '../../server/schedules/schedules';
 import { listPublicAddresses } from '../../server/ssh/lockdownState';
 import { readTrueNasReading } from '../../server/trueNas/trueNasReading';
@@ -30,11 +31,9 @@ export async function lookAtTrueNasFromOutside(
       if (!current || !listTrueNasSeenFromOutside(transaction).some(({ id }) => id === machineId)) {
         return { skipped: 'Fleet does not check this machine any more' };
       }
+      // Only the owner enters and removes the addresses of such a machine.
       if (listPublicAddresses(transaction, current).length === 0) {
-        transaction
-          .delete(checkResult)
-          .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, outsideCheckKeys)))
-          .run();
+        endChecks(transaction, machineId, outsideCheckKeys);
         return undefined;
       }
       const subject = readSubject(transaction, settings, {

@@ -208,3 +208,12 @@
     name: fail2ban
     state: restarted
   when: sshd_fail2ban_outdated.stdout | default('') | length > 0
+
+# This role loads nothing of UFW. But Fleet arms an undo right after the preview, and when the change fails that undo loads the files.
+- name: Stop a preview when the undo of the change would open SSH
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: judge-loading
+  vars:
+    firewall_only_undo_loads: true # noqa: var-naming[no-role-prefix]
+  when: ansible_check_mode and fleet_is_locked_down | bool

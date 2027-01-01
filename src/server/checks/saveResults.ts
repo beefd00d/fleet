@@ -13,6 +13,7 @@ import {
 import type { Transaction } from '../database/connection';
 import { checkResult, expectedState } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { forgetMilliseconds } from '../hardware/hardwareSnapshot';
 import { notify } from '../notifications/notify';
 import { adoptOwnChanges } from './adoptOwnChanges';
 import {
@@ -27,8 +28,9 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
+import { describeDifference, endChecks, joinLines } from './endChecks';
 import { judges } from './judges';
-import { showText, type Subject } from './observation';
+import { showText, type Judge, type Observation, type Subject } from './observation';
 import { isOrder, judgeOrder } from './orderOfRules';
 
 type ResultRow = typeof checkResult.$inferSelect;
@@ -39,9 +41,6 @@ export const checkKeys = Object.keys(checkDefinitions)
   .filter(isCheckKey)
   .filter((key) => !ownTaskCheckKeys.includes(key));
 export const quickCheckKeys = checkKeys.filter((key) => 'isQuick' in checkDefinitions[key]);
-
-const mostLines = 10;
-const longestLine = 300;
 
 /** Fleet did not set up the firewall of a machine that it only monitors, so it is checked only when the owner has said so. */
 export const isFirewallSkipped = (
@@ -89,12 +88,10 @@ export function saveResults(
   for (const key of keys) {
     const previous = results.get(key);
     const expectedRow = expectations.get(key);
-    const found = isWithoutFirewall && isFirewallCheck(key) ? null : judges[key](subject);
+    const found =
+      isWithoutFirewall && isFirewallCheck(key) ? null : settle(judges[key](subject), previous, subject.now);
     if (!found) {
-      if (previous) {
-        transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
-        recordEnd(transaction, { machineId, key, open: previous.differences ?? [] });
-      }
+      if (previous) endChecks(transaction, machineId, [key]);
       continue;
     }
     const isReviewedNow =
@@ -121,6 +118,19 @@ export function saveResults(
     recordChange(transaction, { machineId, key, news, gone });
   }
   tellOwner(transaction, subject, listNews(opened, openBefore));
+}
+
+/**
+ * What a thing that is not there means. Where it never was, the check does not apply. Where it was, its absence proves no repair: whoever
+ * breaks in could take away a program or file to end a finding. So an open finding stays until the owner accepts it, and the check is unknown.
+ */
+function settle(found: ReturnType<Judge>, previous: ResultRow | undefined, now: Date): Observation | null {
+  if (!found || !('notThere' in found)) return found;
+  if (!previous) return null;
+  const isForgotten =
+    previous.unknownSince !== null && now.getTime() - previous.unknownSince.getTime() > forgetMilliseconds;
+  if (!previous.differences?.length && (found.saidBy || isForgotten)) return null;
+  return { items: [], problem: found.notThere, notChecked: null, isNotThere: true };
 }
 
 function saveExpected(
@@ -179,7 +189,13 @@ function saveResult(
     severity,
     // An answer that says nothing leaves the list that the owner may be looking at.
     actual:
-      isUnread && actual.items.length === 0 && previous ? { ...readActual(previous), problem: actual.problem } : actual,
+      isUnread && actual.items.length === 0 && previous
+        ? {
+            ...readActual(previous),
+            problem: actual.problem,
+            ...(actual.isNotThere && { isNotThere: true }),
+          }
+        : actual,
     differences,
     firstSeenAt: previous?.status === status ? previous.firstSeenAt : now,
     checkedAt: isUnread && previous ? previous.checkedAt : now,
@@ -195,15 +211,6 @@ function saveResult(
       .run();
 }
 
-/** One line of a list, short enough for a message. */
-const shorten = (text: string) => (text.length > longestLine ? `${text.slice(0, longestLine)}…` : text);
-const describe = ({ expected, actual }: CheckDifference) =>
-  shorten(actual ?? `not there any more: ${expected ?? 'unknown'}`);
-const joinLines = (lines: string[], separator: string) =>
-  [...lines.slice(0, mostLines), ...(lines.length > mostLines ? [`and ${lines.length - mostLines} more`] : [])].join(
-    separator,
-  );
-
 function recordChange(
   transaction: Transaction,
   {
@@ -216,22 +223,9 @@ function recordChange(
   const { title } = checkDefinitions[key];
   const record = (message: string) =>
     recordEvent(transaction, { machineId, type: 'check_changed', message, actor: 'fleet' });
-  if (news.length > 0) record(`Not as expected, ${titleOfFinding(key)}: ${joinLines(news.map(describe), '; ')}`);
-  if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describe), '; ')}`);
-}
-
-/** The machine has no such thing any more, or Fleet does not look for it. Nobody knows then that it was repaired. */
-function recordEnd(
-  transaction: Transaction,
-  { machineId, key, open }: { machineId: string; key: CheckKey; open: CheckDifference[] },
-) {
-  if (open.length === 0) return;
-  recordEvent(transaction, {
-    machineId,
-    type: 'check_changed',
-    message: `Not checked any more, ${titleOfFinding(key)}: ${joinLines(open.map(describe), '; ')}`,
-    actor: 'fleet',
-  });
+  if (news.length > 0)
+    record(`Not as expected, ${titleOfFinding(key)}: ${joinLines(news.map(describeDifference), '; ')}`);
+  if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describeDifference), '; ')}`);
 }
 
 /** The key for the setup was put there by Fleet itself, and a port of the home is one of the router. */
@@ -256,7 +250,7 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
     title: `${showText(name)}: ${news.length === 1 ? 'a critical finding' : `${news.length} critical findings`}`,
     body: [
       joinLines(
-        news.map((entry) => `${titleOfFinding(entry.key)}: ${describe(entry)}`),
+        news.map((entry) => `${titleOfFinding(entry.key)}: ${describeDifference(entry)}`),
         '\n',
       ),
       ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),

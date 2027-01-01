@@ -6,7 +6,7 @@ import {
   type AuditValue,
   type CheckKey,
 } from '../../../shared';
-import { Evidence, makeId, showText, type Judge, type ObservedItem } from '../observation';
+import { Evidence, makeId, notThere, showText, type Judge, type ObservedItem } from '../observation';
 
 const millisecondsPerDay = 86_400_000;
 const warning = 'warning' as const;
@@ -27,7 +27,8 @@ const judgeUnit =
   (subject) => {
     const evidence = new Evidence(subject);
     const unit = evidence.readIfPresent(name);
-    if (unit === 'absent' || unit === 'missing') {
+    if (unit === 'missing') return notThere(name, unit);
+    if (unit === 'absent') {
       if (!subject.wasThere(key)) return null;
       return evidence.found([problemOf(makeId('unit', 'there'), 'Not installed any more', 'Installed', meaning)]);
     }
@@ -78,7 +79,8 @@ export const judgeClock: Judge = (subject) => {
   }
   if (program === 'absent')
     items.push(problemOf(makeId('unit', 'there'), 'No program keeps it right', 'One runs', meaning));
-  else if (program && program !== 'missing') items.push(...describeUnit(program, meaning));
+  else if (program === 'missing') evidence.read('services.time_sync');
+  else if (program) items.push(...describeUnit(program, meaning));
   return evidence.found(items);
 };
 
@@ -147,6 +149,7 @@ export const judgeTailscaleConnection: Judge = (subject) => {
   if (service === 'absent') {
     return evidence.found([problemOf(makeId('unit', 'there'), 'Not installed any more', 'Installed', meaning)]);
   }
+  if (service === 'missing') evidence.read('tailscale.service');
   const items = service && service !== 'missing' ? describeUnit(service, meaning) : [];
   if (items.some(({ id }) => id === makeId('unit', 'running'))) return evidence.found(items);
   const connection = evidence.read('tailscale.connection');
@@ -184,7 +187,8 @@ export const judgeTailscaleKey: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const connection = evidence.read('tailscale.connection');
   const expiresAt = connection?.key_expires_at ? new Date(connection.key_expires_at) : null;
-  if (!expiresAt) return evidence.found([]);
+  // While it is not connected, Tailscale does not say when the key expires.
+  if (!expiresAt) return { ...evidence.found([]), cannotTell: () => connection?.connected === false };
   if (Number.isNaN(expiresAt.getTime())) {
     evidence.problems.push('tailscale.connection: the time at which the key expires has an unknown form');
     return evidence.found([]);

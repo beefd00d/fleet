@@ -69,14 +69,18 @@ export const judgePublicSsh: Judge = (subject) => {
     }
   }
   const openings = subject.isOnlyFromOutside ? [] : (evidence.read('firewall.ssh_openings') ?? []);
+  const withoutAddress: string[] = [];
   const hasPublicIpv6 = publicAddresses.some(({ family }) => family === 'ipv6');
   for (const { family, rule, source, ports } of openings) {
     // At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in.
-    if (isHome && (family === 'ipv4' || !hasPublicIpv6 || isPrivateSource(source))) continue;
+    if (isHome && (family === 'ipv4' || isPrivateSource(source))) continue;
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
     const value = source === null ? open : `Open to ${showText(source)}`;
     const listed = portsSchemaOf(ports);
-    for (const port of listed.length > 0 ? listed : ['any']) add(family, port, value, text);
+    for (const port of listed.length > 0 ? listed : ['any']) {
+      if (isHome && !hasPublicIpv6) withoutAddress.push(portId('tcp', port, family));
+      else add(family, port, value, text);
+    }
   }
   evidence.problems.push(...outside.problems);
   return {
@@ -87,7 +91,8 @@ export const judgePublicSsh: Judge = (subject) => {
       })),
       outside.notChecked.join('. ') || null,
     ),
-    cannotTell: cannotTellFromOutside(outside),
+    // A machine must not end a finding by hiding its address.
+    cannotTell: (item) => withoutAddress.includes(item.id) || cannotTellFromOutside(outside)(item),
   };
 };
 
@@ -186,17 +191,22 @@ export const judgeSshLogins: Judge = (subject) => {
     }
   }
   const start = evidence.readIfPresent('ssh.start');
+  const startId = makeId('start');
   const options = start && typeof start === 'object' ? (start.options ?? '') : '';
   if (/(^|\s)-\w*[of]/.test(options)) {
     items.push({
-      id: makeId('start'),
+      id: startId,
       value: `sshd starts with ${showText(options)}`,
       expected: 'no options',
       severity: 'critical',
       meaning: 'Options at the start win over the settings files, so they can turn passwords or root on again.',
     });
   }
-  return evidence.found(items);
+  return {
+    ...evidence.found(items),
+    // A machine can start its SSH server in another way, so this is no problem by itself.
+    cannotTell: ({ id }) => id === startId && typeof start === 'string',
+  };
 };
 
 const allUsers = 'every user';

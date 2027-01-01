@@ -40,6 +40,8 @@ const judgeWith =
     };
   };
 
+const poolId = (name: string) => makeId('pool', name);
+
 /** The status is the value, so that a pool that gets worse is a new finding, and a repair that runs is not. */
 export const judgeTrueNasPools = judgeWith(
   'pools',
@@ -47,7 +49,7 @@ export const judgeTrueNasPools = judgeWith(
     (pools ?? [])
       .filter(({ status, isHealthy }) => status !== onlinePool || !isHealthy)
       .map(({ name, status, detail, isBoot }) => ({
-        id: makeId('pool', name),
+        id: poolId(name),
         value: showText(
           status === onlinePool ? `The pool ${name} works, but is not healthy` : `The pool ${name} is ${status}`,
         ),
@@ -63,29 +65,41 @@ export const judgeTrueNasPools = judgeWith(
   // The one that TrueNAS itself is on comes in an answer of its own.
   ({ pools, notRead }) =>
     pools?.some(({ isBoot }) => isBoot)
-      ? {}
+      ? // A pool that is lost can be missing in the list too.
+        { cannotTell: ({ id }) => !pools.some(({ name }) => id === poolId(name)) }
       : { problem: notRead.join('. ') || 'The pool of TrueNAS itself is missing' },
 );
 
 /** By its serial number, because the name can be that of another disk after a restart. */
 const describeDisk = ({ name, serial }: TrueNasDisk) => (serial ? `with the serial number ${serial}` : name);
 
-export const judgeTrueNasDisks = judgeWith('disks', ({ disks }) =>
-  (disks ?? []).flatMap((disk): Found[] => {
-    const { name, serial, status, errorCount, pool } = disk;
-    if (status === null) return [];
-    const isReady = readyStatuses.includes(status);
-    if (isReady && !errorCount) return [];
-    return [
-      {
-        id: makeId('disk', serial ?? name),
-        value: showText(`The disk ${describeDisk(disk)} ${isReady ? 'had errors' : `is ${status}`}`),
-        severity: 'warning',
-        meaning:
-          `TrueNAS calls it ${name} now. It is in the pool ${pool ?? 'of an unknown name'}, with ${errorCount ?? 'an unknown number of'} errors. ` +
-          'Look at its cable, and replace it in TrueNAS when the errors come back',
-      },
-    ];
+const diskId = ({ name, serial }: TrueNasDisk) => makeId('disk', serial ?? name);
+
+/** A disk in no pool has no state. For one in a pool it is missing when the pool itself does not say how its disks are. */
+const isStateUnknown = ({ status, errorCount, pool }: TrueNasDisk) =>
+  status === null ? pool !== null : readyStatuses.includes(status) && errorCount === null;
+
+export const judgeTrueNasDisks = judgeWith(
+  'disks',
+  ({ disks }) =>
+    (disks ?? []).flatMap((disk): Found[] => {
+      const { name, status, errorCount, pool } = disk;
+      if (status === null) return [];
+      const isReady = readyStatuses.includes(status);
+      if (isReady && !errorCount) return [];
+      return [
+        {
+          id: diskId(disk),
+          value: showText(`The disk ${describeDisk(disk)} ${isReady ? 'had errors' : `is ${status}`}`),
+          severity: 'warning',
+          meaning:
+            `TrueNAS calls it ${name} now. It is in the pool ${pool ?? 'of an unknown name'}, with ${errorCount ?? 'an unknown number of'} errors. ` +
+            'Look at its cable, and replace it in TrueNAS when the errors come back',
+        },
+      ];
+    }),
+  ({ disks }) => ({
+    cannotTell: ({ id }) => (disks ?? []).some((disk) => id === diskId(disk) && isStateUnknown(disk)),
   }),
 );
 
@@ -113,7 +127,9 @@ export const judgeTrueNasReplication = judgeWith(
 export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replications }) => {
   // One about a replication that nobody listed would be lost, because Pulse gives only the newest runs.
   const isTold = ({ kind, text }: { kind: string; text: string }) =>
-    (pools !== null && poolAlerts.includes(kind)) ||
+    // A pool that is lost can be missing in the list, and then only the alert is left.
+    (poolAlerts.includes(kind) &&
+      (pools ?? []).some(({ name, isBoot }) => text.includes(name) || (isBoot && /boot/i.test(kind)))) ||
     (replicationAlerts.includes(kind) && (replications ?? []).some(({ name }) => text.includes(`"${name}"`)));
   return (alerts ?? [])
     .filter((alert) => (criticalLevels.includes(alert.level) || isAboutFailingDisk(alert)) && !isTold(alert))

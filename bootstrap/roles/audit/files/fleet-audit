@@ -8,6 +8,7 @@ import argparse
 import base64
 import binascii
 import concurrent.futures
+import contextlib
 import datetime
 import functools
 import glob
@@ -2022,6 +2023,9 @@ def read_rule_options(rule):
     return options
 
 
+PROTOCOL_NUMBERS = {"6": "tcp", "0": "all"}
+
+
 def can_let_in(options, port):
     """Whether a new TCP connection to this port can match, from anywhere but this machine, the tailnet and containers.
     What is not understood counts as a match, so that a rule is rather named too often than overlooked."""
@@ -2029,6 +2033,7 @@ def can_let_in(options, port):
     if not is_not_interface and re.fullmatch(rf"lo|tailscale0|{DOCKER_NETWORK}", interface):
         return False
     protocol, is_not_protocol = options.get("-p", ("tcp", False))
+    protocol = PROTOCOL_NUMBERS.get(protocol, protocol.lower())
     if (protocol in ("tcp", "all")) == is_not_protocol:
         return False
     for name in ("--dport", "--dports"):
@@ -2204,6 +2209,40 @@ def parse_saved_rules(text):
     return parse_iptables_save(text)
 
 
+# What UFW writes into its two files of rules, and the other spellings that read_rule_options knows.
+RULE_FILE_OPTIONS = {
+    *SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--dport", "--dports", "--sport", "--sports", "--ctstate", "--state", "--comment", "--reject-with",
+    "--limit", "--limit-burst", "--log-prefix", "--log-level", "--seconds", "--hitcount", "--name", "--mask",
+}
+RULE_FILE_WORD = r"""(?:"[^"\\]*"|'[ds]app_[^\s'"\\]*'|[^\s'"\\!-][^\s'"\\]*)"""
+RULE_FILE_LINE = re.compile(
+    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ -(?:\s.*)?|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s+\d+)?"
+    rf"(?:\s+(?:!\s+)?(?:(?:{'|'.join(sorted(RULE_FILE_OPTIONS, key=len, reverse=True))})\s+{RULE_FILE_WORD}|--set|--update|--rsource))*\s*)?",
+    re.ASCII,
+)
+# iptables also takes other spellings, such as 0x6 for TCP and 026 for port 22, which mean something else to this program.
+RULE_FILE_PROTOCOL = re.compile(r"tcp|udp|all|ah|esp|gre|ipv6|igmp|vrrp|icmp|icmpv6|ipv6-icmp")
+RULE_FILE_PORTS = re.compile(r"[1-9]\d*(?:[:,][1-9]\d*)*|[a-z][a-z0-9-]*", re.ASCII)
+KNOWN_TARGETS = {"ACCEPT", "DROP", "REJECT", "LOG", "RETURN", "NFQUEUE"}
+
+
+def require_plain_rule_file(path, text):
+    """iptables-restore takes more than this program reads, and a line that nobody understands must not count as harmless."""
+    chains = set(re.findall(r"^:(\S+)", text, re.MULTILINE))
+    for line in text.split("\n"):
+        is_plain = line.replace("\t", " ").isprintable() and RULE_FILE_LINE.fullmatch(line)
+        if is_plain and line.lstrip().startswith(("-", "[")):
+            options = read_rule_options(line)
+            target = options.get("-j", options.get("-g", ("", False)))[0]
+            is_plain = (
+                (not target or target in KNOWN_TARGETS or target in chains)
+                and RULE_FILE_PROTOCOL.fullmatch(options.get("-p", ("all", False))[0])
+                and all(RULE_FILE_PORTS.fullmatch(options[name][0]) for name in ("--dport", "--dports", "--sport", "--sports") if name in options)
+            )
+        if not is_plain:
+            raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
+
+
 def compose_ufw(family, files, default_settings):
     """What UFW loads when the machine starts: its own chains and jumps, and the rules of its files. Gives the policies, the
     rules, and the file of each rule."""
@@ -2226,8 +2265,15 @@ def compose_ufw(family, files, default_settings):
 def simplify_rule(rule):
     """The same for the text in a file and for the way in which iptables prints it."""
     options = {name: value for name, value in read_rule_options(rule).items() if name not in ("-m", "--comment")}
-    if "-s" in options:
-        options["-s"] = (re.sub(r"/(32|128)$", "", options["-s"][0]), options["-s"][1])
+    for name in ("-s", "-d"):
+        if name in options:
+            options[name] = (re.sub(r"/(32|128)$", "", options[name][0]), options[name][1])
+    for name in ("--dport", "--dports", "--sport", "--sports"):
+        # iptables prints the number of a service. One that is not known here is another rule at worst.
+        with contextlib.suppress(Unknown):
+            if name in options:
+                parts = re.split(r"([,:])", options[name][0])
+                options[name] = ("".join(part if part in ("", ",", ":") else str(find_port_number(part)) for part in parts), options[name][1])
     return frozenset(options.items())
 
 
@@ -2246,6 +2292,10 @@ def find_saved_openings(composed, loaded_rules, ports):
     return openings
 
 
+# From --ufw-on and --ufw-ipv6: roles that turn these on, or whose undo does, ask before that what would then be loaded.
+ASSUMED_UFW_SETTINGS = {}
+
+
 def read_saved_openings(family, loaded_rules, ports):
     if is_absent("/etc/ufw/ufw.conf"):
         # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
@@ -2253,13 +2303,21 @@ def read_saved_openings(family, loaded_rules, ports):
             return []
         rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
         return [{"rule": rule, "source": None, "ports": ports}]
+    openings = []
     if not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
-        return [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        openings = [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        # While it is turned on in its own settings, a change of a rule still loads its files.
+        if {**parse_shell_settings(read_text("/etc/ufw/ufw.conf")), **ASSUMED_UFW_SETTINGS}.get("ENABLED", "").lower() != "yes":
+            return openings
     suffix = "" if family == "ipv4" else "6"
     paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
     files = {path: read_text(path) for path in paths if not is_absent(path)}
-    return find_saved_openings(compose_ufw(family, files, parse_shell_settings(read_text("/etc/default/ufw"))), loaded_rules, ports)
+    default_settings = {**parse_shell_settings(read_text("/etc/default/ufw")), **ASSUMED_UFW_SETTINGS}
+    rule_file = f"/etc/ufw/user{suffix}.rules"
+    if rule_file in files and (family == "ipv4" or default_settings.get("IPV6", "").lower() == "yes"):
+        require_plain_rule_file(rule_file, files[rule_file])
+    return openings + find_saved_openings(compose_ufw(family, files, default_settings), loaded_rules, ports)
 
 
 def read_ssh_openings():
@@ -2311,9 +2369,9 @@ def parse_ufw_rules(text, family):
     """Reads the "### tuple ###" lines, which is also where "ufw status" gets its rules."""
     rules = []
     for line in text.splitlines():
-        if not line.startswith("### tuple ### "):
+        if not line.startswith("### tuple ###"):
             continue
-        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        line, _, comment = line.removeprefix("### tuple ###").partition(" comment=")
         fields = line.split()
         action, protocol, to_port, to_address, from_port, from_address = fields[:6]
         applications = [name.replace("%20", " ") if name != "-" else None for name in fields[6:8]]
@@ -3642,7 +3700,10 @@ DISKS_AT_ONCE = 4
 JOURNAL_TIMEOUT_SECONDS = 30
 DAYS_OF_KERNEL_MESSAGES = 7
 JOURNAL_BYTES_AT_ONCE = 1 << 20
-JOURNAL_CURSOR = re.compile(r"[0-9a-z]+=[0-9a-f]+(;[0-9a-z]+=[0-9a-f]+)*")
+# The same as in Fleet (src/shared/audit.ts), which sends back what this program said. `t` is the moment, in microseconds.
+JOURNAL_CURSOR = re.compile(r"([a-su-z]=[0-9a-f]{1,32};){1,8}t=[0-9a-f]{1,13}(;[a-su-z]=[0-9a-f]{1,32}){0,8}")
+KERNEL_ENTRIES = ("_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel")
+MAXIMUM_GAPS = 10
 MAXIMUM_MESSAGE_GROUPS = 100
 MAXIMUM_MOUNTED = 1000
 # For the looks that a run on the central machine keeps for Fleet.
@@ -3680,7 +3741,8 @@ STOPPED_FILESYSTEM = re.compile(
     r"EXT[234]-fs \((?P<ext>[^\s)]+)\): Remounting filesystem read-only"
     r"|XFS \((?P<xfs>[^\s)]+)\): .{0,200}(?:Shutting down filesystem|has been shut down)"
 )
-MOUNTED_FILESYSTEM = re.compile(r"(?:EXT[234]-fs|XFS) \(([^\s)]+)\): (?:mounted|re-mounted|Mounting) ")
+# Not "re-mounted": ext4 says that too when a filesystem that stopped itself only gets other options, and still cannot be written to.
+MOUNTED_FILESYSTEM = re.compile(r"(?:EXT[234]-fs|XFS) \(([^\s)]+)\): (?:mounted|Mounting) ")
 HARDWARE_ERROR = r"(?:mce: )?(?:\{\d+\})?\[Hardware Error\]: "
 UNCORRECTED_MESSAGES = [re.compile(pattern) for pattern in (
     r"EDAC (?P<subject>MC)\d+: \d+ UE\b", r"(?P<subject>Memory) failure: 0x[0-9a-f]+: ", r"mce: Uncorrected ",
@@ -3848,7 +3910,7 @@ def find_journal_field(header, name):
 
 
 def find_moment_of_cursor(cursor):
-    return int(re.search(r"(?:^|;)t=([0-9a-f]+)", cursor)[1], 16) // 1_000_000
+    return int(re.search(r";t=([0-9a-f]+)", cursor)[1], 16) // 1_000_000
 
 
 class KernelLook:
@@ -3859,6 +3921,11 @@ class KernelLook:
         self.mounted = set()
         self.first_header = self.last_header = None
         self.is_full = False
+        # What journalctl said although it did not fail, such as that it left out a damaged file.
+        self.complaint = ""
+
+    def find_last_cursor(self):
+        return find_journal_field(self.last_header, "__CURSOR") if self.last_header else None
 
     def add(self, header, message):
         """False when it has no room. Then nothing of this message is kept, and the next look begins with it."""
@@ -3885,11 +3952,22 @@ class KernelLook:
         return True
 
 
-def read_journal(look, start, end, skipped=None):
+class FirstEntry:
+    """Takes only the position of the first entry that is read."""
+
+    cursor = None
+    complaint = ""
+
+    def add(self, header, _):
+        self.cursor = find_journal_field(header, "__CURSOR")
+        return False
+
+
+def read_journal(look, start, end, skipped=None, entries=KERNEL_ENTRIES):
     """Adds the messages from `start` on. Gives what stopped it: None at the end of the journal, or the reason. With `skipped` the first entry must
     have that cursor, and is left out. False when it has another one."""
     process = subprocess.Popen(
-        ["journalctl", "--quiet", "--no-pager", "--output=export", "--output-fields=MESSAGE", start, "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel"],
+        ["journalctl", "--quiet", "--no-pager", "--output=export", "--output-fields=MESSAGE", start, *entries],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=COMMAND_ENVIRONMENT, cwd="/",
     )
     rest = b""
@@ -3921,39 +3999,86 @@ def read_journal(look, start, end, skipped=None):
         process.kill()
         process.stdout.close()
         process.stderr.close()
+    text = " ".join(problem.decode("utf-8", "replace").split())
+    look.complaint = look.complaint or text
     if skipped:
         return False
     if process.returncode:
-        text = " ".join(problem.decode("utf-8", "replace").split())
         # Some versions end with code 1 when there is no entry.
         return f"journalctl ended with code {process.returncode}: {text}" if text or process.returncode != 1 else None
     return None
+
+
+def find_first_cursor(start, end, entries=KERNEL_ENTRIES):
+    first = FirstEntry()
+    read_journal(first, start, end, entries=entries)
+    return first.cursor
+
+
+def find_cursor_after_damage(last_moment, newest, end):
+    """The first position after `last_moment` that can be read, to a second. Each try only reads one entry."""
+    found, latest = newest, find_moment_of_cursor(newest)
+    while latest - last_moment > 1:
+        middle = (last_moment + latest) // 2
+        cursor = find_first_cursor(f"--since=@{middle}", end)
+        if cursor and find_moment_of_cursor(cursor) >= middle:
+            found, latest = cursor, middle
+        else:
+            last_moment = middle
+    return found
+
+
+def read_over_damage(look, after, since, stopped, end):
+    """Where a file of the journal is damaged, journalctl stops as at the end and says nothing (seen with systemd 255), and each later look would
+    stop there again. So this compares with the newest entry, goes on behind the damage, and gives the times that were left out."""
+    gaps = []
+    while len(gaps) < MAXIMUM_GAPS and not look.is_full and stopped != TIMED_OUT:
+        last = look.find_last_cursor() or after
+        last_moment = find_moment_of_cursor(last) if last else since
+        newest = find_first_cursor("--lines=1", end)
+        if not newest or newest == last or (not last and find_moment_of_cursor(newest) < since):
+            break
+        # It can also have been written after the end was reached.
+        if last:
+            stopped = read_journal(look, f"--cursor={last}", end, last)
+            if stopped == TIMED_OUT or look.is_full or look.find_last_cursor() not in (None, last):
+                continue
+        cursor = find_cursor_after_damage(last_moment, newest, end)
+        gaps.append({"since": format_moment(last_moment), "until": format_moment(max(last_moment, find_moment_of_cursor(cursor)))})
+        stopped = read_journal(look, f"--cursor={cursor}", end)
+        if len(gaps) == MAXIMUM_GAPS:
+            stopped = stopped or f"the journal is damaged in more than {MAXIMUM_GAPS} places"
+    return stopped, gaps
 
 
 def take_kernel_look(after):
     """Reads on after the cursor `after`, or the last days without one. What it has no time for is left to the next look."""
     started_at = int(time.time())
     end = time.monotonic() + JOURNAL_TIMEOUT_SECONDS
-    lost_since = None
+    lost_since = oldest = None
     try:
         look = KernelLook()
         stopped = read_journal(look, f"--cursor={after}", end, after) if after else False
         if stopped is False:
-            lost_since = find_moment_of_cursor(after) if after else None
-            after = None
+            lost_since, after = find_moment_of_cursor(after) if after else None, None
             stopped = read_journal(look, f"--since=@{started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600}", end)
+            # Without a file that cannot be read, nobody knows how far back the rest is whole.
+            if lost_since is not None and not look.complaint:
+                oldest = find_first_cursor("--system", end, entries=())
+        since = find_moment_of_cursor(after) if after else started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600
+        stopped, gaps = read_over_damage(look, after, since, stopped, end)
     except FileNotFoundError:
         raise Unknown(NOT_INSTALLED, "journalctl not found") from None
     has_failed = bool(stopped) and stopped != TIMED_OUT and not look.is_full
     if has_failed and not look.last_header:
         raise Unknown(COMMAND_FAILED, stopped)
-    cursor = find_journal_field(look.last_header, "__CURSOR") if look.last_header else after
-    since = find_moment_of_cursor(after) if after else started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600
+    cursor = look.find_last_cursor() or after
     until = started_at if not stopped else find_moment_of_cursor(cursor) if cursor else since
     result = {
         "after": after, "cursor": cursor, "since": format_moment(since), "until": format_moment(until), "is_behind": bool(stopped),
         "first_at": format_moment(find_moment_of_cursor(find_journal_field(look.first_header, "__CURSOR"))) if look.first_header else None,
         "lost_since": format_moment(lost_since) if lost_since is not None else None,
+        "oldest_at": format_moment(find_moment_of_cursor(oldest)) if oldest else None, "gaps": gaps,
         "messages": list(look.groups.values()), "mounted": sorted(look.mounted),
     }
     return result, [stopped] if has_failed else []
@@ -3985,7 +4110,8 @@ def find_earlier_looks(path):
     try:
         with open(path, encoding="utf-8") as file:
             looks = json.load(file)["sections"]["kernel"]["log"]["value"]
-        return {"after": looks[-1]["cursor"], "looks": looks}
+        after = looks[-1]["cursor"]
+        return {"after": after if after and JOURNAL_CURSOR.fullmatch(after) else None, "looks": looks}
     except (OSError, ValueError, LookupError, TypeError):
         return {"after": None, "looks": []}
 
@@ -4581,18 +4707,24 @@ def main():
     )
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
     parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
+    parser.add_argument("--ufw-on", action="store_true", help="look at the files of UFW as if it were turned on")
+    parser.add_argument("--ufw-ipv6", action="store_true", help="look at the files of UFW as if IPv6 were turned on in it")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
     parser.add_argument("--kernel-after", metavar="CURSOR", help="read only the messages of the kernel after this cursor of the journal")
     parser.add_argument("--go-on-from", metavar="FILE", help="read only those that are not in this earlier output, and repeat its own")
     options = parser.parse_args()
     if options.kernel_after:
-        if not JOURNAL_CURSOR.fullmatch(options.kernel_after) or ";t=" not in options.kernel_after:
+        if not JOURNAL_CURSOR.fullmatch(options.kernel_after):
             parser.error("this is no cursor of the journal")
         KERNEL_LOOKS_BEFORE["after"] = options.kernel_after
     elif options.go_on_from:
         KERNEL_LOOKS_BEFORE.update(find_earlier_looks(options.go_on_from))
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
+    if options.ufw_ipv6:
+        ASSUMED_UFW_SETTINGS["IPV6"] = "yes"
+    if options.ufw_on:
+        ASSUMED_UFW_SETTINGS["ENABLED"] = "yes"
     report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])
     print(json.dumps(report, indent=2 if options.pretty else None))
 

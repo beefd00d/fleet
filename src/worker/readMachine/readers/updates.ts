@@ -52,11 +52,12 @@ export const updatesReader: AuditReader = {
     if (updateChecks.every((name) => readAuditCheck(audit, name).status === 'missing')) return;
     const known = transaction.select().from(updateState).where(eq(updateState.machineId, machine.id)).get();
     const waiting = readAuditCheck(audit, 'updates.waiting');
+    const listsRefreshedAt = toDate(valueOf(readAuditCheck(audit, 'updates.lists'))?.refreshed_at);
     const listed = listWaiting(valueOf(waiting) ?? [], known?.packages ?? [], seenAt);
     const listedKeys = new Set(listed.map(keyOf));
-    // Kept while nobody can say that they are gone, because their waiting time would start again otherwise.
+    // Kept while nobody can say that they are gone, because their waiting time would start again otherwise. Without lists nothing seems to wait.
     const packages =
-      waiting.status === 'known'
+      waiting.status === 'known' && listsRefreshedAt
         ? listed
         : [...listed, ...(known?.packages ?? []).filter((entry) => !listedKeys.has(keyOf(entry)))];
     const count = (isSecurity: boolean) =>
@@ -74,7 +75,7 @@ export const updatesReader: AuditReader = {
       restartNeededSince: restart?.needed
         ? (toDate(restart.since) ?? (known?.restartNeeded ? known.restartNeededSince : null) ?? seenAt)
         : null,
-      listsRefreshedAt: toDate(valueOf(readAuditCheck(audit, 'updates.lists'))?.refreshed_at),
+      listsRefreshedAt,
       lastAutoRunAt: toDate(automaticRun?.last_run_at),
       lastAutoResult: automaticRun?.result ?? null,
       lastAutoSuccessAt: toDate(automaticRun?.last_success_at) ?? known?.lastAutoSuccessAt ?? null,

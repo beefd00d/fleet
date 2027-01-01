@@ -33,6 +33,8 @@ const actualSchema = z.object({
   /** What nobody could look at. */
   notChecked: z.string().nullable(),
   isReviewed: z.boolean(),
+  /** What the check is about is gone, and only what was open before is left. */
+  isNotThere: z.boolean().optional(),
 });
 export type Actual = z.infer<typeof actualSchema>;
 
@@ -63,11 +65,13 @@ export const compareSeverity = (first: CheckSeverity, second: CheckSeverity) =>
 export const worstOf = (differences: Pick<CheckDifference, 'severity'>[], other: CheckSeverity): CheckSeverity =>
   differences.map(({ severity }) => severity).sort(compareSeverity)[0] ?? other;
 
-const hasSameState = (first: { state?: string | undefined }, second: { state?: string | undefined }) =>
-  first.state !== undefined && first.state === second.state;
 type Comparable = Pick<CheckDifference, 'id' | 'actual' | 'state'>;
+/** Where both have a state, only that counts. */
 const isSame = (first: Comparable, second: Comparable) =>
-  first.id === second.id && (first.actual === second.actual || hasSameState(first, second));
+  first.id === second.id &&
+  (first.state !== undefined && second.state !== undefined
+    ? first.state === second.state
+    : first.actual === second.actual);
 
 export interface Comparison {
   differences: CheckDifference[];
@@ -81,7 +85,7 @@ export interface Comparison {
 /** Compares what is there with what is expected. `open` holds the findings of the last time. */
 export function compare(
   key: CheckKey,
-  { items, problem, notChecked, isBlind = false, cannotTell = () => false }: Observation,
+  { items, problem, notChecked, isBlind = false, isNotThere = false, cannotTell = () => false }: Observation,
   { expected, open, now }: { expected: ExpectedItem[] | null; open: CheckDifference[]; now: Date },
 ): Comparison {
   const isList = checkDefinitions[key].appliesFrom === 'reviewed';
@@ -92,12 +96,13 @@ export function compare(
     problem,
     notChecked,
     isReviewed,
+    ...(isNotThere && { isNotThere }),
   };
   if (!isReviewed) return { differences: [], expected: null, actual, hasSeenFinding: false };
 
   const known = expected ?? [];
-  const isExpected = (item: Pick<ObservedItem, 'id' | 'value' | 'state'>) =>
-    known.some((entry) => entry.id === item.id && (entry.value === item.value || hasSameState(entry, item)));
+  const isExpected = ({ id, value, state }: Pick<ObservedItem, 'id' | 'value' | 'state'>) =>
+    known.some((entry) => isSame({ ...entry, actual: entry.value }, { id, actual: value, state }));
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 

@@ -26,5 +26,9 @@ export const judgeNames: Judge = (subject) => {
       { ...common, expected: address, id, value: `${name} (${record.type}) is ${showText(record.content)}`, meaning },
     ];
   });
-  return evidence.found(items);
+  // Without an address nobody knows whether the name is right.
+  const unknownIds = records
+    .filter(({ address }) => address === null)
+    .map(({ record, name }) => makeId('record', record.type, showText(name)));
+  return { ...evidence.found(items), cannotTell: ({ id }) => unknownIds.includes(id) };
 };

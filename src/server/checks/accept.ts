@@ -10,7 +10,8 @@ import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 const changedMeanwhile =
   'This changed after the page was loaded, so nothing was accepted. Look at what is there now and choose again';
 
-export const markOfDifference = ({ id, actual }: Pick<CheckDifference, 'id' | 'actual'>) => markOf(id, actual);
+export const markOfDifference = ({ id, actual, state }: Pick<CheckDifference, 'id' | 'actual' | 'state'>) =>
+  markOf(id, state === undefined ? actual : JSON.stringify([actual, state]));
 
 /** Stands for a whole list, so that nothing can be added to it while the owner reads it. */
 export const markOfList = ({ items }: Actual) =>
@@ -56,15 +57,19 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, chosen.some(isOrder));
         accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
       }
-      const expected = { items: items.map((item) => ({ ...item })) };
-      transaction
-        .insert(expectedState)
-        .values({ machineId, checkKey, expected, setBy: 'owner', reason })
-        .onConflictDoUpdate({
-          target: [expectedState.machineId, expectedState.checkKey],
-          set: { expected, setBy: 'owner', reason, updatedAt: new Date() },
-        })
-        .run();
+      // The owner says that it is gone. Should it come back with the same fault, that is a new finding.
+      const isGone = actual.isReviewed && Boolean(actual.isNotThere);
+      if (!isGone) {
+        const expected = { items: items.map((item) => ({ ...item })) };
+        transaction
+          .insert(expectedState)
+          .values({ machineId, checkKey, expected, setBy: 'owner', reason })
+          .onConflictDoUpdate({
+            target: [expectedState.machineId, expectedState.checkKey],
+            set: { expected, setBy: 'owner', reason, updatedAt: new Date() },
+          })
+          .run();
+      }
       const differences = open.filter((entry) => actual.isReviewed && !seen.has(markOfDifference(entry)));
       const isWhole = actual.problem === null && actual.notChecked === null;
       const isStillUnknown = row.status === 'unknown' && actual.problem !== null;
@@ -84,6 +89,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         })
         .where(eq(checkResult.id, row.id))
         .run();
+      if (isGone && differences.length === 0) transaction.delete(checkResult).where(eq(checkResult.id, row.id)).run();
       recordEvent(transaction, {
         machineId,
         type: 'check_accepted',

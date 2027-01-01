@@ -22,7 +22,7 @@ import { planSelfTest } from '../../src/server/hardware/selfTests';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { acceptCheck, markOfDifference } from '../../src/server/checks/accept';
-import { parseAudit } from '../../src/shared';
+import { parseAudit, type CheckKey } from '../../src/shared';
 import { checkHardware } from '../../src/worker/hardware/checkHardware';
 import { checkKernel } from '../../src/worker/hardware/checkKernel';
 import { startScript, testDisksShort } from '../../src/worker/hardware/testDisks';
@@ -114,6 +114,8 @@ const lookAtMessages = (messages: object[], part: object = {}) => ({
   is_behind: false,
   first_at: '2026-12-01T00:00:00Z',
   lost_since: null,
+  oldest_at: null,
+  gaps: [],
   messages,
   mounted: [],
   ...part,
@@ -161,6 +163,11 @@ const meaningOf = (key: string) =>
     .get()
     ?.differences?.map(({ meaning }) => meaning)
     .join('\n');
+const accept = (checkKey: CheckKey) => {
+  const row = database.select().from(checkResult).where(eq(checkResult.checkKey, checkKey)).get();
+  const seen = (row?.differences ?? []).map(markOfDifference);
+  expect(acceptCheck(database, { machineId, checkKey, seen, reason: 'known' }, 'alex')).toEqual({ ok: true });
+};
 const everythingTold = () =>
   JSON.stringify([database.select().from(event).all(), database.select().from(notification).all()]);
 
@@ -169,7 +176,7 @@ describe('what a real machine with damage says', () => {
     expect(await look()).toEqual([]);
     expect(findings()).toMatchObject({
       filesystems: expect.arrayContaining(['critical: Errors on /mnt/ext', 'critical: Errors on tank']) as string[],
-      raid: ['critical: md0 (raid5) is not complete'],
+      raid: ['critical: md0 (raid5) is not complete, 2 of 3 disks work'],
       read_only: ['critical: /mnt/ro became read-only', 'critical: /mnt/em became read-only'],
       disk_errors: ['critical: Repeated errors on dm-0'],
       crashes: ['warning: python3 was stopped for lack of memory, at a limit of its own'],
@@ -211,7 +218,10 @@ describe('what a real machine with damage says', () => {
 
   it('ends the findings when it is repaired', async () => {
     await look();
-    change('kernel.mounts', []);
+    change(
+      'kernel.mounts',
+      listIn('kernel.mounts').map((mount) => ({ ...mount, is_read_only: false, is_stopped: false })),
+    );
     change('kernel.messages', []);
     change('kernel.filesystem_errors', [
       {
@@ -626,16 +636,68 @@ describe('what was read before and cannot be read now', () => {
     expect(describeHardware(database, machineId)?.owner).toBeNull();
   });
 
-  it('writes an event when a check with open findings does not apply any more', async () => {
+  it('keeps open findings for longer than 90 days, and forgets a check without one', async () => {
+    change('kernel.mounts', []);
     await look();
-    database
-      .update(snapshot)
-      .set({ payload: { ...(database.select().from(snapshot).get()?.payload as object), readAt: {}, parts: [] } })
-      .run();
-    withoutProgram();
+    const before = findings();
+    expect(before.read_only).toBe('ok');
+    audit.sections.kernel = { ...audit.sections.kernel, mounts: { status: 'unknown', reason: 'not installed' } };
+    audit.sections.health = {
+      ...audit.sections.health,
+      disks: { status: 'unknown', reason: 'not installed' },
+      arrays: { status: 'unknown', reason: 'not installed' },
+    };
+    for (let round = 0; round < 4; round += 1) {
+      await look();
+      laterBy(31 * 24 * hour);
+    }
     await look();
-    expect(findings().disks).toBeUndefined();
-    expect(everythingTold()).toContain('Not checked any more, No disk is failing or worn: sda is failing');
+    expect(findings()).toMatchObject({ disks: before.disks, raid: before.raid });
+    expect(findings().read_only).toBeUndefined();
+    expect(everythingTold()).not.toContain('Not checked any more');
+  });
+
+  it('takes a disk that stops saying how it is for no better than before', async () => {
+    const [sda, sdb] = disksOf('sda', 'sdb');
+    change('health.disks', [sda, sdb]);
+    await look();
+    const before = findings().disks;
+    expect(before).toEqual(['critical: sda is failing', 'warning: sdb is worn']);
+    const silent = { passed: null, failing: [], warnings: [], wear_percent: null, temperature: null };
+    change(
+      'health.disks',
+      [sda, sdb].map((disk) => ({ ...disk, health: { ...disk?.health, ...silent } })),
+    );
+    await look();
+    expect(findings().disks).toEqual(before);
+  });
+
+  it('keeps the findings about a place that is not mounted any more', async () => {
+    const place = { ...listIn('kernel.mounts')[0], mount_point: '/mnt/data', device: 'sdq1', is_stopped: true };
+    change('kernel.mounts', [place]);
+    change('kernel.messages', []);
+    change('kernel.filesystem_errors', [
+      {
+        name: '/mnt/data',
+        identifier: null,
+        type: 'ext4',
+        device: 'sdq1',
+        errors: 2,
+        last_error_at: null,
+        lost_files: 0,
+        state: null,
+      },
+    ]);
+    await look();
+    const { read_only: readOnly, filesystems } = findings();
+    expect([readOnly, filesystems]).toEqual([
+      ['critical: /mnt/data became read-only'],
+      ['critical: Errors on /mnt/data'],
+    ]);
+    change('kernel.mounts', []);
+    change('kernel.filesystem_errors', []);
+    await look();
+    expect(findings()).toMatchObject({ read_only: readOnly, filesystems });
   });
 
   it('knows a sleeping disk under another name', async () => {
@@ -856,16 +918,60 @@ describe('the identity of a thing', () => {
     await show('health.arrays', [array('md0', 'u1', 1)]);
     const told = everythingTold();
     await show('health.arrays', [array('md127', 'u1', 1)]);
-    expect(findings().raid).toEqual(['critical: md127 (raid1) is not complete']);
+    expect(findings().raid).toEqual(['critical: md127 (raid1) is not complete, 1 of 2 disks work']);
     expect(everythingTold()).toBe(told);
-    const [open] = database.select().from(checkResult).where(eq(checkResult.checkKey, 'hardware_raid')).all();
-    const seen = (open?.differences ?? []).map(markOfDifference);
-    acceptCheck(database, { machineId, checkKey: 'hardware_raid', seen, reason: 'known' }, 'alex');
+    accept('hardware_raid');
     await show('health.arrays', [array('md5', 'u1', 1)]);
     expect(findings().raid).toBe('ok');
     // Something worse is news.
     await show('health.arrays', [{ ...array('md5', 'u1', 0), is_broken: true }]);
     expect(findings().raid).toEqual(['critical: md5 (raid1) has lost too many disks']);
+  });
+
+  it('tells of each further disk that an accepted array loses', async () => {
+    const raid6 = (working: number, name = 'md0') => ({
+      ...array(name, 'u6', working),
+      level: 'raid6',
+      expected_members: 6,
+    });
+    await show('health.arrays', [raid6(5)]);
+    accept('hardware_raid');
+    await show('health.arrays', [raid6(5, 'md127')]);
+    expect(findings().raid).toBe('ok');
+    const told = everythingTold();
+    await show('health.arrays', [raid6(4)]);
+    expect(findings().raid).toEqual(['critical: md0 (raid6) is not complete, 4 of 6 disks work']);
+    expect(everythingTold()).not.toBe(told);
+  });
+
+  it('tells of an accepted pool that gets worse, and not of each new error', async () => {
+    const pool = (errors: number, state = 'ONLINE', lostFiles = 0) => ({
+      ...entryIn('kernel.filesystem_errors', 'tank'),
+      identifier: '7',
+      errors,
+      state,
+      lost_files: lostFiles,
+    });
+    change('kernel.messages', []);
+    await show('kernel.filesystem_errors', [pool(2)]);
+    accept('hardware_filesystems');
+    await show('kernel.filesystem_errors', [pool(9)]);
+    expect(findings().filesystems).toBe('ok');
+    for (const worse of [pool(9, 'DEGRADED'), pool(10), pool(9, 'ONLINE', 1)]) {
+      await show('kernel.filesystem_errors', [worse]);
+      expect(findings().filesystems).toEqual(['critical: Errors on tank']);
+    }
+  });
+
+  it('accepts only the state that the owner saw', async () => {
+    const pool = { ...entryIn('kernel.filesystem_errors', 'tank'), identifier: '7', lost_files: 0 };
+    change('kernel.messages', []);
+    await show('kernel.filesystem_errors', [{ ...pool, errors: 2, state: 'ONLINE' }]);
+    const row = () => database.select().from(checkResult).where(eq(checkResult.checkKey, 'hardware_filesystems')).get();
+    const seen = (row()?.differences ?? []).map(markOfDifference);
+    await show('kernel.filesystem_errors', [{ ...pool, errors: 2, state: 'DEGRADED' }]);
+    const acceptance = { machineId, checkKey: 'hardware_filesystems' as const, seen, reason: 'known' };
+    expect(acceptCheck(database, acceptance, 'alex').ok).toBe(false);
   });
 
   it('tells of a pool with errors once when it gets another name, also about its scrubs', async () => {
@@ -924,11 +1030,26 @@ describe('the identity of a thing', () => {
     expect(findings().disks).toEqual(['critical: sda is gone']);
   });
 
+  it.each(['sda', 'sdb'])(
+    'says that a disk is gone beside one that never gives its serial number, now %s',
+    async (name) => {
+      const other = name === 'sda' ? 'sdb' : 'sda';
+      const disks = [disk('sda', 'X', 'sda'), disk('sdb', 'Y', 'sdc'), disk('sdc', null, 'sdc', 'unreadable')];
+      await show('health.disks', disks);
+      await show('health.disks', [disk(other, 'Y', 'sdc'), disk(name, null, 'sdc', 'unreadable')]);
+      expect(findings().disks).toContain('critical: sda is gone');
+      // One more of them can be the lost one.
+      await show('health.disks', disks);
+      await show('health.disks', [disks[1] ?? {}, disks[2] ?? {}, disk('sdd', null, 'sdc', 'unreadable')]);
+      expect(problemOf('hardware_disks')).toMatchObject({ problem: expect.stringContaining('cannot tell') as string });
+    },
+  );
+
   it('gives no array the identity of another one that is there', async () => {
     await show('health.arrays', [array('md0', 'A', 1), array('md1', 'B')]);
     const told = everythingTold();
     await show('health.arrays', [array('md0', null), array('md1', 'A', 1)]);
-    expect(findings().raid).toEqual(['critical: md1 (raid1) is not complete']);
+    expect(findings().raid).toEqual(['critical: md1 (raid1) is not complete, 1 of 2 disks work']);
     await show('health.arrays', [array('md0', 'B'), array('md1', 'A', 1)]);
     expect(everythingTold()).toBe(told);
   });
@@ -953,49 +1074,66 @@ describe('the identity of a thing', () => {
 describe('the end of what cannot be read any more', () => {
   const gone = { status: 'unknown', reason: 'not installed' };
   it.each([
-    ['memory_errors', 'hardware_memory', { corrected: 0, uncorrected: 3 }, 'The memory has no errors'],
-    [
-      'temperatures',
-      'hardware_temperature',
-      [{ chip: 'coretemp', label: 'x', degrees: 99, high: 80, critical: 90 }],
-      'Nothing overheats',
-    ],
-  ])('is no repair: %s', async (source, key, value, title) => {
+    ['memory_errors', 'hardware_memory', { corrected: 0, uncorrected: 3 }],
+    ['temperatures', 'hardware_temperature', [{ chip: 'coretemp', label: 'x', degrees: 99, high: 80, critical: 90 }]],
+  ] as const)('is no repair: %s', async (source, key, value) => {
     change('kernel.messages', []);
     change(`kernel.${source}`, value);
     await look();
     audit.sections.kernel = { ...audit.sections.kernel, [source]: gone };
-    laterBy(89 * 24 * hour);
+    for (const days of [89, 2, 90]) {
+      laterBy(days * 24 * hour);
+      await look();
+      expect(findings()[key.replace('hardware_', '')]).toHaveLength(1);
+    }
+    expect(everythingTold()).not.toMatch(/As expected again|Not checked any more/);
+    accept(key);
     await look();
-    expect(findings()[key.replace('hardware_', '')]).toHaveLength(1);
-    laterBy(2 * 24 * hour);
-    await look();
-    expect(findings()).not.toHaveProperty(key.replace('hardware_', ''));
-    expect(everythingTold()).toContain(`Not checked any more, ${title}`);
-    expect(everythingTold()).not.toContain(`As expected again, ${title}`);
+    expect(findings()[key.replace('hardware_', '')]).toBe('ok');
+  });
+
+  const message = (kind: string, subject: string) => ({
+    kind,
+    subject,
+    count: 5,
+    first_at: '2027-01-01T03:59:00Z',
+    last_at: '2027-01-01T03:59:00Z',
+    last_message: 'x',
   });
 
   it('is no repair for the messages of the kernel', async () => {
+    const mount = { mount_point: '/data', type: 'ext4', device: 'sdc1', wanted_read_only: false, is_read_only: false };
+    change('kernel.mounts', [{ ...mount, is_stopped: false }]);
+    change('kernel.filesystem_errors', []);
     change('kernel.messages', [
-      {
-        kind: 'disk_error',
-        subject: 'sdb',
-        count: 5,
-        first_at: '2027-01-01T00:00:00Z',
-        last_at: '2027-01-01T00:00:00Z',
-        last_message: 'x',
-      },
+      message('disk_error', 'sdb'),
+      message('filesystem_stopped', 'sdc1'),
+      message('filesystem_error', 'sdc1'),
+      message('hardware_uncorrected', 'processor'),
     ]);
     await look();
+    const expected = {
+      disk_errors: ['critical: Repeated errors on sdb'],
+      read_only: ['critical: /data became read-only'],
+      filesystems: ['critical: Errors on /data'],
+      memory: ['critical: Errors of the processor that could not be corrected'],
+    };
+    expect(findings()).toMatchObject(expected);
+    const { log } = audit.sections.kernel ?? {};
     audit.sections.kernel = { ...audit.sections.kernel, log: gone };
-    for (let days = 0; days < 91; days += 7) {
+    for (let days = 0; days < 200; days += 7) {
       await look();
-      expect(findings().disk_errors).toEqual(['critical: Repeated errors on sdb']);
+      expect(findings()).toMatchObject(expected);
       laterBy(7 * 24 * hour);
     }
+    expect(everythingTold()).not.toMatch(/As expected again|Not checked any more/);
+    accept('hardware_disk_errors');
     await look();
     expect(findings()).not.toHaveProperty('disk_errors');
-    expect(everythingTold()).toContain('Not checked any more, The kernel reports no disk errors');
+    audit.sections.kernel = { ...audit.sections.kernel, ...(log && { log }) };
+    change('kernel.messages', []);
+    await look();
+    expect(findings()).toMatchObject({ disk_errors: 'ok', filesystems: 'ok', memory: 'ok' });
   });
 });
 
@@ -1154,12 +1292,13 @@ describe('the messages of the kernel over several looks', () => {
     await goOn([message('disk_error', 'sdc')], {
       after: null,
       lost_since: lostSince,
+      oldest_at: iso(Date.now() + hour - 10 * 60_000),
       first_at: iso(Date.now() + hour - 10 * 60_000),
     });
     expect(findings().disk_errors).toEqual([
       'critical: Repeated errors on sdb',
-      'warning: An error on sdc',
       'warning: Some messages of the kernel were not read',
+      'warning: An error on sdc',
     ]);
     expect(meaningOf('hardware_disk_errors')).toContain('were gone from the journal');
     // The journal still has all of it.
@@ -1168,6 +1307,7 @@ describe('the messages of the kernel over several looks', () => {
       {
         after: null,
         lost_since: iso(Date.now()),
+        oldest_at: '2026-12-20T00:00:00Z',
         first_at: '2026-12-20T00:00:00Z',
       },
     );
@@ -1182,13 +1322,163 @@ describe('the messages of the kernel over several looks', () => {
     const seenAt = Date.now();
     await goOn([message('disk_error', 'sdb', 4, seenAt)]);
     const told = everythingTold();
-    const anew = { after: null, lost_since: iso(Date.now()), first_at: '2026-12-20T00:00:00Z' };
+    const reaches = { oldest_at: '2026-12-20T00:00:00Z', first_at: '2026-12-20T00:00:00Z' };
+    const anew = { after: null, lost_since: iso(Date.now()), ...reaches };
     await goOn([], { ...anew, is_behind: true, until: '2026-12-28T00:00:00Z' });
     await goOn([message('disk_error', 'sdb', 2, seenAt)], { is_behind: true, until: iso(seenAt) });
     expect(findings().disk_errors).toEqual(['critical: Repeated errors on sdb']);
     await goOn([message('disk_error', 'sdb', 2, seenAt + 1000)]);
     expect(meaningOf('hardware_disk_errors')).toContain('Seen 4 times');
     expect(everythingTold()).toBe(told);
+  });
+
+  const unread = 'Some messages of the kernel were not read';
+
+  it('says nothing about a quiet machine whose last message left the journal', async () => {
+    const quiet = { after: null, lost_since: iso(Date.now() - 20 * 24 * hour) };
+    // Nothing was written since the last look, or the journal still has all of it.
+    await goOn([], { ...quiet, cursor: null, first_at: null, oldest_at: iso(Date.now() - 2 * hour) });
+    expect(findings().disk_errors).toBe('ok');
+    change('kernel.log', [lookAtMessages([], { cursor: null, first_at: null })]);
+    await look();
+    expect(findings().disk_errors).toBe('ok');
+    position = 20;
+    change('kernel.log', [lookAtMessages([], { cursor: cursorOf(position) })]);
+    await look();
+    await goOn([message('disk_error', 'sdb')], { ...quiet, oldest_at: iso(Date.now() - 24 * hour) });
+    expect(findings().disk_errors).toEqual(['warning: An error on sdb']);
+    // Now half an hour is gone.
+    await goOn([], { ...quiet, oldest_at: iso(Date.now() + hour / 2) });
+    expect(findings().disk_errors).toContain(`warning: ${unread}`);
+  });
+
+  it('keeps an error of a disk beside any number of harmless kinds, and says when it cannot keep all', async () => {
+    await goOn([message('disk_error', 'sda', 9)]);
+    for (let round = 0; round < 7; round += 1) {
+      const names = Array.from({ length: 99 }, (_, number) => `program-${round}-${number}`);
+      await goOn(names.map((name) => message('out_of_memory_limit', name)));
+    }
+    expect(findings().disk_errors).toEqual(['critical: Repeated errors on sda']);
+    expect(actualOf()).toMatchObject({ problem: null, notChecked: null });
+    expect(actualOf('hardware_crashes')).toMatchObject({
+      problem: expect.stringContaining('could not keep the oldest') as string,
+    });
+    expect(everythingTold()).not.toContain('As expected again, The kernel reports no disk errors');
+  });
+
+  it('takes no other mount for the repair of a filesystem that stopped itself', async () => {
+    const mount = { type: 'ext4', device: 'sdb1', is_stopped: false };
+    const data = { ...mount, mount_point: '/data', wanted_read_only: false, is_read_only: false };
+    for (const wanted of [true, null]) {
+      const other = { ...mount, mount_point: '/srv/x', wanted_read_only: wanted, is_read_only: true };
+      change('kernel.mounts', [data, other]);
+      await goOn([message('filesystem_stopped', 'sdb1')]);
+      change('kernel.mounts', [data]);
+      await goOn();
+      expect(findings().read_only).toContain('critical: /data became read-only');
+      change('kernel.mounts', [data, other]);
+      await goOn();
+      change('kernel.mounts', [data, { ...other, is_read_only: false }]);
+      await goOn();
+      expect(findings().read_only).toContain('critical: /data became read-only');
+    }
+    const wanted = { ...mount, mount_point: '/srv/x', wanted_read_only: true, is_read_only: true };
+    change('kernel.mounts', [{ ...data, is_read_only: true }, wanted]);
+    await goOn();
+    change('kernel.mounts', [data, wanted]);
+    await goOn();
+    expect(findings().read_only).toBe('ok');
+  });
+
+  it('counts a look that failed as behind, also the first one', async () => {
+    const fail = async () => {
+      laterBy(hour);
+      const log = { status: 'unknown', reason: 'command failed', detail: 'journalctl ended with code 1: Bad message' };
+      audit.sections.kernel = { ...audit.sections.kernel, log };
+      await look();
+    };
+    await fail();
+    expect(findings().disk_errors).toBe('unknown');
+    for (let count = 0; count < 6; count += 1) await fail();
+    expect(findings().disk_errors).toEqual([`warning: ${unread}`]);
+    await goOn();
+    expect(findings().disk_errors).toBe('ok');
+    database.delete(snapshot).run();
+    for (let count = 0; count < 7; count += 1) await fail();
+    expect(findings().disk_errors).toEqual([`warning: ${unread}`]);
+  });
+
+  it('says what is damaged in the journal, and reads on behind it', async () => {
+    await goOn([message('disk_error', 'sdb', 4)], {
+      gaps: [{ since: iso(Date.now()), until: iso(Date.now() + 60_000) }],
+    });
+    expect(findings().disk_errors).toEqual(['critical: Repeated errors on sdb', `warning: ${unread}`]);
+    // A new beginning does not read what is in the gap, so it does not count it again.
+    await goOn([], {
+      after: null,
+      first_at: '2026-12-20T00:00:00Z',
+      gaps: [{ since: iso(Date.now() - 2 * hour), until: iso(Date.now()) }],
+    });
+    expect(meaningOf('hardware_disk_errors')).toContain('Seen 4 times');
+  });
+
+  it.each(['a=1', `s=1;t=${'f'.repeat(200)}`])('never keeps the position %s', async (cursor) => {
+    await goOn([], { cursor });
+    expect(actualOf()).toMatchObject({ problem: expect.stringContaining('unexpected answer') as string });
+    const { payload } = database.select().from(snapshot).get() ?? {};
+    const saved = payload as { kernelLog: object };
+    database
+      .update(snapshot)
+      .set({ payload: { ...saved, kernelLog: { ...saved.kernelLog, cursor } } })
+      .run();
+    answer();
+    await checkKernel(reading());
+    expect(readFileSync(join(fakes, 'input'), 'utf8').includes('--section kernel --kernel-after')).toBe(false);
+    change('kernel.messages', [message('disk_error', 'sdb')]);
+    await look();
+    expect(findings().disk_errors).toContain('warning: An error on sdb');
+  });
+
+  it('leaves out an answer that was overtaken by another first look', async () => {
+    database.delete(snapshot).run();
+    change('kernel.log', [lookAtMessages([], { cursor: cursorOf(50) })]);
+    answer();
+    // It waits until the other one is saved.
+    const script = readFileSync(join(fakes, 'ssh'), 'utf8');
+    const old = join(fakes, 'old.json');
+    writeFileSync(old, readFileSync(join(fakes, 'audit.json')));
+    writeFileSync(
+      join(fakes, 'ssh'),
+      `#!/bin/sh\n{ cat > /dev/null; touch "${fakes}/asked"; until [ -e "${fakes}/go" ]; do sleep 0.05; done; cat "${old}"; exit; }\n`,
+    );
+    const first = checkKernel(reading());
+    await vi.waitFor(() => expect(existsSync(join(fakes, 'asked'))).toBe(true), 5000);
+    writeFileSync(join(fakes, 'ssh'), script);
+    change('kernel.log', [lookAtMessages([message('disk_error', 'sda', 5)], { cursor: cursorOf(51) })]);
+    answer();
+    await checkKernel(reading());
+    const told = everythingTold();
+    writeFileSync(join(fakes, 'go'), '');
+    await first;
+    expect(findings().disk_errors).toEqual(['critical: Repeated errors on sda']);
+    expect(everythingTold()).toBe(told);
+    await checkKernel(reading());
+    expect(readFileSync(join(fakes, 'input'), 'utf8')).toContain(cursorOf(51));
+  });
+
+  it('joins the times that were lost, and shows only the first ones', async () => {
+    for (let count = 0; count < 100; count += 1) {
+      const isJoined = count < 50;
+      await goOn([], {
+        after: null,
+        lost_since: iso(Date.now()),
+        oldest_at: iso(Date.now() + (isJoined ? hour : hour / 2)),
+      });
+    }
+    const text = meaningOf('hardware_disk_errors') ?? '';
+    expect(text).toContain('more times until');
+    expect(text.length).toBeLessThan(700);
+    expect(JSON.stringify(actualOf()).length).toBeLessThan(1000);
   });
 
   it('takes from the central machine each look that it does not know yet', async () => {
@@ -1206,6 +1496,7 @@ describe('the messages of the kernel over several looks', () => {
     await look();
     expect(meaningOf('hardware_disk_errors')).toContain('Seen 3 times');
     // The same result again, from a journal that was emptied.
+    laterBy(hour);
     change('kernel.log', [
       ...looks,
       lookAtMessages([], { cursor: null, lost_since: iso(Date.now() - 1000), first_at: null }),
@@ -1231,7 +1522,7 @@ describe('the central machine and old programs', () => {
     audit.generated_at = new Date().toISOString();
     writeFileSync(join(directory, 'latest.json'), JSON.stringify(audit));
     expect(await look(null)).toEqual([]);
-    expect(findings().raid).toEqual(['critical: md0 (raid5) is not complete']);
+    expect(findings().raid).toEqual(['critical: md0 (raid5) is not complete, 2 of 3 disks work']);
     const { kernel: _, health: __, ...sections } = audit.sections;
     writeFileSync(join(directory, 'latest.json'), JSON.stringify({ ...audit, sections }));
     expect(await look(null)).toEqual([

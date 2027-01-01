@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.104.0 |
+| Version | 0.106.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:11 CST |
+| Last modified | 2027-01-01 00:39 CST |
 
 ## The web app
 
@@ -166,7 +166,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/restartWindow.test.ts` | The restart window with a stand-in for `ssh`: a window over midnight, what refuses a restart and what it waits for, a machine that does not come back, a stop of the worker. On a real machine: `touch /var/run/reboot-required`, a full check, and a window that opens in a minute. After a run in the last days a changed window waits, so delete that row of `schedule_run`. Without `tailscaled` at the start the machine does not come back |
 | `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
 | `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |
-| `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault |
+| `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault. "When what a finding is about is not there any more" takes away UFW, Docker and other parts for each check, and a new judge with `notThere` belongs in its list |
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
@@ -286,7 +286,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
-| `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too: add one there, and both sides are tested. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, the parts of the installer that the files `test_install_*.py` and `test_preflight.py` are named after, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
@@ -563,6 +563,8 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 - Run it while another program holds the locks of apt, with Docker stopped and with `dockerd` paused (`pkill -STOP dockerd`, about 50 seconds), with thousands of packages, and on a full disk.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
+- **A damaged journal:** fill it with messages of the kernel (`iptables -j LOG` and packets to `127.0.0.9`), stop `systemd-journald` with its sockets, overwrite 4 KB in the middle of `system.journal`, and start it again.
+  `journalctl` then stops there with code 0. `fleet-audit --section kernel` must find a new error behind it and show the time between in `gaps`.
 
 ### A benchmark on a VM
 

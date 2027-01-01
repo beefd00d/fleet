@@ -48,8 +48,17 @@ export interface Observation {
   notChecked: string | null;
   /** Nobody could look at any of it, so an empty list says nothing at all. */
   isBlind?: boolean;
+  /** As in `Actual`. */
+  isNotThere?: boolean;
   /** Whether this answer says nothing about a thing that was there before and is not in it now. */
   cannotTell?: (item: { id: string; value: string; answeredAt?: string[] | undefined }) => boolean;
+}
+
+/** The machine, as it answers now, does not have what the check is about. What that means depends on what was there before. */
+export interface NotThere {
+  notThere: string;
+  /** The check that says it when this was there before, so that it is not said twice. */
+  saidBy?: CheckKey;
 }
 
 export interface OutsideAnswer {
@@ -141,7 +150,8 @@ export interface Subject {
   sftp: SftpLook | null;
 }
 
-export type Judge = (subject: Subject) => Observation | null;
+/** Null when the check does not apply, by what the owner or Fleet decided. That the machine does not have something is `NotThere`, never null. */
+export type Judge = (subject: Subject) => Observation | NotThere | null;
 
 const longestShownText = 1000;
 const longestId = 200;
@@ -180,6 +190,15 @@ export function cannotTellFromOutside({ answers }: OutsideLook): NonNullable<Obs
 }
 export const subjectOf = (id: string): string | null => (id.startsWith('port:') ? (id.split('|')[0] ?? null) : null);
 
+const describeAbsence = (name: AuditCheckName, answer: 'absent' | 'missing') =>
+  `${name} ${answer === 'absent' ? 'is not on this machine' : 'is not known to the fleet-audit of this machine'}`;
+
+/** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
+export const notThere = (name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere => ({
+  notThere: describeAbsence(name, answer),
+  ...(answer === 'absent' && saidBy && { saidBy }),
+});
+
 /** The answers of the machine for one check, with everything that it could not say. */
 export class Evidence {
   readonly problems: string[] = [];
@@ -192,8 +211,7 @@ export class Evidence {
   read<Name extends AuditCheckName>(name: Name): AuditValue<Name> | null {
     const answer = this.readIfPresent(name);
     if (answer !== 'absent' && answer !== 'missing') return answer;
-    const reason = answer === 'absent' ? 'is not on this machine' : 'is not known to the fleet-audit of this machine';
-    this.problems.push(`${name} ${reason}`);
+    this.problems.push(describeAbsence(name, answer));
     return null;
   }
 

@@ -71,20 +71,17 @@ async function askMachine(
   reading: MachineReading,
   isCentral: boolean,
   section: HardwareSection,
-): Promise<{ audit: Audit; seenAt: Date } | { problem: string }> {
+): Promise<{ audit: Audit; seenAt: Date; askedAfter?: string | null } | { problem: string }> {
   const { FLEET_AUDIT_DIRECTORY: directory } = reading.settings;
+  const askedAfter = section === 'kernel' ? readKernelCursor(reading.database, reading.machineId) : null;
   // The central machine looks at itself once an hour, and Fleet reads that.
   const answer =
     isCentral && directory
       ? readCentralAudit(directory)
-      : await auditAlone(
-          reading,
-          section,
-          section === 'kernel' ? readKernelCursor(reading.database, reading.machineId) : null,
-        ).then((found) => ({ ...found, seenAt: new Date() }));
+      : { ...(await auditAlone(reading, section, askedAfter)), seenAt: new Date(), askedAfter };
   if ('problem' in answer) return answer;
   const audit = parseAudit(answer.audit);
   return audit
-    ? { audit, seenAt: answer.seenAt }
+    ? { ...answer, audit }
     : { problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
 }

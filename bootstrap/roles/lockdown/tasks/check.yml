@@ -91,3 +91,10 @@
         {{ '' if ansible_connection | default('ssh') == 'local'
               or (lockdown_connection.stdout.split(' ') + ['', '', ''])[2] in lockdown_tailscale.addresses.values()
            else 'This run is not connected over the tailnet. Set ansible_host to the Tailscale address' }}
+
+# On a machine that is open nothing gets worse, and the test at the end finds the same lines.
+- name: Stop when UFW would open SSH with its files on a machine that is closed already
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: judge-loading
+  when: lockdown_facts.recovery.lockdown.value.locked_down

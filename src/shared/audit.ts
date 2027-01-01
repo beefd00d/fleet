@@ -326,8 +326,10 @@ const presentChecks = {
   ),
 };
 
-/** It goes back to the machine as a parameter. */
-export const journalCursor = z.string().regex(/^(?=.{1,300}$)[0-9a-z]+=[0-9a-f]+(;[0-9a-z]+=[0-9a-f]+)*$/);
+/** It goes back to the machine as a parameter. The same as `JOURNAL_CURSOR` in `fleet-audit`, or that would refuse what Fleet kept. */
+export const journalCursorPattern = '([a-su-z]=[0-9a-f]{1,32};){1,8}t=[0-9a-f]{1,13}(;[a-su-z]=[0-9a-f]{1,32}){0,8}';
+export const journalCursor = z.string().regex(new RegExp(`^${journalCursorPattern}$`));
+const span = z.object({ since: moment, until: moment });
 const kernelMessage = z.object({
   kind: z.enum(kernelMessageKinds),
   subject: text,
@@ -486,6 +488,10 @@ const laterChecks = {
       first_at: moment.nullable(),
       /** The moment of the position that the journal does not have any more. */
       lost_since: moment.nullable(),
+      /** How far back the journal reaches then. Null when it is empty or nobody can tell. */
+      oldest_at: moment.nullable(),
+      /** What could not be read because the journal is damaged there. */
+      gaps: z.array(span),
       messages: z.array(kernelMessage),
       /** Devices with a filesystem that was mounted, after the last sign that it stopped itself. */
       mounted: z.array(text),

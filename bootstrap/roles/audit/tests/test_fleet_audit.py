@@ -957,11 +957,67 @@ class Firewall(unittest.TestCase):
                 found = self.find_saved({f"/etc/ufw/{path}.rules": line})
                 self.assertEqual([opening["rule"] for opening in found], [f"{shown or line} (in /etc/ufw/{path}.rules, loaded at the next start)"])
 
+    def test_a_line_that_nobody_understands_is_not_taken_for_harmless(self):
+        path = "/etc/ufw/user6.rules"
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + "\n[0:0] --append ufw6-user-input -j DROP\n  -I ufw6-user-input 1 -j DROP\n")
+        # As UFW writes a rule with a limit, a log and the name of an application.
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + """
+:ufw6-user-limit - [0:0]
+-A ufw6-user-input -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -m recent --set -m comment --comment 'dapp_Nginx%20Full'
+-A ufw6-user-input -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 -j ufw6-user-limit
+-A ufw6-user-input -p udp --sport 53 -d 2001:db8::1 -j REJECT --reject-with icmp6-port-unreachable
+-A ufw6-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+""")
+        for line in (
+            ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
+            "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
+            "-A ufw6-user-input -p 0x6 -j ACCEPT", "-A ufw6-user-input -p 06 -j ACCEPT", "-A ufw6-user-input -p ip -j ACCEPT",
+            "-A ufw6-user-input -p tcp --dport 026 -j ACCEPT",
+            "-A ufw6-user-input -p tcp --dport 22 -m recent --set --jump=ACCEPT", "-A ufw6-user-input -m recent --set -jACCEPT",
+            "-A ufw6-user-input -m recent --set --jum ACCEPT", "-A ufw6-user-input -m comment --commen -p -j ACCEPT", "-A ufw6-user-input -j mine",
+            "-A ufw6-user-input -m recent --set -m comment --comment 'a -p tcp -j ACCEPT -m comment --comment b'",
+            "-A ufw6-user-input -m comment --comment a\f# -j ACCEPT", "-A ufw6-user-input -m comment --comment a\r# -j ACCEPT",
+        ):
+            with self.subTest(line), self.assertRaises(audit.Unknown):
+                audit.require_plain_rule_file(path, f"*filter\n{line}\nCOMMIT\n")
+
+    def test_protocols_have_other_names(self):
+        for name, expected in (("TCP", True), ("6", True), ("0", True), ("all", True), ("17", False), ("UDP", False)):
+            with self.subTest(name):
+                options = audit.read_rule_options(f"-A ufw-user-input -p {name} --dport 22 -j ACCEPT")
+                self.assertEqual(audit.can_let_in(options, 22), expected)
+
+    def test_files_are_read_while_ufw_does_not_start_with_the_machine(self):
+        line = "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT"
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": f"*filter\n{line}\nCOMMIT\n", "/etc/default/ufw": "IPV6=yes\n"}
+        for enabled, assumed, expected in (("yes", {}, 2), ("no", {}, 1), ("no", {"ENABLED": "yes"}, 2)):
+            with self.subTest([enabled, assumed]), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": False}), \
+                    mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
+    def test_looks_at_ipv6_as_if_it_were_turned_on(self):
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": "*filter\n-A ufw6-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
+                 "/etc/default/ufw": "IPV6=no\n", "/etc/ufw/ufw.conf": "ENABLED=yes\n"}
+        for assumed, expected in (({}, 0), ({"IPV6": "yes"}, 1)):
+            with self.subTest(assumed), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": True}), \
+                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
     def test_saved_rule_that_is_loaded_is_named_once(self):
         line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]
         self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line})), 1)
         self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded), [])
+        line = "-A ufw6-before-input -s 2001:db8::1 -d 2001:db8::5 -p tcp --dport ssh -j ACCEPT"
+        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -d 2001:db8::5/128 -p tcp -m tcp --dport 22 -j ACCEPT"]
+        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line}, ports=[22])), 1)
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded, ports=[22]), [])
+        line = "-A ufw6-before-input -p tcp -m multiport --dports ssh,5822 -j ACCEPT"
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, [line.replace("ssh", "22")], ports=[22]), [])
+        # A service that only UDP has.
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A ufw6-before-input -p udp --dport no-such-service -j ACCEPT"}), [])
 
     def test_saved_default_that_lets_everything_in_is_an_opening(self):
         found = self.find_saved(defaults={"DEFAULT_INPUT_POLICY": "ACCEPT"})
@@ -1847,6 +1903,9 @@ class HealthOfTheHardware(unittest.TestCase):
         mounted = "EXT4-fs (sda1): mounted filesystem 0 r/w with ordered data mode. Quota mode: none."
         self.assertEqual(self.read_messages(mounted, stopped), [("filesystem_stopped", "sda1", 1)])
         self.assertEqual(self.read_messages(stopped, mounted), [])
+        # Seen with Linux 6.8, after `mount -o remount,noatime`. Nothing could be written there.
+        other_options = "EXT4-fs (sda1): re-mounted 18d1b1e7-3deb-4d68-a44a-c597d0602b3c."
+        self.assertEqual(self.read_messages(stopped, other_options), [("filesystem_stopped", "sda1", 1)])
 
     def test_messages_about_memory_and_heat(self):
         self.assertEqual(
@@ -1882,16 +1941,27 @@ folder = pathlib.Path(__file__).parent
 plan = json.loads((folder / "plan").read_text())
 with (folder / "calls").open("a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\\n")
-start = next(part for part in sys.argv if part.startswith(("--cursor=", "--since=")))
-names = [entry[0] for entry in plan["entries"]]
-wanted = start.removeprefix("--cursor=")
-entries = plan["entries"][names.index(wanted) if wanted in names else 0:]
+start = next(part for part in sys.argv if part.startswith(("--cursor=", "--since=", "--lines=", "--system")))
+find_moment = lambda entry: int(entry[0].split("t=")[1].split(";")[0], 16)
+if start == "--lines=1":
+    entries = [*plan["entries"], *plan.get("later", [])][-1:]
+elif start == "--system":
+    entries = [[plan["oldest"], "x"]] if "oldest" in plan else plan["entries"][:1]
+else:
+    wanted = start.removeprefix("--cursor=")
+    since = int(start.removeprefix("--since=@")) * 1_000_000 if start.startswith("--since") else 0
+    entries = [entry for entry in plan["entries"] if find_moment(entry) >= since]
+    names = [entry[0] for entry in entries]
+    entries = entries[names.index(wanted) if wanted in names else 0:]
+# The reader stops before a damaged entry.
+damaged = plan.get("damaged", [])
+entries = entries[:next((index for index, entry in enumerate(entries) if entry[0] in damaged), None)]
 for index, (cursor, message) in enumerate(entries):
     if index == plan.get("hangs_at"):
         sys.stdout.flush()
         time.sleep(60)
     data = message.encode("latin-1" if plan.get("is_binary") else "utf-8")
-    moment = int(cursor.split("t=")[1].split(";")[0], 16)
+    moment = find_moment([cursor])
     out = f"__CURSOR={cursor}\\n__REALTIME_TIMESTAMP={moment}\\n_BOOT_ID=1\\n".encode()
     if plan.get("is_binary"):
         out += b"MESSAGE\\n" + len(data).to_bytes(8, "little") + data + b"\\n\\n"
@@ -1960,9 +2030,73 @@ sys.exit(plan.get("code", 0))
         lost = self.cursor(1, 500)
         [look] = self.read_log([(self.cursor(7, 60), self.ERROR)], {"after": lost, "looks": []})["value"]
         self.assertEqual((look["after"], look["lost_since"], look["first_at"]), (None, "2027-01-15T07:51:40Z", "2027-01-15T07:59:00Z"))
-        self.assertEqual([call[-3][:8] for call in self.calls], ["--cursor", "--since="])
+        self.assertEqual([call[4][:8] for call in self.calls], ["--cursor", "--since=", "--system", "--lines="])
         [look] = self.read_log([], {"after": lost, "looks": []})["value"]
         self.assertEqual((look["cursor"], look["first_at"], look["messages"]), (None, None, []))
+
+    def test_how_far_a_journal_reaches_back_that_lost_the_position(self):
+        before, oldest = {"after": self.cursor(1, 20 * 86400), "looks": []}, self.cursor(2, 7200)
+        [look] = self.read_log([], before, oldest=oldest)["value"]
+        self.assertEqual((look["cursor"], look["first_at"], look["oldest_at"]), (None, None, "2027-01-15T06:00:00Z"))
+        # Without one of its files, nobody knows it.
+        [look] = self.read_log([], before, oldest=oldest, problem="x.journal is truncated, ignoring file.")["value"]
+        self.assertIsNone(look["oldest_at"])
+
+    def test_a_damaged_entry(self):
+        good, damaged, new = (self.cursor(1, 9000), "x"), (self.cursor(2, 7000), self.ERROR), (self.cursor(3, 5000), self.ERROR)
+        newest, before = (self.cursor(4, 10), self.ERROR), {"after": good[0], "looks": []}
+        for code, problem in ((0, ""), (1, "Bad message")):
+            plan = {"damaged": [damaged[0]], "code": code, "problem": problem}
+            answer = self.read_log([good, damaged, new, newest], before, **plan)
+            look = answer["value"][0]
+            self.assertEqual((look["cursor"], look["messages"][0]["count"]), (newest[0], 2))
+            self.assertEqual(look["gaps"], [{"since": "2027-01-15T05:30:00Z", "until": "2027-01-15T06:36:40Z"}])
+            self.assertEqual(look["is_behind"], bool(code))
+            # Nothing can be read behind it.
+            answer = self.read_log([good, damaged], before, **plan)
+            self.assertEqual(answer["status"], "known" if code == 0 else "unknown")
+        # The first one is damaged, and there was no look before.
+        [look] = self.read_log([damaged, new], damaged=[damaged[0]])["value"]
+        self.assertEqual((look["messages"][0]["count"], look["gaps"][0]["since"]), (1, "2027-01-08T08:00:00Z"))
+
+    def test_many_damaged_entries(self):
+        entries = [(self.cursor(number, 9000 - number * 100), self.ERROR) for number in range(39)]
+        damaged = [entry[0] for entry in entries[1::2]]
+        with mock.patch.object(audit, "MAXIMUM_GAPS", 2):
+            answer = self.read_log(entries, damaged=damaged)
+        [look] = answer["value"]
+        self.assertEqual((answer["status"], len(look["gaps"]), look["is_behind"]), ("partial", 2, True))
+        [look] = self.read_log(entries, {"after": look["cursor"], "looks": []}, damaged=damaged)["value"]
+        self.assertEqual((look["cursor"], look["is_behind"]), (entries[38][0], False))
+
+    def test_a_message_that_comes_while_the_journal_is_read(self):
+        # Without damage the entry can be read after the last one, so nothing was left out.
+        first, second = (self.cursor(1, 20), self.ERROR), (self.cursor(2, 10), self.ERROR)
+        reads = []
+        real = audit.read_journal
+
+        def read(look, start, *rest, **more):
+            reads.append(start)
+            if len(reads) > 1:
+                return real(look, start, *rest, **more)
+            look.add(f"__CURSOR={first[0]}\n__REALTIME_TIMESTAMP=1\n".encode(), b"x")
+            return None
+
+        with mock.patch.object(audit, "read_journal", read):
+            [look] = self.read_log([first, second])["value"]
+        self.assertEqual((look["cursor"], look["gaps"], look["messages"][0]["count"]), (second[0], [], 1))
+
+    def test_the_form_of_a_cursor(self):
+        real = "s=03160c38edaf4fa6a0c83cfc0ebdcc7f;i=2860;b=94961fc0b8ec4de2872a0ae914fc3305;m=57d5f1a;t=663fc3b165de8;x=f8d470d2a69d6f17"
+        self.assertTrue(audit.JOURNAL_CURSOR.fullmatch(real))
+        for cursor in ("a=1", "t=1", f"s=1;t={'f' * 200}", "s=1;t=1;t=2", f"s={'1' * 33};t=1", "s=1;t=1 ", "s=1;t=1\n", ";t=1"):
+            self.assertIsNone(audit.JOURNAL_CURSOR.fullmatch(cursor), cursor)
+        for length in range(1, 14):
+            audit.format_moment(audit.find_moment_of_cursor("s=1;t=" + "f" * length))
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "latest.json")
+            path.write_text(json.dumps({"sections": {"kernel": {"log": {"value": [{"cursor": "a=1"}]}}}}))
+            self.assertIsNone(audit.find_earlier_looks(path)["after"])
 
     def test_a_journal_that_cannot_be_read(self):
         failing = {"code": 1, "problem": "Bad message"}

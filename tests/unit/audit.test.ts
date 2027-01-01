@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { auditChecks, parseAudit, readAuditCheck, type Audit, type AuditCheckName } from '../../src/shared';
+import {
+  auditChecks,
+  journalCursor,
+  journalCursorPattern,
+  parseAudit,
+  readAuditCheck,
+  type Audit,
+  type AuditCheckName,
+} from '../../src/shared';
 
 const checkNames = Object.keys(auditChecks) as AuditCheckName[];
 
@@ -40,6 +48,17 @@ describe('readAuditCheck', () => {
     );
     // Fleet makes the messages from `kernel.log`.
     expect(checkNames.filter((check) => check !== 'kernel.messages' && !recorded.includes(check))).toEqual([]);
+  });
+
+  it('takes the same positions in the journal as fleet-audit', () => {
+    const program = readFileSync('bootstrap/roles/audit/files/fleet-audit', 'utf8');
+    expect(program).toContain(`JOURNAL_CURSOR = re.compile(r"${journalCursorPattern}")`);
+    const real =
+      's=03160c38edaf4fa6a0c83cfc0ebdcc7f;i=2860;b=94961fc0b8ec4de2872a0ae914fc3305;m=57d5f1a;t=663fc3b165de8;x=f8d470d2a69d6f17';
+    expect(journalCursor.safeParse(real).success).toBe(true);
+    for (const cursor of ['a=1', 't=1', `s=1;t=${'f'.repeat(200)}`, 's=1;t=1;t=2', 's=1;t=1\n', "s=1;t=1'"]) {
+      expect(journalCursor.safeParse(cursor).success).toBe(false);
+    }
   });
 
   it('never takes a gap for an answer', () => {

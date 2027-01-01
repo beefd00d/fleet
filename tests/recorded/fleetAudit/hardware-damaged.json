@@ -85,6 +85,8 @@
             "is_behind": false,
             "first_at": "2026-12-24T12:00:00Z",
             "lost_since": null,
+            "oldest_at": null,
+            "gaps": [],
             "messages": [
               {
                 "kind": "filesystem_error",
