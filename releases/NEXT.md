@@ -23,6 +23,7 @@
 - **Fleet looks again right before it restarts a machine,** and does not restart it when that would open SSH.
 - **Updates of packages no longer open SSH.** A package such as `openssh-server` can make UFW load its files, also at night. On a machine whose public SSH is closed, Fleet now looks first. When a line in the files would open SSH, the update is installed and UFW loads nothing. The output of the job and the journal of the machine name the line.
 - **`sudo fleet-rollback load` keeps SSH closed while it loads** a script of your own, and says who else is let in, such as a private network.
+- **Two new warnings in the checks:** a machine whose public SSH is closed has no protection against an update that opens it, and an installation of packages was cut off, which can stop the nightly updates without a message.
 - **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
 - **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
@@ -55,6 +56,7 @@
 
 - **Run `install.sh` again on the machine that Fleet runs on** before you connect Dokploy. Fleet learns from it where Dokploy is.
 - **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW.
+- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Updates of packages cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

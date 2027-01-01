@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:20 CST |
+| Last modified | 2027-01-01 14:41 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -364,6 +364,8 @@ What does not work:
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
 | `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
 | "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards, and who else is let in. Run it again after each change of the script |
+| "The chain fleet-load in memory keeps SSH closed, except over the tailnet, and stays" | A script of UFW has let SSH in, or something else does, and only this chain keeps it closed. Repair the script, then run the commands that the message names. `sudo fleet-restore-ssh` opens SSH to everybody and takes the chain away |
+| "An installation of packages was cut off" | In the checks. Press **Install all updates**. On the machine, `sudo apt-get check` shows it. apt says to run `dpkg --configure -a`, but the package guard does not work there: first ask `sudo fleet-audit --ssh-after-load` |
 | "Fleet has left out "ufw app update all" while packages are installed" | In the output of an update or in `journalctl -t fleet`. A line in a file of UFW would open SSH with the next load. The packages are installed. Take the line that it names out of its file |
 | "Fleet did not restart the machine. UFW loads its files when the machine starts" | The same line. Take it out, then restart again |
 | "is not a plain setting of UFW" | The line is in `/etc/default/ufw` or `/etc/ufw/ufw.conf`, which a shell reads. Write it as `NAME=value` or `NAME="value"`, or take it out |

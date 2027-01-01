@@ -40,6 +40,9 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await openPage(page, `${address}/settings/integrations`);
   const saved = page.getByTestId('porkbun');
   await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
+  // On a phone the time of the test once left the name no room.
+  await saved.scrollIntoViewIfNeeded();
+  await expect(saved.getByText('Porkbun', { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('192.0.2.10')).toBeVisible();
   // Neither in the fields nor anywhere else in the page.
   await expect(page.getByLabel('Secret key')).toHaveValue('');

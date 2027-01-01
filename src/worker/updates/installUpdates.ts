@@ -91,7 +91,7 @@ fi
 
 if ! apt-get -o APT::Update::Error-Mode=any update; then echo lists >> "$folder/facts"; fi
 # After an installation that was cut off.
-if [ -n "$(dpkg --audit)" ]; then PATH="${packageGuard}:$PATH" dpkg --configure --pending --force-confdef --force-confold; fi
+if [ -n "$(ls /var/lib/dpkg/updates)" ] || [ -n "$(dpkg --audit)" ]; then PATH="${packageGuard}:$PATH" dpkg --configure --pending --force-confdef --force-confold; fi
 list_packages > "$folder/before"
 ${installCommands[scope]}
 list_packages > "$folder/after"

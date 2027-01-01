@@ -19,16 +19,23 @@ interface IntegrationCardProps {
 export function IntegrationCard({ title, name, status, testedAt, children }: IntegrationCardProps) {
   return (
     <Card
-      title={title}
+      // The time is part of the title, where it wraps below the name on a phone. Beside the state it left the name no room there.
+      title={
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span>{title}</span>
+          {testedAt && (
+            <Typography.Text type="secondary" className="text-sm font-normal">
+              Tested {testedAt}
+            </Typography.Text>
+          )}
+        </span>
+      }
       data-testid={name}
       className="max-w-settings"
       extra={
-        <span className="flex flex-wrap items-center justify-end gap-x-2">
-          {testedAt && <Typography.Text type="secondary">Tested {testedAt}</Typography.Text>}
-          <Tag color={status.color} className="me-0" data-testid={`${name}-state`}>
-            {status.text}
-          </Tag>
-        </span>
+        <Tag color={status.color} className="me-0" data-testid={`${name}-state`}>
+          {status.text}
+        </Tag>
       }
     >
       {children}

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 14:41 CST |
 
 ## Standing rules for everyone working on this
 
@@ -140,19 +140,21 @@ Open points:
 
 1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
    data holds for the central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in the acceptance test.
-2. The firewall, after the fifth break test. Fleet now loads a copy of the files of UFW in a network namespace of its own and refuses a
-   change that would open SSH. Where that trial runs, the tester could not get past it. Three ways are left in which a line that somebody
-   with root wrote by hand into the files of UFW, and did not load, opens SSH on a closed machine without that trial: the restart from
-   the app, an update of packages (also the nightly one), and a redirect to an address that the machine gets later. The seventh fix is
-   being written. It is the last round without a fixed list: the tester then tries exactly these cases again. When they hold, 0.3.0 is
-   released, and what is left is written down as a limit in `docs/security.md` and `KNOWN_ISSUES.md`.
+2. The firewall, after the eighth fix. Fleet loads a copy of the files of UFW in a network namespace of its own and refuses a
+   change that would open SSH. It looks before every restart, a package guard keeps an update of packages from loading a line that
+   opens SSH, and `fleet-rollback load` keeps SSH closed with a chain in memory until a look finds it closed without it. A check warns
+   where the package guard is missing, and another where an installation of packages was cut off. The tester now tries exactly two
+   things again: the take-back of `fleet-rollback load`, and the warning about a missing package guard. When both hold, 0.3.0 is
+   released. What is left is written down as limits in `KNOWN_ISSUES.md` (502 to 509).
 3. 3a to 3d: the fixes after the tests of hardware, uptime and benchmarks are merged. Open: one acceptance test of 3a to 3d on the
    merged state, and the documentation test by a fresh agent.
-4. The Settings pages are being made alike: every saved value has a Save button, and a breadcrumb entry without a page is no link.
-5. Phase 4 is being built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
-   `0010_services_and_certificates`), services, Dokploy in the setup of a machine, and the delivery of logs to two log machines.
-   Running: a separate agent tries to break the delivery of logs, syslog port 5514 is being closed to containers, reading logs is
-   being joined with real delivery, and the logs of TrueNAS are being built. After that: the acceptance test of Phase 4, then Phase 4b.
+4. The Settings pages are alike now: every saved value has a Save button, and no breadcrumb entry is a link. Two switches on a
+   machine's Benchmarks tab and the form of the automatic updates do not follow this yet (known issue 498).
+5. Phase 4 is built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
+   `0010_services_and_certificates`), services, Dokploy in the setup of a machine, the delivery of logs to two log machines, reading
+   errors from the logs, the logs of TrueNAS, and the closing of the ports of the log servers to containers. A separate agent tried
+   to break the delivery of logs and found ten faults. Running: the log servers are moved from Dokploy to a role with systemd units,
+   together with the fixes of those faults. After that: a second short break test, the acceptance test of Phase 4, then Phase 4b.
 6. The provider of the rented test servers has locked the account, so new rented servers cannot be made. Tests run on virtual machines
    of a Proxmox server. What needs a real public address is recorded as not tested.
 

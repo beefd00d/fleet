@@ -1403,6 +1403,39 @@ class Updates(unittest.TestCase):
         )
         self.assertEqual([(package["name"], package["is_held"]) for package in packages], [("a", True), ("c", False)])
 
+    def test_installation_that_was_cut_off(self):
+        whole = b"a\tinstalled\nb\tconfig-files\n"
+        with tempfile.TemporaryDirectory() as folder:
+            lock, journal = pathlib.Path(folder, "lock-frontend"), pathlib.Path(folder, "updates")
+            lock.touch()
+            journal.mkdir()
+            (journal / "tmp.i").touch()
+            with mock.patch.multiple(audit, DPKG_LOCKS=[str(lock), f"{folder}/lock"], DPKG_JOURNAL=str(journal)):
+                def read(output):
+                    with mock.patch.object(audit, "run_command", return_value=output.decode()):
+                        return audit.read_unfinished_packages()
+
+                self.assertEqual(read(whole), {"is_cut_off": False, "packages": []})
+                cut_off = {"is_cut_off": True, "packages": ["c:i386"]}
+                self.assertEqual(read(whole + b"c:i386\thalf-configured\n"), cut_off)
+                # apt has the lock while it works, also between two runs of dpkg, and then all of this is normal.
+                holder = subprocess.Popen(
+                    [sys.executable, "-c", "import fcntl, sys\nfile = open(sys.argv[1], 'r+')\nfcntl.lockf(file, fcntl.LOCK_EX)\nprint(flush=True)\nsys.stdin.read()", str(lock)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                )
+                with holder:
+                    holder.stdout.readline()
+                    self.assertFalse(read(whole + b"c:i386\thalf-configured\n")["is_cut_off"])
+                    holder.stdin.close()
+                (journal / "0001").touch()
+                self.assertEqual(read(whole), {"is_cut_off": True, "packages": []})
+
+    def test_guard_for_the_installation_of_packages(self):
+        folder = audit.PACKAGE_GUARD
+        for path, is_used in [(f"{folder}:/usr/sbin:/usr/bin", True), (f"/usr/sbin:{folder}", False), ("", False)]:
+            with self.subTest(path), mock.patch.object(audit, "require_ufw"), mock.patch.object(audit, "run_command", return_value=f"{path}\n"):
+                self.assertEqual(audit.read_package_guard()["is_used"], is_used)
+
     def test_packages_without_an_answer_of_apt(self):
         packages = [{"full_name": "x", "name": "x", "version": "1", "architecture": "all", "is_held": False}]
         audit.read_waiting_updates.cache_clear()

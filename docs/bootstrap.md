@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.87.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:23 CST |
+| Last modified | 2027-01-01 14:41 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -650,7 +650,7 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
 | `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 4, or 1 when SSH is open only until the next restart |
 | `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` (who has kept the undo waiting since its time is over, else `null`). `seconds_left` is also `null` for an undo without a deadline that can be read, such as one of an older version | 0 |
-| `load` | For an owner who has written `before.init` or `after.init` of UFW: tries the files of UFW first and loads nothing when a line in them would open SSH. Then it loads them, asks whether somebody gets in to SSH now who did not before, and whether the internet does, and only then remembers the checksums of the two scripts in `/var/lib/fleet/ufw-loaded`. When a script has opened SSH, it loads the rules from before again, in memory only. On a machine whose public SSH is closed, a chain of its own (`fleet-load`, in `mangle INPUT`) refuses each new connection to SSH during all of it, except from the tailnet and containers. So SSH is not open during the load, however long a script takes. It needs `MANAGE_BUILTINS=no` in `/etc/default/ufw`, which is the default, and loads nothing otherwise. When `load` is killed, the chain stays until the next `load`, an undo or a restart. It arms no undo, because that would run the same script again | 0, or 1 when nothing was loaded or a script is not remembered. The text says why |
+| `load` | For an owner who has written `before.init` or `after.init` of UFW: tries the files of UFW first and loads nothing when a line in them would open SSH. Then it loads them, asks whether somebody gets in to SSH now who did not before, and whether the internet does, and only then remembers the checksums of the two scripts in `/var/lib/fleet/ufw-loaded`. When a script has opened SSH, it loads the rules from before again, in memory only. On a machine whose public SSH is closed, a chain of its own (`fleet-load`, called from `mangle INPUT` and `raw PREROUTING`) refuses each new connection to SSH during all of it, except from the tailnet and containers. In `raw` it has only the ports on which SSH listens, because a container that publishes port 22 would be cut off there. It is part of the rules that `load` puts back after a script has opened SSH, and goes only once a look has found SSH closed without it. So SSH is not open during the load, however long a script takes, unless the script itself empties both tables. It needs `MANAGE_BUILTINS=no` in `/etc/default/ufw`, which is the default, and loads nothing otherwise. When `load` is killed, the chain stays until the next `load` or undo that finds SSH closed without it, or a restart. When something lets SSH in behind it, such as a rule that the script has left in `INPUT`, both leave it there, and the message has the commands that get rid of both. It arms no undo, because that would run the same script again | 0, or 1 when nothing was loaded or a script is not remembered. The text says why |
 | `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
@@ -1372,9 +1372,9 @@ When UFW cannot load its files at all, that is a problem too. Not read: `sysctl.
 | A change of the firewall: the tab Firewall, **Fix it**, a setup, `install.sh`, the roles `firewall`, `firewall_rules`, `sshd`, `lockdown` | **Judged** by the trial before the undo is armed and again right before the commands. Afterwards the loaded rules are compared, and something new is undone |
 | An undo | **Judged** when it is armed. It loads what was saved, and looks whether SSH is closed afterwards |
 | A restart by Fleet: **Restart**, the restart window, the role `base`, `remote/run.sh` | **Judged** on the machine in the moment before the restart (`--ssh-after-start`). A line that is written in the seconds of the shutdown is loaded |
-| `sudo fleet-rollback load` | **Judged** before, and SSH is kept closed until it was looked at afterwards |
-| Packages that `apt` installs: the update job, the nightly updates, `install.sh` and the roles, `apt` typed by hand | **Guarded** by the package guard |
-| `sudo ufw reload`, `ufw enable` and every other command of `ufw` typed by hand or by another program, such as fail2ban with its action `ufw`, `systemctl restart ufw`, `dpkg` without `apt` | **Outside.** Ask first: `sudo fleet-audit --ssh-after-load` |
+| `sudo fleet-rollback load` | **Judged** before, and SSH is kept closed until a look afterwards has found it closed, also while the rules from before are put back. Not when a script of the owner empties the tables `mangle` and `raw` itself |
+| Packages that `apt` installs: the update job, the nightly updates, `install.sh` and the roles, `apt` typed by hand | **Guarded** by the package guard, as far as a package calls `ufw` by its name, as the package of UFW does. Not when its script calls `/usr/sbin/ufw` or restarts `ufw.service`, or when another setting or an option of `apt` gives another `DPkg::Path` |
+| `sudo ufw reload`, `ufw enable` and every other command of `ufw` typed by hand or by another program, such as fail2ban with its action `ufw`, `systemctl restart ufw`, `dpkg` without `apt`, such as `dpkg --configure -a` after an installation was cut off | **Outside.** Ask first: `sudo fleet-audit --ssh-after-load` |
 | A restart that Fleet does not do: `sudo reboot`, the panel of the provider, a power failure, a crash | **Outside.** Ask first where you can: `sudo fleet-audit --ssh-after-start` |
 
 Each look is a moment before the load, and root can write a file in between. That time is some hundredths of a second for a command of `ufw`, and about a second for the others. The check "Public SSH is closed" names a line that waits in a file and every rule that is loaded, at the next look at the machine.
@@ -1385,7 +1385,7 @@ Each look is a moment before the load, and root can write a file in between. Tha
 - `closed`: it runs the real `ufw`.
 - Anything else: it leaves the command out, says so in the output of `apt` and in the journal (`journalctl -t fleet`), and ends without an error. The packages are installed, and what is loaded stays as it is. A rule with a profile keeps its old ports until the next update.
 
-It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
+It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. `firewall.package_guard` says whether it is in place and whether `apt` uses it, and the check "Updates of packages cannot open SSH" warns when not. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come
@@ -1439,6 +1439,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `firewall.ufw_settings` | `starts_at_boot`, `logging`, `ipv6`, `default_policies` (`incoming`, `outgoing`, `routed`) |
 | `firewall.ufw_rules` | `other_files_sha256`, and `rules` with `family`, `action`, `direction`, `protocol`, `to_address`, `to_port`, `to_application`, `from_address`, `from_port`, `from_application`, `interface_in`, `interface_out`, `log`, `comment` |
 | `firewall.ssh_openings` | List of `family`, `rule`, `source`, `ports`, and on a Proxmox node sometimes `closed_interfaces` |
+| `firewall.package_guard` | `has_program`, `has_settings`: the two files are there. `is_used`: its folder comes first in the `DPkg::Path` that `apt` uses |
 | `firewall.docker_rules` | `ipv4`, `ipv6`, each with `in_file`, `loaded`, `used_by_docker`, `tailnet_rules_come_first` |
 | `firewall.other_firewalls` | `services` (a unit with its name in `unit`), `nftables_tables`, `legacy_iptables_tables`, `rules` (`ipv4`, `ipv6`, each a list of `table`, `rule`) |
 | `exposure.container_ports` | `containers` (`container`, `image`, `protocol`, `address`, `port`, `container_port`, `scope`), `services` (`service`, `protocol`, `port`, `container_port`, `mode`) |
@@ -1451,6 +1452,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `updates.waiting` | List of `name`, `installed`, `available`, `is_security` |
 | `updates.lists`, `updates.paid_plan`, `updates.release` | `refreshed_at`; `security_count`; `newer`: a name such as `Ubuntu 26.04 LTS`, or null |
 | `updates.held` | List of names |
+| `updates.unfinished` | `is_cut_off`, `packages`: what an installation that was cut off has left. Nothing while `dpkg` works |
 | `updates.restart` | `needed`, `reasons`, `since` |
 | `updates.automatic_run` | `last_run_at`, `last_success_at`, `result` (`succeeded`, `failed` or null), `problem` |
 | `accounts.login_users` | List of `name`, `user_id`, `group_id`, `home`, `shell`, `password` (`set`, `locked`, `empty` or `missing`) |
