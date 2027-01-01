@@ -26,7 +26,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.7.1"
+SCRIPT_VERSION = "1.8.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -3630,6 +3630,623 @@ def read_proxmox_firewall():
     return Partial(result, problems) if problems else result
 
 
+# --- Health of the hardware
+
+# One disk that answers slowly must not use up the time of all the others.
+DISK_TIMEOUT_SECONDS = 30
+ALL_DISKS_TIMEOUT_SECONDS = 90
+DISKS_AT_ONCE = 4
+JOURNAL_TIMEOUT_SECONDS = 40
+DAYS_OF_KERNEL_MESSAGES = 7
+MAXIMUM_KERNEL_MESSAGES = 5000
+MAXIMUM_MESSAGE_GROUPS = 100
+MAXIMUM_MESSAGE_LENGTH = 300
+# What systemd writes at the end of an orderly stop: the journal stops, and the one that looks after logins shuts down.
+ORDERLY_END_MESSAGES = ["d93fb3c9c24d451a97cea615ce59c00b", "98268866d1d54a499c4e98921d93bc40"]
+
+OPTICAL_OR_FLOPPY = re.compile(r"^(sr|fd)\d")
+# A disk says that it does not know these. Nothing was lost.
+HARMLESS_DISK_OPERATIONS = {"DISCARD", "SECURE_ERASE", "WRITE_ZEROES"}
+# Programs can put text into some messages, such as their own name, so a message counts only by how it begins.
+DISK_MESSAGES = [re.compile(pattern) for pattern in (
+    r"(?:blk_update_request: )?[\w/ -]{1,40} error, dev (?P<subject>[^\s,]+), sector \d+(?: op 0x[0-9a-f]+:\((?P<operation>\w+)\))?",
+    r"Buffer I/O error on dev(?:ice)? (?P<subject>[^\s,]+), ",
+    r"nvme (?P<subject>nvme\d+): (?:I/O .{0,80}\btimeout\b|controller is down|Device not ready|Removing after probe failure)",
+    r"(?P<subject>ata\d+)(?:\.\d+)?: failed command: (?:READ|WRITE|FLUSH)",
+    r"sd [\d:]+: (?:\[(?P<subject>\w+)\] )?(?:rejecting I/O to offline device|Medium access timeout failure)",
+)]
+FILESYSTEM_MESSAGES = [re.compile(pattern) for pattern in (
+    r"EXT[234]-fs error \(device (?P<subject>[^\s)]+)\)",
+    r"Aborting journal on device (?P<subject>\S+?)-\d+\.",
+    r"XFS \((?P<subject>[^\s)]+)\): (?:Metadata corruption|Metadata CRC error|Internal error|Corruption |metadata I/O error|log I/O error)",
+    r"BTRFS (?:error|critical) \(device (?P<subject>[^\s):]+)[^)]*\): "
+    r"(?:bdev .{1,200} errs: |checksum verify failed|parent transid verify failed|corrupt |level verify failed"
+    r"|unable to fixup|error writing primary super block|Transaction aborted)",
+    r"BTRFS: error \(device (?P<subject>[^\s):]+)[^)]*\) in ",
+)]
+STOPPED_FILESYSTEM = re.compile(
+    r"EXT[234]-fs \((?P<ext>[^\s)]+)\): Remounting filesystem read-only"
+    r"|XFS \((?P<xfs>[^\s)]+)\): .{0,200}(?:Shutting down filesystem|has been shut down)"
+)
+MOUNTED_FILESYSTEM = re.compile(r"(?:EXT[234]-fs|XFS) \(([^\s)]+)\): (?:mounted|re-mounted|Mounting) ")
+HARDWARE_ERROR = r"(?:mce: )?(?:\{\d+\})?\[Hardware Error\]: "
+UNCORRECTED_MESSAGES = [re.compile(pattern) for pattern in (
+    r"EDAC (?P<subject>MC)\d+: \d+ UE\b", r"(?P<subject>Memory) failure: 0x[0-9a-f]+: ", r"mce: Uncorrected ",
+    HARDWARE_ERROR + r"(?:Uncorrected|System Fatal|event severity: (?:fatal|recoverable))",
+)]
+CORRECTED_MESSAGES = [re.compile(pattern) for pattern in (
+    r"EDAC (?P<subject>MC)\d+: \d+ CE\b",
+    HARDWARE_ERROR + r"(?:Corrected error|event severity: corrected|Machine check events logged)",
+)]
+MACHINE_CHECK = re.compile(HARDWARE_ERROR + r"CPU \d+: Machine Check.*? Bank \d+: ([0-9a-f]{16})")
+UNCORRECTED_BIT = 61
+OVERHEATING_MESSAGES = [re.compile(pattern) for pattern in (
+    r"(?:mce: )?CPU\d+: (?:Core|Package) temperature(?: is)? above threshold", r"thermal .{0,100}critical temperature reached",
+)]
+KILLED_FOR_MEMORY = re.compile(r"(Memory cgroup out|Out) of memory(?: \([^)]*\))?: Killed process \d+ \((.*)\) total-vm")
+# Only narrows down what the journal hands over. The patterns above decide.
+KERNEL_MESSAGE_WORDS = "|".join([
+    " error, dev ", "^Buffer I/O error", "^nvme nvme", "failed command: ", "offline device", "Medium access timeout", "^EXT[234]-fs ",
+    "^Aborting journal", "^XFS ", r"^BTRFS: error", "^BTRFS (error|critical)", "^EDAC MC", "^Memory failure", r"\[Hardware Error\]",
+    "^mce: ", "temperature", "Killed process",
+])
+
+SMART_DISK = re.compile(r"^(sd[a-z]+|hd[a-z]+|nvme\d+(c\d+)?n\d+)$")
+NVME_CONTROLLER = re.compile(r"^(nvme\d+)(?:c\d+)?n\d+$")
+# What lsblk shows as a disk is then an array of the controller, and the disks behind it are only on the list of smartctl.
+HIDDEN_DISK_TYPE = re.compile(r"^(megaraid|areca|cciss|3ware|aacraid|sssraid|hpt),[\d,/]+$")
+NVME_WARNINGS = {0: "spare", 1: "temperature", 2: "reliability", 3: "read_only", 4: "memory_backup", 5: "persistent_memory"}
+ATA_REALLOCATED, ATA_UNCORRECTABLE, ATA_PENDING, ATA_OFFLINE_UNCORRECTABLE = 5, 187, 197, 198
+WEAR_PAGE, WEAR_OFFSET = 7, 8
+SELF_TEST_RUNS = 15
+
+
+def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECONDS):
+    """As run_command, but does not wait for a program that cannot be killed because its disk does not answer."""
+    try:
+        process = subprocess.Popen(
+            arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=COMMAND_ENVIRONMENT, cwd="/",
+        )
+    except FileNotFoundError:
+        raise Unknown(NOT_INSTALLED, f"{arguments[0]} not found") from None
+    try:
+        output, problem = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {round(timeout)} seconds") from None
+    if accepted_codes is not None and process.returncode not in accepted_codes:
+        message = " ".join(problem.decode("utf-8", "replace").split())
+        raise Unknown(COMMAND_FAILED, f"{arguments[0]} ended with code {process.returncode}: {message}")
+    return output.decode("utf-8", "replace")
+
+
+def require_own_hardware():
+    """A container sees disks, sensors and counters of its host, which is a machine of its own."""
+    if read_virtualization()["is_container"]:
+        raise Unknown(NOT_INSTALLED, "belongs to the host of this container")
+
+
+def find_kernel_name(device_number, source):
+    """What the kernel calls a device in its messages, such as dm-0 for /dev/mapper/data. None without one."""
+    for path in (f"/sys/dev/block/{device_number}", source):
+        if path.startswith("/") and not is_absent(path):
+            return os.path.basename(os.path.realpath(path))
+    return None
+
+
+def parse_wanted_mounts(text):
+    """Whether /etc/fstab wants each place read-only."""
+    wanted = {}
+    for line in text.split("\n"):
+        fields = line.split()
+        if len(fields) >= 4 and not fields[0].startswith("#"):
+            wanted[decode_mount_text(fields[1]).rstrip("/") or "/"] = "ro" in fields[3].split(",")
+    return wanted
+
+
+def parse_all_mounts(text, wanted, find_name=find_kernel_name):
+    """Other than parse_mounts this has image files too, and only what is mounted last at a place, which hides the others."""
+    mounts = {}
+    for line in text.split("\n"):
+        before, separator, after = line.partition(" - ")
+        if not separator:
+            continue
+        _, _, device_number, _, mount_point, place_options = before.split(" ")[:6]
+        filesystem_type, source, filesystem_options = after.split(" ")[:3]
+        mount_point, source = decode_mount_text(mount_point), decode_mount_text(source)
+        mounts.pop(mount_point, None)
+        if filesystem_type not in STORAGE_FILESYSTEMS:
+            continue
+        options = {*place_options.split(","), *filesystem_options.split(",")}
+        mounts[mount_point] = {
+            "mount_point": mount_point, "type": filesystem_type, "device": find_name(device_number, source),
+            "wanted_read_only": wanted.get(mount_point), "is_read_only": "ro" in options,
+            # Since Linux 6.15 a filesystem that stopped itself says so, and "ro" is not there.
+            "is_stopped": "emergency_ro" in options,
+        }
+    return list(mounts.values())
+
+
+@functools.cache
+def read_all_mounts():
+    wanted = {} if is_absent("/etc/fstab") else parse_wanted_mounts(read_text("/etc/fstab"))
+    return parse_all_mounts(read_text("/proc/1/mountinfo"), wanted)
+
+
+def find_message_kind(message):
+    """The kind of a message of the kernel and what it is about. None for a message that is no sign of a fault."""
+    def match_any(patterns):
+        return next((match for pattern in patterns if (match := pattern.match(message))), None)
+
+    if match := match_any(DISK_MESSAGES):
+        device = match["subject"] or "unknown"
+        operation = match.groupdict().get("operation")
+        return None if OPTICAL_OR_FLOPPY.match(device) or operation in HARMLESS_DISK_OPERATIONS else ("disk_error", device)
+    if match := match_any(FILESYSTEM_MESSAGES):
+        return "filesystem_error", match["subject"]
+    if match := STOPPED_FILESYSTEM.match(message):
+        return "filesystem_stopped", match["ext"] or match["xfs"]
+    for kind, patterns in (("hardware_uncorrected", UNCORRECTED_MESSAGES), ("hardware_corrected", CORRECTED_MESSAGES)):
+        if match := match_any(patterns):
+            return kind, "memory" if match.groupdict().get("subject") else "processor"
+    if match := MACHINE_CHECK.match(message):
+        is_uncorrected = int(match[1], 16) >> UNCORRECTED_BIT & 1
+        return "hardware_uncorrected" if is_uncorrected else "hardware_corrected", "processor"
+    if match_any(OVERHEATING_MESSAGES):
+        return "overheating", "processor"
+    if match := KILLED_FOR_MEMORY.match(message):
+        return "out_of_memory" if match[1] == "Out" else "out_of_memory_limit", hide_secrets(match[2])
+    return None
+
+
+def decode_journal_text(value):
+    """The journal writes a text with unusual characters as a list of numbers, and one that is too long as nothing."""
+    text = bytes(value).decode("utf-8", "replace") if isinstance(value, list) else value or ""
+    return "".join(character if character.isprintable() else " " for character in text)
+
+
+def parse_kernel_messages(output):
+    """`output` has the newest message first."""
+    groups = {}
+    mounted_again = set()
+    for line in output.splitlines():
+        entry = json.loads(line)
+        message = decode_journal_text(entry.get("MESSAGE"))
+        if mounted := MOUNTED_FILESYSTEM.match(message):
+            mounted_again.add(mounted[1])
+            continue
+        found = find_message_kind(message)
+        if not found or found[0] == "filesystem_stopped" and found[1] in mounted_again:
+            continue
+        moment = format_moment(int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000)
+        group = groups.setdefault(found, {
+            "kind": found[0], "subject": found[1], "count": 0, "first_at": moment, "last_at": moment,
+            "last_message": hide_secrets(message)[:MAXIMUM_MESSAGE_LENGTH],
+        })
+        group["count"] += 1
+        group["first_at"] = moment
+    return list(groups.values())
+
+
+def read_kernel_messages():
+    require_own_hardware()
+    # Code 1 only means that there is no such message.
+    output = run_command([
+        "journalctl", "--quiet", "--no-pager", f"--since=-{DAYS_OF_KERNEL_MESSAGES}days", "--reverse", f"--lines={MAXIMUM_KERNEL_MESSAGES}",
+        "--output=json", "--output-fields=MESSAGE", "--case-sensitive=yes", f"--grep={KERNEL_MESSAGE_WORDS}",
+        "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel",
+    ], accepted_codes=(0, 1), timeout=JOURNAL_TIMEOUT_SECONDS)
+    groups = parse_kernel_messages(output)
+    problems = []
+    if output.count("\n") >= MAXIMUM_KERNEL_MESSAGES:
+        problems.append(f"only the newest {MAXIMUM_KERNEL_MESSAGES} messages were read")
+    if len(groups) > MAXIMUM_MESSAGE_GROUPS:
+        problems.append(f"only {MAXIMUM_MESSAGE_GROUPS} of {len(groups)} kinds of messages are listed")
+    groups = groups[:MAXIMUM_MESSAGE_GROUPS]
+    return Partial(groups, problems) if problems else groups
+
+
+def read_memory_errors(folder="/sys/devices/system/edac/mc"):
+    require_own_hardware()
+    controllers = glob.glob(f"{folder}/mc[0-9]*")
+    if not controllers:
+        raise Unknown(NOT_INSTALLED, "no memory that reports its errors")
+    return {
+        name: sum(int(read_text(f"{controller}/{file}")) for controller in controllers)
+        for name, file in (("corrected", "ce_count"), ("uncorrected", "ue_count"))
+    }
+
+
+def read_temperatures(folder="/sys/class/hwmon"):
+    require_own_hardware()
+
+    def read(path):
+        # A sensor that is not connected gives an error.
+        try:
+            return None if is_absent(path) else read_text(path).strip()
+        except Unknown:
+            return None
+
+    def read_degrees(path):
+        text = read(path)
+        return round(int(text) / 1000, 1) if text and re.fullmatch(r"-?\d+", text) else None
+
+    sensors = []
+    for path in sorted(glob.glob(f"{folder}/hwmon*/temp*_input")):
+        chip = read(f"{os.path.dirname(path)}/name") or "unknown"
+        # Asking it can keep a disk awake. The temperature of a disk comes from smartctl.
+        if chip == "drivetemp":
+            continue
+        start = path.removesuffix("input")
+        if (degrees := read_degrees(path)) is not None:
+            sensors.append({
+                "chip": chip, "label": read(f"{start}label") or os.path.basename(start).rstrip("_"), "degrees": degrees,
+                "high": read_degrees(f"{start}max"), "critical": read_degrees(f"{start}crit"),
+            })
+    if not sensors:
+        raise Unknown(NOT_INSTALLED, "no sensor for temperatures")
+    return sensors
+
+
+@functools.cache
+def read_pool_status():
+    """An empty text without ZFS."""
+    if is_absent("/sys/module/zfs"):
+        return ""
+    return run_disk_command(["zpool", "status", "-PLp"])
+
+
+def split_pools(output):
+    """The part of "zpool status" about each pool."""
+    parts = re.split(r"^ *pool: (.+)$", output, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def parse_pool_errors(output):
+    filesystems = []
+    for name, text in split_pools(output).items():
+        rows = re.findall(r"^\t *\S.*?\s+([A-Z]+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)", text, re.MULTILINE)
+        # A row for a group of disks repeats what its disks could not repair.
+        pool, *parts = [sum(map(int, row[1:])) for row in rows] or [0]
+        state = re.search(r"^ *state: (\S+)$", text, re.MULTILINE)
+        lost = re.search(r"^errors: (\d+) data errors|^errors: (Permanent errors)", text, re.MULTILINE)
+        filesystems.append({
+            "name": name, "type": "zfs", "device": None, "errors": max(pool, sum(parts)), "last_error_at": None,
+            "lost_files": int(lost[1] or 1) if lost else 0, "state": state[1] if state else "UNKNOWN",
+        })
+    return filesystems
+
+
+def read_ext_errors(mount, folder="/sys/fs/ext4"):
+    place = f"{folder}/{mount['device']}"
+    count = int(read_text(f"{place}/errors_count"))
+    last = int(read_text(f"{place}/last_error_time")) if count else 0
+    return {
+        "name": mount["mount_point"], "type": mount["type"], "device": mount["device"], "errors": count,
+        "last_error_at": format_moment(last) if last else None, "lost_files": 0, "state": None,
+    }
+
+
+def read_btrfs_errors(mount):
+    counts = run_disk_command(["btrfs", "device", "stats", "--", mount["mount_point"]])
+    devices = run_disk_command(["btrfs", "filesystem", "show", "--", mount["mount_point"]])
+    return {
+        "name": mount["mount_point"], "type": "btrfs", "device": mount["device"],
+        "errors": sum(int(count) for count in re.findall(r"\]\.\w+\s+(\d+)$", counts, re.MULTILINE)),
+        "last_error_at": None, "lost_files": 0,
+        "state": "MISSING" if re.search(r"devices? missing|\bMISSING\b", devices) else None,
+    }
+
+
+def list_mounted_once(types):
+    """One place for each filesystem of these types. Several folders of one can be mounted."""
+    return list({mount["device"]: mount for mount in reversed(read_all_mounts()) if mount["type"] in types and mount["device"]}.values())
+
+
+def collect(readings):
+    """Runs the functions by their names. One that fails costs only its own part."""
+    results, problems = [], []
+    for name, read in readings:
+        try:
+            results.extend(read())
+        except Unknown as failure:
+            problems.append(f"{name}: {failure.reason}")
+        except Exception:
+            problems.append(f"{name}: {UNEXPECTED_OUTPUT}")
+    return Partial(results, problems) if problems else results
+
+
+def read_filesystem_errors():
+    require_own_hardware()
+    readings = [("ZFS", lambda: parse_pool_errors(read_pool_status()))]
+    for types, read in (({"ext2", "ext3", "ext4"}, read_ext_errors), ({"btrfs"}, read_btrfs_errors)):
+        readings += [(mount["mount_point"], lambda mount=mount, read=read: [read(mount)]) for mount in list_mounted_once(types)]
+    return collect(readings)
+
+
+def read_boot():
+    """The start of the system, and whether it was stopped in order before. Null when no journal from then is left."""
+    ended = None
+    try:
+        # Code 1 is for no entry and for no journal alike.
+        if run_command(["journalctl", "--quiet", "--boot=-1", "--lines=1", "--output=cat"], accepted_codes=(0, 1)).strip():
+            identifiers = [f"MESSAGE_ID={identifier}" for identifier in ORDERLY_END_MESSAGES]
+            command = ["journalctl", "--quiet", "--boot=-1", "--lines=1", "--output=cat", *identifiers]
+            ended = bool(run_command(command, accepted_codes=(0, 1)).strip())
+    except Unknown:
+        pass
+    return {"id": read_text("/proc/sys/kernel/random/boot_id").strip(), **read_last_start(), "stopped_in_order": ended}
+
+
+def find_number(data, *path):
+    """A whole number that is not negative somewhere in the answer of smartctl, or None."""
+    for name in path:
+        data = data.get(name) if isinstance(data, dict) else None
+    if isinstance(data, dict):
+        data = data.get("value")
+    return data if isinstance(data, int) and not isinstance(data, bool) and data >= 0 else None
+
+
+def first_number(*values):
+    return next((value for value in values if value is not None), None)
+
+
+def describe_ata_test(data):
+    test = data.get("ata_smart_data", {}).get("self_test", {}).get("status", {})
+    log = data.get("ata_smart_self_test_log", {})
+    table = (log.get("extended") or log.get("standard") or {}).get("table", [])
+    finished = next((entry for entry in table if entry["status"]["value"] >> 4 != SELF_TEST_RUNS), None)
+    last = None
+    if finished:
+        # 0 is passed, 1 and 2 were stopped by someone, 3 to 8 are failures.
+        code = finished["status"]["value"] >> 4
+        last = {
+            "kind": finished["type"]["string"], "result": "passed" if code == 0 else "stopped" if code < 3 else "failed",
+            "power_on_hours": find_number(finished, "lifetime_hours"),
+        }
+    is_running = test.get("value", 0) >> 4 == SELF_TEST_RUNS
+    return {
+        "can_test": bool(data.get("ata_smart_data", {}).get("capabilities", {}).get("self_tests_supported")),
+        "is_running": is_running, "remaining_percent": find_number(test, "remaining_percent") if is_running else None, "last": last,
+    }
+
+
+def describe_nvme_test(data):
+    log = data.get("nvme_self_test_log")
+    if log is None:
+        return {"can_test": False, "is_running": False, "remaining_percent": None, "last": None}
+    is_running = bool(find_number(log, "current_self_test_operation"))
+    done = find_number(log, "current_self_test_completion_percent")
+    last = None
+    if entry := next(iter(log.get("table", [])), None):
+        code = find_number(entry, "self_test_result")
+        last = {
+            "kind": entry["self_test_code"]["string"], "result": "passed" if code == 0 else "failed" if code in (5, 6, 7) else "stopped",
+            "power_on_hours": find_number(entry, "power_on_hours"),
+        }
+    return {
+        "can_test": True, "is_running": is_running,
+        "remaining_percent": 100 - done if is_running and done is not None and done <= 100 else None, "last": last,
+    }
+
+
+def describe_scsi_test(data):
+    entries = [data[f"scsi_self_test_{number}"] for number in range(20) if f"scsi_self_test_{number}" in data]
+    finished = next((entry for entry in entries if find_number(entry, "result") != SELF_TEST_RUNS), None)
+    last = None
+    if finished:
+        code = find_number(finished, "result")
+        last = {
+            "kind": finished["code"]["string"], "result": "passed" if code == 0 else "stopped" if code in (1, 2) else "failed",
+            "power_on_hours": find_number(finished, "power_on_time", "hours"),
+        }
+    is_running = any(entry.get("self_test_in_progress") or find_number(entry, "result") == SELF_TEST_RUNS for entry in entries)
+    return {"can_test": True, "is_running": is_running, "remaining_percent": None, "last": last}
+
+
+def read_raw_number(attribute):
+    """Some makers put more than the count into the number. The text begins with the count."""
+    match = re.match(r"\d+", attribute["raw"]["string"])
+    return int(match[0]) if match else None
+
+
+def describe_health(data):
+    """What smartctl says about one disk, in one form for SATA, SAS and NVMe."""
+    attributes = {attribute["id"]: attribute for attribute in data.get("ata_smart_attributes", {}).get("table", [])}
+    counts = {number: read_raw_number(attribute) for number, attribute in attributes.items()}
+    nvme = data.get("nvme_smart_health_information_log", {})
+    protocol = data.get("device", {}).get("protocol")
+    statistics = {
+        (page["number"], entry["offset"]): entry["value"]
+        for page in data.get("ata_device_statistics", {}).get("pages", []) for entry in page.get("table", [])
+        if entry.get("flags", {}).get("valid", True) and "value" in entry
+    }
+    scsi_errors = [
+        find_number(log, "total_uncorrected_errors") for log in data.get("scsi_error_counter_log", {}).values() if isinstance(log, dict)
+    ]
+    describe_test = {"ATA": describe_ata_test, "NVMe": describe_nvme_test}.get(protocol, describe_scsi_test)
+    temperature = data.get("temperature", {})
+    critical = find_number(nvme, "critical_warning") or 0
+    return {
+        "passed": data.get("smart_status", {}).get("passed"),
+        # Below the limit of its maker, in something that announces a failure.
+        "failing": [
+            attribute["name"] for attribute in attributes.values()
+            if attribute["when_failed"] == "now" and attribute["flags"]["prefailure"]
+        ],
+        "warnings": [name for bit, name in NVME_WARNINGS.items() if critical >> bit & 1],
+        "wear_percent": first_number(
+            find_number(nvme, "percentage_used"), statistics.get((WEAR_PAGE, WEAR_OFFSET)), find_number(data, "endurance_used", "current_percent"),
+        ),
+        "media_errors": first_number(
+            find_number(nvme, "media_errors"), counts.get(ATA_UNCORRECTABLE), counts.get(ATA_OFFLINE_UNCORRECTABLE),
+            sum(filter(None, scsi_errors)) if scsi_errors else None,
+        ),
+        "reallocated": first_number(counts.get(ATA_REALLOCATED), find_number(data, "scsi_grown_defect_list")),
+        "pending": first_number(counts.get(ATA_PENDING), find_number(data, "scsi_pending_defects", "count")),
+        "temperature": find_number(temperature, "current") or None,
+        "temperature_limit": first_number(*(
+            find_number(temperature, name) or None for name in ("op_limit_max", "critical_limit_max", "drive_trip")
+        )),
+        "power_on_hours": find_number(data, "power_on_time", "hours"),
+        "error_log_count": first_number(
+            find_number(nvme, "num_err_log_entries"), find_number(data, "ata_smart_error_log", "extended", "count"),
+            find_number(data, "ata_smart_error_log", "summary", "count"),
+        ),
+        "self_test": describe_test(data),
+    }
+
+
+def describe_smart(disk, data):
+    """`state` is "read", "asleep", "off", "unsupported" or "unreadable"."""
+    messages = " ".join(message.get("string", "") for message in data.get("smartctl", {}).get("messages", []))
+    support = data.get("smart_support", {})
+    state = "read"
+    if re.search(r"Device is in (STANDBY|SLEEP)", messages):
+        state = "asleep"
+    elif support.get("available") is False or "Unknown USB bridge" in messages:
+        state = "unsupported"
+    elif not support:
+        state = "unreadable"
+    elif support.get("enabled") is False:
+        state = "off"
+    rotation = find_number(data, "rotation_rate")
+    return {
+        **disk,
+        "state": state,
+        "problem": hide_secrets(messages)[:MAXIMUM_MESSAGE_LENGTH] if state == "unreadable" else None,
+        "model": clean_text(data.get("model_name") or data.get("scsi_model_name")) or disk["model"],
+        "serial": clean_text(data.get("serial_number")) or disk["serial"],
+        "kind": "nvme" if data.get("device", {}).get("protocol") == "NVMe" else None if rotation is None else "hdd" if rotation else "ssd",
+        "health": describe_health(data) if state == "read" else None,
+    }
+
+
+def list_health_disks(devices, scanned):
+    """The disks to ask, each with the device and type for smartctl. An NVMe disk is asked as a whole and not by one of its parts."""
+    disks = {}
+    for device in devices:
+        controller = NVME_CONTROLLER.match(device["name"])
+        name = controller[1] if controller else device["name"]
+        disks.setdefault(name, {
+            "name": name, "device": f"/dev/{name}", "device_type": None, "can_ask": bool(SMART_DISK.match(device["name"])),
+            "model": clean_text(device.get("model")), "serial": clean_text(device.get("serial")), "size_bytes": device["size"],
+        })
+    for entry in scanned:
+        if HIDDEN_DISK_TYPE.match(entry["type"]):
+            name = f"{entry['name'].removeprefix('/dev/')} {entry['type']}"
+            disks[name] = {
+                "name": name, "device": entry["name"], "device_type": entry["type"], "can_ask": True,
+                "model": None, "serial": None, "size_bytes": None,
+            }
+    return list(disks.values())
+
+
+def read_disk_health():
+    require_own_hardware()
+    started = time.monotonic()
+    devices = select_disks(read_block_devices())
+    scanned = json.loads(run_disk_command(["smartctl", "--scan", "--json=c"], None)).get("devices", [])
+
+    def ask(disk):
+        can_ask = disk.pop("can_ask")
+        unknown = {**disk, "kind": None, "health": None, "problem": None}
+        if not can_ask:
+            return {**unknown, "state": "unsupported"}
+        seconds_left = ALL_DISKS_TIMEOUT_SECONDS - (time.monotonic() - started)
+        if seconds_left <= 0:
+            return {**unknown, "state": "unreadable", "problem": "No time left, because other disks answered slowly"}
+        options = ["--device", disk["device_type"]] if disk["device_type"] else []
+        try:
+            # Its code only repeats what the answer says. A disk that sleeps is not woken.
+            output = run_disk_command(
+                ["smartctl", "--json=c", "--nocheck=standby", "--all", "--log=devstat", *options, disk["device"]],
+                None, min(DISK_TIMEOUT_SECONDS, seconds_left),
+            )
+            return describe_smart(disk, json.loads(output))
+        except Unknown as failure:
+            return {**unknown, "state": "unreadable", "problem": failure.reason}
+        except Exception:
+            return {**unknown, "state": "unreadable", "problem": UNEXPECTED_OUTPUT}
+
+    with concurrent.futures.ThreadPoolExecutor(DISKS_AT_ONCE) as pool:
+        return list(pool.map(ask, list_health_disks(devices, scanned)))
+
+
+def read_arrays():
+    """Software RAID, and what the kernel does with it now."""
+    require_own_hardware()
+    if is_absent("/proc/mdstat"):
+        return []
+    text = read_text("/proc/mdstat")
+    arrays = []
+    for name, array in parse_raid_arrays(text).items():
+        part = re.search(rf"^{re.escape(name)} : .*(?:\n .*)*", text, re.MULTILINE)[0]
+        work = re.search(r"(recovery|resync|reshape|check|repair) *= *([\d.]+)%", part)
+        waiting = re.search(r"(recovery|resync|reshape|check|repair)=(?:DELAYED|PENDING|REMOTE)", part)
+        mismatches = f"/sys/block/{name}/md/mismatch_cnt"
+        arrays.append({
+            "name": name, "level": array["level"], "is_running": array["is_running"],
+            "expected_members": array["expected_members"], "working_members": array["working_members"],
+            "failed": [member["path"] for member in array["members"] if not member["is_working"]],
+            "work": work[1] if work else waiting[1] if waiting else None,
+            "work_percent": float(work[2]) if work else None,
+            "mismatches": None if is_absent(mismatches) else int(read_text(mismatches)),
+        })
+    return arrays
+
+
+def parse_local_moment(text):
+    """A time as these programs write it, in the timezone of the machine."""
+    return time.mktime(time.strptime(" ".join(text.split()), "%a %b %d %H:%M:%S %Y"))
+
+
+def parse_pool_scrubs(output):
+    scrubs = []
+    for name, text in split_pools(output).items():
+        scan = re.search(r"^ *scan: (.+)$", text, re.MULTILINE)
+        line = scan[1] if scan else ""
+        finished = re.match(r"scrub repaired .* with (\d+) errors on (.+)$", line)
+        # A pool remembers only the last of both, so after a rebuild nobody knows when the last scrub was.
+        state = (
+            "finished" if finished else "running" if re.match(r"scrub (in progress|paused)", line)
+            else "stopped" if line.startswith("scrub canceled") else "replaced" if line.startswith("resilver") else "never"
+        )
+        scrubs.append({
+            "name": name, "type": "zfs", "state": state,
+            "finished_at": format_moment(parse_local_moment(finished[2])) if finished else None,
+            "errors": int(finished[1]) if finished else None,
+        })
+    return scrubs
+
+
+def parse_btrfs_scrub(name, output):
+    values = dict(re.findall(r"^\s*([A-Z][\w ]+): +(.+)$", output, re.MULTILINE))
+    status = values.get("Status")
+    state = {None: "never", "finished": "finished", "running": "running"}.get(status, "stopped")
+    finished_at = None
+    if state == "finished":
+        hours, minutes, seconds = map(int, values["Duration"].split(":"))
+        finished_at = format_moment(parse_local_moment(values["Scrub started"]) + hours * 3600 + minutes * 60 + seconds)
+    summary = values.get("Error summary", "")
+    return {
+        "name": name, "type": "btrfs", "state": state, "finished_at": finished_at,
+        "errors": sum(int(count) for count in re.findall(r"\w+=(\d+)", summary)) if state == "finished" else None,
+    }
+
+
+def read_scrubs():
+    require_own_hardware()
+
+    def read_btrfs_scrub(mount):
+        return [parse_btrfs_scrub(mount["mount_point"], run_disk_command(["btrfs", "scrub", "status", "--", mount["mount_point"]]))]
+
+    return collect([
+        ("ZFS", lambda: parse_pool_scrubs(read_pool_status())),
+        *((mount["mount_point"], lambda mount=mount: read_btrfs_scrub(mount)) for mount in list_mounted_once({"btrfs"})),
+    ])
+
+
 # --- Putting it together
 
 SECTIONS = {
@@ -3721,6 +4338,22 @@ SECTIONS = {
         "guests": read_proxmox_guests,
         "firewall": read_proxmox_firewall,
     },
+    # What changes within an hour, and is quick to read.
+    "kernel": {
+        "mounts": read_all_mounts,
+        "messages": read_kernel_messages,
+        "memory_errors": read_memory_errors,
+        "temperatures": read_temperatures,
+        "filesystem_errors": read_filesystem_errors,
+        "boot": read_boot,
+    },
+    # Asks every disk.
+    "health": {
+        "virtualization": read_virtualization,
+        "disks": read_disk_health,
+        "arrays": read_arrays,
+        "scrubs": read_scrubs,
+    },
 }
 
 
@@ -3762,11 +4395,12 @@ def main():
         prog="fleet-audit", description="Prints how this machine is set up as JSON. Changes nothing."
     )
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
+    parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
-    report = run_audit([options.section] if options.section else SECTIONS)
+    report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])
     print(json.dumps(report, indent=2 if options.pretty else None))
 
 

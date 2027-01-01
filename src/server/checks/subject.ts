@@ -10,6 +10,7 @@ import { wholeName } from '../dns/planRecords';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
+import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
@@ -45,6 +46,7 @@ export function readSubject(
     trueNas?: NonNullable<Subject['trueNas']>;
     isOnlyFromOutside?: boolean;
     now: Date;
+    hardware?: HardwareHistory;
   },
 ): Subject {
   const { id } = found.machine;
@@ -60,6 +62,7 @@ export function readSubject(
   );
   return {
     homeLook: null,
+    hardware: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,

@@ -12,6 +12,7 @@ import {
   type TrueNasSnapshot,
   type HomePortsSnapshot,
 } from '../../shared';
+import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import type { dnsRecord, machine, updateState } from '../database/schema';
 
 /** Who made a thing, as far as the machine shows it. A job of Fleet may bring its own into the expected state, and nothing else. */
@@ -107,6 +108,8 @@ export interface Subject {
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;
+  /** What earlier looks at the hardware add. Null in every other check. */
+  hardware: HardwareHistory | null;
 }
 
 export type Judge = (subject: Subject) => Observation | null;

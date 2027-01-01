@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:01 CST |
+| Last modified | 2026-12-31 21:37 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
 filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_state`, `monitor_result`, `monitor_result_hour`, `incident`, `sftp_endpoint`,
-`guide_progress`, `provider_key`, `certificate`, `certificate_target`, `benchmark_run` and `disk_health`.
+`guide_progress`, `provider_key`, `certificate`, `certificate_target` and `benchmark_run`.
 
 ## What this file holds
 
@@ -73,7 +73,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, and when ZFS and Btrfs were last verified (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -86,7 +86,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `system_details` | Versions of each section of what a machine reports. See "System details" | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
-| `disk_health` | One row per disk and day | `machine` |
+| `disk_health` | One row per disk and day. The last look of a day counts (`saveHardware`). A disk that is asleep or does not answer gets none | `machine` |
 
 ### Services, monitoring and domains (`services.ts`, `monitoring.ts`, `domains.ts`)
 
@@ -525,7 +525,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short` and `disk_test_long`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |

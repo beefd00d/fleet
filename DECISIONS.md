@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 21:01 CST |
+| Last modified | 2026-12-31 21:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -433,3 +433,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 525 | The phases 3a to 3d share one migration, made before they begin, and stand-ins for all their tasks, jobs, checks and tabs | They are built at the same time. Four migrations would have to be made again at each merge |
 | 526 | The long self-test of disks is on the 15th, and the benchmark on the 1st. The spec says only monthly for both | On the same night a self-test that takes hours would make the disk results of the benchmark worse, every month again |
 | 527 | The monthly check that backups can be read (`restic check`) is not prepared and **waits for the owner** | It needs the path and the password of a repository, and a mark for a backup machine. The spec names no place for either, and no acceptance criterion of Phase 3a asks for it |
+| 530 | Fleet tests no disk of the central machine. The task is skipped with the reason, and the tab Hardware shows the commands | Fleet changes nothing on the machine that it runs on. The spec asks for self-tests of every physical machine, so this departs from it |
+| 531 | Health is read on every active server, also on one that Fleet only watches. Self-tests run only on those that it manages | Reading changes nothing. A test puts load on the disks for hours |
+| 532 | Fleet judges only what `fleet-audit` says, and takes nothing about disks from Pulse. The spec names Pulse as a source too | Pulse says only part of it, and two sources could contradict each other about the same disk |
+| 533 | Whether a disk has SMART is decided by its answer, not by the kind of the machine | A virtual machine can have a real disk passed through, and a physical one can have a controller that hides them |
+| 534 | `fleet-audit` has two sections for this, `kernel` and `health`, and a full check of Fleet leaves them out | Each has a task of its own. Asking the disks can take minutes and must not hold up the other checks |
+| 535 | The counters of filesystems and memory and the temperatures are read every hour, and not once a day as the spec says | They come from small files of the kernel. An error is then known within the hour |
+| 536 | A restart is unexpected when no job of Fleet ran on the machine within 5 minutes of it. The finding says whether the machine stopped in order, and stays 7 days | The kernel does not say who restarted it. An orderly one was a person or the provider, the other one a crash or a loss of power |
+| 537 | The self-tests of a machine run one after the other in a transient unit there, and Fleet does not wait. Whether one runs is read from the disk each time | A long test takes hours or days, longer than a connection or a worker lives. A mark in Fleet would be wrong after a test that somebody else started |
+| 538 | A disk that sleeps is not woken, neither to read nor to test it. One that says it is failing is not tested | Waking wears a disk. A test puts load on one whose data should be copied first |
+| 539 | A pool or Btrfs filesystem that was never verified is a warning at once, and not after the 35 days | Nobody knows how old it is, and nothing will verify it by itself |

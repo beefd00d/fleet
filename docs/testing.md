@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:17 CST |
+| Last modified | 2026-12-31 21:37 CST |
 
 ## The web app
 
@@ -165,6 +165,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
+| `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
+| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
@@ -314,6 +316,11 @@ and units, and `proxmox.firewall` from a virtual machine with Proxmox VE 9.3. `r
 each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
 `fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
 one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
+
+`hardware-damaged.json` has the sections `kernel` and `health`, recorded on 2026-12-31 on a virtual machine with Ubuntu 26.04 and damage made on purpose: an ext4 image with errors, a RAID 5 without one disk, a place mounted read-only, and ZFS and Btrfs with damaged data.
+`made-up-failing-hardware.json` is **made up**: failing SATA and NVMe disks, a worn SSD, ECC errors and heat. In `bootstrap/roles/audit/tests/smart/`, the files `recorded-*` come from disks of QEMU and `made-up-*` were written by hand from the source of smartmontools. **No real disk was read.** On the first physical machine, compare the tab Hardware with `smartctl -x` of each disk.
+
+**To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.
 
 ## Location lookups in tests
 

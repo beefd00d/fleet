@@ -9,7 +9,9 @@ const auditFile = 'roles/audit/files/fleet-audit';
 export const auditMilliseconds = 3 * 60_000;
 const endOfProgram = 'END_OF_FLEET_AUDIT';
 
-export type AuditSection = 'proxmox' | 'ssh' | 'firewall';
+/** They ask every disk and the log of the kernel. A disk that hangs must not hold up what the rest of Fleet needs to know. */
+const sectionsOfOwnTasks = ['kernel', 'health'] as const;
+export type AuditSection = 'proxmox' | 'ssh' | 'firewall' | (typeof sectionsOfOwnTasks)[number];
 
 /**
  * The shell script that runs fleet-audit, or one section of it. The program goes in through the connection, so this also
@@ -18,7 +20,7 @@ export type AuditSection = 'proxmox' | 'ssh' | 'firewall';
  */
 export function auditScript({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, section?: AuditSection) {
   const program = readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
-  const parameters = section ? ` --section ${section}` : '';
+  const parameters = section ? ` --section ${section}` : sectionsOfOwnTasks.map((name) => ` --skip ${name}`).join('');
   return `python3 -IB -${parameters} <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`;
 }
 

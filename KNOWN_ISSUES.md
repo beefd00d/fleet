@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:28 CST |
+| Last modified | 2026-12-31 21:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -265,3 +265,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
+| 430 | No real failing disk, self-test of an NVMe disk, ECC memory, overheating or sleeping disk was there to test the tab Hardware. Their answers were written by hand from the source of smartmontools and the kernel | A disk of another maker may say something in a form that Fleet does not know, and its value is then missing | On the first physical machine, compare the tab with `smartctl -x` |
+| 431 | The central machine has the new checks only after its `fleet-audit` was updated. An update of Fleet does not do that | Its tab Hardware stays empty, and the two tasks say that the program is too old | Run `install.sh` there again |
+| 432 | Linux does not say when an md array was last checked, so Fleet does not either | An array that nobody checks has no finding | Debian and Ubuntu check arrays each month by themselves: `systemctl list-timers mdcheck_start.timer` |
+| 433 | A restart of the machine ends its self-tests, and the disks after the one under test are left out | They are tested with the next run, up to a month later | Press **Run now** in the tab Schedules |
+| 434 | Linux can give disks other names after a start. A disk without a serial number is then taken for another one | Its counters start again, or a jump is reported that is none | Compare the model on the tab Hardware |

@@ -253,21 +253,18 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Kernel errors and read-only disks',
     first: every(hour),
     ...checkMinimum,
-    isBuilt: false,
     offWarning: 'Fleet notices later when a disk fails or cannot be written to',
   },
   hardware_check: {
     title: 'Hardware and filesystem health',
     first: every(day),
     ...checkMinimum,
-    isBuilt: false,
     offWarning: 'Fleet does not notice when a disk, an array or memory begins to fail',
   },
   disk_test_short: {
     title: 'Disk self-test, short',
     first: every(week),
     ...diskTestMinimum,
-    isBuilt: false,
     offWarning: 'Faults in parts of a disk that nobody reads are found later',
   },
   disk_test_long: {
@@ -275,7 +272,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     // Not in the night of the benchmark, which it would slow down.
     first: { ...at('0 1 15 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
     ...diskTestMinimum,
-    isBuilt: false,
     offWarning: 'Faults in parts of a disk that nobody reads are found later',
   },
   sftp_login_check: {
