@@ -41,7 +41,7 @@ export const judgeLogSilence: Judge = ({ logs, now }) => {
               value: 'The log server on this machine does not answer Fleet',
               expected: null,
               severity: 'warning' as const,
-              meaning: `It last answered ${formatMoment(new Date(ownServer.silentSince))}. Fleet reads errors from the other log server, if there is one. What the machines send waits on their disks. Look at the containers of the log server.`,
+              meaning: `It last answered ${formatMoment(new Date(ownServer.silentSince))}. Fleet reads errors from the other log server, if there is one. What the machines send waits on their disks. On this machine, "systemctl status fleet-log-store fleet-log-gateway" says why.`,
             },
           ]
         : []),

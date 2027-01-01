@@ -17,6 +17,7 @@
     - "{{ logs_token_folder }}/token"
     - "{{ fleet_log_write_token_file | default('/nonexistent', true) }}"
     - /etc/systemd/system/vlagent.service
+    - /usr/lib/systemd/systemd-journal-upload
   register: logs_found
 
 - name: Keep what was found
@@ -92,6 +93,8 @@
   until: logs_package is succeeded
   retries: 3
   delay: 10
+  # apt refuses its lists when the clock is far ahead, and a run that changes nothing must not fail then.
+  when: not logs_found.results[3].stat.exists
 
 # The same package has a program that takes the journals of other machines. Nothing here needs it.
 - name: Keep the receivers of that package off

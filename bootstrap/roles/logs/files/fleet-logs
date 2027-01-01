@@ -329,7 +329,8 @@ def look_at_clock(delivery, now):
     found = [ahead for server in delivery.get("servers") or [] if (ahead := ask_clock(server["url"])) is not None]
     ahead = min(found, key=abs, default=0)
     if abs(ahead) > MOST_CLOCK_SECONDS:
-        delivery.update(clock_ahead_seconds=ahead, clock_wrong_at=describe_moment(now))
+        # In the time of the log servers, because this is about a clock that is wrong.
+        delivery.update(clock_ahead_seconds=ahead, clock_wrong_at=describe_moment(now - ahead))
 
 
 def add_lost(server, kind, grown, now):
@@ -421,19 +422,24 @@ def read_journal(start, until):
 
 def send_again(unsure, metrics, urls, started):
     """Through vlagent, so both servers get these lines once more."""
-    for place, url in enumerate(urls, 1):
-        part = unsure.get(url)
-        if not part or part.get("sent_to") == started or metrics.get(place, {}).get("vlagent_remotewrite_pending_data_bytes", 0) > 0:
-            continue
-        if ask_clock(url.removesuffix(INSERT_PATH)) is None:
-            continue
-        with contextlib.closing(VlagentConnection(COMMAND_SECONDS)) as connection:
-            connection.request("POST", JOURNAL_PATH, body=read_journal(part["from"], part["until"]), headers={"Content-Type": JOURNAL_TYPE}, encode_chunked=True)
-            if connection.getresponse().status != OK:
-                raise OSError("vlagent did not take the journal")
+    ready = [
+        (url, unsure[url]) for place, url in enumerate(urls, 1)
+        if url in unsure and unsure[url].get("sent_to") != started
+        and metrics.get(place, {}).get("vlagent_remotewrite_pending_data_bytes", 0) == 0
+        and ask_clock(url.removesuffix(INSERT_PATH)) is not None
+    ]
+    if not ready:
+        return
+    start = find_earliest([part["from"] for _, part in ready])
+    until = max(part["until"] for _, part in ready)
+    with contextlib.closing(VlagentConnection(COMMAND_SECONDS)) as connection:
+        connection.request("POST", JOURNAL_PATH, body=read_journal(start, until), headers={"Content-Type": JOURNAL_TYPE}, encode_chunked=True)
+        if connection.getresponse().status != OK:
+            raise OSError("vlagent did not take the journal")
+    for _, part in ready:
         part["sent_to"] = started
-        first = describe_moment(read_cursor_time(part["from"]) - REWIND_SECONDS)
-        print(f"{url.removesuffix(INSERT_PATH)} was away. The journal from {first} to {describe_moment(part['until'])} was sent again")
+    names = " and ".join(url.removesuffix(INSERT_PATH) for url, _ in ready)
+    print(f"After an outage of {names} the journal from {describe_moment(read_cursor_time(start) - REWIND_SECONDS)} to {describe_moment(until)} was sent again")
 
 
 def check():

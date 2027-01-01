@@ -28,5 +28,7 @@ ExecStart={{ logs_program }} \
 MemoryMax=128M
 LimitNOFILE=65536
 {% set answers_on_tailnet = true %}
+{# Who sends syslog does not wait. #}
+{% set restart_seconds = 1 %}
 {% set started_files = ['/etc/systemd/system/fleet-log-syslog.service', logs_program, log_server_access_folder ~ '/store-password'] %}
 {% include 'hardening.j2' %}

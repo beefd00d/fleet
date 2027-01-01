@@ -6,7 +6,7 @@ ExecStartPre={% include 'roles/logs/templates/remember-start.j2' %}
 
 # It must never give up, whatever goes wrong.
 Restart=always
-RestartSec=5
+RestartSec={{ restart_seconds | default(5) }}
 # Whatever the firewall says. Containers of this machine have neither address.
 IPAddressDeny=any
 IPAddressAllow=localhost{{ ' 100.64.0.0/10' if answers_on_tailnet }}

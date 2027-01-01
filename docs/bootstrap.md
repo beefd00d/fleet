@@ -975,7 +975,7 @@ machine that sends, `fleet_log_write_token_file` needs the second token alone. D
 - **No token passes through Ansible.** `log-server-access.py` reads the file on the machine, writes `/etc/fleet/log-server/auth.yml` for the gateway, and makes the password of the store. Both files are for root, and systemd hands
   each unit its own (`LoadCredential`). A run without the file keeps the tokens.
 - **The role ends with a proof:** each token does its own work and is refused for the other, and nothing answers without one, also not `/metrics`, `/flags` and `/debug/pprof/`.
-- **Syslog has a reader of its own,** because a line without an end fills the memory of whoever reads it. It may use 128 MB. When it ends, it is back after 5 seconds and the store knows nothing of it. What the store does not take waits in
+- **Syslog has a reader of its own,** because a line without an end fills the memory of whoever reads it. It may use 128 MB. When it ends, it is back after a second, and the store goes on. What the store does not take waits in
   `/var/lib/fleet-log-syslog`, up to 512 MB.
 - **Only the tailnet address, always.** The two programs that open a port there end at once when the address is missing, and systemd starts them again every 5 seconds. So the order of Tailscale does not matter, and no setting of the
   kernel is needed. After a new address on the tailnet, run the role again.

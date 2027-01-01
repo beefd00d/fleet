@@ -409,7 +409,7 @@ class Looking(WithFolders):
     def test_a_clock_that_is_wrong(self):
         self.assertNotIn("clock_wrong_at", self.look(METRICS % 0))
         self.ahead = 3 * logs.SECONDS_PER_DAY
-        found = self.look(METRICS % 0)
+        found = self.look(METRICS % 0, now=10_000 + self.ahead)
         self.assertEqual((found["clock_ahead_seconds"], found["clock_wrong_at"]), (259_200, "1970-01-01T02:46:40Z"))
         self.ahead = 0
         self.assertEqual(self.look(METRICS % 0, now=20_000)["clock_wrong_at"], "1970-01-01T02:46:40Z")
