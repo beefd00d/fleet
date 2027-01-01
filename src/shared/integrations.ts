@@ -63,7 +63,7 @@ export const tailscaleCheckSchema = z.object({
 });
 export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;
 
-const pulseAddressSchema = z
+const serviceAddressSchema = z
   .url({ protocol: /^https?$/, error: 'Enter an address such as https://pulse.example.ts.net' })
   .max(longestKey)
   .refine((address) => {
@@ -80,12 +80,32 @@ const pulseTokenSchema = z
 /** How Fleet reads Pulse and connects machines to it. */
 export const pulseAccessSchema = z.strictObject({
   /** Where Fleet itself reaches Pulse. */
-  address: pulseAddressSchema,
+  address: serviceAddressSchema,
   /** Where the agents on the machines reach it. */
-  agentAddress: pulseAddressSchema,
+  agentAddress: serviceAddressSchema,
   /** May only look. */
   readToken: pulseTokenSchema,
   /** Makes the tokens of agents and adds Proxmox nodes. Never used for reading. */
   setupToken: pulseTokenSchema,
 });
 export type PulseAccess = z.infer<typeof pulseAccessSchema>;
+
+/** One API key of Dokploy and where Fleet reaches Dokploy. Fleet has two: one that may only look, and one for setups. */
+export const dokployAccessSchema = z.strictObject({
+  address: serviceAddressSchema,
+  key: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9_-]{16,}$/, 'Has at least 16 letters, digits, - and _'),
+});
+export type DokployAccess = z.infer<typeof dokployAccessSchema>;
+
+/** What the role `tailnet_services` leaves for Fleet. Nothing in it is secret. */
+export const dokployPlaceSchema = z.object({
+  /** Where the worker reaches Dokploy. Nothing else can use it. */
+  address: serviceAddressSchema,
+  /** Where the owner opens the panel. */
+  panelAddress: serviceAddressSchema,
+});
+export type DokployPlace = z.infer<typeof dokployPlaceSchema>;

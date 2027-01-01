@@ -1,0 +1,32 @@
+import { z } from 'zod';
+import { idSchema } from './formats';
+
+// What the packages about logs share. Lines of logs are never saved for long: VictoriaLogs keeps them.
+
+/** The gateway in front of VictoriaLogs, on the tailnet address of a log machine. Also in `docs/security.md`. */
+export const logGatewayPort = 9427;
+/** Takes the lines of TrueNAS, which can send only syslog. */
+export const logSyslogPort = 5514;
+/** Each holds a full copy. More would only cost space. */
+export const mostLogServers = 2;
+
+const largestPort = 65_535;
+
+export const logServerSchema = z.strictObject({
+  machineId: idSchema,
+  /** The IPv4 address of the machine on the tailnet, as it was when the other machines were told. */
+  address: z.ipv4(),
+  port: z.int().min(1).max(largestPort),
+});
+export type LogServer = z.infer<typeof logServerSchema>;
+
+/** The first is asked first. A new one goes to the end, because vlagent can lose what waits when the order changes. */
+export const logServersSchema = z.array(logServerSchema).max(mostLogServers);
+
+/**
+ * Each machine writes this line to its journal every 5 minutes, as the program `logSignProgram`. A quiet machine writes nothing else for
+ * longer than `silentMinutes`. The role `logs` has the same text.
+ */
+export const logSignText = 'This machine sends its logs';
+export const logSignProgram = 'fleet-log-sign';
+export const silentMinutes = 15;

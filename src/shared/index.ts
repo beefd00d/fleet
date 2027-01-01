@@ -38,3 +38,4 @@ export * from './diagnostics';
 export * from './benchmarks';
 export * from './uptime';
 export * from './shellQuote';
+export * from './logs';
