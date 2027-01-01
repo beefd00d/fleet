@@ -1188,6 +1188,22 @@ describe('what the owner accepted, and what got better', () => {
   });
 
   const recordedArray = (damaged.sections.health?.arrays?.value as Entry[] | undefined)?.[0];
+  it.each(['unreadable', 'unsupported'])(
+    'warns after a day of a disk that answered before and is %s now',
+    async (state) => {
+      const silent = { ...sda({}), state, problem: 'timeout', health: null };
+      const never = { ...healthy, name: 'sdb', serial: 'B', state, problem: 'timeout', health: null };
+      await show({ 'health.disks': [sda({}), never] });
+      await show({ 'health.disks': [silent, never] });
+      expect(findings().disks).toBe('unknown');
+      laterBy(24 * hour);
+      await look();
+      expect(findings().disks).toEqual(['warning: sda gives no answer any more']);
+      await show({ 'health.disks': [sda({}), never] });
+      expect(JSON.stringify(findings().disks)).not.toContain('gives no answer');
+    },
+  );
+
   const raid6 = (working: number, more: object = {}) => ({
     'health.arrays': [
       {
@@ -1248,6 +1264,39 @@ describe('what the owner accepted, and what got better', () => {
     expect(findings()[name]).toBe('ok');
     await show(worse);
     expect(findings()[name]).toHaveLength(1);
+  });
+
+  it('covers no other disk at the same place, also with fewer errors', async () => {
+    await show(mounted(100));
+    accept('hardware_filesystems');
+    await show(unmounted);
+    await show(mounted(7, 'sdc1'));
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+  });
+
+  it('tells of an accepted array that starts with one disk less', async () => {
+    await show(raid6(5, { is_running: false }));
+    accept('hardware_raid');
+    await show(raid6(4));
+    expect(findings().raid).toEqual(['critical: md0 (raid6) is not complete, 4 of 6 disks work']);
+  });
+
+  it.each(['is not mounted', 'has no list of mounts'])('tells of errors once when the first look %s', async (how) => {
+    await show(mounted(0));
+    if (how === 'is not mounted') await show({ 'kernel.messages': [errorOn('sdb1')], ...unmounted });
+    else {
+      change('kernel.filesystem_errors', []);
+      change('kernel.messages', [errorOn('sdb1')]);
+      audit.sections.kernel = { ...audit.sections.kernel, mounts: { status: 'unknown', reason: 'timeout' } };
+      await look();
+      expect(meaningOf('hardware_filesystems')).not.toContain('not mounted');
+    }
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+    const sent = messagesSent();
+    await show(mounted(3));
+    expect(messagesSent()).toBe(sent);
+    await show(mounted(30));
+    expect(messagesSent()).toBe(sent + 1);
   });
 
   it('tells a pool with a better state and far more errors', async () => {

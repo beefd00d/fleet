@@ -44,7 +44,7 @@ On the machine that Fleet runs on, Fleet changes nothing. Its page shows the com
 
 ## If something goes wrong
 
-- **The page says that a disk gave no answer:** the disk or its cable can be broken. Look at the findings of the kernel on the same page.
+- **The page says that a disk gave no answer:** the disk or its cable can be broken. When it answered before, that is a warning after a day. Look at the findings of the kernel on the same page.
 - **The last look was left out, on the machine that Fleet runs on:** the page says why. When its `fleet-audit` is too old, that is the program that reads the hardware. Run the installer of Fleet there again, as [Updating Fleet](updating-fleet.md) says.
 - **A check could not be read any more:** its findings stay. Look whether `smartmontools` is still installed on the machine.
 - **Some messages of the kernel were not read:** the machine writes so many that Fleet cannot read them all, its journal deleted them first, or the journal is damaged. An error of a disk can be among them. Look with `journalctl -k` what writes them, and with `journalctl --verify` whether a file is damaged. A damaged journal can itself come from a failing disk.

@@ -1,4 +1,5 @@
 import {
+  longestUnknownMilliseconds,
   shellQuote,
   type AuditCheckName,
   type AuditValue,
@@ -95,6 +96,7 @@ const judgeFromEither =
       : judge(new Evidence(subject), subject);
   };
 
+const silentId = (reference: string) => makeId('disk', reference, 'silent');
 const goneId = (kind: Part['kind'], reference: string) => makeId(kind, reference, 'gone');
 
 /**
@@ -308,7 +310,10 @@ const judgeFilesystems = judgeFrom(
           {
             reference: referenceOf(filesystem),
             state: `errors ${sizeOf(errors)}, lost files ${sizeOf(lostFiles)}, ${state ?? 'no state'}`,
-            harm: [sizeOf(errors), sizeOf(lostFiles), harmOfStates.get(state) ?? worstState],
+            harm: {
+              of: device ?? referenceOf(filesystem),
+              numbers: [sizeOf(errors), sizeOf(lostFiles), harmOfStates.get(state) ?? worstState],
+            },
           },
         );
       }),
@@ -318,14 +323,16 @@ const judgeFilesystems = judgeFrom(
         .sort((first, second) => Number(isMounted(second)) - Number(isMounted(first)))
         .map((message) => {
           const place = hardware?.placeOf(message.subject) ?? message.subject;
-          if (!isMounted(message)) {
+          if (Array.isArray(mounts) && !isMounted(message)) {
             const text = showText(`${message.subject} is not mounted now.`);
             return create(place, [text, describeMessage(message)], { state: 'not mounted', isStateUnknown: true });
           }
           const isCounterZero = filesystems.some(({ device }) => device === message.subject);
           return create(place, [describeMessage(message)], {
             state: 'errors',
-            ...(isCounterZero ? { harm: [0, 0, 0] } : { isStateUnknown: evidence.problems.length > 0 }),
+            ...(isCounterZero
+              ? { harm: { of: message.subject, numbers: [0, 0, 0] } }
+              : { isStateUnknown: evidence.problems.length > 0 }),
           });
         }),
       ...(hardware?.listParts('pool', 'missing') ?? []).map((part) =>
@@ -623,7 +630,7 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
       ...diskFindings.map((kind) => diskId(reference, kind)),
       diskTestId(reference),
     ]),
-    ...unclear.map((reference) => goneId('disk', reference)),
+    ...unclear.flatMap((reference) => [goneId('disk', reference), silentId(reference)]),
   ];
   const unsaidIds = disks.flatMap((disk) =>
     listUnsaid(disk).map((kind) => diskId(referenceIn(evidence.subject.hardware, disk), kind)),
@@ -642,8 +649,28 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
   };
 }
 
+/** One that answered before and has not for a day. That others never answer is only noted. */
+const describeSilent = (now: Date, { name, hiddenAs, reference, silentSince, detail }: Part): ObservedItem[] =>
+  silentSince && now.getTime() - new Date(silentSince).getTime() >= longestUnknownMilliseconds
+    ? [
+        {
+          id: silentId(reference),
+          value: showText(`${hiddenAs ?? name} gives no answer any more`),
+          state: 'silent',
+          expected: 'Says how healthy it is',
+          severity: 'warning',
+          meaning: joinSentences(
+            `It said something about its health before, and has not since ${at(silentSince)}.`,
+            'The disk or its cable can be broken, so check your backup.',
+            describeDisk(detail),
+          ),
+        },
+      ]
+    : [];
+
 const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, subject) => {
-  const disks = listSpeakingDisks(all, subject.hardware?.listParts('disk', 'hidden') ?? []);
+  const hidden = subject.hardware?.listParts('disk', 'hidden') ?? [];
+  const disks = listSpeakingDisks(all, hidden);
   const missing = subject.hardware?.listParts('disk', 'missing') ?? [];
   const unclear = subject.hardware?.listParts('disk', 'unclear') ?? [];
   if (disks.length + missing.length + unclear.length === 0) {
@@ -651,6 +678,7 @@ const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, s
   }
   return foundOnDisks(disks, evidence, [
     ...disks.flatMap((disk) => judgeDisk(disk, subject)),
+    ...hidden.flatMap((part) => describeSilent(subject.now, part)),
     ...missing.map((part) =>
       describeMissing(
         part,
@@ -713,8 +741,8 @@ const mismatchesId = (reference: string) => makeId('mismatches', reference);
 /** How many disks each level can lose. RAID 1 and 10 depend on which ones, so for them only the kernel knows. */
 const spareDisks: Readonly<Record<string, number>> = { linear: 0, raid0: 0, raid4: 1, raid5: 1, raid6: 2 };
 
-/** From a disk too many that failed to one whose data nobody can reach. Within one of them the number of disks counts. */
-const harmOfArrays = { failedDisk: 0, incomplete: 1000, notStarted: 2000, lostData: 3000 };
+/** From a disk too many that failed to data that nobody can reach. */
+const harmOfArrays = { failedDisk: 0, incomplete: 1, notStarted: 2, lostData: 3 };
 
 const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence, { hardware, wasThere }) => {
   const missing = hardware?.listParts('array', 'missing') ?? [];
@@ -752,7 +780,7 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
           : isIncomplete
             ? 'incomplete'
             : 'failedDisk';
-      const lostDisks = hasLostData ? 0 : isIncomplete ? expected - working : failed.length;
+      const lostDisks = isIncomplete ? expected - working : 0;
       const facts = joinSentences(
         expected !== null && working !== null && `${working} of ${expected} disks work.`,
         failed.length > 0 && showText(`Failed: ${failed.join(', ')}.`),
@@ -766,7 +794,7 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
                 value: `${title} ${problem}`,
                 // An accepted array that loses one more disk is another finding.
                 state: hasLostData ? problem : `${problem}, ${isIncomplete ? working : failed.length}`,
-                harm: [harmOfArrays[kindOfHarm] + lostDisks],
+                harm: { of: reference, numbers: [harmOfArrays[kindOfHarm], lostDisks, failed.length] },
                 expected: 'All disks work',
                 severity: 'critical' as const,
                 meaning: joinSentences(

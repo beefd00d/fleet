@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
   checkDefinitions,
+  harmSchema,
   outsideCheckKeys,
   type CheckDifference,
   type CheckKey,
   type CheckSeverity,
   type CheckStatus,
+  type Harm,
 } from '../../shared';
 import type { checkResult, expectedState } from '../database/schema';
 import { mostItems, subjectOf, type Observation, type ObservedItem } from './observation';
@@ -16,7 +18,7 @@ const expectedItemSchema = z.object({
   value: z.string(),
   /** As in `CheckDifference`. */
   state: z.string().optional(),
-  harm: z.array(z.number()).optional(),
+  harm: harmSchema.optional(),
   origin: originSchema.optional(),
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
@@ -74,16 +76,12 @@ const isSame = (first: Comparable, second: Comparable) =>
     ? first.state === second.state
     : first.actual === second.actual);
 
-type WithHarm = { id: string; harm?: number[] | undefined };
+type WithHarm = { id: string; harm?: Harm | undefined };
 const isBetter = (now: WithHarm, before: WithHarm) => {
   const [harm, old] = [now.harm, before.harm];
-  return (
-    now.id === before.id &&
-    harm !== undefined &&
-    old?.length === harm.length &&
-    harm.every((value, place) => value <= (old[place] ?? 0)) &&
-    harm.some((value, place) => value < (old[place] ?? 0))
-  );
+  if (now.id !== before.id || !harm || !old || harm.of !== old.of) return false;
+  const changes = harm.numbers.map((value, place) => value - (old.numbers[place] ?? 0));
+  return changes.every((change) => change <= 0) && changes.some((change) => change < 0);
 };
 const isNoNews = (now: Comparable & WithHarm, before: Comparable & WithHarm) =>
   isSame(before, now) || isBetter(now, before);
@@ -134,8 +132,8 @@ export function compare(
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
     .map(({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, expected: rule }) => {
-      const before = isStateUnknown ? open.find((entry) => entry.id === id) : undefined;
-      const shown = before ?? { state, harm };
+      // Without one from before it has none, so that the first state that is read is no news.
+      const shown = isStateUnknown ? open.find((entry) => entry.id === id) : { state, harm };
       return {
         id,
         severity,
@@ -143,8 +141,8 @@ export function compare(
         expected: isList ? expectedValue(id) : rule,
         actual: value,
         firstSeenAt: now.toISOString(),
-        ...(shown.state && { state: shown.state }),
-        ...(shown.harm && { harm: shown.harm }),
+        ...(shown?.state && { state: shown.state }),
+        ...(shown?.harm && { harm: shown.harm }),
         ...(answeredAt && { answeredAt }),
       };
     });

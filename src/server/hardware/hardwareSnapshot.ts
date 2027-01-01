@@ -53,6 +53,8 @@ const partSchema = z.object({
   state: z.enum(['present', 'hidden', 'unclear', 'missing']),
   /** The name of a hidden one now. */
   hiddenAs: z.string().nullable(),
+  /** Since when a disk that is there gives no answer about its health. Null for one that only sleeps. */
+  silentSince: moment.nullable(),
 });
 export type Part = z.infer<typeof partSchema>;
 /** A machine that was taken over must not fill the database. */
@@ -197,6 +199,8 @@ function count(
 interface Thing extends Pick<Part, 'name' | 'identifier' | 'detail' | 'wasFailing'> {
   /** It is there, but gives no answer. */
   isSilent: boolean;
+  /** Silent, although it was asked. */
+  hasNoAnswer: boolean;
   /** Nobody knows whether `identifier` is the one that it had before. */
   isDoubtful: boolean;
 }
@@ -256,7 +260,7 @@ function findParts(
   before: readonly Part[],
   kind: PartKind,
   things: readonly Thing[],
-  { isWhole, strangers = [] }: { isWhole: boolean; strangers?: readonly string[] },
+  { isWhole, now: lookedAt, strangers = [] }: { isWhole: boolean; now: Date; strangers?: readonly string[] },
 ): Found {
   const known = before.filter((part) => part.kind === kind);
   const isNameless = ({ isDoubtful, identifier }: Thing) => isDoubtful && identifier === null;
@@ -284,11 +288,16 @@ function findParts(
   const isUnclear = unmatched.length > 0 && candidates.length > 0;
   const now = found.flatMap(({ thing, reference }): Part[] => {
     const part = known.find((entry) => entry.reference === reference);
-    if (thing.isSilent) return part ? [{ ...part, state: 'hidden', hiddenAs: thing.name }] : [];
+    if (thing.isSilent) {
+      const silentSince = thing.hasNoAnswer ? (part?.silentSince ?? lookedAt.toISOString()) : null;
+      return part ? [{ ...part, state: 'hidden', hiddenAs: thing.name, silentSince }] : [];
+    }
     if (!part && isUnclear && candidates.some((entry) => entry.reference === reference)) return [];
     const { name, detail, wasFailing } = thing;
     const identifier = thing.identifier ?? part?.identifier ?? null;
-    return [{ kind, reference, name, detail, identifier, wasFailing, state: 'present', hiddenAs: null }];
+    return [
+      { kind, reference, name, detail, identifier, wasFailing, state: 'present', hiddenAs: null, silentSince: null },
+    ];
   });
   const absent = known
     .filter((part) => !now.some(({ reference }) => reference === part.reference))
@@ -313,6 +322,7 @@ function findParts(
 function addParts(
   before: HardwareSnapshot,
   audit: Audit,
+  now: Date,
 ): Pick<HardwareSnapshot, 'parts' | 'references' | 'strangers'> {
   let { parts, strangers } = before;
   const references = { ...before.references };
@@ -321,6 +331,7 @@ function addParts(
     const isWhole = readAuditCheck(audit, name).status === 'known';
     const found = findParts(parts, kind, things.slice(0, mostParts), {
       isWhole,
+      now,
       ...(kind === 'disk' && { strangers }),
     });
     parts = found.parts;
@@ -337,6 +348,7 @@ function addParts(
       wasFailing:
         health?.passed === false || Boolean(health?.failing.length) || health?.self_test.last?.result === 'failed',
       isSilent: state !== 'read',
+      hasNoAnswer: state === 'unreadable' || state === 'unsupported',
       // Linux says the serial number then and not the disk, and it can be another one. One without SMART was never one of the known disks.
       isDoubtful: state !== 'read' && state !== 'unsupported',
     })),
@@ -347,6 +359,7 @@ function addParts(
     detail,
     wasFailing: true,
     isSilent: false,
+    hasNoAnswer: false,
     isDoubtful: identifier === null,
   });
   add(
@@ -670,7 +683,7 @@ function addSection(
   const memory = valueOf(audit, 'kernel.memory_errors');
   // The kernel counts from zero after each start.
   count(counters, correctedMemoryCounter, { value: memory?.corrected ?? null, now, startsAgain: hasRestarted });
-  const found = addParts(before, audit);
+  const found = addParts(before, audit, now);
   for (const disk of valueOf(audit, 'health.disks')?.slice(0, mostParts) ?? []) {
     for (const counter of diskCounters) {
       count(counters, diskCounter(found.references.disk[disk.name] ?? disk.name, counter), {

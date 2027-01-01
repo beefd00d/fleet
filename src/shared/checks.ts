@@ -487,6 +487,14 @@ export function titleOfFinding(key: CheckKey): string {
 }
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;
 
+/** When it is about the same thing, one of the numbers is lower than before and none is higher, a finding got better, which is no news. */
+export const harmSchema = z.object({
+  /** An ID can stand for another thing later, such as a place for the disk that is mounted there. */
+  of: z.string(),
+  numbers: z.array(z.number()),
+});
+export type Harm = z.infer<typeof harmSchema>;
+
 /** One thing that is not as expected. A check can find several, such as two new users. */
 export const checkDifferenceSchema = z.object({
   /** The same thing keeps its ID from one check to the next, such as `user:sam`. It decides whether a finding is new. */
@@ -502,8 +510,8 @@ export const checkDifferenceSchema = z.object({
    * for what the owner accepted.
    */
   state: z.string().optional(),
-  /** How bad it is, beside `state`. When one of the numbers is lower than before and none is higher, it got better, which is no news. */
-  harm: z.array(z.number()).optional(),
+  /** How bad it is, beside `state`. */
+  harm: harmSchema.optional(),
   firstSeenAt: z.iso.datetime(),
   /** What it means, in plain words. */
   meaning: z.string(),
