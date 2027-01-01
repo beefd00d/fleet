@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.114.0 |
+| Version | 0.115.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:46 CST |
+| Last modified | 2027-01-01 08:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -217,7 +217,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
-`/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
+`/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
@@ -1869,6 +1869,15 @@ update `web` is stopped and cuts off what a button started.
 **A setting that the owner changes.** Write its schema with its bounds in `src/shared/`, and a file like `src/server/workLimits.ts`, which reads it with `readSavedSetting`, gives the first
 value when there is none, and saves it with `writeSavedSetting` and an event. No migration is needed. Read it when it is used and never once at the start, so that a change needs no restart. Add its key to the list in
 `docs/data-model.md`.
+
+Its form is a card of the width `max-w-3xl` on a page of Settings:
+
+- **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
+  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+- **Use `common/useSettingForm`**, as `HealthLimitsForm` does, and `formChangeSchema` with `saveFormChange` in the server function. The form then sends the value that it was filled
+  from, and is refused when another page has saved something since. It follows what is saved elsewhere while nothing is typed. The message is "Saved", with what follows from it if that is not clear.
+- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, and `useIsEntered` keeps it disabled while all fields are empty.
+- Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
 `bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched

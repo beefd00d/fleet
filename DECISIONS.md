@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:43 CST |
+| Last modified | 2027-01-01 08:24 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -517,3 +517,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 606 | `install.sh` ends with "Done" for Fleet's own machine only when the web app answers at its address in the tailnet | It said "Done" although Tailscale got no certificate, and the address did not answer |
 | 607 | Every page asks when the last job or step ended. What the page shows is then read again, and everything else before a page opens that needs it. The pages no longer do this each for itself | Only the page of a job and that of a machine did it. After leaving them, the form "Point a name" was filled with the old machine, which could point a name there. One place holds for every list. It costs one small request a second while a job waits or runs, and otherwise one every 10 seconds. Data is old from the end of a step, not because a job waits: that can take hours, and it has changed nothing yet. While one waits or runs, a page that opens asks once more, which takes at most one second |
 | 608 | The two forms for records in DNS keep their values when a job changes the record meanwhile, and saving is refused | Filling the form again would change under the hands of the owner what they have entered, and saving it would undo the job |
+| 725 | Every setting is saved with a button that is disabled until something differs from what is saved. No control saves by itself. The choice of the machine that looks from outside did, and has a button now | The owner found the pages inconsistent. A wrong choice in a list would work at once, and nobody sees whether it was saved |
+| 726 | The forms of settings and schedules send the value that they were filled from, and saving is refused when it has changed since. Keys and addresses that are never shown are not compared | The same rule as 608 for records in DNS. Otherwise a page that was open for long takes back what was saved on another one. Of a key there is nothing that the page could send |
+| 727 | A machine that follows the default of a task whose time it keeps itself can save exactly that time without a change in the form | The default is spread over an hour, and the same time of its own is exact (`isExactTime`). The button would otherwise make that impossible |
+| 728 | No entry of a breadcrumb is a link | Only pages in a group of the menu have a breadcrumb, and the only group, Settings, has no page. An entry that gets a page one day needs a link then |

@@ -30,6 +30,8 @@
 - **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
   A form that was open while a job changed its record is not saved, and says so. When the record was deleted, what you had entered stays on the screen.
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
+- **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
+  same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
 
 ## To do by hand
 

@@ -1,8 +1,8 @@
 ---
 title: First-run setup
-version: 1.3.0
+version: 1.3.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 21:59 CST
+modified: 2027-01-01 08:24 CST
 tested:
 tested_versions:
 ---
