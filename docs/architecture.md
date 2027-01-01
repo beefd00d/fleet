@@ -1476,7 +1476,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
 
-**Which machine.** By `_MACHINE_ID`, which is `system.machine_id` in the saved `fleet-audit`. Without it, or when two machines have the same, Fleet says so and counts nothing.
+**Which machine.** By `_MACHINE_ID`, which is `id` of `system.machine_id` in the saved `fleet-audit`. Without it, or when two machines have the same, Fleet says so and counts nothing.
 
 **Silence.**
 

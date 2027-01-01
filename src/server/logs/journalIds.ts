@@ -3,7 +3,10 @@ import type { Reader } from '../database/connection';
 import { readSavedAudit } from '../detection/savedAudit';
 
 /** Of `/etc/machine-id`, which is in each line of the journal as `_MACHINE_ID`. */
-const answerSchema = z.object({ status: z.literal('known'), value: z.string().regex(/^[0-9a-f]{32}$/) });
+const answerSchema = z.object({
+  status: z.literal('known'),
+  value: z.object({ id: z.string().regex(/^[0-9a-f]{32}$/) }),
+});
 
 export type JournalId = { id: string } | { problem: string };
 
@@ -16,7 +19,7 @@ const sharedProblem =
 export function readJournalIds(database: Reader, machineIds: readonly string[]): Map<string, JournalId> {
   const ids = machineIds.map((machineId) => {
     const answer = readSavedAudit(database, machineId)?.audit.sections.system?.machine_id;
-    return [machineId, answerSchema.safeParse(answer).data?.value] as const;
+    return [machineId, answerSchema.safeParse(answer).data?.value.id] as const;
   });
   const describe = (id: string | undefined): JournalId => {
     if (!id) return { problem: unknownProblem };

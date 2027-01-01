@@ -67,7 +67,7 @@ function addMachine(name: string, journalId: string | null, sends = true) {
       }
     : { status: 'unknown', reason: 'not installed' };
   const sections = {
-    system: journalId ? { machine_id: { status: 'known', value: journalId } } : {},
+    system: journalId ? { machine_id: { status: 'known', value: { id: journalId } } } : {},
     services: { vlagent },
   };
   database.transaction((transaction) => saveAudit(transaction, id, { schema_version: 1, sections }, new Date()));
@@ -646,7 +646,7 @@ describe('machines whose logs stop', () => {
     const [server] = servers;
     if (!server) throw new Error('There is one');
     await look();
-    const sections = { system: { machine_id: { status: 'known', value: exampleJournalId } } };
+    const sections = { system: { machine_id: { status: 'known', value: { id: exampleJournalId } } } };
     database.transaction((transaction) => saveAudit(transaction, atlas, { schema_version: 1, sections }, new Date()));
     setServers({ machineId: server.machineId, ...nowhere });
     await expect(look()).rejects.toThrow();
