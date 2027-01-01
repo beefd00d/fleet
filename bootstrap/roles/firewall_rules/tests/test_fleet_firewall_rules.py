@@ -265,9 +265,9 @@ class Loading(unittest.TestCase):
         policy = {**raw, "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)"}
         not_started = {**raw, "rule": "UFW does not start with the machine, so nothing is closed after the next start"}
 
-        def judge(openings, existing=(TAILNET,), now=loaded):
-            own = {**request(openings=openings), "rules": [{"interface": "tailscale0", "direction": "in"}]}
-            rules.judge_own_loading(own, list(existing), now)
+        def judge(openings, existing=(TAILNET,), now=loaded, guarded=(), wanted=({"interface": "tailscale0", "direction": "in"},)):
+            own = {**request(openings=openings), "rules": wanted}
+            rules.judge_own_loading(own, list(existing), now, True, guarded)
 
         judge([])
         # The role puts both right. Its undo would load a default that is only in the file.
@@ -275,6 +275,16 @@ class Loading(unittest.TestCase):
         judge([open_now, policy, not_started])
         # UFW is off, so a line in its files makes nothing worse.
         judge([open_now, {**open_now, "family": "ipv6"}, raw, in_ipv6], now=[])
+        # Unless something else keeps SSH out.
+        for now, guarded in (([], ["ipv4"]), (read_loaded(["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j DROP"]), [])):
+            judge([open_now, policy], now=now, guarded=guarded)
+            with self.subTest([now, guarded]), self.assertRaises(rules.Refusal):
+                judge([open_now, raw], now=now, guarded=guarded)
+        # A role that changes no rule: only its undo loads the files, as they are.
+        judge([], wanted=None)
+        for openings, existing in (([raw], [TAILNET]), ([], [TAILNET, rule_of_ssh()]), ([], [])):
+            with self.subTest([openings, existing]), self.assertRaises(rules.Refusal):
+                judge(openings, existing, wanted=None)
         for openings in ([raw], [in_ipv6], [policy], [{**open_now, "family": "ipv6"}, raw], [{**open_now, "closed_interfaces": ["eth0"]}, raw]):
             with self.subTest(openings), self.assertRaises(rules.Refusal) as caught:
                 judge(openings)
@@ -327,7 +337,9 @@ class Program(unittest.TestCase):
         self.assertIn("port 5822", self.run_program(self.USER_RULES, self.LOADED, wanted)["refusal"])
         both = self.LOADED.replace("COMMIT", "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT\nCOMMIT")
         self.assertIsNone(self.run_program(self.USER_RULES, both, wanted)["refusal"])
-        self.assertIsNone(self.run_program(self.USER_RULES, self.LOADED, wanted, enabled="no")["refusal"])
+        self.assertIsNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted, enabled="no")["refusal"])
+        # After a reload that was cut off.
+        self.assertIsNotNone(self.run_program(self.USER_RULES, self.LOADED, wanted, enabled="no")["refusal"])
         self.assertIsNotNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted)["refusal"])
 
     def test_verify_answers_with_a_refusal(self):

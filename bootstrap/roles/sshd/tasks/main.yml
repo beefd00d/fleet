@@ -214,4 +214,6 @@
   ansible.builtin.include_role:
     name: firewall
     tasks_from: judge-loading
+  vars:
+    firewall_only_undo_loads: true # noqa: var-naming[no-role-prefix]
   when: ansible_check_mode and fleet_is_locked_down | bool

@@ -990,8 +990,8 @@ class Firewall(unittest.TestCase):
     def test_files_are_read_while_ufw_does_not_start_with_the_machine(self):
         line = "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT"
         files = {**self.UFW_FILES, "/etc/ufw/user6.rules": f"*filter\n{line}\nCOMMIT\n", "/etc/default/ufw": "IPV6=yes\n"}
-        for enabled, expected in (("yes", 2), ("no", 1)):
-            with self.subTest(enabled), mock.patch.object(audit, "is_absent", return_value=False), \
+        for enabled, assumed, expected in (("yes", {}, 2), ("no", {}, 1), ("no", {"ENABLED": "yes"}, 2)):
+            with self.subTest([enabled, assumed]), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed), mock.patch.object(audit, "is_absent", return_value=False), \
                     mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": False}), \
                     mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
                 self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
@@ -1002,7 +1002,7 @@ class Firewall(unittest.TestCase):
         for assumed, expected in (({}, 0), ({"IPV6": "yes"}, 1)):
             with self.subTest(assumed), mock.patch.object(audit, "is_absent", return_value=False), \
                     mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": True}), \
-                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_DEFAULTS", assumed):
+                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_SETTINGS", assumed):
                 self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
 
     def test_saved_rule_that_is_loaded_is_named_once(self):
@@ -1014,6 +1014,8 @@ class Firewall(unittest.TestCase):
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -d 2001:db8::5/128 -p tcp -m tcp --dport 22 -j ACCEPT"]
         self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line}, ports=[22])), 1)
         self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded, ports=[22]), [])
+        line = "-A ufw6-before-input -p tcp -m multiport --dports ssh,5822 -j ACCEPT"
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, [line.replace("ssh", "22")], ports=[22]), [])
         # A service that only UDP has.
         self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A ufw6-before-input -p udp --dport no-such-service -j ACCEPT"}), [])
 

@@ -27,7 +27,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.8.3"
+SCRIPT_VERSION = "1.8.4"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2267,11 +2267,12 @@ def simplify_rule(rule):
     for name in ("-s", "-d"):
         if name in options:
             options[name] = (re.sub(r"/(32|128)$", "", options[name][0]), options[name][1])
-    for name in ("--dport", "--sport"):
+    for name in ("--dport", "--dports", "--sport", "--sports"):
         # iptables prints the number of a service. One that is not known here is another rule at worst.
         with contextlib.suppress(Unknown):
-            if name in options and ":" not in options[name][0]:
-                options[name] = (str(find_port_number(options[name][0])), options[name][1])
+            if name in options:
+                parts = re.split(r"([,:])", options[name][0])
+                options[name] = ("".join(part if part in ("", ",", ":") else str(find_port_number(part)) for part in parts), options[name][1])
     return frozenset(options.items())
 
 
@@ -2290,8 +2291,8 @@ def find_saved_openings(composed, loaded_rules, ports):
     return openings
 
 
-# From --ufw-ipv6: the role firewall turns IPv6 on in UFW, and asks before that what would then be loaded.
-ASSUMED_UFW_DEFAULTS = {}
+# From --ufw-on and --ufw-ipv6: roles that turn these on, or whose undo does, ask before that what would then be loaded.
+ASSUMED_UFW_SETTINGS = {}
 
 
 def read_saved_openings(family, loaded_rules, ports):
@@ -2306,12 +2307,12 @@ def read_saved_openings(family, loaded_rules, ports):
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
         openings = [{"rule": rule, "source": None, "ports": ports}] if ports else []
         # While it is turned on in its own settings, a change of a rule still loads its files.
-        if parse_shell_settings(read_text("/etc/ufw/ufw.conf")).get("ENABLED", "").lower() != "yes":
+        if {**parse_shell_settings(read_text("/etc/ufw/ufw.conf")), **ASSUMED_UFW_SETTINGS}.get("ENABLED", "").lower() != "yes":
             return openings
     suffix = "" if family == "ipv4" else "6"
     paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
     files = {path: read_text(path) for path in paths if not is_absent(path)}
-    default_settings = {**parse_shell_settings(read_text("/etc/default/ufw")), **ASSUMED_UFW_DEFAULTS}
+    default_settings = {**parse_shell_settings(read_text("/etc/default/ufw")), **ASSUMED_UFW_SETTINGS}
     rule_file = f"/etc/ufw/user{suffix}.rules"
     if rule_file in files and (family == "ipv4" or default_settings.get("IPV6", "").lower() == "yes"):
         require_plain_rule_file(rule_file, files[rule_file])
@@ -4491,13 +4492,16 @@ def main():
     )
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
     parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
+    parser.add_argument("--ufw-on", action="store_true", help="look at the files of UFW as if it were turned on")
     parser.add_argument("--ufw-ipv6", action="store_true", help="look at the files of UFW as if IPv6 were turned on in it")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
     if options.ufw_ipv6:
-        ASSUMED_UFW_DEFAULTS["IPV6"] = "yes"
+        ASSUMED_UFW_SETTINGS["IPV6"] = "yes"
+    if options.ufw_on:
+        ASSUMED_UFW_SETTINGS["ENABLED"] = "yes"
     report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])
     print(json.dumps(report, indent=2 if options.pretty else None))
 
