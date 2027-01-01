@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import {
-  describeTiming,
+  describeShown,
   fleetTaskKeys,
   isMachineTask,
   machineTaskKeys,
@@ -14,17 +14,18 @@ import { integrationState, machine, role, schedule, taskRequest } from '../datab
 import { formatMoment } from '../formatMoment';
 import { readTaskMachines, type listCheckedMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
-import { readTimezoneHistory } from '../timezone';
+import { getTimezone, readOffsetMinutes } from '../timezone';
 import { describeUnapplied } from '../updatesOfMachines/automaticUpdates';
 import { readUpdatesProblems } from '../updatesOfMachines/findUpdatesProblem';
 import {
   areSameValues,
   describeLimits,
-  describeValues,
   findTargetProblem,
   findTimingProblem,
+  showValues,
   type ScheduleValues,
 } from './changeSchedules';
+import { readFirstSchedule } from './firstSchedules';
 import { countFrom, findLastRun, isTarget, readLastRuns, type Schedule } from './schedules';
 import { listNextRuns, spreadOf } from './timing';
 
@@ -106,7 +107,9 @@ function describeSchedule(
 ) {
   const { taskKey, machineId } = target;
   const { title, offWarning, isKeptByMachine = false, needsWindow = false } = taskDefinitions[taskKey];
-  const { minimumSeconds, maximum, first } = taskDefinitions[taskKey];
+  const { minimumSeconds, maximum } = taskDefinitions[taskKey];
+  const first = readFirstSchedule(taskKey);
+  const offsetMinutes = readOffsetMinutes(now);
   const rows = readRows(database, taskKey);
   const byDefault = rows.get(null) ?? first;
   const values = rows.get(machineId) ?? byDefault;
@@ -126,11 +129,15 @@ function describeSchedule(
     ...target,
     title,
     enabled,
+    /** In UTC. */
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
+    /** The one that the times are shown and entered in, and how far it is ahead of UTC now. */
+    timezone: getTimezone(),
+    offsetMinutes,
     /** Also of a task that is off: when it runs once it is on. */
-    description: describeTiming(values),
+    description: describeShown(values, offsetMinutes),
     /** What Reset to default brings back. Null when the schedule is that already. One of its own can be the same, and does not follow. */
-    usual: areSameValues(values, usual) && !hasOwn ? null : describeValues(usual),
+    usual: areSameValues(values, usual) && !hasOwn ? null : showValues(usual),
     offWarning: offWarning ?? null,
     minimumSeconds,
     maximumSeconds: maximum?.seconds ?? null,
@@ -221,7 +228,6 @@ interface RunsOptions {
 function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOptions): ShownRun[] {
   const { taskKey, machineId } = target;
   const { values, now, machines, rows, lastRuns } = options;
-  const timezoneHistory = readTimezoneHistory(database);
   const findRuns = (place: ScheduleTarget) => {
     const lastStart =
       place.machineId === null ? findLastStart(database, taskKey) : (lastRuns.get(place.machineId)?.startedAt ?? null);
@@ -233,9 +239,9 @@ function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOp
       createdAt: (machineId === null ? usual : own)?.createdAt ?? now,
       updatedAt: now,
     };
-    const after = countFrom({ ...row, taskKey }, lastStart, timezoneHistory);
+    const after = countFrom({ ...row, taskKey }, lastStart);
     const spread = place.machineId === null ? null : spreadOf(taskKey, place.machineId);
-    return listNextRuns(values, { after, now, spread, timezoneThen: timezoneHistory.timezoneAt(after) }, runsShown);
+    return listNextRuns(values, { after, now, spread }, runsShown);
   };
   const needsSeconds = values.intervalSeconds !== null && values.intervalSeconds < secondsShownBelow;
   const show = (moment: Date) => (moment <= now ? 'Now' : formatMoment(moment, needsSeconds ? 'medium' : 'short'));

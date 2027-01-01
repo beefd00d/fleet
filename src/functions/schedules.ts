@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
+import { z } from 'zod';
 import { getDatabase } from '../server/database';
 import { resetSchedule, runTaskNow, saveSchedule } from '../server/schedules/changeSchedules';
 import {
@@ -14,9 +15,8 @@ import { readScheduleValues } from '../server/schedules/schedules';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { getTimezone, saveTimezone } from '../server/timezone';
-import { applyKeptSchedule, applyTimezone } from '../server/updatesOfMachines/automaticUpdates';
+import { applyKeptSchedule } from '../server/updatesOfMachines/automaticUpdates';
 import {
-  formChangeSchema,
   machineIdSchema,
   noInputSchema,
   previewScheduleSchema,
@@ -102,16 +102,10 @@ export const resetTaskSchedule = createServerFn({ method: 'POST' })
     bringToMachines(data, resetSchedule(getDatabase(), data, actorOf(context)), actorOf(context)),
   );
 
+/** Without what was seen before: it only changes how times are shown, so the last choice counts. */
 export const changeTimezone = createServerFn({ method: 'POST' })
-  .validator(formChangeSchema(timezoneSchema))
-  .handler(({ data, context }) => {
-    const actor = actorOf(context);
-    // Before `getTimezone`, which knows what is saved only once the database is open.
-    const database = getDatabase();
-    const result = saveFormChange(data, getTimezone(), (timezone) => saveTimezone(database, timezone, actor));
-    if (result.ok) applyTimezone(database, { actor, settings: getWebSettings() });
-    return result;
-  });
+  .validator(z.strictObject({ timezone: timezoneSchema }))
+  .handler(({ data, context }) => saveTimezone(getDatabase(), data.timezone, actorOf(context)));
 
 export const startTaskNow = createServerFn({ method: 'POST' })
   .validator(scheduleTargetSchema)

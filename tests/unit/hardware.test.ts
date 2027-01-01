@@ -347,8 +347,8 @@ describe('failing hardware', () => {
     expect(findings().disks).toEqual(['warning: sdc has new errors']);
     expect(meaningOf('hardware_disks')).toContain('8 more replaced sectors, now 16');
     expect(database.select().from(diskHealth).all()).toMatchObject([
-      { checkedOn: '2026-12-31', reallocated: 8, serial: 'EXAMPLE-SAS-0001' },
-      { checkedOn: '2027-01-01', reallocated: 16 },
+      { checkedOn: '2027-01-01', reallocated: 8, serial: 'EXAMPLE-SAS-0001' },
+      { checkedOn: '2027-01-02', reallocated: 16 },
     ]);
     laterBy(8 * 24 * hour);
     await look();

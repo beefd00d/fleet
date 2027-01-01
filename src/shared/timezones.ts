@@ -41,8 +41,35 @@ export function findTimezone(name: string): string | null {
   }
 }
 
-export const listTimezones = (): string[] =>
-  [...new Set([utc, ...Intl.supportedValuesOf('timeZone').map(toCurrentName)])].toSorted();
+/** From east to west. */
+const unitedStates = [
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Phoenix',
+  'America/Los_Angeles',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+];
+
+/** In the order of the list: the United States, UTC, and all others by name. `present` are names that it must have too. */
+export function listTimezones(present: string[] = []): { unitedStates: string[]; utc: string; others: string[] } {
+  const names = new Set([...Intl.supportedValuesOf('timeZone').map(toCurrentName), ...present]);
+  const others = [...names].filter((name) => name !== utc && !unitedStates.includes(name)).toSorted();
+  return { unitedStates, utc, others };
+}
+
+/** With the offset that the timezone has at this moment, such as "America/Chicago (UTC−06:00)". */
+export function describeTimezone(name: string, moment = new Date()): string {
+  if (name === utc) return utc;
+  // Some browsers leave out the offset of a timezone that is the same as UTC.
+  const offset = new Intl.DateTimeFormat('en-US', { timeZone: name, timeZoneName: 'longOffset' })
+    .formatToParts(moment)
+    .find(({ type }) => type === 'timeZoneName')
+    ?.value.replace('GMT', '')
+    .replace('-', '−');
+  return `${name} (UTC${offset || '+00:00'})`;
+}
 
 const timezoneProblem = 'Must be a timezone, such as America/Chicago';
 

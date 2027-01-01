@@ -150,8 +150,9 @@ describe('the guide about the scheduled tasks', () => {
   const taskKeys = [...fleetTaskKeys, ...machineTaskKeys];
   const parts = (findGuide('scheduled-tasks')?.text ?? '').split(/^## /m).slice(1);
 
-  it('has one part for each task, in the order of the page, and no other', () => {
-    expect(parts.map((part) => part.split('\n')[0])).toEqual(taskKeys.map((key) => taskDefinitions[key].title));
+  it('has one part for the timezone and one for each task, in the order of the page, and no other', () => {
+    const titles = taskKeys.map((key) => taskDefinitions[key].title);
+    expect(parts.map((part) => part.split('\n')[0])).toEqual(['The timezone', ...titles]);
   });
 
   it.each(taskKeys)('is opened at the part about %s, which says what its first schedule is', (key) => {

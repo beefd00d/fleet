@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.84.0 |
+| Version | 0.85.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:41 CST |
+| Last modified | 2027-01-01 16:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -423,7 +423,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 Hostname, `/etc/hosts`, full upgrade, standard packages and time sync. The clock of every machine is
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
-Fleet shows times and when its schedules run, until the owner saves another timezone in **Settings > Schedules**. When it is not a timezone, the role stops before it changes anything.
+Fleet shows times until the owner saves another timezone in **Settings > Schedules**, and where the first times of its schedules are meant. Schedules are kept in UTC. When it is not a timezone, the role stops before it changes anything.
 
 - **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
   `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,
@@ -450,7 +450,7 @@ Security updates every day with `unattended-upgrades`, only from the security so
 
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
 - `fleet_automatic_updates: false` writes "off" and leaves both timers of apt running: `apt-daily.timer` refreshes the lists, without which nobody can count what waits.
-- `fleet_automatic_updates_time`, such as `"03:40"`, is in `fleet_timezone`, so it follows summer time although the clock of the machine is UTC. The role stops when the machine does not know that timezone. It replaces the time of `apt-daily-upgrade.timer` with a file in
+- `fleet_automatic_updates_time`, such as `"03:40"`, is in `fleet_timezone`, so it follows summer time although the clock of the machine is UTC. For the machines that Fleet sets up, Fleet passes `UTC` and a time in UTC. The role stops when the machine does not know that timezone. It replaces the time of `apt-daily-upgrade.timer` with a file in
   its `.d` folder. Empty takes that file away, and the system's own time with its random delay counts again.
 - **A new time never starts the updates at once.** The timers are `Persistent`, so systemd would catch up a time that has passed since the last run. The role first sets the stamp of the timer to now. Whether the timer needs its new time is asked of systemd (`NeedDaemonReload`), so a run that was cut off after it wrote the file is repaired by the next one.
 - Left out are all packages whose name starts with `docker`, `containerd`, `runc` or `tailscale`. Those of the distribution count too, and Ubuntu and Debian do have them in their security sources. `leftOutPackages` in

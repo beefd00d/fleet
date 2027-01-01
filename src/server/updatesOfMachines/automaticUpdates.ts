@@ -18,7 +18,6 @@ import { saveSchedule } from '../schedules/changeSchedules';
 import { readSchedule, readSchedules } from '../schedules/schedules';
 import { spreadOf } from '../schedules/timing';
 import { getWebSettings } from '../settings';
-import { getTimezone } from '../timezone';
 import type { AccessSettings } from '../ssh/access';
 import { findUpdatesProblem, readUpdatesProblems } from './findUpdatesProblem';
 
@@ -91,11 +90,14 @@ function saveApplied(transaction: Transaction, machineId: string, applied: Appli
     .run();
 }
 
+/** The clocks of the machines are in UTC. An older Fleet wrote the timezone of the installation into the timer. */
+export const timerTimezone = 'UTC';
+
 const isSame = (wanted: AutomaticUpdates, applied: AppliedSettings) =>
   wanted.isOn === applied.isOn &&
   wanted.time === applied.time &&
   // It decides nothing without a time.
-  (wanted.time === null || getTimezone() === applied.timezone);
+  (wanted.time === null || applied.timezone === timerTimezone);
 
 const setOwnRow = (
   transaction: Transaction,
@@ -109,7 +111,7 @@ const setOwnRow = (
     .where(and(eq(schedule.taskKey, taskKey), eq(schedule.machineId, machineId)))
     .run();
 
-/** After the role has run. The owner can have changed the schedule or the timezone meanwhile, and then it is still not applied. */
+/** After the role has run. The owner can have changed the schedule meanwhile, and then it is still not applied. */
 export function saveAppliedUpdates(transaction: Transaction, machineId: string, settings: AppliedSettings) {
   saveApplied(transaction, machineId, { settings, problem: null });
   if (isSame(readWantedUpdates(transaction, machineId), settings)) {
@@ -202,13 +204,6 @@ export function applyKeptSchedule(
           .filter((id) => !readWantedUpdates(database, id).hasOwnSchedule)
       : [machineId];
   ids.forEach((id) => bringToMachine(database, id, options));
-}
-
-/** The timer on a machine has the timezone in it, so after a change each one with a time of day gets it again. */
-export function applyTimezone(database: Database, options: ApplyOptions) {
-  listCheckedMachines(database)
-    .filter(({ id }) => readWantedUpdates(database, id).time !== null)
-    .forEach(({ id }) => bringToMachine(database, id, options));
 }
 
 function bringToMachine(database: Database, id: string, options: ApplyOptions) {

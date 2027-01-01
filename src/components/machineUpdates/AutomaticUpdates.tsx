@@ -1,7 +1,7 @@
 import { Alert, Button, Form, Input, Switch } from 'antd';
 import { useState } from 'react';
 import { applyAutomaticUpdates, saveAutomaticUpdates } from '../../functions/machineUpdates';
-import { timeOfDaySchema, type MachineUpdates } from '../../shared';
+import { shiftTimeOfDay, timeOfDaySchema, type MachineUpdates } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useStartJob } from './useStartJob';
 
@@ -9,7 +9,7 @@ type Automatic = NonNullable<MachineUpdates['automatic']>;
 
 /** Whether the machine installs security updates by itself, and when. The machine keeps this time, so a job brings it there. */
 export function AutomaticUpdates({ machineId, automatic }: { machineId: string; automatic: Automatic }) {
-  const { wanted, timezone, notApplied, isOnThere } = automatic;
+  const { wanted, timezone, offsetMinutes, notApplied, isOnThere } = automatic;
   const [isEditing, setIsEditing] = useState(false);
   const { isStarting, start } = useStartJob();
   const contradicts = !notApplied && isOnThere !== null && isOnThere !== wanted.isOn;
@@ -18,7 +18,7 @@ export function AutomaticUpdates({ machineId, automatic }: { machineId: string; 
       <h3 className="mt-0 mb-2 text-base font-semibold">Automatic security updates</h3>
       <p className="mb-2">
         {wanted.isOn
-          ? `On, daily ${wanted.time ? `at ${wanted.time} (${timezone})` : 'at a time that the system chooses'}. `
+          ? `On, daily ${wanted.time ? `at ${shiftTimeOfDay(wanted.time, offsetMinutes)} (${timezone})` : 'at a time that the system chooses'}. `
           : 'Off. Security updates wait until somebody installs them. '}
         {wanted.isOn && 'Docker, containerd and Tailscale are left out, and the machine is never restarted.'}
       </p>
@@ -57,16 +57,19 @@ interface FormProperties {
   onClose: () => void;
 }
 
-function AutomaticUpdatesForm({ machineId, automatic: { wanted, timezone }, onClose }: FormProperties) {
+function AutomaticUpdatesForm({ machineId, automatic, onClose }: FormProperties) {
+  // As it was when the form opened. What is typed is a time in that timezone, also when another one is chosen meanwhile.
+  const [{ wanted, timezone, offsetMinutes }] = useState(automatic);
   const change = useChange();
   const [isOn, setIsOn] = useState(wanted.isOn);
-  const [time, setTime] = useState(wanted.time ?? '');
+  const [time, setTime] = useState(wanted.time ? shiftTimeOfDay(wanted.time, offsetMinutes) : '');
   const [isSaving, setIsSaving] = useState(false);
   const isValid = time === '' || timeOfDaySchema.safeParse(time).success;
   const save = async () => {
     setIsSaving(true);
     const result = await change(
-      () => saveAutomaticUpdates({ data: { machineId, isOn, time: time || null } }),
+      () =>
+        saveAutomaticUpdates({ data: { machineId, isOn, time: time ? shiftTimeOfDay(time, -offsetMinutes) : null } }),
       'Saved. Fleet brings it to the machine',
     );
     setIsSaving(false);

@@ -11,7 +11,6 @@ import {
 } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { diskHealth, job, snapshot, type machine } from '../database/schema';
-import { getTimezone } from '../timezone';
 
 /** Two sections of `fleet-audit`, each read by a task of its own. */
 export type HardwareSection = 'kernel' | 'health';
@@ -787,9 +786,8 @@ export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
 export const readKernelCursor = (database: Reader, machineId: string) =>
   readHardwareSnapshot(database, machineId).kernelLog?.cursor ?? null;
 
-/** In the timezone of Fleet, as `YYYY-MM-DD`. */
-const dayOf = (now: Date) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: getTimezone(), dateStyle: 'short' }).format(now);
+/** In UTC, as `YYYY-MM-DD`. */
+const dayOf = (now: Date) => now.toISOString().slice(0, 10);
 
 /** Keeps one row for each disk and day. The last look of a day counts. */
 function saveDisks(transaction: Transaction, machineId: string, audit: Audit, now: Date) {

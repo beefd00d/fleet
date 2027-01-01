@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:46 CST |
+| Last modified | 2027-01-01 15:24 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -63,7 +63,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `uptime_exclusions` | By monitor: the places that do not check it, and why |
 | `uptime_rolled_until` | Until when the results of monitors are added up by hour |
 | `work_limits` | On how many machines tasks work at once, and how many jobs run at once. Without it, or when it is damaged, 4 and 3 |
-| `timezone` | The timezone of Fleet that the owner chose. Without it, or when it cannot be read, `FLEET_TIMEZONE`. With those before it and until when each counted, which the schedules need: see "The timezone" in `docs/architecture.md` |
+| `timezone` | The timezone of Fleet that the owner chose. Without it, or when it cannot be read, `FLEET_TIMEZONE`. It only says how times are shown: see "The timezone" in `docs/architecture.md` |
+| `schedules_in_utc` | That the schedules and billing periods of an older Fleet, which were in the timezone, are converted to UTC |
 | `benchmark_settings` | The traffic limit and the locations of the network test. Without it, those in `src/shared/benchmarks.ts` |
 | `benchmark_choices` | By the ID of the machine: whether the owner turned the network test, or the schedule of a Proxmox node, on or off. Without an entry the rules decide |
 
@@ -538,11 +539,11 @@ task" in `docs/architecture.md`.
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
-| `window_start`, `window_end` | Minutes after midnight between which the task may start. The end can be before the start, for a window over midnight |
+| `window_start`, `window_end` | Minutes after midnight in UTC between which the task may start. `cron_expression` is in UTC too. The end can be before the start, for a window over midnight |
 | `applied_at`, `apply_problem` | Only for a schedule that the machine keeps itself (`automatic_updates`): when it was last saved there, and why that failed. Only in the machine's own row. What the role wrote last on each machine, also without such a row, is in `snapshot` (`automatic_updates`) |
 
-At its start the worker adds a row that is missing, switched on. An existing row is never changed, so the row counts and not
-the code.
+At its start the worker adds a row that is missing, switched on. An existing row is not changed, so the row counts and not
+the code. The only exception was the one conversion to UTC: see `schedules_in_utc`.
 
 | Column of `schedule_run` | Means |
 |---|---|

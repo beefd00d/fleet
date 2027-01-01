@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:50 CST |
+| Last modified | 2027-01-01 15:24 CST |
 
 ## The web app
 
@@ -27,7 +27,7 @@
   on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
-- A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
+- A test that chooses a day on the System tab counts from the day that Fleet shows, never from `toISOString()`. The System tab
   cuts days in the timezone of Fleet, and in the evening in America the day in UTC is already the next one.
 - A test that leaves the page of a job after its end waits for that end, not for a step that says Done. A step can say so a moment before.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list

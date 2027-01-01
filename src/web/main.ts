@@ -7,9 +7,11 @@ import { migrateDatabase } from '../server/database/migrate';
 import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
 import { diskFullProblem, serverProblem } from '../shared';
+import { keepSchedulesInUtc } from '../server/schedules/convertSchedules';
 import { seedDatabase } from '../server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, getWebSettings, readDefaultTimezone } from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
+import { followSavedTimezone } from '../server/timezone';
 
 const browserFilesDirectory = 'dist/client';
 const pageServerFile = 'dist/server/server.js';
@@ -53,6 +55,9 @@ async function start() {
       migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
       backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
     });
+    followSavedTimezone(database);
+    // Here and in the worker, so that no page shows or saves a schedule before.
+    keepSchedulesInUtc(database);
     const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
     for (const loss of losses) writeLog('warning', loss);
     writeLog('info', 'The database is up to date', { ...migration, isSeeded });
