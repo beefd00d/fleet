@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.123.0 |
+| Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:57 CST |
+| Last modified | 2027-01-01 15:41 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -543,3 +543,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 760 | The texts of the server and the worker stay plain text, and the browser makes links of the pages that they name, from one list | The same texts go to logs, the database and messages outside Fleet, where a link of the app means nothing. What a machine says can be in them, so nothing but the list counts |
 | 761 | The name of a tab is a link only where the screen says which machine the text is about | The text does not say it, and a guess could lead to the wrong machine. So a text about another machine says "on its page under Schedules", which is never a link |
 | 762 | "Open Integrations" after the reason why the Pulse agent cannot be installed is gone | The reason names Settings > Integrations itself where that helps, and is a link now. For other reasons the button led to a page that could not help |
+| 770 | The service that saves the audit has a folder of its own in `/run`, and only systemd makes `/run/sshd` for it | The trial of the files of UFW needs a place to write. To let the service write to all of `/run` would let it reach the sockets and locks of every other program |
+| 771 | In the trial, the chains that a cut-off load has left stay after a change of one rule or a command of UFW, and are left out as soon as all files were loaded | Only a load takes them away. Without them the trial took the open policy of the moment for what the files do, and every later load, restart and update was refused |
+| 772 | `fleet-rollback load` says that SSH was kept closed only when its chain is as it was before the load, and the first rule of its place | A rule before it lets in what it likes |

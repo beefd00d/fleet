@@ -1466,12 +1466,28 @@ does_load_guard_hold() {
   done
 }
 
-is_load_guard_whole() {
+# What each place begins with, and the chain itself.
+show_load_guard() {
   local program place table from
   for program in $(firewall_programs); do
     for place in "${LOAD_GUARD_PLACES[@]}"; do
       read -r table from <<< "$place"
-      "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || return 1
+      echo "$program $place"
+      "$program" -t "$table" -S "$from" 2>/dev/null | grep -m 1 '^-A'
+      "$program" -t "$table" -S "$LOAD_GUARD" 2>/dev/null
+    done
+  done
+}
+
+# is_load_guard_whole <what show_load_guard said before the load>: a rule that comes before the chain lets in what it likes.
+is_load_guard_whole() {
+  local program place table from first
+  [ "$(show_load_guard)" = "$1" ] || return 1
+  for program in $(firewall_programs); do
+    for place in "${LOAD_GUARD_PLACES[@]}"; do
+      read -r table from <<< "$place"
+      first=$("$program" -t "$table" -S "$from" 2>/dev/null | grep -m 1 '^-A')
+      [ "$first" = "-A $from -j $LOAD_GUARD" ] || return 1
     done
   done
 }
@@ -1528,8 +1544,10 @@ explain_load_guard() {
       ! "$program" -S INPUT | grep -qxFe "$rule" || commands+="sudo $program -D ${rule#-A } && "
     done
   done <<< "${rules//, then /$'\n'}"
+  # The load itself sets the policy.
+  [ -n "$commands" ] || [ "$rules" = "-P INPUT ACCEPT" ] || commands="what takes this rule out of memory, and "
   echo "The chain $LOAD_GUARD in memory keeps SSH closed, except over the tailnet, and stays, because this is what SSH is without it: $ssh_now." \
-    "To get rid of both, repair the script or the file of UFW that has it, then run ${commands:-what takes this rule out of memory, and }sudo fleet-rollback load"
+    "To get rid of both, repair the script or the file of UFW that has it, then run ${commands}sudo fleet-rollback load"
 }
 
 # After a load by hand that let SSH in. In memory only, because the files are the owner's.
@@ -1544,7 +1562,7 @@ load_rules_again() {
 
 # For the owner, who has written a script of UFW and says with this that it is right. Without an undo: that would run the same script.
 load() {
-  local before ipv4 ipv6 meanwhile="" had_guard=false
+  local before ipv4 ipv6 guard="" meanwhile="" had_guard=false
   ! is_proxmox || fail "Proxmox's firewall loads its files by itself"
   [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished, so this has loaded nothing"
   look_at_ssh --ssh-after-load
@@ -1567,10 +1585,12 @@ load() {
     [ "$had_guard" = true ] || remove_load_guard
     fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
   fi
+  ! is_locked_down || guard=$(show_load_guard)
   load_ufw || take_back_load "UFW could not load its files"
   if is_locked_down; then
     meanwhile="A chain in memory kept it closed meanwhile"
-    is_load_guard_whole || meanwhile="A script of UFW took away a part of what keeps it closed during a load, so it can have been open for a moment"
+    is_load_guard_whole "$guard" ||
+      meanwhile="What keeps it closed during a load was changed, or a rule came before it, so it can have been open for a moment"
   fi
   look_at_ssh --ssh-since "$RULES_BEFORE"
   [ "$ssh_now" != closed ] || look_at_ssh --ssh-now
@@ -1589,7 +1609,7 @@ load() {
     fail "could not write $SCRIPTS_RECORD"
   fi
   echo "UFW has loaded its files, and its scripts are known now. To the internet, SSH is $ssh_now."
-  case $meanwhile in "A script"*) warn "$meanwhile" ;; esac
+  case $meanwhile in "What"*) warn "$meanwhile" ;; esac
 }
 
 # take_back_load <why>: with the variables of load.

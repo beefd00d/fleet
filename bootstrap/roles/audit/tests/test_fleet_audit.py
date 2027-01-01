@@ -2835,6 +2835,43 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual([old.exists(), new.exists()], [False, True])
             new.rmdir()
 
+    def test_a_load_that_was_cut_off_opens_nothing(self):
+        """Between the stop of UFW and its start all rules are gone, and only the chains of before.init and of "load" keep SSH closed."""
+        names = (audit.RELOAD_GUARD, audit.LOAD_GUARD)
+        for left in (names, names[:1], names[1:]):
+            places = [("PREROUTING" if name == audit.RELOAD_GUARD else "INPUT", name) for name in left]
+            cut_off = {family: "*mangle\n" + "".join(f":{chain} ACCEPT [0:0]\n:{name} - [0:0]\n" for chain, name in places) + "".join(
+                f"-A {chain} -j {name}\n-A {name} -p tcp -j DROP\n" for chain, name in places
+            ) + "COMMIT\n# Completed \n*filter\n:INPUT ACCEPT [0:0]\nCOMMIT\n# Completed \n" for family in ("ipv4", "ipv6")}
+            line = "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT"
+            with self.subTest(left):
+                self.assertEqual(self.find("/etc/ufw/user.rules", "", cut_off), ([], []))
+                found, problems = self.find("/etc/ufw/before.rules", line.replace("user", "before"), cut_off)
+                self.assertEqual(([opening["widens"] for opening in found], problems), ([True], []))
+                with self.machine(self.stock, cut_off), mock.patch.object(audit, "read_ssh_ports", return_value=[22, 5822]), \
+                        mock.patch.object(audit, "read_loaded_texts", return_value=cut_off):
+                    self.assertEqual(audit.describe_ssh(audit.describe_ssh_after_load), "closed")
+                # The same for an update, which asks with a command.
+                with mock.patch.dict(audit.PLANNED_UFW_CHANGE, commands=[["app", "update", "all"]]):
+                    self.assertEqual(self.find("/etc/ufw/user.rules", "", cut_off), ([], []))
+
+    def test_the_chains_of_a_load_that_was_cut_off_hide_nothing(self):
+        guard = f"*mangle\n:PREROUTING ACCEPT [0:0]\n:{audit.RELOAD_GUARD} - [0:0]\n-A PREROUTING -j {audit.RELOAD_GUARD}\n-A {audit.RELOAD_GUARD} -p tcp -j DROP\nCOMMIT\n# Completed \n"
+        whole = {family: re.sub(r"^\*mangle\n.*?^COMMIT\n# Completed.*?\n", "", text, flags=re.MULTILINE | re.DOTALL) + guard for family, text in self.now.items()}
+
+        def find(loaded, *commands):
+            with mock.patch.dict(audit.PLANNED_UFW_CHANGE, commands=list(commands)):
+                found, problems = self.find("/etc/ufw/user.rules", "", loaded)
+            self.assertEqual(problems, [])
+            return {opening["family"] for opening in found if opening["widens"]}
+
+        self.assertEqual(find(whole), set())
+        # A load leaves the rules of others in INPUT, and takes the chain away.
+        by_hand = {family: text.replace("\n-A INPUT ", "\n-A INPUT -p tcp -m tcp --dport 5822 -j ACCEPT\n-A INPUT ", 1) for family, text in whole.items()}
+        self.assertEqual(find(by_hand), {"ipv4", "ipv6"})
+        # The second command loads everything, and then SSH is open until the last one.
+        self.assertEqual(find(whole, ["allow", "5822/tcp"], ["default", "deny", "incoming"], ["delete", "allow", "5822/tcp"]), {"ipv4", "ipv6"})
+
     def test_every_spelling(self):
         cases = json.loads((TESTS.parents[1] / "firewall_rules" / "tests" / "loading.json").read_text())
         for case in cases:
@@ -2903,6 +2940,46 @@ class Rehearsal(unittest.TestCase):
         loaded = {**loaded, "ipv4": loaded["ipv4"] + guard}
         self.assertEqual(self.describe(audit.describe_ssh_after_load, office, loaded), "closed")
         self.assertTrue(self.describe(audit.describe_ssh_after_start, office, loaded).startswith("open "))
+
+
+class SavingService(unittest.TestCase):
+    """The service on the central machine runs this program with most folders read-only."""
+
+    SETTINGS = (TESTS.parent / "templates" / "fleet-audit.service.j2").read_text()
+
+    def list_settings(self, name):
+        return re.findall(rf"^{name}=(.*)$", self.SETTINGS, re.MULTILINE)
+
+    def test_can_write_where_the_files_of_ufw_are_tried(self):
+        folder = dict(setting.split("=", 1) for setting in self.list_settings("Environment"))["FLEET_REHEARSAL_FOLDER"]
+        self.assertIn(folder, [f"%t/{name}" for name in self.list_settings("RuntimeDirectory")])
+        # That one it cannot make itself there.
+        self.assertIn(audit.SSHD_FOLDER, " ".join(self.list_settings("ExecStartPre")))
+
+        program = (TESTS.parent / "files" / "fleet-audit").read_text()
+        self.assertEqual(set(re.findall(r"mkdtemp\(.*dir=(\w+)", program)), {"REHEARSAL_FOLDER"})
+        # ProtectSystem leaves only /dev, /proc and /sys as they are.
+        self.assertTrue(audit.COMMAND_ENVIRONMENT["TMPDIR"].startswith("/dev/"))
+
+
+@unittest.skipUnless(os.geteuid() == 0 and os.path.isdir("/run/systemd/system") and UFW_INIT == audit.UFW_INIT, "needs root, systemd and UFW")
+class RehearsalInTheService(unittest.TestCase):
+    """The real program with the real settings of the service, where systemd runs."""
+
+    def test_says_what_can_let_ssh_in(self):
+        settings = [
+            line.replace("%t", "/run").replace("fleet-audit", "fleet-audit-test") for line in SavingService.SETTINGS.splitlines()
+            if re.match(r"(Protect|Private|NoNew|Runtime|Environment=|ExecStartPre=)", line)
+        ]
+        program = TESTS.parent / "files" / "fleet-audit"
+        # From the input, because a folder in /home can be closed for it.
+        command = ["systemd-run", "--wait", "--pipe", "--quiet", "--collect", *(f"--property={line}" for line in settings)]
+        result = subprocess.run(
+            [*command, "python3", "-I", "-", "--section", "firewall"], input=program.read_bytes(), capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        answer = json.loads(result.stdout)["sections"]["firewall"]["ssh_openings"]
+        self.assertEqual(answer["status"], "known", answer)
 
 
 class Proxmox(unittest.TestCase):
