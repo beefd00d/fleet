@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.111.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:02 CST |
 
 ## The web app
 
@@ -129,7 +129,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
-| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers for it and for the real script, which must agree |
+| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
 | `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
@@ -576,7 +576,8 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
 
 - **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '/var/lib/#*'` finds nothing, and `df` says what it said before.
-- **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
+- **The traffic limit:** compare `/proc/net/dev` before and after with the limit. Use `iperf3` servers on a second VM and `tc qdisc replace dev eth0 root tbf rate 1gbit burst 1m latency 50ms` on both for other speeds. Without it and with a limit of 2 GB the link of two VMs is too fast: no speed, the reason, and about 150 MB used for that location. Also once with `tc qdisc replace dev eth0 root netem delay 230ms limit 100000` on one VM: it must give a speed.
+- **A part that fails:** `pkill -KILL -x fio` during one block size. The run is failed, names that size and keeps the others. After a restart during the test the reason is the restart.
 - **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
 - **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.
 - **Two machines at once:** the second waits until the first has ended.
@@ -623,6 +624,7 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
 - Stop a website behind a redirect that only the central machine checks. The message must come.
 - Take Fleet's key from a place and end its SSH sessions, then stop the service: one refused login in the log of the place, one event, and the message comes.
+- Give the VMs IPv6 addresses from `2001:db8::/64` and the name server an AAAA. Stop the website over IPv6, then let the name server give no answer for the AAAA only, then an error, then take the login from the place: one message, and the outage stays open. Let it say that there is no AAAA: it is over.
 - Drop port 53 on two places: both `unknown`, and no message. Let the name server of the target answer with an error: down.
 - Make a machine with two monitors and a port that should be closed vanish: one message.
 - 200 monitors that hang, from two places: all `down` after two rounds, none `partial`. Look at the memory of the worker and the places meanwhile.

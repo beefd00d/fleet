@@ -35,12 +35,13 @@ import {
 } from '../../src/server/uptime/changeMonitors';
 import { readMonitorChoices } from '../../src/server/uptime/readMonitorChoices';
 import { listUnsureMonitors, readUptime } from '../../src/server/uptime/readUptime';
-import { saveMonitorSchema, type MonitorSettings } from '../../src/shared';
+import { saveMonitorSchema, type AddressFamily, type MonitorSettings } from '../../src/shared';
 import { checkFrom, faultOfFleet } from '../../src/worker/uptime/checkFrom';
 import { checkDueMonitors, checkMonitors } from '../../src/worker/uptime/checkMonitors';
 import { openPlaces } from '../../src/worker/uptime/openPlaces';
 import {
   PlaceProblem,
+  type Lookup,
   type Place,
   type Probe,
   type ProbeAnswer,
@@ -70,7 +71,9 @@ let answers: Record<string, Answers>;
 let asked: { place: string; probe: Probe }[];
 let names: Record<string, SeenAddress[]>;
 /** Whose name servers say nothing. */
-let unanswered: Set<string>;
+let unanswered: Map<string, readonly AddressFamily[]>;
+/** By the name of the place, for one that sees something else than the others. */
+let lookups: Record<string, () => Lookup>;
 let faults: unknown[];
 let now: number;
 
@@ -80,11 +83,13 @@ const createPlace = (machineId: string, name: string, own: string[] = []): Place
   machineId,
   name,
   ownAddresses: new Set(own),
-  resolve: (host) =>
-    Promise.resolve({
-      addresses: names[host] ?? (/^[\d.]+$|:/.test(host) ? usable(host) : []),
-      isAnswered: !unanswered.has(host),
-    }),
+  resolve: async (host) =>
+    Promise.resolve(
+      lookups[name]?.() ?? {
+        addresses: names[host] ?? (/^[\d.]+$|:/.test(host) ? usable(host) : []),
+        unanswered: unanswered.get(host) ?? [],
+      },
+    ),
   ask: (probe) => {
     asked.push({ place: name, probe });
     return Promise.resolve((answers[name] ?? (() => works))(probe));
@@ -99,7 +104,8 @@ beforeEach(async () => {
   answers = {};
   asked = [];
   names = { 'shop.example.dev': usable(address) };
-  unanswered = new Set();
+  unanswered = new Map();
+  lookups = {};
   faults = [];
   now = start;
 });
@@ -325,6 +331,64 @@ describe('the monitors of one machine', () => {
     await look(4);
     expect(messages()).toEqual(['Shop is down']);
   });
+});
+
+describe('an outage that nobody was told', () => {
+  const lose = () => {
+    throw new PlaceProblem('This machine refused the login', true);
+  };
+
+  it('ends when the only place that can still look says that it works', async () => {
+    const { copper, harbor } = addMachines();
+    const { id } = addMonitor({ addressFamily: 'ipv4', placeIds: [copper.id, harbor.id] });
+    pauseAlerts(database, { monitorId: id, machineId: null, hours: 1 }, actor, new Date(now));
+    answers = { atlas: () => silent, copper: () => silent, harbor: () => silent };
+    await look(6);
+    expect(states()).toEqual(['down']);
+    answers = {};
+    lookups = { copper: lose, harbor: lose };
+    await look(130);
+    expect(messages()).toEqual([]);
+    expect(states()).toEqual(['up']);
+    expect(database.select().from(incident).all()).toMatchObject([{ endedAt: expect.any(Date) as Date }]);
+  });
+
+  it('is not told while no place can look, and is told when one sees it again', async () => {
+    addMachines();
+    const { id } = addMonitor({ addressFamily: 'ipv4' });
+    pauseAlerts(database, { monitorId: id, machineId: null, hours: 1 }, actor, new Date(now));
+    answers = { atlas: () => silent };
+    await look(6);
+    lookups = { atlas: lose };
+    await look(130);
+    expect(messages()).toEqual([]);
+    lookups = {};
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+  });
+});
+
+it('looks at the usual interval when no place is left after one failure, and then forgets it', async () => {
+  addMachines();
+  addMonitor({ addressFamily: 'ipv4', intervalSeconds: 3600 });
+  answers = { atlas: () => silent };
+  await look();
+  let looks = 0;
+  lookups = {
+    atlas: () => {
+      looks += 1;
+      throw new PlaceProblem('This machine gave no answer in time');
+    },
+  };
+  await look(100);
+  // Some minutes of looking soon again, and no more.
+  expect(looks).toBeLessThan(13);
+  lookups = {};
+  now += 3600 * second;
+  await look();
+  expect(messages()).toEqual([]);
+  await look();
+  expect(messages()).toEqual(['Shop is down']);
 });
 
 describe('a pause', () => {
@@ -573,7 +637,7 @@ describe('a place', () => {
       limit: AbortSignal.timeout(5000),
       onFault,
     });
-    expect(result).toMatchObject({ ok: null, isExcluded: true });
+    expect(result).toMatchObject({ ok: null, excludedBy: 'place' });
   });
 
   it('leaves no keys behind when a check goes on after its round', async () => {
@@ -601,11 +665,29 @@ describe('a place', () => {
     const resolver = createPlace('00000000-0000-4000-8000-000000000001', 'atlas');
     const place = {
       ...createPlace('00000000-0000-4000-8000-000000000002', 'copper'),
-      resolve: () => Promise.resolve({ addresses: usable(tailnet), isAnswered: true }),
+      resolve: () => Promise.resolve({ addresses: usable(tailnet), unanswered: [] }),
     };
     const check = { ...target, target: 'http://inside.example.dev/', reach: 'tailnet' as const };
     const [result] = await checkFrom(place, check, { signal, resolver, limit: AbortSignal.timeout(5000), onFault });
     expect(result).toMatchObject({ ok: true });
+  });
+
+  it('does not say of a name of the tailnet that it has no IPv6 address when it has none itself', async () => {
+    const tailnet = '100.64.0.9';
+    names['inside.example.dev'] = usable(tailnet);
+    const resolver = createPlace('00000000-0000-4000-8000-000000000001', 'atlas');
+    const place = {
+      ...createPlace('00000000-0000-4000-8000-000000000002', 'copper'),
+      resolve: () => Promise.resolve({ addresses: usable(tailnet), unanswered: [], isWithoutIpv6: true }),
+    };
+    const check = {
+      ...target,
+      target: 'http://inside.example.dev/',
+      reach: 'tailnet' as const,
+      addressFamily: 'both' as const,
+    };
+    const results = await checkFrom(place, check, { signal, resolver, limit: AbortSignal.timeout(5000), onFault });
+    expect(results).toMatchObject([{ ok: true }, { excludedBy: 'place' }]);
   });
 });
 
@@ -613,7 +695,7 @@ describe('a check from one place', () => {
   it('reports both families for themselves, and leaves out one that the name does not have', async () => {
     expect(await from()).toMatchObject([
       { family: 'ipv4', ok: true },
-      { family: 'ipv6', ok: null, isExcluded: true },
+      { family: 'ipv6', ok: null, excludedBy: 'name' },
     ]);
     names['shop.example.dev'] = usable(address, '2001:db8::1');
     answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
@@ -624,9 +706,9 @@ describe('a check from one place', () => {
   });
 
   it('never asks its own address', async () => {
-    expect(await from({}, [address])).toMatchObject([{ ok: null, isExcluded: true }, {}]);
+    expect(await from({}, [address])).toMatchObject([{ ok: null, excludedBy: 'place' }, {}]);
     names['shop.example.dev'] = [{ address, family: 'ipv4', route: 'own' }];
-    expect(await from()).toMatchObject([{ ok: null, isExcluded: true }, {}]);
+    expect(await from()).toMatchObject([{ ok: null, excludedBy: 'place' }, {}]);
     expect(asked).toEqual([]);
   });
 
@@ -794,6 +876,59 @@ describe('a fault of Fleet', () => {
   });
 });
 
+describe('a second fault of Fleet on the same day', () => {
+  const failAt = (...paths: string[]) => {
+    answers = {
+      atlas: (probe) => {
+        if (probe.type === 'http' && paths.includes(probe.url.pathname))
+          throw new RangeError('The value is out of range');
+        return works;
+      },
+    };
+  };
+  const bodies = () =>
+    database
+      .select()
+      .from(notification)
+      .all()
+      .map(({ body }) => body);
+
+  it('is told when it reaches another monitor, and only then', async () => {
+    addMachines();
+    addMonitor({ addressFamily: 'ipv4' });
+    addMonitor({ name: 'Blog', addressFamily: 'ipv4', target: 'https://shop.example.dev/blog' });
+    failAt('/');
+    for (let count = 0; count < 3; count += 1) {
+      await expect(look()).rejects.toThrow('checked Shop:');
+      now += 60 * second;
+    }
+    failAt('/', '/blog');
+    for (let count = 0; count < 4; count += 1) {
+      await look().catch(() => undefined);
+      now += 60 * second;
+    }
+    expect(bodies()).toEqual([
+      expect.stringContaining('checked Shop:') as string,
+      expect.stringContaining('checked Shop, Blog:') as string,
+    ]);
+  });
+
+  it('is told at most five times, and the last one says so', async () => {
+    addMachines();
+    const paths = Array.from({ length: 8 }, (_, index) => `/page-${index}`);
+    paths.forEach((path) =>
+      addMonitor({ name: path, addressFamily: 'ipv4', target: `https://shop.example.dev${path}` }),
+    );
+    for (let count = 1; count <= paths.length; count += 1) {
+      failAt(...paths.slice(0, count));
+      await expect(look()).rejects.toThrow();
+      now += 60 * second;
+    }
+    expect(bodies()).toHaveLength(5);
+    expect(bodies().filter((body) => body.includes('the last message about it today'))).toEqual([bodies().at(-1)]);
+  });
+});
+
 describe('a place that refuses the login', () => {
   it.each([
     ['root@192.0.2.77: Permission denied (publickey).', 255],
@@ -886,12 +1021,30 @@ describe('a port that should be closed', () => {
 });
 
 describe('the name servers of a website', () => {
+  it.each([
+    ['ipv4', 'both', ['ipv4']],
+    ['ipv4', 'ipv4', ['ipv4']],
+    ['ipv6', 'ipv6', ['ipv6']],
+    ['ipv4', 'both', ['ipv6']],
+  ] as const)(
+    'that fall silent are an outage over %s of a monitor for %s, also while one answer is remembered (silent: %s)',
+    async (family, addressFamily, silentFamilies) => {
+      const { copper } = addMachines();
+      addMonitor({ placeIds: [copper.id], addressFamily });
+      names = {};
+      unanswered.set('shop.example.dev', silentFamilies);
+      await look(6);
+      expect(messages()).toEqual(['Shop is down']);
+      expect(database.select().from(incident).all()).toMatchObject([{ addressFamily: family }]);
+    },
+  );
+
   it('that give no answer to most places are an outage', async () => {
     const { copper } = addMachines();
     addMonitor({ placeIds: [copper.id] });
     await look();
     names = {};
-    unanswered.add('shop.example.dev');
+    unanswered.set('shop.example.dev', ['ipv4', 'ipv6']);
     await look(6);
     expect(messages()).toEqual(['Shop is down']);
     expect(database.select().from(notification).get()?.body).toContain(
@@ -900,17 +1053,180 @@ describe('the name servers of a website', () => {
   });
 });
 
-it('does not end an outage over IPv6 when the name has no address at all any more', async () => {
-  addMachines();
-  names['shop.example.dev'] = usable(address, '2001:db8::1');
-  addMonitor();
-  answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
+it.each([['ipv4', 'ipv6'], ['ipv4']] as const)(
+  'does not end an outage over IPv6 when the name has no address at all any more (%s)',
+  async (...silentFamilies) => {
+    addMachines();
+    names['shop.example.dev'] = usable(address, '2001:db8::1');
+    addMonitor();
+    answers = { atlas: (probe) => (probe.address.includes(':') ? silent : works) };
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+    names = {};
+    unanswered.set('shop.example.dev', silentFamilies);
+    await look(6);
+    expect(messages()).toEqual(['Shop is down']);
+    expect(database.select().from(incident).where(eq(incident.addressFamily, 'ipv6')).get()).toMatchObject({
+      endedAt: null,
+    });
+  },
+);
+
+describe('an outage over IPv6', () => {
+  const both = usable(address, '2001:db8::1');
+  const onlyFour: Lookup = { addresses: usable(address), unanswered: [] };
+  const withoutIpv6: Lookup = { ...onlyFour, isWithoutIpv6: true };
+  const sixIsDown = (probe: Probe) => (probe.address.includes(':') ? silent : works);
+  const refuse = () => {
+    throw new PlaceProblem('This machine refused the login', true);
+  };
+  const stateOfSix = () =>
+    database.select().from(monitorState).where(eq(monitorState.addressFamily, 'ipv6')).get()?.state;
+  const incidents = () => database.select().from(incident).all();
+
+  it.each([
+    ['gives no answer', () => ({ addresses: usable(address), unanswered: ['ipv6'] }) satisfies Lookup],
+    ['says nothing for both', () => ({ addresses: [], unanswered: ['ipv4', 'ipv6'] }) satisfies Lookup],
+  ])('goes on when the name server %s for one look', async (_case, answer) => {
+    addMachines();
+    names['shop.example.dev'] = both;
+    addMonitor();
+    answers = { atlas: sixIsDown };
+    await look(4);
+    lookups = { atlas: answer };
+    await look();
+    lookups = {};
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+    expect(incidents()).toMatchObject([{ addressFamily: 'ipv6', endedAt: null }]);
+  });
+
+  it('is told although every second look gets no answer about it', async () => {
+    addMachines();
+    names['shop.example.dev'] = both;
+    addMonitor();
+    answers = { atlas: sixIsDown };
+    for (let count = 0; count < 4; count += 1) {
+      lookups = {};
+      await look();
+      lookups = { atlas: () => ({ addresses: usable(address), unanswered: ['ipv6'] }) };
+      await look();
+    }
+    expect(messages()).toEqual(['Shop is down']);
+  });
+
+  it('is over when the name server says that there is no such address any more', async () => {
+    addMachines();
+    names['shop.example.dev'] = both;
+    addMonitor();
+    answers = { atlas: sixIsDown };
+    await look(4);
+    names['shop.example.dev'] = usable(address);
+    await look(2);
+    expect(messages()).toEqual(['Shop is down', 'Shop works again']);
+    expect(stateOfSix()).toBeUndefined();
+  });
+
+  it.each([
+    ['refuses the login, is retired or is no longer checked', refuse],
+    ['has lost its IPv6', () => withoutIpv6],
+    [
+      'has lost its way there',
+      () => ({
+        addresses: [...usable(address), { address: '2001:db8::1', family: 'ipv6', route: 'no_route' }],
+        unanswered: [],
+      }),
+    ],
+  ] satisfies [string, () => Lookup][])('does not end when the only place that sees it %s', async (_case, lose) => {
+    const { copper } = addMachines();
+    addMonitor({ placeIds: [copper.id] });
+    names['shop.example.dev'] = both;
+    answers = { copper: sixIsDown };
+    lookups = { atlas: () => withoutIpv6 };
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+    lookups = { atlas: () => withoutIpv6, copper: lose };
+    await look(4);
+    expect(messages()).toEqual(['Shop is down']);
+    expect(incidents()).toMatchObject([{ endedAt: null }]);
+    // It is back, and so is the site.
+    lookups = { atlas: () => withoutIpv6 };
+    answers = {};
+    await look(2);
+    expect(messages()).toEqual(['Shop is down', 'Shop works again']);
+  });
+
+  it('is looked at no more often when no place is left for it', async () => {
+    const { copper } = addMachines();
+    addMonitor({ placeIds: [copper.id], intervalSeconds: 3600 });
+    names['shop.example.dev'] = both;
+    answers = { copper: sixIsDown };
+    lookups = { atlas: () => withoutIpv6 };
+    await look(4);
+    lookups = { atlas: () => withoutIpv6, copper: refuse };
+    now += 3600 * second;
+    await look();
+    asked = [];
+    await look(20);
+    expect(asked).toEqual([]);
+    expect(incidents()).toMatchObject([{ endedAt: null }]);
+  });
+
+  it('shows nothing for a family that no place can use, without an outage', async () => {
+    addMachines();
+    addMonitor();
+    lookups = { atlas: () => withoutIpv6 };
+    await look(2);
+    expect(states()).toEqual(['up']);
+  });
+});
+
+it.each([
+  ['refuses the login', true],
+  ['falls silent', false],
+])('keeps an outage that most places saw when one of them %s', async (_case, isLasting) => {
+  const { copper, harbor } = addMachines();
+  addMonitor({ addressFamily: 'ipv4', placeIds: [copper.id, harbor.id] });
+  answers = { copper: () => silent, harbor: () => silent };
   await look(4);
   expect(messages()).toEqual(['Shop is down']);
-  names = {};
-  unanswered.add('shop.example.dev');
-  await look(6);
+  const lose = () => {
+    throw new PlaceProblem('This machine cannot check', isLasting);
+  };
+  lookups = { copper: lose };
+  await look(4);
+  expect(states()).toEqual(['down']);
+  lookups = { copper: lose, harbor: lose };
+  await look(4);
   expect(messages()).toEqual(['Shop is down']);
+  lookups['copper-two'] = lose;
+  database.update(machine).set({ name: 'copper-two' }).where(eq(machine.id, copper.id)).run();
+  await look(2);
+  expect(messages()).toEqual(['Shop is down']);
+  // One that can look says that it works, and with the machine of Fleet that is most of them.
+  lookups = { 'copper-two': lose };
+  answers = {};
+  await look(2);
+  expect(messages()).toEqual(['Shop is down', 'Shop works again']);
+});
+
+it.each(['ipv4', 'ipv6'] as const)('takes a lost answer about %s for no failure of the name', async (family) => {
+  const place = {
+    ...createPlace('00000000-0000-4000-8000-000000000001', 'atlas'),
+    resolve: () =>
+      Promise.resolve({ addresses: family === 'ipv4' ? usable('2001:db8::1') : usable(address), unanswered: [family] }),
+  };
+  const [result] = await checkFrom(
+    place,
+    { ...target, addressFamily: family },
+    {
+      signal,
+      resolver: place,
+      limit: AbortSignal.timeout(5000),
+      onFault,
+    },
+  );
+  expect(result).toMatchObject({ ok: null, excludedBy: null, error: expect.stringContaining('do not say') as string });
 });
 
 it('does not call a port open whose name has no address', async () => {
@@ -924,7 +1240,7 @@ it('does not call a port open whose name has no address', async () => {
 it('leaves out a machine without IPv6, and does not say that the name has no such address', async () => {
   const place = {
     ...createPlace('00000000-0000-4000-8000-000000000001', 'atlas'),
-    resolve: () => Promise.resolve({ addresses: usable(address), isAnswered: true, isWithoutIpv6: true }),
+    resolve: () => Promise.resolve({ addresses: usable(address), unanswered: [], isWithoutIpv6: true }),
   };
   const check = { ...target, addressFamily: 'ipv6' as const };
   const [result] = await checkFrom(place, check, {
@@ -933,7 +1249,7 @@ it('leaves out a machine without IPv6, and does not say that the name has no suc
     limit: AbortSignal.timeout(5000),
     onFault,
   });
-  expect(result).toMatchObject({ isExcluded: true, error: 'This machine has no IPv6' });
+  expect(result).toMatchObject({ excludedBy: 'place', error: 'This machine has no IPv6' });
 });
 
 it('counts a monitor that was never checked as unsure', async () => {

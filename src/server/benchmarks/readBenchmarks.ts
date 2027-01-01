@@ -53,12 +53,13 @@ function describeRun(row: typeof benchmarkRun.$inferSelect) {
     reason: row.skipReason,
     plan: describePlan(row.machineThen),
     price: describePrice(row.machineThen),
+    hasResults: results !== undefined,
     loadBefore: row.loadBefore,
     stealPercent: row.stealPercent,
     dailyStealPercent: results?.dailyStealPercent ?? null,
     networkNote: results ? (results.networkNote ?? results.network?.problem ?? null) : null,
     networkBytes: results?.network?.usedBytes ?? null,
-    tools: Object.entries({ test: row.status === 'ok' ? row.testVersion : null, ...row.toolVersions })
+    tools: Object.entries({ test: results ? row.testVersion : null, ...row.toolVersions })
       .filter(([, version]) => version)
       .map(([name, version]) => `${name} ${version}`)
       .join(', '),
@@ -69,6 +70,7 @@ function describeRun(row: typeof benchmarkRun.$inferSelect) {
 function describeMetric(runs: readonly ComparedRun[], metric: Metric) {
   const { key, title, unit, isJudged } = metric;
   const { points, baseline } = compareMetric(runs, metric);
+  const withValue = new Set(points.map(({ at }) => at.getTime()));
   return {
     key,
     title,
@@ -76,6 +78,11 @@ function describeMetric(runs: readonly ComparedRun[], metric: Metric) {
     isJudged,
     baseline,
     isHigherBetter: metric.isHigherBetter,
+    // Runs without a value that can say why.
+    gaps: runs.flatMap(({ startedAt, results }) => {
+      const reason = withValue.has(startedAt.getTime()) ? null : metric.explain?.(results);
+      return reason ? [{ time: startedAt.getTime(), at: formatMoment(startedAt), reason }] : [];
+    }),
     points: points.map(({ at, ...point }) => ({ ...point, time: at.getTime(), at: formatMoment(at) })),
   };
 }
@@ -112,7 +119,7 @@ export function readBenchmarks(database: Reader, machineId: string, settings: Ac
     runs: listRuns(database, machineId, runsShown).map(describeRun),
     metrics: listMetrics(compared)
       .map((metric) => describeMetric(compared, metric))
-      .filter(({ points }) => points.length > 0),
+      .filter(({ points, gaps }) => points.length + gaps.length > 0),
   };
 }
 export type Benchmarks = NonNullable<ReturnType<typeof readBenchmarks>>;

@@ -219,7 +219,15 @@ describe('the script for another machine', () => {
     });
     expect(answers).toContainEqual({ number: 2, answer: { kind: 'failed', reason: 'The connection was refused' } });
     expect(answers).toContainEqual({ number: 3, address: { address: '127.0.0.1', family: 'ipv4', route: 'own' } });
-    expect(answers).toContainEqual({ number: 3, lookup: 'found', isWithoutIpv6: false });
+    expect(answers).toContainEqual({
+      number: 3,
+      lookup: {
+        unanswered: [],
+        canLookUpOthers: true,
+        isWithoutIpv6: expect.any(Boolean) as boolean,
+        hasHiddenIpv6: false,
+      },
+    });
   });
 
   it('refuses to send anything that a shell or curl could take for more than a target', () => {

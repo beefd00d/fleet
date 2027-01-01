@@ -229,8 +229,11 @@ export const placeResultSchema = z.object({
   family: z.enum(addressFamilies),
   /** Null when this place could not check. That says nothing about the target. */
   ok: z.boolean().nullable(),
-  /** This place can never check this, such as its own address, so nobody waits for it. */
-  isExcluded: z.boolean(),
+  /**
+   * Why nobody waits for this result, or null. `name`: the name has no address of this family, which its name server said. `place`: this place
+   * can never check it, such as its own address or without a login. That says nothing about the target, so it must not end an outage.
+   */
+  excludedBy: z.enum(['name', 'place']).nullable(),
   statusCode: z.number().nullable(),
   responseMs: z.number().nullable(),
   error: z.string().nullable(),

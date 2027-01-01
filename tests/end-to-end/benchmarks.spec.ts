@@ -35,6 +35,7 @@ const measured = (speed: number): BenchmarkResults => ({
       writeOperations: speed * (100 - index * 24),
       readMegabytes: speed,
       writeMegabytes: speed,
+      seconds: [10, 4, 2.5, 0.4][index] ?? 0,
     })),
     settings: '--size=2G',
   },
@@ -47,6 +48,7 @@ const measured = (speed: number): BenchmarkResults => ({
         out: { speed: 900, seconds: 10, port: 5201 },
         in: null,
         responseMilliseconds: 80,
+        problems: { out: null, in: 'unavailable' },
       },
     ],
     limitBytes: 10e9,
@@ -123,8 +125,17 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   await expect(chart).toContainText('slower than usual');
   await chart.getByRole('img').hover({ position: { x: 50, y: 40 } });
   await expect(chart).toContainText('400 MB/s');
+  const shortTest = results.getByRole('figure').filter({ hasText: 'Disk, 1 MB blocks' });
+  await expect(shortTest).toContainText('over 0.4 s');
+  await expect(shortTest).toContainText('not judged, because the test was too short');
+  await expect(results.getByRole('figure').filter({ hasText: 'Network, from London' })).toContainText(
+    'Unavailable: the server was busy',
+  );
   const runs = page.getByRole('region', { name: 'Runs' });
-  await expect(runs).toContainText('The machine is busy: load 4.20');
+  const skipReason = runs.getByText('The machine is busy: load 4.20');
+  await skipReason.scrollIntoViewIfNeeded();
+  // Whole, also on a phone.
+  await expect(skipReason).toBeInViewport({ ratio: 1 });
   await expect(runs).toContainText('Example Hosting, Small plan, New York (nyc), 4 threads');
   await expect(runs).toContainText('$5.00 for 1 month');
   await expectNoSidewaysScrolling(page);
@@ -170,8 +181,10 @@ test('changes the limit and the locations of the network test', async ({ page, s
   });
   await openPage(page, `${address}/settings/benchmarks`);
   const limit = page.getByLabel('Most traffic of one run');
-  await limit.fill('0');
+  await limit.fill('1e2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Enter whole gigabytes')).toBeVisible();
+  await limit.fill('0');
   await expect(page.getByText('Enter 1 to 100 GB')).toBeVisible();
   await limit.fill('4');
   const first = page.getByRole('group', { name: 'Location 1' });

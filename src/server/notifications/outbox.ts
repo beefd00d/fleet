@@ -69,7 +69,7 @@ function saveDeliveries(transaction: Transaction, id: string, deliveries: Delive
     .set(
       isFinished
         ? { deliveries: null, sentAt: new Date(), ...(!states.includes('unknown') && { lastError: null }) }
-        : { deliveries: Object.keys(deliveries).length > 0 ? deliveries : null },
+        : { deliveries },
     )
     .where(eq(notification.id, id))
     .run();
@@ -107,12 +107,58 @@ export function settleInterrupted(database: Database, formats: NotificationForma
   });
 }
 
+/** How often in a row the target failed on it. */
+export const countFailures = ({ deliveries }: Pick<Notification, 'deliveries'>, format: NotificationFormat) => {
+  const delivery = deliveries?.[format];
+  return typeof delivery === 'object' ? delivery.failures : 0;
+};
+
+/** Still to be sent, and never refused. */
+const isInTurn = ({ deliveries }: Notification, format: NotificationFormat) =>
+  !deliveries?.[format] || typeof deliveries[format] === 'object';
+
 /** Marks the next message for this target as being sent. Undefined when there is none. */
-export function takeMessage(database: Database, format: NotificationFormat, now = new Date()) {
-  return inTransaction(database, (transaction) => {
+export const takeMessage = (database: Database, format: NotificationFormat, now = new Date()) =>
+  take(database, format, (transaction) => {
     const [next] = listWaiting(transaction, now)
-      .filter((row) => !row.deliveries?.[format] || (row.deliveries[format] === 'refused' && !isResting(row, now)))
+      .filter((row) => isInTurn(row, format) || (row.deliveries?.[format] === 'refused' && !isResting(row, now)))
       .sort(compareTurns(format));
+    return next;
+  });
+
+/**
+ * Another one than the messages on which the target failed, to find out which side is at fault. The one that was tried least, so that bad ones
+ * do not hide a good one.
+ */
+export const takeOtherMessage = (
+  database: Database,
+  format: NotificationFormat,
+  ids: readonly string[],
+  now = new Date(),
+) =>
+  take(database, format, (transaction) => {
+    const [next] = listWaiting(transaction, now)
+      .filter((row) => !ids.includes(row.id) && isInTurn(row, format))
+      .sort(
+        (first, second) =>
+          countFailures(first, format) - countFailures(second, format) || compareTurns(format)(first, second),
+      );
+    return next;
+  });
+
+/** One that is refused, without its pause. */
+export const takeRefusedMessage = (database: Database, format: NotificationFormat, id: string, now = new Date()) =>
+  take(database, format, (transaction) =>
+    listWaiting(transaction, now).find((row) => row.id === id && row.deliveries?.[format] === 'refused'),
+  );
+
+function take(
+  database: Database,
+  format: NotificationFormat,
+  choose: (transaction: Transaction) => Notification | undefined,
+) {
+  return inTransaction(database, (transaction) => {
+    const next = choose(transaction);
     if (!next) return undefined;
     transaction
       .update(notification)
@@ -128,8 +174,23 @@ export function takeMessage(database: Database, format: NotificationFormat, now 
   });
 }
 
+export type TakenMessage = NonNullable<ReturnType<typeof takeMessage>>;
+
+/** The target took another one meanwhile, so this message is at fault. It goes behind the others, and is still tried. */
+export const markRefused = (database: Database, id: string, format: NotificationFormat) =>
+  inTransaction(database, (transaction) => {
+    const row = transaction.select().from(notification).where(eq(notification.id, id)).get();
+    if (!row || row.sentAt || !isInTurn(row, format)) return;
+    transaction
+      .update(notification)
+      .set({ deliveries: { ...row.deliveries, [format]: 'refused' } })
+      .where(eq(notification.id, id))
+      .run();
+  });
+
 interface Attempt {
-  id: string;
+  /** As it was taken. */
+  message: TakenMessage;
   format: NotificationFormat;
   /** All targets that there are. */
   formats: NotificationFormat[];
@@ -138,13 +199,16 @@ interface Attempt {
   retryAt: Date | null;
 }
 
-function readDelivery(outcome: SendOutcome): Delivery | undefined {
-  if (outcome.status === 'failed') return outcome.isMessageRefused ? 'refused' : undefined;
-  return outcome.status === 'delivered' ? 'sent' : 'unknown';
+function readDelivery({ message, format, outcome }: Attempt): Delivery {
+  if (outcome.status !== 'failed') return outcome.status === 'delivered' ? 'sent' : 'unknown';
+  if (outcome.blame === 'message' || message.deliveries?.[format] === 'refused') return 'refused';
+  return { failures: countFailures(message, format) + (outcome.blame === 'unclear' ? 1 : 0) };
 }
 
 /** Saves how an attempt went. */
-export function settleMessage(transaction: Transaction, { id, format, formats, outcome, retryAt }: Attempt) {
+export function settleMessage(transaction: Transaction, attempt: Attempt) {
+  const { message, format, formats, outcome, retryAt } = attempt;
+  const { id } = message;
   const row = transaction.select().from(notification).where(eq(notification.id, id)).get();
   if (!row) return;
   if (outcome.status !== 'delivered') {
@@ -158,9 +222,7 @@ export function settleMessage(transaction: Transaction, { id, format, formats, o
       .where(eq(notification.id, id))
       .run();
   }
-  const { [format]: _attempt, ...others } = row.deliveries ?? {};
-  const delivery = readDelivery(outcome);
-  saveDeliveries(transaction, id, delivery ? { ...others, [format]: delivery } : others, formats);
+  saveDeliveries(transaction, id, { ...row.deliveries, [format]: readDelivery(attempt) }, formats);
 }
 
 function describeState(row: Notification, now: Date): MessageState {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.108.0 |
+| Version | 0.111.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:02 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1247,7 +1247,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 |---|---|
 | `up` | It works from every place that could check |
 | `partial` | It fails from some, at most half. Also when it fails from the only one that could check while others could not |
-| `down` | More than half of those that could check failed, as often in a row as `failuresBeforeAlert`, at first 2 |
+| `down` | More than half of those that could check failed, as often in a row as `failuresBeforeAlert`, at first 2. During an outage a place that saw it and cannot check any more, for whatever reason, still counts as failing. So the outage ends only when at least half say that it works. One that nobody was told yet ends as soon as every place that can look says so, and is not told while no place can look |
 | `unknown` | No place could check. It changes nothing about an open outage and counts for no percentage |
 
 **Places.**
@@ -1261,15 +1261,25 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 - **A machine never checks its own address,** because that says nothing about visitors. It is left out, with the reason on the page (`exclusions.ts`).
 - Machines at home are offered last and never suggested.
 
-**A name without an address** can have three reasons, and only the name server says which. `getent` does not, so the script sends a question of its own to the server in `/etc/resolv.conf`. The central machine uses `Resolver` of Node, and `lookup` only for a name that this does not find, which knows search domains and `/etc/hosts`:
+**A name without an address** can have several reasons, and only the name server says which. **The answer is kept for each address family** (`Lookup.unanswered`), because one of the two can get lost. `getent` does not, so the script sends a question of its own to the server in `/etc/resolv.conf`, and looks in the answer for records of this family and not only for those that lead to another name. It asks with the search domains too, in the order of `getent`. The central machine uses `Resolver` of Node, and `lookup` only for a name that this does not find, which knows search domains and `/etc/hosts`:
 
 | The name server of the place | The result |
 |---|---|
-| Says that there is no address | It fails |
-| Gives no answer for this name, and one for a name that nobody has and that no server can remember | It fails: visitors cannot find the website either. Enough places that agree make it `down` |
-| Gives no answer for both | The place could not check |
+| Says that there is no address of this family, and has one of the other | With both families the family is left out. A monitor of this family alone fails |
+| Says that there is no address at all | It fails. With both families that is one failure, for IPv4, and IPv6 is `unknown` |
+| Gives no answer for this family, or an error, and an address of the other | `unknown`. Nothing is known about the name |
+| Gives no answer for one family, and says that there is no address of the other, which it can still remember | It fails, like no answer for both. IPv6 of a monitor with both families is `unknown` |
+| Gives no answer for both, and one for a name that nobody has and that no server can remember | It fails: visitors cannot find the website either. Enough places that agree make it `down` |
+| Gives no answer for any name | The place could not check |
+| Has an address, and `getent` does not get it | The place could not check |
 
-A port that should be closed is `unknown` in the first two cases, because nobody tried it. With both address families, IPv6 is then `unknown` and not left out, which would end an outage over IPv6.
+A port that should be closed is `unknown` where the others fail, because nobody tried it.
+
+**Left out has two reasons, and they are not the same** (`PlaceResult.excludedBy`). `name`: the name server told a place with IPv6 that the name has no such address. `place`: this place can never check it, because it has no IPv6, refuses the login, is retired or not checked, or the address is its own. **Only `name` ends an outage** (`findAbsence`). With `place` alone the outage stays open, the state is `unknown`, and Fleet looks at the usual interval. A failure that was not confirmed before no place could look counts for 5 minutes more, and is then forgotten. For a name of the tailnet the machine of Fleet asks the name server, and the place says whether it has IPv6. Without an outage there is then no state for the family.
+
+**What a place sends is never trusted.** `readAnswerLine` refuses a line above 3,000 signs before any expression reads it, and every expression has bounded numbers: one line of 4 MB once took an expression hours, and nothing else of the worker runs meanwhile. An address must be one, and an answer must fit the kind of its question, so that nothing from a place looks like a fault of Fleet.
+
+**A fault of Fleet** is told once a day for each monitor that it reaches, with at most 5 messages a day (`uptime_faults` in `setting`). The last one says that it is the last.
 
 **A fault of Fleet is never shown as a place that could not check.** A place throws a `PlaceProblem` when the machine is the reason. Every other error goes to `onFault`: into the log with its place in the code, to the owner as one message a day, and the task `monitors_check` fails, which the page shows. Do not catch errors in a place without looking at their code.
 
@@ -1290,20 +1300,23 @@ The job `run_benchmark` measures CPU, disk and network of one machine. What is d
 program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark" in `docs/bootstrap.md`.
 
 1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`), once and without the network. The last two only when the schedule is on.
+   A run of the schedule whose turn did not come is queued for the next night (`queueNextNight`). A repetition that waits while the schedule comes takes its place, so it then measures the network too.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
-   **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
+   **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
+   What is in the way is not looked for again after that. Each answer has the boot ID of the machine, so a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
-**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
+**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
 A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
 
 - **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
 - **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
   Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
 - **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
+  A disk test that took less than `leastDiskSeconds` is shown, and neither judged nor part of the usual value. A speed of the network over less than `leastNetworkSeconds` is never shown as a number. Each direction without a speed has its reason in `problems`.
   A new version of the test, or of the program that measured a value, begins a new baseline for that value. So does another number of threads, for all threads together.
 - **The results outlive the machine as it was:** `machine_then` has the plan, price and hardware at the time of each run, and a retired machine keeps its tab.
 - **Steal:** each run has the steal during the test. `steal_read` reads the counters of the kernel once a day, and the average between the last two readings is shown beside the run. No history is kept.
@@ -1436,7 +1449,8 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 - **Before each attempt a mark is saved** (`notification.deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
   Marks that are left are settled at the start of a run, so a run ends only when every address has ended.
   The addresses are read again before each message, because the owner can change them meanwhile. When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
-- **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. The oldest message goes first. One that an address itself refuses (400, 413 or 422) is marked `refused` in `deliveries`, goes behind the others, and has a pause of its own (`next_attempt_at`) while the address gets the others. After 24 hours Fleet gives a message up.
+- **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. The oldest message goes first. One that an address itself refuses (400, 413 or 422) is marked `refused` in `deliveries`, goes behind the others, and has a pause of its own (`next_attempt_at`) while the address gets the others.
+  Any other error of the server (`blame: 'unclear'`) can come from the address or from the message. After the third one for the same message, up to 5 others are tried right behind it, those first that were tried least. When one arrives, those that failed are marked `refused` and tried once more at once. The oldest is always tried first, so the order stays when the address was away. Only when it comes back between two of these requests, or fails at random, one message can overtake another. After 24 hours Fleet gives a message up.
 - **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
 
 ## Checks

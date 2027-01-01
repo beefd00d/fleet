@@ -4,7 +4,7 @@ import { Alert, Button, Modal, Segmented, Switch, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { benchmarksQuery, chooseForBenchmarks, startBenchmark } from '../../functions/benchmarks';
 import type { BenchmarkMetric, Benchmarks } from '../../server/benchmarks/readBenchmarks';
-import { formatGigabytes, type BenchmarkChoice } from '../../shared';
+import { formatGigabytes, leastDiskSeconds, longestTurnMinutes, type BenchmarkChoice } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useStartJob } from '../machineUpdates/useStartJob';
 import { formatValue, MetricChart } from './MetricChart';
@@ -53,7 +53,7 @@ function Controls({ machineId, data }: { machineId: string; data: Benchmarks }) 
                 ? 'A benchmark is running.'
                 : waiting.at
                   ? `The next benchmark begins at ${waiting.at}.`
-                  : 'A benchmark waits for its turn.'}{' '}
+                  : `A benchmark waits for its turn. Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}. The job says what it waits for.`}{' '}
               <Link to="/jobs/$jobId" params={{ jobId: waiting.jobId }}>
                 Open the job
               </Link>
@@ -115,7 +115,7 @@ function StartButton({ machineId, network }: { machineId: string; network: Bench
         onOk={() => void start(() => startBenchmark({ data: { machineId } }))}
         onCancel={() => setIsOpen(false)}
       >
-        <ul className="m-0 ps-5">
+        <ul className="m-0 list-disc ps-5">
           <li>For about 5 minutes it uses the whole CPU and disk, so services on the machine are slower.</li>
           <li>{network.text}.</li>
           <li>It writes a file of 2 GB, which is always deleted.</li>
@@ -142,7 +142,8 @@ function Results({ metrics }: { metrics: BenchmarkMetric[] }) {
         <>
           <p className="mt-0 mb-3 text-text-secondary">
             The dashed line is the usual speed, the middle one of the first three runs. An upright line marks a new one,
-            after a change of the test or its programs.
+            after a change of the test or its programs. A disk test that takes less than {leastDiskSeconds} seconds is
+            not judged, because on a fast disk chance and the memory of the host decide it. The network is never judged.
           </p>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {metrics.map((metric) => (
@@ -159,7 +160,9 @@ function Results({ metrics }: { metrics: BenchmarkMetric[] }) {
 
 /** One row for each run, the newest first. */
 function ResultTable({ metrics }: { metrics: BenchmarkMetric[] }) {
-  const times = new Map(metrics.flatMap(({ points }) => points.map(({ time, at }) => [time, at] as const)));
+  const times = new Map(
+    metrics.flatMap(({ points, gaps }) => [...points, ...gaps].map(({ time, at }) => [time, at] as const)),
+  );
   const rows = [...times].toSorted(([first], [second]) => second - first).map(([time, at]) => ({ time, at }));
   return (
     <Table
@@ -170,12 +173,14 @@ function ResultTable({ metrics }: { metrics: BenchmarkMetric[] }) {
       dataSource={rows}
       columns={[
         { title: 'Run', dataIndex: 'at' },
-        ...metrics.map(({ key, title, unit, points }) => ({
+        ...metrics.map(({ key, title, unit, points, gaps }) => ({
           key,
           title: `${title} (${unit})`,
           render: (_: unknown, { time }: { time: number }) => {
             const point = points.find((entry) => entry.time === time);
-            return point ? `${formatValue(point.value)}${point.isSlow ? ' (slow)' : ''}` : 'Not measured';
+            if (!point) return gaps.find((entry) => entry.time === time)?.reason ?? 'Not measured';
+            const note = point.isSlow ? ' (slow)' : point.isTooShort ? ' (not judged)' : '';
+            return `${formatValue(point.value)}${point.seconds === null ? '' : ` over ${formatValue(point.seconds)} s`}${note}`;
           },
         })),
       ]}
@@ -185,6 +190,7 @@ function ResultTable({ metrics }: { metrics: BenchmarkMetric[] }) {
 
 const formatPercent = (value: number | null) => (value === null ? 'unknown' : `${value.toFixed(1)}%`);
 
+/** One cell for each run, in columns where there is room, so that a phone shows the reason without scrolling sideways. */
 function RunList({ runs }: { runs: Run[] }) {
   return (
     <section aria-label="Runs">
@@ -192,58 +198,43 @@ function RunList({ runs }: { runs: Run[] }) {
       <Table
         size="small"
         rowKey="id"
+        showHeader={false}
         pagination={{ pageSize: 12, hideOnSinglePage: true }}
-        scroll={{ x: 'max-content' }}
         dataSource={runs}
-        columns={[
-          {
-            title: 'Run',
-            render: (_, { at, trigger }) => (
-              <>
-                {at}
-                <div className="text-text-secondary">Started by: {trigger}</div>
-              </>
-            ),
-          },
-          {
-            title: 'Result',
-            render: (_, run) => {
-              const [label, color] = stateTags[run.state];
-              return (
-                <div className="max-w-80 break-words">
-                  <Tag color={color}>{label}</Tag>
-                  {run.reason && <div>{run.reason}</div>}
-                  {run.networkNote && <div className="text-text-secondary">Without the network: {run.networkNote}</div>}
-                </div>
-              );
-            },
-          },
-          {
-            title: 'The machine then',
-            render: (_, { plan, price }) => (
-              <div className="max-w-80 break-words">
-                {plan}
-                <div className="text-text-secondary">{price ?? 'Price unknown'}</div>
-              </div>
-            ),
-          },
-          {
-            title: 'Conditions',
-            render: (_, run) =>
-              run.state === 'ok' && (
-                <div className="max-w-80 break-words">
-                  Load before {run.loadBefore ?? 'unknown'}, steal {formatPercent(run.stealPercent)} during the test and{' '}
-                  {formatPercent(run.dailyStealPercent)} over the day before
-                  {run.networkBytes !== null && `, ${formatGigabytes(run.networkBytes)} of traffic`}
-                  <div className="text-text-secondary">{run.tools}</div>
-                </div>
-              ),
-          },
-        ]}
+        columns={[{ title: 'Run', render: (_, run) => <RunEntry run={run} /> }]}
       />
       <p className="mt-2 mb-0 text-text-secondary">
         Steal is CPU time that the host gave to other customers while this machine wanted it.
       </p>
     </section>
+  );
+}
+
+function RunEntry({ run }: { run: Run }) {
+  const [label, color] = stateTags[run.state];
+  return (
+    <div className="grid grid-cols-1 gap-x-4 gap-y-2 break-words md:grid-cols-4 [&>*]:min-w-0">
+      <div>
+        {run.at}
+        <div className="text-text-secondary">Started by: {run.trigger}</div>
+      </div>
+      <div>
+        <Tag color={color}>{label}</Tag>
+        {run.reason && <div>{run.reason}</div>}
+        {run.networkNote && <div className="text-text-secondary">Without the network: {run.networkNote}</div>}
+      </div>
+      <div>
+        {run.plan}
+        <div className="text-text-secondary">{run.price ?? 'Price unknown'}</div>
+      </div>
+      {run.hasResults && (
+        <div>
+          Load before {run.loadBefore ?? 'unknown'}, steal {formatPercent(run.stealPercent)} during the test and{' '}
+          {formatPercent(run.dailyStealPercent)} over the day before
+          {run.networkBytes !== null && `, ${formatGigabytes(run.networkBytes)} of traffic`}
+          <div className="text-text-secondary">{run.tools}</div>
+        </div>
+      )}
+    </div>
   );
 }

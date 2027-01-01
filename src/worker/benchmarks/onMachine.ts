@@ -48,6 +48,10 @@ export function readCheck(output: string) {
   };
 }
 
+/** Another one after a restart. */
+const sayBootId = 'echo "boot=$(cat /proc/sys/kernel/random/boot_id 2> /dev/null)"';
+export const readBootId = (output: string) => /^boot=([\da-f-]{36})$/m.exec(output)?.[1] ?? null;
+
 export const startScript = (settings: WorkerSettings, plan: BenchmarkPlan) => `
 set -eu
 case "$(systemctl show --property ActiveState --value ${unit})" in inactive | failed) ;; *) echo state=busy; exit 0 ;; esac
@@ -65,12 +69,14 @@ systemctl reset-failed ${unit} 2> /dev/null || true
 systemd-run --quiet --collect --unit=${unit} --property=RuntimeMaxSec=${longestRunSeconds} --property=TimeoutStopSec=${stopSeconds} \\
   "--property=ExecStopPost=/bin/rm -rf ${folder} ${namedTestFile}" /usr/bin/python3 -IB ${folder}/program run
 trap - EXIT
+${sayBootId}
 echo state=started
 `;
 
 /** Each look also tells the program that Fleet is still there. */
 export const lookScript = `
 touch -c ${folder}/seen 2> /dev/null || true
+${sayBootId}
 echo "state=$(systemctl show --property ActiveState --value ${unit})"
 cat ${folder}/state.json 2> /dev/null || true
 echo
@@ -79,6 +85,7 @@ exit 0
 
 interface Look {
   isRunning: boolean;
+  bootId: string | null;
   /** Null until the program has written it. */
   state: BenchmarkState | null;
   /** There is an answer, and it is not one of the program. */
@@ -89,7 +96,7 @@ export function readLook(output: string): Look | null {
   if (!/^state=/m.test(output)) return null;
   const state = readLastLine(output, benchmarkStateSchema);
   const isDamaged = state === null && !/(^|\n)state=.*$/.test(output.trim());
-  return { isRunning: isActive(output), state, isDamaged };
+  return { isRunning: isActive(output), bootId: readBootId(output), state, isDamaged };
 }
 
 /** Ends everything that the benchmark started. Says so only when nothing of it is left. */

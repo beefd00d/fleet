@@ -5,6 +5,7 @@ import { connect, isIP, isIPv6 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { TLSSocket } from 'node:tls';
 import { describeAddress, normalizeAddress } from '../../server/machines/addressScope';
+import { addressFamilies, type AddressFamily } from '../../shared';
 import { commandEnvironment } from '../ssh';
 import { runCommand } from '../runCommand';
 import { mostHeaderBytes, readPing, tooManyHeaders } from './batchScript';
@@ -43,8 +44,19 @@ const proofMilliseconds = 3000;
 const emptyCodes: readonly string[] = ['ENODATA', 'ENOTFOUND', 'EBADNAME'];
 const hasCode = (error: unknown): error is NodeJS.ErrnoException => error instanceof Error && 'code' in error;
 
-/** The addresses that the name server of this machine gives. Null without an answer. */
-async function askNameServer(host: string, signal: AbortSignal, limitMilliseconds: number): Promise<string[] | null> {
+interface Names {
+  addresses: string[];
+  unanswered: AddressFamily[];
+}
+
+/** From what was found for each family, null without an answer. */
+const toNames = (found: readonly (string[] | null)[]): Names => ({
+  addresses: found.flatMap((some) => some ?? []),
+  unanswered: addressFamilies.filter((_family, index) => found[index] === null),
+});
+
+/** The addresses that the name server of this machine gives. */
+async function askNameServer(host: string, signal: AbortSignal, limitMilliseconds: number): Promise<Names> {
   // Not `lookup` at first, which does not tell a name without an address from a name server without an answer, and can do only four at once.
   const resolver = new Resolver({ timeout: limitMilliseconds / 2, tries: 2 });
   const stop = () => resolver.cancel();
@@ -52,56 +64,64 @@ async function askNameServer(host: string, signal: AbortSignal, limitMillisecond
   signal.addEventListener('abort', stop, { once: true });
   try {
     const found = await Promise.all(
-      [resolver.resolve4(host), resolver.resolve6(host)].map((answer) =>
-        answer.catch((error: unknown) => {
+      addressFamilies.map((family) =>
+        (family === 'ipv4' ? resolver.resolve4(host) : resolver.resolve6(host)).catch((error: unknown) => {
           if (hasCode(error)) return emptyCodes.includes(error.code ?? '') ? [] : null;
           throw error;
         }),
       ),
     );
-    const addresses = found.flatMap((some) => some ?? []);
-    return addresses.length === 0 && found.includes(null) ? null : addresses;
+    return toNames(found);
   } finally {
     clearTimeout(limit);
     signal.removeEventListener('abort', stop);
   }
 }
 
-/** With the search domains and /etc/hosts of this machine, as its programs do it. Null without an answer. */
-const askSystem = (host: string): Promise<string[] | null> =>
-  lookup(host, { all: true }).then(
-    (found) => found.map(({ address }) => address),
-    (error: unknown) => {
-      if (!hasCode(error)) throw error;
-      return error.code === 'ENOTFOUND' ? [] : null;
-    },
+/** With the search domains and /etc/hosts of this machine, as its programs do it. */
+async function askSystem(host: string): Promise<Names> {
+  // Each family for itself, because for both at once it does not say that the answer for one of them was lost.
+  const found = await Promise.all(
+    addressFamilies.map((family) =>
+      lookup(host, { all: true, family: family === 'ipv4' ? 4 : 6 }).then(
+        (entries) => entries.map(({ address }) => address),
+        (error: unknown) => {
+          if (!hasCode(error)) throw error;
+          return error.code === 'ENOTFOUND' ? [] : null;
+        },
+      ),
+    ),
   );
-
-async function findAddresses(host: string, signal: AbortSignal): Promise<string[] | null> {
-  if (isIP(host) > 0) return [host];
-  const found = await askNameServer(host, signal, lookupMilliseconds);
-  // A short name is of the tailnet, and only the search domains make it complete.
-  return found?.length === 0 || (found === null && !host.includes('.')) ? askSystem(host) : found;
+  return toNames(found);
 }
+
+async function findAddresses(host: string, signal: AbortSignal): Promise<Names> {
+  if (isIP(host) > 0) return { addresses: [host], unanswered: [] };
+  const found = await askNameServer(host, signal, lookupMilliseconds);
+  if (found.addresses.length > 0) return found;
+  // A short name is of the tailnet, and only the search domains make it complete.
+  const isShort = !host.includes('.');
+  return found.unanswered.length > 0 && !isShort ? found : askSystem(host);
+}
+
+const familyOf = (address: string): AddressFamily => (isIPv6(address) ? 'ipv6' : 'ipv4');
 
 async function resolveHost(host: string, signal: AbortSignal): Promise<Lookup> {
   const found = await findAddresses(host, signal);
   signal.throwIfAborted();
-  if (found === null) {
-    const canLookUp = (await askNameServer(createUnusedName(), signal, proofMilliseconds)) !== null;
-    if (!canLookUp) throw new PlaceProblem(cannotLookUp);
-    return { addresses: [], isAnswered: false };
+  const { unanswered } = found;
+  // Also with one answer, which can come from the memory of a name server that has lost its connection.
+  if (found.addresses.length === 0 && unanswered.length > 0) {
+    const proof = await askNameServer(createUnusedName(), signal, proofMilliseconds);
+    if (proof.unanswered.length === addressFamilies.length) throw new PlaceProblem(cannotLookUp);
   }
-  const canUseIpv6 = hasIpv6();
-  const addresses = found.map((address) => {
-    const isSix = isIPv6(address);
-    return {
-      address,
-      family: isSix ? ('ipv6' as const) : ('ipv4' as const),
-      route: isSix && !canUseIpv6 ? ('no_route' as const) : ('usable' as const),
-    };
+  const isWithoutIpv6 = !hasIpv6();
+  const addresses = found.addresses.map((address) => {
+    const family = familyOf(address);
+    const route = family === 'ipv6' && isWithoutIpv6 ? ('no_route' as const) : ('usable' as const);
+    return { address, family, route };
   });
-  return { addresses, isAnswered: true };
+  return { addresses, unanswered, isWithoutIpv6 };
 }
 
 const reasons: Readonly<Record<string, string>> = {

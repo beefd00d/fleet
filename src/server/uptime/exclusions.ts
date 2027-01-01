@@ -22,7 +22,7 @@ export function saveExclusions(
   const after: Exclusions = Object.fromEntries(Object.entries(before).filter(([id]) => monitorIds.has(id)));
   for (const [id, found] of results) {
     const excluded = found
-      .filter(({ isExcluded }) => isExcluded)
+      .filter(({ excludedBy }) => excludedBy !== null)
       .map(({ machineId, family, error }) => ({ machineId, family, reason: error ?? '' }));
     if (excluded.length > 0) after[id] = excluded;
     else delete after[id];
