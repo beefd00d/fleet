@@ -42,6 +42,6 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 The tab **Benchmarks** of a machine shows how fast it is, and whether it gets slower. Fleet measures once a month, and when you press **Benchmark now**.
 
 - **Traffic:** the network test uses at most 10 GB for each run, in and out together, or 1% of the traffic allowance when that is less. Change the limit in **Settings > Benchmarks**.
-- **The network test is off** at home, and when Fleet does not know the allowance. Enter the allowance on the tab **Costs and traffic**, or turn the test on for the machine.
+- **Off:** the network test does not run at home, and when Fleet does not know the allowance. Enter the allowance on the tab **Costs and traffic**, or turn the test on for the machine.
 - **Load:** CPU and disk are busy for about 4 minutes, and 2 GB are written. Some providers limit heavy use.
-- **Before and after a change of the plan,** press **Benchmark now** to see what it brought.
+- **A change of the plan:** before and after it, press **Benchmark now** to see what it brought.
