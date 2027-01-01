@@ -4,5 +4,8 @@ Description=The way from the journal to vlagent
 # systemd-journal-upload cannot use the socket of vlagent, only an address. This one is in a network that only the two have, so that no other
 # program of the machine can write lines there in the name of any service.
 [Socket]
+ExecStartPre={% set started_files = ['/etc/systemd/system/fleet-journal-way.socket'] %}{% include 'remember-start.j2' %}
+
+TriggerLimitIntervalSec=0
 ListenStream=127.0.0.1:9429
 PrivateNetwork=true

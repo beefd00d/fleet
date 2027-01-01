@@ -101,13 +101,25 @@
     mode: "0644"
   loop: "{{ log_server_units }}"
 
+- name: Write the units that hold the ports
+  ansible.builtin.template:
+    src: "port.{{ log_server_port[1] }}.j2"
+    dest: "/etc/systemd/system/{{ log_server_port | join('.') }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ log_server_ports | product(['socket', 'service']) | list }}"
+  loop_control:
+    loop_var: log_server_port
+    label: "{{ log_server_port | join('.') }}"
+
 - name: Turn them on
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ log_server_units }}"
+  loop: "{{ log_server_ports | map('regex_replace', '$', '.socket') | list + log_server_units }}"
   when: not ansible_check_mode
 
 # No handlers, because a run that is cut off before them would leave the old tokens or the old program in use.
@@ -118,6 +130,10 @@
       fleet-log-store.service=/etc/systemd/system/fleet-log-store.service,/usr/local/bin/victoria-logs,{{ log_server_access_folder }}/store-password
       fleet-log-gateway.service=/etc/systemd/system/fleet-log-gateway.service,/usr/local/bin/vmauth,{{ log_server_access_folder }}/auth.yml
       fleet-log-syslog.service=/etc/systemd/system/fleet-log-syslog.service,{{ logs_program }},{{ log_server_access_folder }}/store-password
+      {% for port in log_server_ports %}
+      {{ port }}.socket=/etc/systemd/system/{{ port }}.socket
+      {{ port }}.service=/etc/systemd/system/{{ port }}.service
+      {% endfor %}
     executable: python3
   register: log_server_outdated
   changed_when: false

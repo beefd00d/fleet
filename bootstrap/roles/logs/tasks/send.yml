@@ -218,6 +218,8 @@
     cmd: >-
       list-outdated.py
       vlagent.service=/etc/systemd/system/vlagent.service,{{ logs_program }},{{ logs_token_folder }}/token
+      fleet-journal-way.socket=/etc/systemd/system/fleet-journal-way.socket
+      fleet-journal-way.service=/etc/systemd/system/fleet-journal-way.service
       systemd-journal-upload.service=/etc/systemd/system/systemd-journal-upload.service.d/50-fleet.conf,/etc/systemd/journal-upload.conf.d/50-fleet.conf
     executable: python3
   register: logs_outdated

@@ -16,15 +16,16 @@ export async function withSecretFile<Value>(
   work: () => Promise<Value>,
 ): Promise<Value> {
   const script = `set -e\numask 077\nmkdir -p /run/fleet\ncat > ${path} <<'${endOfSecret}'\n${content}\n${endOfSecret}\n`;
-  const { code, problems } = await runAsRoot(context, wayIn, { script });
-  if (code !== 0) throw new StepFailure(`The token could not be put on the machine: ${problems}`);
   try {
+    const { code, problems } = await runAsRoot(context, wayIn, { script });
+    if (code !== 0) throw new StepFailure(`The token could not be put on the machine: ${problems}`);
     return await work();
   } finally {
     // The job may be cancelled, and this has to get there nevertheless.
     const cleanUp = { ...context, signal: AbortSignal.timeout(cleanUpMilliseconds) };
-    await runAsRoot(cleanUp, wayIn, { script: `rm -f ${path}\n` }).catch(() =>
-      context.log(`${path} could not be removed. Only root can read it, and it is gone after a restart of the machine`),
-    );
+    const removed = await runAsRoot(cleanUp, wayIn, { script: `rm -f ${path}\n` }).catch(() => null);
+    if (removed?.code !== 0) {
+      context.log(`${path} could not be removed. Only root can read it, and it is gone after a restart of the machine`);
+    }
   }
 }

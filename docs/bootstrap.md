@@ -927,9 +927,9 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 
 ### fleet-logs
 
-`/usr/local/sbin/fleet-logs` is run by the units and keeps its state in `/var/lib/fleet/logs/state.json`. `vlagent` alone loses lines without a word in these cases:
+`/usr/local/sbin/fleet-logs` is run by the units and keeps its state in `/var/lib/fleet/logs/state.json`. It is for these cases:
 
-| Case | What `vlagent` does | What `fleet-logs` does |
+| Case | What happens without it | What `fleet-logs` does |
 |---|---|---|
 | The order of the servers changes, or one is added or taken away | It deletes each folder of waiting lines whose position and address are not both in its list | `prepare` gives each folder the new position of its address before `vlagent` starts. When that fails `vlagent` does not start, and systemd tries again every 5 seconds: the journal keeps the lines |
 | A server gets another address | It deletes what waited for the old one | `prepare` sets the upload of the journal back to where the server at the old address had everything. That counts for each address that comes when another one goes |
@@ -937,6 +937,7 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
 | A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from a minute before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
+| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full. Measured: 16 copies of 2,500 lines in 4 minutes | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine |
 | The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
 - **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.

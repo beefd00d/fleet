@@ -5,7 +5,8 @@
   fleet-logs ended                      after vlagent has ended
   fleet-logs look                       before vlagent stops: whether any lines were lost
   fleet-logs sign                       every 5 minutes: writes a line that shows that the logs arrive, then looks
-  fleet-logs check                      before the upload starts: whether the journal still has everything after its place
+  fleet-logs check                      before the upload starts: gives it its place, and looks whether the journal still has everything after that
+  fleet-logs keep                       after the upload has ended: saves its place on the disk
 
 Why each is needed: docs/bootstrap.md, "Role: logs". fleet-audit reads "delivery" from the state file.
 """
@@ -30,7 +31,10 @@ ENDED_FILE = "/var/lib/fleet/logs/ended-in-order"
 # Deleted when the state cannot be saved, because that works on a full disk. The next look sees that it is gone.
 ROOM_FILE = "/var/lib/fleet/logs/disk-has-room"
 QUEUE_FOLDER = "/var/lib/vlagent/persistent-queue"
-UPLOAD_STATE_FILE = "/var/lib/private/systemd/journal-upload/state"
+# The upload saves its place after each part, and sends everything since the last place again when it cannot. So that is in memory, where a full disk
+# does not matter, and a copy is on the disk for the next start of the machine.
+UPLOAD_STATE_FILE = "/run/private/systemd-journal-upload/state"
+UPLOAD_STATE_COPY = "/var/lib/fleet/logs/upload-state"
 UPLOAD_UNIT = "systemd-journal-upload.service"
 # Only root and vlagent reach it. Otherwise every user of the machine could write lines in the name of any service.
 VLAGENT_SOCKET = "/run/vlagent/http.sock"
@@ -41,6 +45,8 @@ SIGN = "This machine sends its logs"
 
 # What vlagent got in the last seconds may be only in its memory.
 REWIND_SECONDS = 60
+# A try that is stuck shows only after a minute, and a log server saves what it took after up to 5 seconds.
+OUTAGE_REWIND_SECONDS = 120
 # The blocks that vlagent is sending are only in its memory too, and while a server is away it holds the same ones until the server is back. A try
 # takes a minute at most, and so does the pause before the next one, so one that is stuck is counted as a retry within this time.
 PROOF_SECONDS = 200
@@ -48,6 +54,7 @@ ANSWER_SECONDS = 10
 COMMAND_SECONDS = 120
 # Of a large journal only a part is looked through, because the upload waits meanwhile.
 HOLE_SECONDS = 60
+VLAGENT_START_SECONDS = 30
 # A clock that is off by more puts lines at a time where nobody looks for them. A log server throws away those more than 2 days ahead.
 MOST_CLOCK_SECONDS = 3600
 SECONDS_PER_DAY = 86_400
@@ -148,12 +155,27 @@ def arrange_queues(folder, known, urls):
             os.rename(moving, moving.removesuffix(MOVING))
 
 
+def read_upload_state():
+    for path in (UPLOAD_STATE_FILE, UPLOAD_STATE_COPY):
+        with contextlib.suppress(FileNotFoundError), open(path) as file:
+            return file.read()
+    return ""
+
+
+def write_upload_state(path, text):
+    """Over what is there, because that needs no space on a full disk, and keeps the owner."""
+    with open(path, "r+" if os.path.exists(path) else "w") as file:
+        file.write(text)
+        file.truncate()
+
+
+def keep():
+    with contextlib.suppress(FileNotFoundError), open(UPLOAD_STATE_FILE) as file:
+        write_upload_state(UPLOAD_STATE_COPY, file.read())
+
+
 def read_upload_cursor():
-    try:
-        with open(UPLOAD_STATE_FILE) as file:
-            lines = file.read().splitlines()
-    except FileNotFoundError:
-        return None
+    lines = read_upload_state().splitlines()
     return next((line.partition("=")[2].strip('"') for line in lines if line.startswith("LAST_CURSOR=")), None)
 
 
@@ -200,13 +222,14 @@ def rewind_upload(state, places, was_killed):
         if earlier == cursor:
             return
         oldest = find_oldest_entry()
-        if earlier and oldest and oldest > read_cursor_time(earlier):
+        # Also when it goes back to the beginning, because that may be later than a place up to which a log server has everything.
+        needed = find_earliest([cursor, *(place for place in places if read_cursor_time(place) is not None)])
+        if oldest and oldest > read_cursor_time(needed):
             report_gap(state)
-        # Written in place, because the file belongs to a user that exists only while the service runs. Without a cursor it begins with the oldest entry.
-        # Over what is there, because that needs no space on a full disk.
-        with open(UPLOAD_STATE_FILE, "r+") as file:
-            file.write(f"# This is private data. Do not parse.\nLAST_CURSOR={earlier}\n" if earlier else "")
-            file.truncate()
+        # Without a cursor it begins with the oldest entry. Before the first upload after a start of the machine there is only the copy.
+        for path in (UPLOAD_STATE_COPY, UPLOAD_STATE_FILE):
+            if path == UPLOAD_STATE_COPY or os.path.exists(path):
+                write_upload_state(path, f"# This is private data. Do not parse.\nLAST_CURSOR={earlier}\n" if earlier else "")
         start = describe_moment(read_cursor_time(earlier)) if earlier else "its beginning"
         print(f"The journal is sent again from {start}, because a log server may not have everything after it")
         state["rewound_to"] = earlier
@@ -386,7 +409,7 @@ def prove_delivery(state, metrics, started, now):
 
 def remember_outages(state, metrics, started):
     """A log server that loses power has lost what it took in its last seconds, and vlagent believes that it has them. So for each server that was
-    away: from where to where the journal has to be sent again. From a minute before the last look at which all was well."""
+    away: from where to where the journal has to be sent again. Somewhat more is sent, see OUTAGE_REWIND_SECONDS."""
     before = state.get("checkpoint") or {}
     tries_before = before.get("tries") or {} if before.get("started") == started else {}
     unsure = {url: part for url, part in (state.get("unsure") or {}).items() if url in (state.get("urls") or [])}
@@ -410,12 +433,14 @@ def remember_outages(state, metrics, started):
 
 def read_journal(start, until):
     """The entries in the form that the upload sends too."""
-    begin = find_cursor_before(read_cursor_time(start) - REWIND_SECONDS)
+    begin = find_cursor_before(read_cursor_time(start) - OUTAGE_REWIND_SECONDS)
     command = ["journalctl", "--quiet", "--no-pager", "--output=export", f"--until=@{until:.6f}"]
     with subprocess.Popen([*command, *([f"--after-cursor={begin}"] if begin else [])], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
         try:
             while part := process.stdout.read(65536):
                 yield part
+            if process.wait() != 0:
+                raise OSError("journalctl ended too early")
         finally:
             process.kill()
 
@@ -439,16 +464,21 @@ def send_again(unsure, metrics, urls, started):
     for _, part in ready:
         part["sent_to"] = started
     names = " and ".join(url.removesuffix(INSERT_PATH) for url, _ in ready)
-    print(f"After an outage of {names} the journal from {describe_moment(read_cursor_time(start) - REWIND_SECONDS)} to {describe_moment(until)} was sent again")
+    print(f"After an outage of {names} the journal from {describe_moment(read_cursor_time(start) - OUTAGE_REWIND_SECONDS)} to {describe_moment(until)} was sent again")
 
 
 def check():
     """The upload goes on with the next line that is there, and says nothing of those that the journal has deleted. Each line has a number, and the
     next one has the next number."""
+    if not os.path.exists(UPLOAD_STATE_FILE) and (saved := read_upload_state()):
+        write_upload_state(UPLOAD_STATE_FILE, saved)
     place = CURSOR_NUMBER.search(read_upload_cursor() or "")
-    # Without vlagent the upload ends at once, and this is asked again.
-    if not place or not os.path.exists(VLAGENT_SOCKET):
+    if not place:
         return
+    # Without vlagent the upload ends at once and this starts again, which must not read the journal each time without a pause.
+    deadline = time.monotonic() + VLAGENT_START_SECONDS
+    while not os.path.exists(VLAGENT_SOCKET) and time.monotonic() < deadline:
+        time.sleep(1)
     if has_hole(place[1], int(place[2], 16)):
         with change_state() as state:
             report_gap(state)
@@ -516,6 +546,14 @@ def sign():
 
 
 def look(sends_again=False):
+    """One at a time. Otherwise the one of the timer would save what it knew before over an outage that the one at the end of vlagent has found."""
+    os.makedirs(os.path.dirname(STATE_FILE), mode=0o700, exist_ok=True)
+    with open(STATE_FILE + ".look", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        look_alone(sends_again)
+
+
+def look_alone(sends_again):
     now = time.time()
     state = read_state()
     delivery = state.get("delivery") or {}
@@ -538,8 +576,8 @@ def look(sends_again=False):
         delivered, checkpoint = prove_delivery(state, metrics, started, time.monotonic())
         if sends_again:
             send_again(unsure, metrics, urls, started)
-    except (OSError, http.client.HTTPException) as error:
-        print(f"vlagent does not answer: {error}")
+    except (OSError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        print(f"vlagent or the journal does not answer: {error}")
     try:
         look_at_journal(delivery, now)
         add_suppressed(delivery, min(counted_until, now), now)
@@ -559,6 +597,7 @@ def look(sends_again=False):
                       delivered={url: known.get(url) for url in latest.get("urls") or []})
     with open(ROOM_FILE, "w"):
         pass
+    keep()
 
 
 def main():
@@ -568,7 +607,7 @@ def main():
         prepare(int(arguments[0]), arguments[1:])
         return
     try:
-        {"ended": ended, "look": look, "sign": sign, "check": check}[command]()
+        {"ended": ended, "look": look, "sign": sign, "check": check, "keep": keep}[command]()
     except StateNotSaved as error:
         raise SystemExit(f"The state could not be saved: {error}") from error
 

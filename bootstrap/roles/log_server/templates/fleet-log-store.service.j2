@@ -8,6 +8,8 @@ User=fleet-log-store
 Group=fleet-log-store
 StateDirectory=fleet-log-store
 StateDirectoryMode=0700
+RuntimeDirectory=fleet-log-store
+RuntimeDirectoryMode=0700
 LoadCredential=store-password:{{ log_server_access_folder }}/store-password
 # Everything from other machines comes through the gateway and the reader of syslog, and the password keeps other programs of this machine from going around it.
 ExecStart=/usr/local/bin/victoria-logs \
@@ -16,7 +18,7 @@ ExecStart=/usr/local/bin/victoria-logs \
   -retention.maxDiskSpaceUsageBytes={{ log_server_limit }} \
   -storage.minFreeDiskSpaceBytes={{ log_server_free_space }} \
   -memory.allowedPercent=60 \
-  -httpListenAddr=127.0.0.1:9428 \
+  -httpListenAddr=unix:/run/fleet-log-store/http.sock \
   -httpAuth.username=fleet \
   -httpAuth.password=file://%d/store-password
 MemoryMax={{ log_server_memory }}

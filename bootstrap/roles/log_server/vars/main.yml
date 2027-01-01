@@ -21,6 +21,11 @@ log_server_programs:
       program: 4a24ea1937617109abc7606fdbd4909297c4febacd5659300c6750dc5b8554ff
 log_server_architectures: { x86_64: amd64, aarch64: arm64 }
 # In the order in which they start. The reader of syslog is vlagent, which the role logs installs too.
+log_server_ports:
+  fleet-log-store-port: { program: fleet-log-store, number: 9428, address: 127.0.0.1, is_on_tailnet: false }
+  fleet-log-gateway-port: { program: fleet-log-gateway, number: 9427, address: "{{ log_server_address }}", is_on_tailnet: true }
+# Each machine that sends keeps a few open.
+log_server_most_connections: 4096
 log_server_units: [fleet-log-store.service, fleet-log-gateway.service, fleet-log-syslog.service]
 log_server_archive_folder: /var/lib/fleet/log-server-download
 # Only root can read what is in it. systemd hands each program its own file.

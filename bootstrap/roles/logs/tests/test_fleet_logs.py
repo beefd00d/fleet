@@ -6,6 +6,7 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -27,6 +28,9 @@ def cursor_at(seconds, number=None):
     return f"s=0a;i={number or seconds:x};b=0b;m=1;t={int(seconds * 1_000_000):x};x=0c"
 
 
+path_exists = os.path.exists
+
+
 class WithFolders(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -38,7 +42,8 @@ class WithFolders(unittest.TestCase):
         self.cursor_file = self.folder / "upload-state"
         patcher = mock.patch.multiple(
             logs, STATE_FILE=str(self.folder / "logs" / "state.json"), ENDED_FILE=str(self.folder / "logs" / "ended"),
-            ROOM_FILE=str(self.folder / "logs" / "room"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file))
+            ROOM_FILE=str(self.folder / "logs" / "room"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file),
+            UPLOAD_STATE_COPY=str(self.folder / "upload-copy"))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -183,6 +188,24 @@ class Rewinding(WithFolders):
         self.prepare()
         self.assertEqual(self.cursor_file.read_text(), "")
 
+    def test_lines_that_are_gone_when_it_goes_back_to_the_beginning(self):
+        self.write_cursor(cursor_at(1_798_790_100))
+        self.prepare()
+        logs.save_state({**logs.read_state(), "delivered": {FIRST: cursor_at(1_798_700_000)}})
+        self.earlier = None
+        with mock.patch.object(logs, "find_oldest_entry", return_value=1_798_790_090):
+            self.prepare()
+        self.assertEqual(self.cursor_file.read_text(), "")
+        self.assertIn("journal_gap_at", logs.read_state()["delivery"])
+
+    def test_a_young_journal_has_no_gap(self):
+        self.write_cursor(cursor_at(1_798_790_100))
+        self.prepare()
+        self.earlier = None
+        with mock.patch.object(logs, "find_oldest_entry", return_value=1_798_790_090):
+            self.prepare()
+        self.assertNotIn("delivery", logs.read_state())
+
     def test_an_upload_that_is_off_stays_off(self):
         self.is_enabled = False
         self.write_cursor(cursor_at(1_798_790_100))
@@ -288,6 +311,34 @@ strange NaN text
 """
 
 
+class PlaceOfTheUpload(WithFolders):
+    def setUp(self):
+        super().setUp()
+        self.copy = self.folder / "upload-copy"
+
+    def test_it_is_back_after_a_start_of_the_machine(self):
+        self.cursor_file.write_text("LAST_CURSOR=a place that is longer\n")
+        logs.keep()
+        self.cursor_file.write_text("LAST_CURSOR=later\n")
+        logs.keep()
+        self.cursor_file.unlink()
+        self.assertEqual(logs.read_upload_cursor(), "later")
+        logs.check()
+        self.assertEqual(self.cursor_file.read_text(), "LAST_CURSOR=later\n")
+
+    def test_the_one_of_the_running_upload_counts(self):
+        self.copy.write_text("LAST_CURSOR=old\n")
+        self.cursor_file.write_text("LAST_CURSOR=new\n")
+        logs.check()
+        self.assertEqual(logs.read_upload_cursor(), "new")
+
+    def test_without_any(self):
+        logs.keep()
+        logs.check()
+        self.assertIsNone(logs.read_upload_cursor())
+        self.assertFalse(self.cursor_file.exists() or self.copy.exists())
+
+
 class Holes(WithFolders):
     def check(self, *numbers, series="0a", at=7):
         self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(1000, at)}\n")
@@ -312,11 +363,30 @@ class Holes(WithFolders):
     def test_a_new_journal_begins_with_any_number(self):
         self.assertFalse(self.check(500, 501, series="0b"))
 
-    def test_without_a_place_or_without_vlagent(self):
-        logs.check()
-        self.cursor_file.write_text(f"LAST_CURSOR={cursor_at(1000, 1)}\n")
+    def test_without_a_place(self):
         with mock.patch.object(logs.subprocess, "Popen", side_effect=AssertionError):
             logs.check()
+
+    def test_it_looks_also_when_vlagent_does_not_come(self):
+        with mock.patch.object(logs, "VLAGENT_START_SECONDS", 0), mock.patch.object(logs.os.path, "exists", lambda path: path != logs.VLAGENT_SOCKET and path_exists(path)):
+            self.assertTrue(self.check(9))
+
+
+class Journal(unittest.TestCase):
+    """With a program in the place of journalctl."""
+
+    def read(self, script):
+        popen = subprocess.Popen
+        with mock.patch.object(logs, "find_cursor_before", return_value=None), \
+                mock.patch.object(logs.subprocess, "Popen", lambda _, **rest: popen(["sh", "-c", script], **rest)):
+            return b"".join(logs.read_journal(cursor_at(1000), 2000))
+
+    def test_all_of_it(self):
+        self.assertEqual(self.read("printf 'MESSAGE=a\n\n'"), b"MESSAGE=a\n\n")
+
+    def test_one_that_fails_does_not_count_as_sent(self):
+        with self.assertRaises(OSError):
+            self.read("printf 'MESSAGE=a'; exit 1")
 
 
 class Looking(WithFolders):
@@ -465,6 +535,25 @@ class Looking(WithFolders):
                 'vlagent_remotewrite_requests_total{url="2:secret-url", status_code="2XX"} %d\n'
             self.assertEqual(look(11_800, 11_790, counted % (1, 5))[SECOND]["until"], 11_800)
             self.assertEqual(look(12_100, 12_090, counted % (2, 9))[SECOND]["until"], 12_100)
+
+    def test_a_journal_that_could_not_be_read_is_sent_later(self):
+        unsure = {SECOND: {"from": cursor_at(9_990), "until": 10_300, "accepted": 0}}
+        logs.save_state({**logs.read_state(), "unsure": unsure})
+        with mock.patch.object(logs, "send_again", side_effect=subprocess.TimeoutExpired("journalctl", 1)):
+            self.look(METRICS % 0, sends_again=True)
+        self.assertIn(SECOND, logs.read_state()["unsure"])
+
+    def test_two_looks_wait_for_each_other(self):
+        seen = []
+
+        def look_alone(_sends_again):
+            with open(logs.STATE_FILE + ".look", "w") as lock, self.assertRaises(BlockingIOError):
+                logs.fcntl.flock(lock, logs.fcntl.LOCK_EX | logs.fcntl.LOCK_NB)
+            seen.append(True)
+
+        with mock.patch.object(logs, "look_alone", look_alone):
+            logs.look()
+        self.assertEqual(seen, [True])
 
     def test_lines_that_the_journal_refused(self):
         lines = [{"N_DROPPED": "12", "MESSAGE": "Suppressed 12 messages from docker.service"}, {"N_DROPPED": "x"}, [1], {"N_DROPPED": None}]

@@ -321,6 +321,12 @@ describe('the installation of a log server', () => {
     expect(readLogServers(database)).toEqual([]);
   });
 
+  it('removes the file also when the connection breaks while it is written', async () => {
+    fakes.runAsRoot.mockRejectedValueOnce(new Error('broken'));
+    await expect(deploy(first)).rejects.toThrow('broken');
+    expect(scripts().at(-1)).toBe('rm -f /run/fleet/log-server-tokens\n');
+  });
+
   it('makes the tokens for the first one', async () => {
     logServerAccess.remove(settings);
     await deploy(first);

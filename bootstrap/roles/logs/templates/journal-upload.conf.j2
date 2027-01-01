@@ -10,7 +10,12 @@ StartLimitIntervalSec=0
 PrivateNetwork=true
 {% set started_files = ['/etc/systemd/system/systemd-journal-upload.service.d/50-fleet.conf', '/etc/systemd/journal-upload.conf.d/50-fleet.conf'] %}
 ExecStartPre={% include 'remember-start.j2' %}
+RuntimeDirectory=systemd-journal-upload
+RuntimeDirectoryPreserve=yes
 ExecStartPre=-+/usr/local/sbin/fleet-logs check
+ExecStart=
+ExecStart=/usr/lib/systemd/systemd-journal-upload --save-state=/run/systemd-journal-upload/state
+ExecStopPost=-+/usr/local/sbin/fleet-logs keep
 TimeoutStartSec=5min
 Restart=always
 RestartSec=5
