@@ -43,7 +43,8 @@ const cron = (cronExpression: string, window: [number, number] | null = null): T
 
 let database: Database;
 let machines: ReturnType<typeof prepareMachines>;
-const addManaged = (name: string) => machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage' }).id;
+const addManaged = (name: string, id?: string) =>
+  machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage', ...(id && { id }) }).id;
 
 beforeEach(async () => {
   vi.stubEnv('TZ', 'America/Chicago');
@@ -149,6 +150,9 @@ describe('a change of a schedule', () => {
 });
 
 describe('the next runs', () => {
+  // The ID decides when a machine has its turn. With a random one, a run could be due already, which is shown as "Now".
+  const inTheMiddle = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'] as const;
+  const fiveSecondsAfterTheHour = '00000000-0000-4000-8000-000000000337';
   const nextOf = (taskKey: TaskKey, timing: Timing) => {
     const result = previewSchedule(database, { taskKey, machineId: null, timing });
     return 'runs' in result ? result.runs.map(({ at }) => at.slice(0, 16)) : result.problem;
@@ -170,7 +174,7 @@ describe('the next runs', () => {
   });
 
   it('are those that the scheduler then starts', () => {
-    for (const id of [addManaged('atlas'), addManaged('boreas')]) {
+    for (const id of [addManaged('atlas', inTheMiddle[0]), addManaged('boreas', inTheMiddle[1])]) {
       saveRun('full_check', new Date('2027-01-14T09:00:00Z'), id);
     }
     const timings = [every(3600), cron('0 2 * * *', [120, 300]), cron('30 4 * * *'), cron('0 23 * * 0', [1380, 120])];
@@ -191,8 +195,22 @@ describe('the next runs', () => {
     }
   });
 
+  it('start with now when the turn of a machine has just come, and the scheduler starts it', () => {
+    const machineId = addManaged('atlas', fiveSecondsAfterTheHour);
+    saveRun('full_check', new Date('2027-01-14T09:00:00Z'), machineId);
+    setTime('2027-01-14T09:00:04Z');
+    save('full_check', every(3600));
+    const look = () => ({
+      shown: listMachineSchedules(database, machineId).find(({ taskKey }) => taskKey === 'full_check')?.nextRuns[0]?.at,
+      isDue: findDueTasks(database).some(({ taskKey }) => taskKey === 'full_check'),
+    });
+    expect(look()).toEqual({ shown: expect.stringMatching(/^2027-01-14T09:00:05/) as string, isDue: false });
+    setTime('2027-01-14T09:00:10Z');
+    expect(look()).toEqual({ shown: 'Now', isDue: true });
+  });
+
   it('begin with the window that is open now', () => {
-    const machineId = addManaged('atlas');
+    const machineId = addManaged('atlas', inTheMiddle[0]);
     setTime('2027-01-14T20:00:00Z');
     save('full_check', cron('0 2 * * *', [120, 300]));
     // A moment after the window opened in Chicago.
