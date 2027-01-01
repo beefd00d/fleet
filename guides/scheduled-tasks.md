@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.1.0
+version: 1.2.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 15:14 CST
+modified: 2027-01-01 15:19 CST
 tested:
 tested_versions:
 ---
@@ -37,7 +37,7 @@ Related: [Updating Fleet and going back](updating-fleet.md).
 
 ## Read the central machine and look up the names of addresses
 
-This does three things. It takes the hardware, system and addresses of Fleet's own machine from a file that this machine writes about itself every hour. It looks up the reverse DNS name of each public address of all machines: the name that the provider of the address has set for it, which is shown beside the address and is what mail servers and logs elsewhere see. And it tries SSH from outside on the machines whose public SSH Fleet closed, without logging in.
+This does three things. It takes the hardware, system and addresses of Fleet's own machine from a file that this machine writes about itself every hour. It looks up the rDNS (reverse DNS) name of each public address of all machines: the name that the provider of the address has set for it, which is shown beside the address and is what mail servers and logs elsewhere see. And it tries SSH from outside on the machines whose public SSH Fleet closed, without logging in.
 
 The names are on the tab **Addresses** of a machine. When SSH answers again, the dashboard warns.
 
@@ -51,7 +51,7 @@ Related: [Closing public SSH](closing-public-ssh.md).
 
 Fleet logs in to every Proxmox node that is set up, over SSH, and reads its version, its storage and the list of its guests. It changes nothing on the node and never touches a guest.
 
-The tab **Guests** of the node shows the guests, and **Overview** the rest. A guest is no machine in Fleet.
+The tab **Guests** of the node shows the guests, and **Overview** the rest. Fleet does not list guests as machines.
 
 **While it is off:** the list of guests stays as it was, with the time when it was read. The full setup check still brings it up to date, but much less often.
 

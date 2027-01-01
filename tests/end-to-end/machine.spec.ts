@@ -626,20 +626,16 @@ test('shows what was detected, and where it comes from', async ({ page }) => {
   const group = (name: string) => page.getByRole('region', { name }).getByRole('listitem');
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Public', 'Tailscale', 'Private']);
   await expect(group('Public addresses')).toContainText([/192\.0\.2\.10.*Primary/, /2001:db8::10.*Primary/]);
-  await expect(group('Public addresses').first()).toContainText('Reverse DNS: atlas.example.dev');
+  await expect(group('Public addresses').first()).toContainText('rDNS: atlas.example.dev');
   await expect(group('Public addresses').last()).toContainText('In the range 2001:db8::/64');
   await expect(group('Public addresses').first()).not.toContainText('looked up');
-  await group('Public addresses')
-    .first()
-    .getByText(/Reverse DNS/)
-    .locator('span')
-    .hover();
+  await group('Public addresses').first().getByText(/rDNS/).locator('span').hover();
   await expect(page.getByRole('tooltip')).toContainText('Last looked up');
-  await expect(group('Public addresses').last()).toContainText('Reverse DNS: none');
+  await expect(group('Public addresses').last()).toContainText('rDNS: none');
   const [network, anchor] = [group('Private addresses').first(), group('Private addresses').last()];
   await expect(network).toContainText("The provider's private network on eth1");
   await expect(anchor).toContainText("The provider's internal address on eth0");
-  await expect(anchor).not.toContainText('Reverse DNS');
+  await expect(anchor).not.toContainText('rDNS');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-detected-addresses');
