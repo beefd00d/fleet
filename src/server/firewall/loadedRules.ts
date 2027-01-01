@@ -94,11 +94,13 @@ interface LoadedWays {
   atMost: UfwRule[];
   /** Whoever gets in by these does get in. */
   atLeast: UfwRule[];
+  /** As if every other chain that a line jumps to came back without an answer. */
+  withoutJumps: UfwRule[];
 }
 
 /** What the loaded lines of UFW's own chain decide about TCP. A line that says more than a rule can is left out or made wider. */
 export function readLoadedWays(family: AddressFamily, lines: readonly string[]): LoadedWays {
-  const ways: LoadedWays = { atMost: [], atLeast: [] };
+  const ways: LoadedWays = { atMost: [], atLeast: [], withoutJumps: [] };
   const [acceptLimited, refuseLimited, log] = ['limit-accept', 'limit', 'logging-input'].map(
     (name) => `${prefixOf[family]}-user-${name}`,
   );
@@ -134,11 +136,16 @@ export function readLoadedWays(family: AddressFamily, lines: readonly string[]):
     };
     const isExact = isPlain && isReadable;
     if (isExact || !isRefusing) ways.atMost.push(rule);
+    if (isRefusing || (isExact && isAccepting)) ways.withoutJumps.push(rule);
     if (!isAccepting) ways.atLeast.push({ ...rule, action: 'deny' });
     else if (isExact) ways.atLeast.push(rule);
   }
   return ways;
 }
+
+/** Its line names no protocol, while one with a port has a line for TCP and one for UDP. */
+const isForEveryProtocol = (rule: UfwRule) =>
+  rule.protocol === 'any' && rule.to_port === 'any' && rule.from_port === 'any';
 
 /** What a `ufw delete` leaves that loads no files. For each line that the rule makes it takes the first one like it, also when another rule made that one. */
 export function leaveOut(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): string[] {
@@ -146,7 +153,9 @@ export function leaveOut(rules: readonly UfwRule[], family: AddressFamily, lines
   for (const rule of rules) {
     const own = left.filter(
       (line) =>
-        mayBelongTo(rule, family, line) && isLettingIn(rule) !== refusingTargets.includes(readParts(line).target ?? ''),
+        mayBelongTo(rule, family, line) &&
+        !(isForEveryProtocol(rule) && readParts(line).protocol) &&
+        isLettingIn(rule) !== refusingTargets.includes(readParts(line).target ?? ''),
     );
     for (const line of new Set(own)) left.splice(left.indexOf(line), 1);
   }

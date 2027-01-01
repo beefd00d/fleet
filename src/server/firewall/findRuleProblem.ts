@@ -244,6 +244,19 @@ function findProblemOfDeleting(
   );
   const problemOfFiles = describeDifference(loaded, after, machine);
   if (problemOfFiles) return `To delete a rule can make UFW load all its rules from its files again. ${problemOfFiles}`;
+  // The owner deletes the one with the highest number first, and each delete can load what is still there of the others.
+  const gone = known.rules.filter((rule) => !after.includes(rule));
+  const isOpenBetween = gone.slice(1).some((_, index) => {
+    const deleted = gone.slice(index + 1);
+    return describeDifference(
+      loaded,
+      known.rules.filter((rule) => !deleted.includes(rule)),
+      machine,
+    );
+  });
+  if (isOpenBetween) {
+    return 'This rule is in the files of UFW more than once, and it is not loaded as it is there. To delete one can make UFW load the others, which opens SSH or cuts you off. Take all its lines out of /etc/ufw/user.rules and /etc/ufw/user6.rules instead, with the line "### tuple ###" before each, and then run: sudo ufw reload';
+  }
   const ofSsh = removed.filter((rule) => isAboutSsh(rule, machine));
   const isOpening = machine.isLocked && ofSsh.some((rule) => !isLettingIn(rule));
   const unexplained = isOpening
@@ -261,7 +274,7 @@ function findProblemOfDeleting(
     const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
     if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
     const isLost = (kind: Difference['kind']) =>
-      (['atLeast', 'atMost'] as const).some(
+      (['atLeast', 'atMost', 'withoutJumps'] as const).some(
         (sure) =>
           compareWaysIn(present[sure], left[sure], {
             ...machine,

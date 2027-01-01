@@ -949,6 +949,15 @@ describe('the tab Firewall', () => {
       check();
       expect(remove(web)).toMatchObject(refuses('can make UFW load all its rules from its files again'));
       expect(remove(opening)).toMatchObject(deleted);
+      // It is there for both address families, and the first delete would load the other one.
+      const six = { ...opening, family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
+      setRules(web, opening, ...home, six);
+      setLoaded([...fromSetup, web, ...home]);
+      check();
+      expect(remove(opening)).toMatchObject(refuses('Take all its lines out of /etc/ufw/user.rules'));
+      setLoaded([...fromSetup, web, opening, ...home, six]);
+      check();
+      expect(remove(opening).ok).toBe(true);
     });
 
     it('wants the home network loaded first, when the files may be loaded', () => {
@@ -1050,6 +1059,19 @@ describe('the tab Firewall', () => {
       setLoaded([...fromSetup, { ...own, protocol: 'tcp' }, ...home]);
       check();
       expect(remove(own)).toMatchObject(deleted);
+    });
+
+    it('takes only the line without a protocol for a rule that has none', () => {
+      const from = { action: 'deny', to_port: 'any', from_address: '203.0.113.0/24', comment: '' } as const;
+      const forAll = ruleOnMachine({ ...from, protocol: 'any' });
+      const rules = [
+        forAll,
+        ruleOnMachine(from),
+        ruleOnMachine({ to_port: '22', from_address: '203.0.113.9', comment: '' }),
+      ];
+      setRules(...rules);
+      check();
+      expect(remove(forAll)).toMatchObject(deleted);
     });
 
     it('sees what is loaded before the rule for the tailnet', () => {

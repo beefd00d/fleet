@@ -112,6 +112,15 @@ function addMachines(database: Database) {
     ...ofCobalt.rules.filter(({ to_port }) => !['22', '5822'].includes(to_port)),
     { ...shield, to_port: '5000:6000' },
   ];
+  for (const [family, loaded] of Object.entries(
+    valueOf<Record<string, { rules: string[] }>>(audit, 'firewall.ufw_loaded'),
+  )) {
+    loaded.rules = loaded.rules.filter((rule) => !/--dport (22|5822) /.test(rule));
+    if (family === 'ipv4') {
+      loaded.rules.unshift('-A ufw-user-input -p tcp -m tcp --dport 5822 -j DROP');
+      loaded.rules.push('-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT');
+    }
+  }
   valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
   save(cobalt, true);
   audit.sections = ofAtlas;
