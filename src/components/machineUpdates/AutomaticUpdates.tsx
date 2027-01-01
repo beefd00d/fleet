@@ -2,6 +2,7 @@ import { Alert, Button, Form, Input, Switch } from 'antd';
 import { useState } from 'react';
 import { applyAutomaticUpdates, saveAutomaticUpdates } from '../../functions/machineUpdates';
 import { shiftTimeOfDay, timeOfDaySchema, type MachineUpdates } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { useStartJob } from './useStartJob';
 
@@ -85,7 +86,9 @@ function AutomaticUpdatesForm({ machineId, automatic, onClose }: FormProperties)
         htmlFor="automatic-updates-time"
         validateStatus={isValid ? '' : 'error'}
         help={isValid ? undefined : 'Enter a time such as 03:40'}
-        extra="Leave it empty for a time that the system chooses, which differs by machine"
+        extra={
+          <LinkedText text="Leave it empty for a time that the system chooses, which differs by machine. The timezone is chosen in Settings > General" />
+        }
       >
         <Input
           id="automatic-updates-time"

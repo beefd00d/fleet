@@ -1,5 +1,5 @@
 import { Form, Input } from 'antd';
-import { changeWorkLimits } from '../../functions/diagnostics';
+import { changeWorkLimits } from '../../functions/general';
 import { workLimitBounds, workLimitsSchema, type WorkLimits } from '../../shared';
 import { numberRule, toNumbers, toTexts } from '../common/numberFields';
 import { SettingCard } from '../common/SettingCard';

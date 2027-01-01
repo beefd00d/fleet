@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Segmented, Select, Switch, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import {
@@ -22,7 +23,6 @@ import { WorkTimesCharts } from './charts/WorkTimesCharts';
 import { DiagnosticsList } from './DiagnosticsList';
 import { toRequest, type DiagnosticsSearch } from './diagnosticsSearch';
 import { RunDrawer } from './RunList';
-import { WorkLimitsCard } from './WorkLimitsCard';
 
 const viewLabels: { value: DiagnosticView; label: string }[] = [
   { value: 'tasks', label: 'Scheduled tasks' },
@@ -59,7 +59,10 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
   const [opened, setOpened] = useState<DiagnosticsRow | null>(null);
   return (
     <div className="flex flex-col gap-4">
-      <WorkLimitsCard limits={setup.limits} />
+      <Typography.Paragraph className="mb-0">
+        Work waits when Fleet is busy with as many machines or jobs as{' '}
+        <Link to="/settings/general">Settings &gt; General</Link> allows.
+      </Typography.Paragraph>
       <Segmented
         className="self-start"
         aria-label="Period"

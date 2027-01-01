@@ -28,7 +28,7 @@ describe('splitPageReferences', () => {
       { text: ' has it. See ', reference: null },
       { text: 'Settings > Health limits', reference: { path: '/settings/health' } },
     ]);
-    expect(linksOf('Settings > Setup')).toEqual([['Settings > Setup', '/settings/setup']]);
+    expect(linksOf('Settings > General')).toEqual([['Settings > General', '/settings/general']]);
   });
 
   it('leaves a text without a page as it is', () => {
@@ -104,8 +104,7 @@ const startsWithLink = (text: string, before: string) =>
 
 describe('the texts in src', () => {
   // Names of an outside service. Whoever adds one adds it to `phrases` in `pageReferences.ts` too.
-  // The page General comes with the change that moves the limits there. Take it out of here then.
-  const elsewhere = ['Settings > API Tokens', 'Settings > General'];
+  const elsewhere = ['Settings > API Tokens'];
   // Of the page Domains, which shows these texts itself.
   const tabsOfDomains = ['tab History'];
 

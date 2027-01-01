@@ -239,6 +239,7 @@ describe('another timezone', () => {
       }
     });
     expect(readers.toSorted()).toEqual([
+      'src/functions/general.ts',
       'src/functions/schedules.ts',
       'src/functions/system.ts',
       'src/server/diagnostics/timeAxis.ts',

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:26 CST |
+| Last modified | 2027-01-01 17:33 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -195,8 +195,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
-| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/` | `index.tsx` | `GettingStarted`, what is not set up yet. See "An item of Getting started". `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `gettingStarted.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/fleet-host` | `machines.fleet-host.tsx` | `machines/CentralMachineForm`, also linked from `/machines/new` and Uptime until it is done: registers the machine that Fleet runs on, with what the installer knows. Afterwards it only links to the page of that machine | `fleetHost.ts`, `locations.ts`, `catalog.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -207,15 +208,15 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
-| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/general` (Settings > General) | `settings/general.tsx` | `general/GeneralPage`, for settings of the whole installation that belong to no single feature: `TimezoneLine`, `WorkLimitsCard`, and `ReservedNamesForm` | `general.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
 | `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, which the owner sees and edits, and the last 20 messages | `notifications.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/TailscaleForm`, `integrations/PorkbunForm`, `integrations/PulseForm` and `integrations/HeartbeatForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
-| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, the graphs of `diagnostics/charts/`, and a table with how long tasks, jobs and steps took and waited. See "The graphs of Diagnostics". The filters are in the address of the page | `diagnostics.ts` |
+| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the graphs of `diagnostics/charts/`, and a table with how long tasks, jobs and steps took and waited. See "The graphs of Diagnostics". The filters are in the address of the page | `diagnostics.ts` |
 
 `/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -258,7 +259,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
-  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
+  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. The installer does not register it: the owner does, at `/machines/fleet-host`. Without them the owner
   types the name, and specs and addresses follow when the worker can read the file.
 
 ## Names of machines in DNS
@@ -1214,7 +1215,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 
 `startUpdateRun` queues one job `update_machines` for the machines that were chosen on `/updates`, in the order of that page. Its parameters (`updateRun`) hold the state of each machine. `advanceRun.ts` has the rules.
 
-- **One machine at a time, whatever the limits of Settings > Diagnostics allow** (that page is beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
+- **One machine at a time, whatever the limits of Settings > General allow** (they are beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
 - **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits. It goes on after a restart of the worker, except in the middle of an installation: that job then ends as interrupted, although dpkg goes on, and so does the run. When the worker was off for over an hour, or a backup was restored, `endInterruptedJobs` ends the run before any job starts.
 - **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, no finding is open that was not open before, except about updates, and no monitor of it is down that was up before. A monitor has 4 minutes to come back. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
 - **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
@@ -1473,7 +1474,7 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 
 Everything that decides when something happens is in UTC: cron expressions, windows, the time of the automatic updates on a machine, billing periods and the days of the readings of disks. The setting `timezone` only says how times are shown and entered. Changing it starts no job and moves no run. A test compares everything that is due in two weeks before and after, and another one lists the only files that read the setting.
 
-- **What is shown:** the setting that the owner saved at the top of Settings > Schedules, or else `FLEET_TIMEZONE`, which the installer wrote. `getTimezone` in `src/server/timezone.ts` gives it, and `readOffsetMinutes` how far it is ahead of UTC.
+- **What is shown:** the setting that the owner saved at the top of Settings > General, or else `FLEET_TIMEZONE`, which the installer wrote. `getTimezone` in `src/server/timezone.ts` gives it, and `readOffsetMinutes` how far it is ahead of UTC.
 - **Never use either of them, or `TZ`, to decide when something happens.** Also no `getHours`, `getDate` or `new Date(year, month, day)`: `compose.yaml` still sets `TZ`, which hides such a mistake on a machine, so the unit tests of schedules run with another `TZ`.
 - **A schedule is converted only in the browser and for a text** (`src/shared/shiftTiming.ts`), with the offset of now, which the server sends with the schedule. `shiftTiming` moves the time, the window and the day together: Monday at 22:00 in Chicago is `0 4 * * 2` in winter and `0 3 * * 2` in summer. The server functions take and give UTC.
 - **Days of the month:** a plain choice is the 1st to the 28th or the last day (`L` in cron), so the 1st at 02:00 in Tokyo is the last day at 17:00 in UTC. The day after the 28th and the day before the last one are not in every month, so `shiftTiming` gives null. The form then refuses it (`findDayProblem`). One that is saved already, because the timezone or the season was another, is shown in UTC and says so.
@@ -1483,7 +1484,7 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 - **It is read from the database each time,** with one prepared query, so a change works in `web` and in the messages of the worker at once. Each process says once which database: `followSavedTimezone`, in `getDatabase` and in the start of the worker. In a unit test that saves a timezone, call it yourself.
 - **A saved value that cannot be read** counts as none, with one line in the log of each process.
 - **Two things have a timezone of their own.** The automatic updates of the central machine, which Fleet never changes, are in `fleet_timezone` of `/etc/fleet/bootstrap.yml`. The System tab cuts days in the timezone that is shown, because the owner chooses a day there.
-- **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > Schedules. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
+- **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > General. Settings > Schedules and the forms with a time of day name the timezone and that page. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
 - **The list** (`listTimezones`) has the United States from east to west, UTC, and then all others by name, each with its offset of now (`describeTimezone`).
 - **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`. `findTimezone` in `src/shared/timezones.ts` gives the new name, which also every machine knows. The server accepts only that one, with its capitals. `FLEET_TIMEZONE` is corrected instead, such as `US/Central` or `america/chicago`, and only a name that does not exist stops the start.
 
@@ -1696,7 +1697,7 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 
 ## How to add
 
-**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it. When most installations need it, add it to "Getting started" too, as below.
 
 **A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
 
@@ -1752,8 +1753,13 @@ For a text on something else, follow the label of an address:
 
 `EditableDetail` and `DetailInput` are only for machines. For a DNS record, read "DNS records" in `docs/data-model.md` first: it says which columns a reading or a job writes, and when a row goes.
 
-**A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
-and give it a form in `SetupChecklist.tsx`.
+**An item of Getting started.** Add one entry to `items` in `src/server/setup/gettingStarted.ts`: its key, title, purpose, the page with the ID of the card, and how its state is read. The panel on the dashboard shows it by itself.
+
+- **The form is on its real page and nowhere else.** The panel only links to it. A card of `IntegrationCard` has the ID `<name>-card`.
+- **Read the state from the database and local files only,** because the dashboard waits for it. Never ask an outside service there. For keys that were tested when they were saved, `describeKeys` is enough.
+- **Call `bringItemBack` where its keys are saved.** Otherwise an item that was skipped once stays hidden when it stops working later.
+- **Never change a key.** What the owner skipped is saved under it, in `setup_skipped_items`.
+- **An installation that had nothing left to do sees the panel again** when an item is added. That is right for something new to set up, and wrong for what has a good default.
 
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
 somebody has followed it: the page then says so. The mark means that a person or an agent followed the steps to the end on real or virtual
@@ -1950,11 +1956,12 @@ Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsFor
 schema of the server. It makes the card, the form and the button:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
-  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+  A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Reset to default** of a `SettingCard` only fills in the fields. Filters that only change what is shown are no settings.
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
-- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
+- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which send their text, and a schedule, whose form is a window.
 - **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
+- **A short list in such a form** is one field with a control of its own, as `BenchmarkPlaces`: a list with **Edit** and **Remove**, and a window that changes the form and saves nothing.
 - **The addresses for notifications** use `useSettingForm` without the card, because theirs also has a state, a test and **Remove**.
 - **A form for a key or an address that is never shown,** such as that of the heartbeat, has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.

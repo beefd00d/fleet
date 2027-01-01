@@ -28,7 +28,7 @@
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
-  The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
+  The limit and the locations are in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 
@@ -37,8 +37,9 @@
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
 - **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
   same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
-- **You can choose in which timezone Fleet shows times,** at the top of **Settings > Schedules**. The list has the United States first and the offset of each timezone. It is saved as soon as you choose, and moves no run. Until you choose one, it is the one of the installation.
-- **The timezone can be changed,** at the top of **Settings > Schedules**. Times and schedules follow it at once, and no run comes twice. One with a window on a set day, such as the benchmark, can wait for its next window. Fleet brings it to the machines that install their updates at a set time, but not to the one that it runs on. Until you save one, it is the one of the installation.
+- **Settings > General is new.** It has the timezone, how many machines and jobs Fleet works on at once, which was in **Settings > Diagnostics**, and the reserved names.
+- **The page Settings > Setup is gone.** The dashboard has a panel **Getting started** instead, while something is not set up yet. Each line leads to the page where you enter it, and **Skip** takes it away. What you did or skipped before stays so, and the panel is gone when nothing is left. The machine that Fleet runs on is registered at a link of its own in the panel.
+- **You can choose in which timezone Fleet shows all times,** at the top of **Settings > General**. The list has the United States first and the offset of each timezone. It is saved as soon as you choose, and moves no run. Until you choose one, it is the one of the installation.
 - **You can see and edit the addresses for notifications** in **Settings > Notifications**. Before, they were hidden after you saved them. **Save** no longer sends a test message: press **Send a test message** afterwards.
 - **Each schedule says in its title whether it is on,** on **Settings > Schedules** and on the tab Schedules of a machine. One that is off still shows when it would run.
 - **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".

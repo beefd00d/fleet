@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:26 CST |
+| Last modified | 2027-01-01 17:33 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -301,7 +301,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 495 | When "Managed" of a domain or a record is switched off on another page while a form is open, the form closes and what was typed is lost | The text has to be typed again | None |
 | 496 | On a machine without `iptables-save`, the check of the firewall says "UFW is not installed", also when UFW is there | The text names the wrong reason | Install `iptables`, which UFW needs anyway |
 | 497 | After the size of an SFTP storage or the key of a TrueNAS system was changed, findings of checks that no longer apply are shown as "Not checked any more" until the next check | Old findings stay on the page for up to a day | Press "Check now" |
-| 498 | On the tab Benchmarks of a machine two switches save at once, and the form for automatic updates on the tab Updates has a Save button that is enabled without a change. Only the pages of Settings follow the rule of decision 725 | The pages of a machine behave differently from Settings | None |
+| 498 | The form for automatic updates on the tab Updates of a machine has a Save button that is enabled without a change. The pages of Settings and the tab Benchmarks follow the rule of decision 725 | This tab behaves differently from Settings | None |
 | 499 | A machine on which another job waits or runs while the default schedule of the automatic updates is changed does not get the new one, and nothing tries again | It installs its updates at the old time until its next setup. Its tab Updates and the card in Settings > Schedules say so | When the other job has ended, save its time again on its tab Updates. It then has a schedule of its own |
 | 500 | A page can miss the end of a job when the clock of the central machine was set back: an older job runs again and ends with a time before the last end of another one, and the page did not ask while it ran | The page shows old data until the next job ends or the page is loaded again. A page that is open asks every second while a job runs, so this is very unlikely | Load the page again |
 | 502 | Fleet does not look at the files of UFW before commands that it does not run: `sudo ufw reload` and every other command of `ufw`, also by another program such as fail2ban with its action `ufw`, `systemctl restart ufw`, `dpkg` without `apt`, a package whose script calls `/usr/sbin/ufw` or restarts `ufw.service`, and a restart by hand, by the provider or after a power failure | A line that waits in a file is loaded and can open SSH. The check "Public SSH is closed" names it before, and after that as loaded. After an installation was cut off, `apt` itself tells the owner to run `dpkg --configure -a`, and the package guard does not work there | Before such a command: `sudo fleet-audit --ssh-after-load`. Before a restart: `sudo fleet-audit --ssh-after-start`. Go on only when it says `closed` |

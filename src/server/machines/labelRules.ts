@@ -3,6 +3,7 @@ import { splitIdentifier } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
 import { findCodeUser } from '../locations/locations';
+import { markItemSkipped, reservedNamesItem } from '../setup/skippedItems';
 
 type Role = typeof role.$inferSelect;
 type Location = typeof location.$inferSelect;
@@ -36,6 +37,8 @@ export function releaseReservation(
   { machineId, name, identifier }: { machineId: string; name: string; identifier: string | null },
 ) {
   const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
+  // The last of them is in Fleet now, so "Getting started" does not ask for names again.
+  if (reservation && !transaction.select().from(reservedLabel).get()) markItemSkipped(transaction, reservedNamesItem);
   if (!reservation?.identifier || reservation.identifier === identifier) return;
   transaction
     .insert(identifierHistory)

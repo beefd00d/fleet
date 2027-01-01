@@ -5,17 +5,12 @@ import { listMachineChoices, listRuns, readDiagnostics } from '../server/diagnos
 import { readRunningAtOnce } from '../server/diagnostics/readRunningAtOnce';
 import { readRunPoints } from '../server/diagnostics/readRunPoints';
 import { readWorkTimes } from '../server/diagnostics/readWorkTimes';
-import { saveFormChange } from '../server/savedSettings';
-import { actorOf } from '../server/signIn/actorOf';
-import { readWorkLimits, saveWorkLimits } from '../server/workLimits';
 import {
   diagnosticsRequestSchema,
-  formChangeSchema,
   graphRequestSchema,
   noInputSchema,
   runPointsRequestSchema,
   runsRequestSchema,
-  workLimitsSchema,
   type DiagnosticsRequest,
   type GraphRequest,
   type RunPointsRequest,
@@ -75,16 +70,7 @@ export const runPointsQuery = (request: RunPointsRequest) =>
 
 const fetchDiagnosticsSetup = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
-  .handler(() => ({ limits: readWorkLimits(getDatabase()), machines: listMachineChoices(getDatabase()) }));
+  .handler(() => ({ machines: listMachineChoices(getDatabase()) }));
 
 export const diagnosticsSetupQuery = () =>
   queryOptions({ queryKey: ['diagnostics', 'setup'], queryFn: () => fetchDiagnosticsSetup() });
-
-export const changeWorkLimits = createServerFn({ method: 'POST' })
-  .validator(formChangeSchema(workLimitsSchema))
-  .handler(({ data, context }) =>
-    saveFormChange(data, readWorkLimits(getDatabase()), (limits) => {
-      saveWorkLimits(getDatabase(), limits, actorOf(context));
-      return { ok: true };
-    }),
-  );

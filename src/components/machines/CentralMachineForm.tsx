@@ -1,20 +1,34 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, Form, Input } from 'antd';
+import { Alert, Button, Card, Form, Input } from 'antd';
 import { useState } from 'react';
-import { registerThisMachine } from '../../functions/setup';
-import type { Setup } from '../../server/setup/readSetup';
+import { fleetHostQuery, registerFleetHost } from '../../functions/fleetHost';
+import type { CentralRegistration } from '../../server/setup/readCentralRegistration';
 import { addressFamilyLabels, addressScopeLabels, type CentralMachine } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
-import { KindSelect } from '../machines/KindSelect';
 import { IdentifierField } from '../naming/IdentifierField';
 import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
+import { KindSelect } from './KindSelect';
 
 const kinds = ['vps', 'dedicated'] as const satisfies CentralMachine['kind'][];
 
 /** Registers the machine that Fleet runs on. What the installer knows is already filled in. */
-export function CentralMachineForm({ setup: { central, installer, managementRoleId } }: { setup: Setup }) {
+export function CentralMachinePage() {
+  const { data: registration } = useSuspenseQuery(fleetHostQuery());
+  return (
+    <Card className="max-w-settings" data-testid="central_machine">
+      <CentralMachineForm registration={registration} />
+    </Card>
+  );
+}
+
+function CentralMachineForm({
+  registration: { central, installer, managementRoleId },
+}: {
+  registration: CentralRegistration;
+}) {
   if (central) {
     return (
       <p className="m-0">
@@ -33,7 +47,7 @@ export function CentralMachineForm({ setup: { central, installer, managementRole
 }
 
 interface RegistrationFormProps {
-  installer: Setup['installer'];
+  installer: CentralRegistration['installer'];
   managementRoleId: string;
 }
 
@@ -56,7 +70,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
     if (!identifier || !location) return;
     setIsSaving(true);
     await change(
-      () => registerThisMachine({ data: { name, kind, locationId: location.id, identifier } }),
+      () => registerFleetHost({ data: { name, kind, locationId: location.id, identifier } }),
       `Registered ${name}`,
     );
     setIsSaving(false);
