@@ -53,16 +53,19 @@ export const isMachineTask = (key: TaskKey): key is MachineTaskKey =>
 /** Exactly one of them is set, as the table `schedule` demands. */
 export interface Timing {
   intervalSeconds: number | null;
-  /** Five fields, in the timezone of the settings. */
+  /** Five fields, in UTC. */
   cronExpression: string | null;
-  /** Minutes after midnight in that timezone, both or neither. The end can be before the start, for a window over midnight. */
+  /** Minutes after midnight in UTC, both or neither. The end can be before the start, for a window over midnight. */
   windowStart: number | null;
   windowEnd: number | null;
 }
 
 export interface TaskDefinition {
   title: string;
-  /** Only for a table without a row for the task. After that the table counts. */
+  /**
+   * In the winter time of the installation, and the only times here that are not in UTC. Read it with `readFirstSchedule`, which converts it. Only for a
+   * table without a row for the task. After that the table counts.
+   */
   first: Timing & { enabled: boolean };
   /** The shortest time between two runs that the owner can choose. */
   minimumSeconds: number;
@@ -330,17 +333,20 @@ export type CalendarChoice =
   | { every: 'day' }
   /** 0 is Sunday. */
   | { every: 'week'; weekday: number }
-  /** Up to 28, because a later day is missing in some months. */
-  | { every: 'month'; day: number };
+  | { every: 'month'; day: DayOfMonth };
+/** Up to 28, because a later day is missing in some months. */
+export type DayOfMonth = number | 'last';
 
 /** The cron expression for "Monthly, on the 1st, at 02:00". With a window, `minuteOfDay` is where the window starts. */
 export function toCronExpression(choice: CalendarChoice, minuteOfDay: number): string {
   const time = `${minuteOfDay % 60} ${Math.floor(minuteOfDay / 60)}`;
   if (choice.every === 'week') return `${time} * * ${choice.weekday}`;
-  return `${time} ${choice.every === 'month' ? choice.day : '*'} * *`;
+  if (choice.every === 'day') return `${time} * * *`;
+  return `${time} ${choice.day === 'last' ? lastDayInCron : choice.day} * *`;
 }
 
-const calendarExpression = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|[0-7])$/;
+const lastDayInCron = 'L';
+const calendarExpression = /^(\d{1,2}) (\d{1,2}) (\*|L|\d{1,2}) \* (\*|[0-7])$/;
 const lastMinute = 59;
 const lastHour = 23;
 const minutesPerHour = 60;
@@ -357,8 +363,10 @@ export function readCronExpression(expression: string): { choice: CalendarChoice
       weekday === '*' ? { every: 'day' } : { every: 'week', weekday: Number(weekday) % weekdays.length };
     return { choice, minuteOfDay };
   }
+  if (weekday !== '*') return null;
+  if (dayOfMonth === lastDayInCron) return { choice: { every: 'month', day: 'last' }, minuteOfDay };
   const chosenDay = Number(dayOfMonth);
-  if (weekday !== '*' || chosenDay < 1 || chosenDay > latestDayOfMonth) return null;
+  if (chosenDay < 1 || chosenDay > latestDayOfMonth) return null;
   return { choice: { every: 'month', day: chosenDay }, minuteOfDay };
 }
 
@@ -366,8 +374,8 @@ export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 
 const ordinals = new Intl.PluralRules('en-US', { type: 'ordinal' });
 const ordinalEndings: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> = { one: 'st', two: 'nd', few: 'rd' };
-export const describeDay = (dayOfMonth: number) =>
-  `${dayOfMonth}${ordinalEndings[ordinals.select(dayOfMonth)] ?? 'th'}`;
+export const describeDay = (dayOfMonth: DayOfMonth) =>
+  dayOfMonth === 'last' ? 'last day' : `${dayOfMonth}${ordinalEndings[ordinals.select(dayOfMonth)] ?? 'th'}`;
 
 /** As the browser writes it in a field for a time, such as 08:00. */
 export const formatMinuteOfDay = (minuteOfDay: number) =>
@@ -390,7 +398,7 @@ export function describeInterval(seconds: number): string {
   return count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`;
 }
 
-/** A schedule in words, such as "Monthly, on the 1st, between 02:00 and 05:00". */
+/** A schedule in words, such as "Monthly, on the 1st, between 02:00 and 05:00". The times are those in the schedule: see `describeShown` and `describeInUtc`. */
 export function describeTiming({ intervalSeconds, cronExpression, windowStart, windowEnd }: Timing): string {
   const window =
     windowStart === null || windowEnd === null

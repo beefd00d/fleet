@@ -6,11 +6,10 @@ import {
   readWantedUpdates,
   saveApplyProblem,
 } from '../../server/updatesOfMachines/automaticUpdates';
-import { getTimezone } from '../../server/timezone';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { runRoles } from '../setUpMachine/runRoles';
 
-/** The owner can change the schedule or the timezone while the role runs, and no other job starts then. */
+/** The owner can change the schedule while the role runs, and no other job starts then. */
 const mostRounds = 3;
 
 /** Writes the schedule of the automatic updates on the machine. `runRoles` remembers what was written. */
@@ -21,7 +20,7 @@ const apply: Step = async (context) => {
     const wanted = readWantedUpdates(database, machineId);
     const problem = findUpdatesProblem(database, machineId, settings) ?? wanted.problem;
     if (problem) throw new StepFailure(problem);
-    const when = wanted.time ? `at ${wanted.time}, ${getTimezone()}` : 'at the time of the system';
+    const when = wanted.time ? `at ${wanted.time} UTC` : 'at the time of the system';
     log(wanted.isOn ? `Automatic security updates: on, daily ${when}` : 'Automatic security updates: off');
     await runRoles(context, 'automatic_updates');
     if (!findUnappliedReason(database, machineId)) break;

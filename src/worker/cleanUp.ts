@@ -2,6 +2,7 @@ import type { Database } from '../server/database/connection';
 import { endLeftRuns } from '../server/benchmarks/runs';
 import { endInterruptedJobs, stoppedNote, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { keepSchedulesInUtc } from '../server/schedules/convertSchedules';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
 import type { WorkerSettings } from '../server/settings';
@@ -60,6 +61,7 @@ export function cleanUp(database: Database, settings: FolderSettings): number {
   });
   endLeftRuns(database, stoppedNote);
   failInterruptedRuns(database);
+  keepSchedulesInUtc(database);
   addMissingSchedules(database);
   return interruptedJobs;
 }

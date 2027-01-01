@@ -122,7 +122,7 @@ describe('a task that runs for each machine', () => {
   it('waits for the window, also when it was missed', () => {
     const id = addManaged('atlas');
     const now = new Date(Math.floor(Date.now() / 60_000) * 60_000);
-    const minuteNow = now.getHours() * 60 + now.getMinutes();
+    const minuteNow = now.getUTCHours() * 60 + now.getUTCMinutes();
     saveRun(id, hoursAgo(400));
     changeDefault({ windowStart: (minuteNow + 120) % 1440, windowEnd: (minuteNow + 180) % 1440 });
     expect(dueMachines(now)).toEqual([]);

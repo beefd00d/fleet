@@ -32,6 +32,7 @@ import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual, type Actual } from './compare';
+import { overriddenGuardId } from './judges/firewall';
 import { listGatewaysWithHomePorts, listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
@@ -90,6 +91,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
             ...difference,
             firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
             mark: markOfDifference(difference),
+            canFix: difference.id !== overriddenGuardId,
           })),
           note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
           unknownSince: row.unknownSince && formatMoment(row.unknownSince),

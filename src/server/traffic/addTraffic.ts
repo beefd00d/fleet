@@ -1,10 +1,8 @@
-import { and, desc, eq, gt, lte, notInArray, sql } from 'drizzle-orm';
+import { and, eq, gt, lte, notInArray, sql } from 'drizzle-orm';
 import type { Transaction } from '../database/connection';
 import { machine, trafficCounter, trafficPeriod } from '../database/schema';
 import type { PulseSnapshot } from '../integrations/pulse';
 import { findCountedInterfaces } from './countedInterfaces';
-import { dayOf, startOfDay } from '../systemDetails/dayBounds';
-import { getTimezone, readTimezoneHistory } from '../timezone';
 import { findPeriod, type Period } from './findPeriod';
 
 /** Traffic that nobody saw in a shorter time than this is too little to matter in a month. */
@@ -68,53 +66,6 @@ const update = (transaction: Transaction, { id }: PeriodRow, values: Partial<Per
   transaction.update(trafficPeriod).set(values).where(eq(trafficPeriod.id, id)).run();
 
 /**
- * The period that a report counts in. After a change of the timezone the one that was counted last goes on, and ends on the same day of the new timezone. When
- * that day has come there already, it ends at once, and the next one begins where it ended. So nothing is left out or counted twice.
- */
-function settlePeriod(transaction: Transaction, { machineId, resetDay, reportedAt, lastRead }: SettleOptions): Period {
-  const period = findPeriod(reportedAt, resetDay);
-  const last = transaction
-    .select()
-    .from(trafficPeriod)
-    .where(eq(trafficPeriod.machineId, machineId))
-    .orderBy(desc(trafficPeriod.periodEnd))
-    .limit(1)
-    .get();
-  if (!last || last.periodStart > reportedAt) return period;
-  const { timezones } = readTimezoneHistory(transaction);
-  const timezone = getTimezone();
-  const isReset = (zone: string) => +findPeriod(last.periodEnd, resetDay, zone).start === +last.periodEnd;
-  const timezoneThen = timezones.find(isReset);
-  // A period that was cut by a change of the timezone begins between the resets of two timezones. Two days of the reset can have the same end, in February.
-  const middle = new Date((+last.periodStart + +last.periodEnd) / 2);
-  const starts = timezones.map((zone) => +findPeriod(middle, resetDay, zone).start);
-  const isSameDay = +last.periodStart >= Math.min(...starts) && +last.periodStart <= Math.max(...starts);
-  // The day of the reset was changed, and `openPeriod` looks after that.
-  if (timezoneThen === undefined || !isSameDay) return period;
-  const end = startOfDay(dayOf(last.periodEnd, timezoneThen), timezone);
-  if (end > reportedAt) {
-    if (+end !== +last.periodEnd) update(transaction, last, { periodEnd: end });
-    return { start: last.periodStart, end };
-  }
-  if (timezoneThen === timezone) return period;
-  // Not after this report, whose time can be before the last one when a clock was corrected.
-  const lastCounted = lastRead && lastRead < reportedAt ? lastRead : reportedAt;
-  const closedAt = last.periodEnd > reportedAt ? latestOf(end, lastCounted) : last.periodEnd;
-  if (+closedAt !== +last.periodEnd) update(transaction, last, { periodEnd: closedAt });
-  return { start: latestOf(period.start, closedAt), end: period.end };
-}
-
-interface SettleOptions {
-  machineId: string;
-  resetDay: number | null;
-  reportedAt: Date;
-  /** Null when nothing was counted before. */
-  lastRead: Date | null;
-}
-
-const latestOf = (first: Date, second: Date) => (first > second ? first : second);
-
-/**
  * Adds what a machine has sent and received since its last report to the running period. `isSameSource` is false when the counters of before
  * can be of another machine.
  */
@@ -168,7 +119,7 @@ export function addTraffic(
       .run();
   }
 
-  const period = settlePeriod(transaction, { machineId, resetDay: target.trafficResetDay, reportedAt, lastRead });
+  const period = findPeriod(reportedAt, target.trafficResetDay);
   // Nobody can say how much of it belongs to which period.
   const isSplit = Boolean(lastRead && lastRead < period.start && +reportedAt - +lastRead > ignoredGapMilliseconds);
   const isComplete = !isMissingSome && !isSplit;

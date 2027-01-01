@@ -129,12 +129,12 @@ describe('the window', () => {
   const weekly: Timing = { intervalSeconds: null, cronExpression: '0 23 * * 0', windowStart: 1380, windowEnd: 60 };
   it('goes over midnight, and only that of the right day counts', () => {
     // The 3rd of January 2027 is a Sunday.
-    const end = new Date(2027, 0, 4, 1);
-    expect(findOpenWindowEnd(weekly, new Date(2027, 0, 3, 22, 59))).toBeNull();
-    expect(findOpenWindowEnd(weekly, new Date(2027, 0, 3, 23))).toEqual(end);
-    expect(findOpenWindowEnd(weekly, new Date(2027, 0, 4, 0, 59))).toEqual(end);
+    const end = new Date(Date.UTC(2027, 0, 4, 1));
+    expect(findOpenWindowEnd(weekly, new Date(Date.UTC(2027, 0, 3, 22, 59)))).toBeNull();
+    expect(findOpenWindowEnd(weekly, new Date(Date.UTC(2027, 0, 3, 23)))).toEqual(end);
+    expect(findOpenWindowEnd(weekly, new Date(Date.UTC(2027, 0, 4, 0, 59)))).toEqual(end);
     expect(findOpenWindowEnd(weekly, end)).toBeNull();
-    expect(findOpenWindowEnd(weekly, new Date(2027, 0, 4, 23, 30))).toBeNull();
+    expect(findOpenWindowEnd(weekly, new Date(Date.UTC(2027, 0, 4, 23, 30)))).toBeNull();
   });
 
   it('is needed, and nobody can ask for a run outside of it', () => {

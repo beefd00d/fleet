@@ -17,6 +17,9 @@ function offsetAt(moment: number, timeZone: string): number {
   return local - Math.floor(moment / 1000) * 1000;
 }
 
+export const offsetMinutesAt = (moment: Date, timeZone: string): number =>
+  offsetAt(moment.getTime(), timeZone) / 60_000;
+
 /** The first moment of a day such as `2026-12-31` in a timezone. */
 export function startOfDay(day: string, timeZone: string): Date {
   const midnight = Date.parse(`${day}T00:00:00Z`);

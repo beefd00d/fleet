@@ -53,7 +53,7 @@ export function SettingCard<Value, Typed extends object>({
             Save
           </Button>
           {first !== undefined && (
-            <Button onClick={() => form.setFieldsValue(options.toTyped(first))}>Fill in the first values</Button>
+            <Button onClick={() => form.setFieldsValue(options.toTyped(first))}>Reset to default</Button>
           )}
         </Space>
       </Form>

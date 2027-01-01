@@ -1,12 +1,17 @@
 import type { Locator, Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { location, machine, role } from '../../src/server/database/schema';
+import { location, machine, role, setting } from '../../src/server/database/schema';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { expect, expectNoSidewaysScrolling, openPage, pick, takeScreenshot, test } from './helpers';
 
 function prepare(database: Database) {
   addMissingSchedules(database);
+  // It has no summer time, so the times are the same whenever the tests run: an hour before those of winter in Chicago.
+  database
+    .insert(setting)
+    .values({ key: 'timezone', value: { timezone: 'America/Phoenix' } })
+    .run();
   const primaryRoleId = database.select().from(role).where(eq(role.code, 'app')).get()?.id;
   const locationId = database.select().from(location).where(eq(location.code, 'nyc')).get()?.id;
   database
@@ -64,44 +69,35 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
       },
     ];
   },
-  schedules: (page) => {
-    const card = page.getByTestId('timezone');
-    const choose = async (entry: string) => {
-      const field = card.getByRole('combobox', { name: 'Timezone' });
-      await field.click();
-      await field.fill(entry);
-      await pick(page, entry);
-    };
-    return [
-      {
-        save: card.getByRole('button', { name: 'Save', exact: true }),
-        enter: () => choose('Europe/Berlin'),
-        takeBack: () => choose('America/Chicago'),
-      },
-      {
-        ...textForm(page.getByRole('dialog'), 'Save', 'At', '09:30', '08:00'),
-        open: () => page.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click(),
-      },
-    ];
-  },
+  schedules: (page) => [
+    {
+      ...textForm(page.getByRole('dialog'), 'Save', 'At', '09:30', '07:00'),
+      open: () => page.getByTestId('schedule-daily_summary').getByRole('button', { name: 'Change' }).click(),
+    },
+  ],
   notifications: (page) =>
     [
       ['webhook', 'Webhook'],
       ['ntfy', 'ntfy'],
       ['discord', 'Discord'],
     ].map(([name = '', label = '']) =>
-      textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
+      textForm(page.getByTestId(name), 'Save', `Address for ${label}`, 'https://example.dev/x'),
     ),
   health: (page) => [textForm(page, 'Save', 'Disk usage', '70', '85')],
   benchmarks: (page) => [textForm(page, 'Save', 'Traffic limit per run', '4', '10')],
   diagnostics: (page) => [textForm(page, 'Save', 'Machines at the same time', '8', '4')],
 };
 
+/** The only control that saves as soon as it is used: it changes how times are shown and nothing else. */
+const savesAtOnce = 'Timezone';
 const breadcrumbOf = (page: Page) => page.locator('.ant-breadcrumb');
 
 for (const [name, listForms] of Object.entries(pages)) {
   test(`Settings > ${name} saves only with its button`, async ({ page, startOwnFleet }) => {
-    const { address } = await startOwnFleet({ prepare, environment: { FLEET_SECRET_KEY: 'a'.repeat(64) } });
+    const { address } = await startOwnFleet({
+      prepare,
+      environment: { FLEET_SECRET_KEY: 'a'.repeat(64) },
+    });
     const changes: string[] = [];
     page.on('request', (request) => {
       if (request.method() !== 'GET') changes.push(request.url());
@@ -115,8 +111,14 @@ for (const [name, listForms] of Object.entries(pages)) {
     await expect(page).toHaveURL(`${address}/settings/${name}`);
 
     const forms = listForms(page);
-    if (forms.length === 0) {
-      await expect(page.locator('main').locator('input, textarea, select, [role="switch"]')).toHaveCount(0);
+    const controls = page.locator('main').locator('input, textarea, select, [role="switch"]');
+    if (forms.length === 0) await expect(controls).toHaveCount(0);
+    if (name === 'schedules') {
+      // All others of this page are in the window of a schedule.
+      await expect(controls).toHaveCount(1);
+      await expect(controls).toHaveAccessibleName(savesAtOnce);
+    } else {
+      await expect(page.getByRole('combobox', { name: savesAtOnce })).toHaveCount(0);
     }
     for (const { open, save, enter, takeBack } of forms) {
       await open?.();
@@ -260,10 +262,13 @@ test('a choice and a schedule are refused when they were changed on another page
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
-  for (const name of ['checks', 'schedules', 'health', 'benchmarks', 'diagnostics']) {
+  // Not Schedules, where every button to save is in a window that only scripts open.
+  for (const name of ['checks', 'notifications', 'health', 'benchmarks', 'diagnostics']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
-      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      const buttons = await page.getByRole('button', { name: 'Save', exact: true }).all();
+      expect(buttons).not.toEqual([]);
+      for (const button of buttons) await expect(button).toBeDisabled();
     });
   }
 });

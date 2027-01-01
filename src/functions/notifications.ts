@@ -6,11 +6,11 @@ import { listMessages } from '../server/notifications/outbox';
 import { readTargetAccess, removeTarget, saveTarget, testTarget } from '../server/notifications/targets';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { noInputSchema, notificationFormatInputSchema, notificationTargetSchema } from '../shared';
+import { noInputSchema, notificationFormatInputSchema, notificationTargetChangeSchema } from '../shared';
 
 const refreshMilliseconds = 30_000;
 
-/** Never has an address. */
+/** The only answer with the addresses in it. Nothing but the page where the owner edits them may use it. */
 export const fetchNotifications = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => ({
@@ -32,7 +32,7 @@ export const notificationsQuery = () =>
   });
 
 export const saveNotificationTarget = createServerFn({ method: 'POST' })
-  .validator(notificationTargetSchema)
+  .validator(notificationTargetChangeSchema)
   .handler(({ data, context }) => saveTarget(getDatabase(), getWebSettings(), data, actorOf(context)));
 
 export const testNotificationTarget = createServerFn({ method: 'POST' })

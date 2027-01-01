@@ -10,9 +10,15 @@ WorkingDirectory={{ audit_folder }}
 # Written beside the old result and then renamed, so a reader never sees half a file. After a failure the old one stays.
 ExecStart=/bin/sh -c '/usr/local/sbin/fleet-audit --go-on-from latest.json > latest.json.partial && sync latest.json.partial && mv -T latest.json.partial latest.json'
 TimeoutStartSec=5min
+# "sshd -T" answers nothing without this folder, and only the first start of sshd makes it. With "+" outside of what is set below.
+ExecStartPre=+/bin/mkdir -p -m 0755 /run/sshd
 # The audit only reads. This makes sure of it.
 ProtectSystem=strict
 ReadWritePaths={{ audit_folder }}
+# Where it tries what the files of UFW do, with copies of them.
+RuntimeDirectory=fleet-audit
+RuntimeDirectoryMode=0700
+Environment=FLEET_REHEARSAL_FOLDER=%t/fleet-audit
 ProtectHome=read-only
 PrivateTmp=true
 NoNewPrivileges=true

@@ -564,6 +564,8 @@ export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
   firstSeenAt: string;
   /** Stands for exactly this finding. Send it back to accept it. */
   mark: string;
+  /** False for what the fix of the check cannot put right. */
+  canFix: boolean;
 }
 
 export interface ShownCheck {

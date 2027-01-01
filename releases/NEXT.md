@@ -22,12 +22,13 @@
 - **Updates of packages no longer open SSH.** A package such as `openssh-server` can make UFW load its files, also at night. On a machine whose public SSH is closed, Fleet now looks first. When a line in the files would open SSH, the update is installed and UFW loads nothing. The output of the job and the journal of the machine name the line.
 - **`sudo fleet-rollback load` keeps SSH closed while it loads** a script of your own, and says who else is let in, such as a private network.
 - **Two new warnings in the checks:** a machine whose public SSH is closed has no protection against an update that opens it, and an installation of packages was cut off, which can stop the nightly updates without a message.
+- **Fleet can judge public SSH on its own machine again.** The checks "Public SSH is closed" and "No new program listens on a public address" were "Unknown" there, because its audit could not try the files of UFW.
 - **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
 - **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
-  The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
+  The limit and the locations are in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 
@@ -36,15 +37,20 @@
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
 - **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
   same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
+- **You can choose in which timezone Fleet shows times,** at the top of **Settings > Schedules**. The list has the United States first and the offset of each timezone. It is saved as soon as you choose, and moves no run. Until you choose one, it is the one of the installation.
 - **The timezone can be changed,** at the top of **Settings > Schedules**. Times and schedules follow it at once, and no run comes twice. One with a window on a set day, such as the benchmark, can wait for its next window. Fleet brings it to the machines that install their updates at a set time, but not to the one that it runs on. Until you save one, it is the one of the installation.
+- **You can see and edit the addresses for notifications** in **Settings > Notifications**. Before, they were hidden after you saved them. **Save** no longer sends a test message: press **Send a test message** afterwards.
 - **Each schedule says in its title whether it is on,** on **Settings > Schedules** and on the tab Schedules of a machine. One that is off still shows when it would run.
 - **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".
-- **Schedules run in the timezone that the pages show,** also when the containers have no `TZ`. Before, "at 02:00" was then 02:00 in UTC.
+- **Schedules are kept in UTC.** You still see and enter them in your timezone. Summer time now moves the time that a card shows by an hour: 08:00 in winter is 09:00 in summer. A cron expression is in UTC. Your schedules are converted once, and
+  an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
+- **A schedule can be on the last day of the month.**
 - **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
 - **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
 
 ## To do by hand
 
+- **Press Apply to the machine** on the Updates tab of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
 - **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Package updates cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.

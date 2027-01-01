@@ -343,8 +343,15 @@ describe('the schedule of the automatic updates', () => {
 
     // The owner changed it again while the job ran.
     const apply = (time: string) =>
-      database.transaction((transaction) => saveAppliedUpdates(transaction, machineId, { isOn: true, time, timezone }));
+      database.transaction((transaction) =>
+        saveAppliedUpdates(transaction, machineId, { isOn: true, time, timezone: 'UTC' }),
+      );
     apply('02:00');
+    expect(own()?.appliedAt).toBeNull();
+    // By an older Fleet, which wrote the time in its own timezone.
+    database.transaction((transaction) =>
+      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:40', timezone }),
+    );
     expect(own()?.appliedAt).toBeNull();
     apply('03:40');
     expect(own()?.appliedAt).toBeInstanceOf(Date);
@@ -470,7 +477,7 @@ describe('the schedule of automatic updates on the pages of schedules', () => {
   it('is not applied after a change that failed, also when the old time is back', () => {
     saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:00' }, options());
     database.transaction((transaction) => {
-      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:00', timezone });
+      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:00', timezone: 'UTC' });
       saveApplyProblem(transaction, machineId, 'The connection broke');
     });
     expect(findUnappliedReason(database, machineId)).toBe('The connection broke');
@@ -658,7 +665,7 @@ describe('the pages of schedules', () => {
     return shown.find(({ taskKey }) => taskKey === 'automatic_updates');
   };
   const saveApplied = (id: string, time: string | null) =>
-    database.transaction((transaction) => saveAppliedUpdates(transaction, id, { isOn: true, time, timezone }));
+    database.transaction((transaction) => saveAppliedUpdates(transaction, id, { isOn: true, time, timezone: 'UTC' }));
 
   it('bring a new default to each machine that follows it, and say which do not have it yet', () => {
     const own = addManaged('cobalt', '100.64.0.10');

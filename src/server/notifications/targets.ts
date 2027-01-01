@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   notificationFormatLabels,
@@ -9,12 +10,14 @@ import {
   type ChangeResult,
   type NotificationFormat,
   type NotificationTarget,
+  type NotificationTargetChange,
   type TargetState,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
+import { setting } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { writeLog } from '../log';
-import { readSavedSetting, writeSavedSetting } from '../savedSettings';
+import { readSavedSetting, saveFormChange, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
 import { sendMessage, type SendOutcome } from './sendMessage';
@@ -62,16 +65,31 @@ export const writeTargetState = (
   state: Omit<TargetState, 'checkedAt'>,
 ) => writeSavedSetting(database, stateKeyOf(format), { ...state, checkedAt: new Date().toISOString() });
 
+/** What was learned about the address from before says nothing about a new one. */
+const forgetTargetState = (database: Pick<Database, 'delete'>, format: NotificationFormat) =>
+  database
+    .delete(setting)
+    .where(eq(setting.key, stateKeyOf(format)))
+    .run();
+
 const workingState = { problem: null, failures: 0, retryAt: null };
 
-/** For the page: everything but the addresses. */
+const findAddress = (saved: SavedTargets, format: NotificationFormat): string | undefined =>
+  saved.state === 'set' ? saved.targets.find((target) => target.format === format)?.address : undefined;
+
+/** With the addresses, so only for the page where the owner edits them. Whoever has one can post to it. */
 export function readTargetAccess(database: Reader, settings: NotificationSettings) {
   const saved = readTargets(settings);
   return notificationFormats.map((format) => {
-    const isSet = saved.state === 'set' && saved.targets.some((target) => target.format === format);
-    const check = isSet ? readTargetState(database, format) : null;
-    const state = saved.state === 'set' && !isSet ? ('missing' as const) : saved.state;
-    return { format, state, check: check && { checkedAt: check.checkedAt, problem: check.problem } };
+    const address = findAddress(saved, format);
+    const check = address === undefined ? null : readTargetState(database, format);
+    const state = saved.state === 'set' && address === undefined ? ('missing' as const) : saved.state;
+    return {
+      format,
+      state,
+      address: address ?? '',
+      check: check && { checkedAt: check.checkedAt, problem: check.problem },
+    };
   });
 }
 
@@ -93,13 +111,13 @@ const sendTestMessage = (target: NotificationTarget, settings: NotificationSetti
 const describeOutcome = (outcome: SendOutcome): ChangeResult =>
   outcome.status === 'delivered' ? { ok: true } : { ok: false, problem: outcome.problem };
 
-/** Saves the address after a test message has arrived there. */
-export async function saveTarget(
+/** Saves the address without a test message, unless another one was saved since the form was filled. */
+export function saveTarget(
   database: Database,
   settings: NotificationSettings,
-  target: NotificationTarget,
+  { seen, target }: NotificationTargetChange,
   actor: string,
-): Promise<ChangeResult> {
+): ChangeResult {
   const { FLEET_SECRET_KEY: secretKey } = settings;
   if (!secretKey) {
     return {
@@ -107,18 +125,17 @@ export async function saveTarget(
       problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
-  const result = describeOutcome(await sendTestMessage(target, settings));
-  if (!result.ok) return result;
-  // After the test, because another address can have been saved meanwhile.
   const saved = readTargets(settings);
-  const others = saved.state === 'set' ? saved.targets.filter(({ format }) => format !== target.format) : [];
-  writeTargets(settings, secretKey, [...others, target], () =>
-    database.transaction((transaction) => {
-      writeTargetState(transaction, target.format, workingState);
-      recordTargetEvent(transaction, 'Saved', target.format, actor);
-    }),
-  );
-  return { ok: true };
+  return saveFormChange({ seen, value: target.address }, findAddress(saved, target.format) ?? '', () => {
+    const others = saved.state === 'set' ? saved.targets.filter(({ format }) => format !== target.format) : [];
+    writeTargets(settings, secretKey, [...others, target], () =>
+      database.transaction((transaction) => {
+        forgetTargetState(transaction, target.format);
+        recordTargetEvent(transaction, 'Saved', target.format, actor);
+      }),
+    );
+    return { ok: true };
+  });
 }
 
 const writeTargets = (
@@ -151,6 +168,8 @@ export async function testTarget(
   const target = saved.state === 'set' ? saved.targets.find((one) => one.format === format) : undefined;
   if (!target) return { ok: false, problem: 'Enter the address first' };
   const result = describeOutcome(await sendTestMessage(target, settings));
+  // The result says nothing about an address that was saved meanwhile.
+  if (findAddress(readTargets(settings), format) !== target.address) return result;
   const failures = (readTargetState(database, format)?.failures ?? 0) + 1;
   // A failed test does not make the messages wait.
   writeTargetState(database, format, result.ok ? workingState : { problem: result.problem, failures, retryAt: null });

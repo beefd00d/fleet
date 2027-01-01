@@ -13,6 +13,7 @@ const timing = (values: Partial<Timing>): Timing => ({
 const daily = timing({ cronExpression: '0 8 * * *' });
 const scheduleOf = (values: Partial<Parameters<typeof isNewSchedule>[0]> = {}) => ({
   machineId: null,
+  offsetMinutes: 0,
   enabled: true,
   timing: daily,
   isKeptByMachine: false,

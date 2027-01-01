@@ -33,6 +33,7 @@ export * from './trueNasSetup';
 export * from './notifications';
 export * from './pageReferences';
 export * from './schedules';
+export * from './shiftTiming';
 export * from './timezones';
 export * from './supportEnd';
 export * from './systemDetails';

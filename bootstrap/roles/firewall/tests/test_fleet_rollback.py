@@ -151,7 +151,14 @@ class Undo(unittest.TestCase):
         self.expect(f"{self.CLOSED}$undo confirm\n{opened}", "-A INPUT -j fleet-load", "A chain in memory kept it closed meanwhile", "NOW", "No such file")
         self.expect(opened, "SSH was open to the internet after the load: -A mine", missing=["-A INPUT -j fleet-load"])
         emptied = f"{self.CLOSED}$undo confirm\necho 'rm -f /run/fake/iptables/*-mangle-*' > /run/fake/on-load\n"
-        self.expect(f"{emptied}$undo load", "SSH is closed", "took away a part of what keeps it closed")
+        self.expect(f"{emptied}$undo load", "SSH is closed", "can have been open for a moment")
+        # A rule before the chain lets in what it likes, and so does one in the chain.
+        for changed in ("iptables -t raw -I PREROUTING -p tcp --dport 5822 -j ACCEPT", "ip6tables -t mangle -I fleet-load -p tcp -j RETURN"):
+            with self.subTest(changed):
+                self.expect(f"{self.CLOSED}$undo confirm\necho '{changed}' > /run/fake/on-load\n$undo load", "can have been open for a moment", missing=["kept it closed"])
+        # Also one that was there before, with the chain of a load that was killed.
+        before = f"{killed}rm /run/fake/on-load\niptables -t raw -I PREROUTING -p tcp --dport 5822 -j ACCEPT\necho NOW\n$undo load"
+        self.expect(before, "NOW", "can have been open for a moment", missing=["kept it closed"])
 
     def test_guard_stays_while_something_lets_ssh_in_behind_it(self):
         """A rule that a killed load has left in INPUT. The message says with which commands both go away."""

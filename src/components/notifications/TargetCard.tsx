@@ -9,8 +9,9 @@ import {
 import { notificationAddressSchemas, notificationFormatLabels, type NotificationFormat } from '../../shared';
 import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
+import { useSettingForm } from '../common/useSettingForm';
 import { IntegrationCard } from '../integrations/IntegrationCard';
-import { describeStatus, fieldRule, useIsEntered } from '../integrations/savedKeys';
+import { describeStatus, fieldRule } from '../integrations/savedKeys';
 
 const explanations: Readonly<Record<NotificationFormat, string>> = {
   webhook:
@@ -24,26 +25,33 @@ const placeholders: Readonly<Record<NotificationFormat, string>> = {
   discord: 'https://discord.com/api/webhooks/...',
 };
 
-/** Enters, tests and removes one address. What was saved is never shown. */
-export function TargetCard({ target: { format, state, problem, testedAt } }: { target: ShownTarget }) {
+interface Typed {
+  address: string;
+}
+const toTyped = (address: string): Typed => ({ address });
+
+/** One address, which is saved like every other setting. Only a saved one can be tested. */
+export function TargetCard({ target: { format, state, address, problem, testedAt } }: { target: ShownTarget }) {
   const label = notificationFormatLabels[format];
-  const [form] = Form.useForm<{ address: string }>();
-  const isEntered = useIsEntered(form);
-  const [busyWith, setBusyWith] = useState<'save' | 'test' | null>(null);
+  const schema = notificationAddressSchemas[format];
+  const { form, isChanged, isSaving, submit } = useSettingForm({
+    saved: address,
+    toTyped,
+    save: ({ seen, value }) => saveNotificationTarget({ data: { seen, target: { format, address: value } } }),
+    success: 'Saved. Send a test message to see whether it arrives',
+  });
+  const [isTesting, setIsTesting] = useState(false);
   const change = useChange();
-  const save = async ({ address }: { address: string }) => {
-    setBusyWith('save');
-    const saved = await change(
-      () => saveNotificationTarget({ data: { format, address } }),
-      'Test message sent. Address saved',
-    );
-    if (saved) form.resetFields();
-    setBusyWith(null);
-  };
   const test = async () => {
-    setBusyWith('test');
+    setIsTesting(true);
     await change(() => testNotificationTarget({ data: { format } }), 'Test message sent');
-    setBusyWith(null);
+    setIsTesting(false);
+  };
+  const remove = async () => {
+    // Also what was typed, or the form would still hold it against the address that is gone.
+    if (await change(() => removeNotificationTarget({ data: { format } }), 'Removed')) {
+      form.setFieldsValue(toTyped(''));
+    }
   };
   return (
     <IntegrationCard
@@ -62,26 +70,28 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
           />
         )}
         {problem && <Alert type="warning" showIcon title={<LinkedText text={problem} />} />}
-        <Form form={form} name={`notifications-${format}`} layout="vertical" onFinish={(values) => void save(values)}>
+        <Form
+          form={form}
+          name={`notifications-${format}`}
+          layout="vertical"
+          initialValues={toTyped(address)}
+          onFinish={(typed) => void submit(typed, schema.parse(typed.address))}
+        >
           <Form.Item
             name="address"
             label={`Address for ${label}`}
             validateTrigger="onBlur"
-            rules={[fieldRule(notificationAddressSchemas[format])]}
+            rules={[fieldRule(schema)]}
+            extra={state === 'set' && isChanged && 'Save the address before you send a test message to it.'}
           >
-            <Input.Password placeholder={placeholders[format]} autoComplete="new-password" visibilityToggle={false} />
+            <Input placeholder={placeholders[format]} inputMode="url" autoComplete="off" spellCheck={false} />
           </Form.Item>
           <Space wrap>
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={busyWith === 'save'}
-              disabled={!isEntered || busyWith === 'test'}
-            >
-              {state === 'missing' ? 'Test and save' : 'Test and replace'}
+            <Button type="primary" htmlType="submit" loading={isSaving} disabled={!isChanged || isTesting}>
+              Save
             </Button>
             {state === 'set' && (
-              <Button loading={busyWith === 'test'} disabled={busyWith === 'save'} onClick={() => void test()}>
+              <Button loading={isTesting} disabled={isChanged || isSaving} onClick={() => void test()}>
                 Send a test message
               </Button>
             )}
@@ -90,9 +100,11 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
                 title={state === 'unreadable' ? 'Remove all notification addresses?' : 'Remove this address?'}
                 description="Fleet then stops sending notifications there."
                 okText="Remove"
-                onConfirm={() => void change(() => removeNotificationTarget({ data: { format } }), 'Removed')}
+                onConfirm={() => void remove()}
               >
-                <Button danger>Remove</Button>
+                <Button danger disabled={isSaving}>
+                  Remove
+                </Button>
               </Popconfirm>
             )}
           </Space>

@@ -298,6 +298,9 @@ export const judgeDockerRules: Judge = (subject) => {
   };
 };
 
+/** The role cannot put this right, because the setting of somebody else stays. */
+export const overriddenGuardId = makeId('package guard', 'overridden');
+
 /** Only where public SSH is closed: before that an update can open nothing. */
 export const judgePackageGuard: Judge = (subject) => {
   if (isProxmoxNode(subject.roleCode)) return null;
@@ -310,7 +313,7 @@ export const judgePackageGuard: Judge = (subject) => {
   const isOverridden = guard.has_program && guard.has_settings;
   return evidence.found([
     {
-      id: makeId('package guard'),
+      id: isOverridden ? overriddenGuardId : makeId('package guard'),
       value: isOverridden ? 'Another setting of apt turns the protection off' : 'The protection is not installed',
       expected: 'In place',
       severity: 'warning',

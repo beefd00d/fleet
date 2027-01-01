@@ -40,6 +40,7 @@ export const guideLinks = {
   changeProblems: { guide: 'fixing-findings-and-the-firewall', heading: 'if-something-goes-wrong' },
   failingHardware: { guide: 'failing-hardware' },
   sftpStorage: { guide: 'sftp-storage' },
+  timezone: { guide: 'scheduled-tasks', heading: 'the-timezone' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
