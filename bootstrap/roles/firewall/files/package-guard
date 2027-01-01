@@ -2,7 +2,7 @@
 # Comes before UFW's own program in the PATH that apt gives to dpkg. A package with a profile for UFW, such as openssh-server, makes the
 # package of UFW run "ufw app update all", and that can load the files of UFW. On a machine whose public SSH is closed, this looks first at
 # what they would let in. When that is SSH, or nobody can tell, the command is left out and the packages are installed all the same.
-# It changes nothing else and leaves nothing to clean up, so it can be stopped at any moment.
+# It changes nothing else, so it can be stopped at any moment.
 readonly UFW=/usr/sbin/ufw
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly AUDIT=/usr/local/sbin/fleet-audit
