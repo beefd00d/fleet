@@ -11,7 +11,7 @@ export function MachineCheckList({ machineId, isTrueNas }: { machineId: string; 
   const { data } = useSuspenseQuery(machineChecksQuery(machineId));
   const change = useChange();
   const { isChecked, checks, isFirewallSkipped, isChecking } = data;
-  // The look at the address of a home can find something on a gateway that is not set up yet.
+  // A home gateway has the open ports of its home here, also before Fleet has set it up.
   if (!isChecked && checks.length === 0)
     return (
       <Empty

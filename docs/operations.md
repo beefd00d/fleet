@@ -537,7 +537,7 @@ sudo fleet-restore-ssh
 It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet tries SSH from outside every hour and then says that it is open, over IPv6 only through the machine chosen in **Settings > Checks**. **Close public SSH** on the page of the machine closes it again.
+Fleet tries SSH from outside every hour and then says that it is open, over IPv6 only through the machine chosen in **Settings > Checks**. The central machine is tried only through that one, over IPv4 too. **Close public SSH** on the page of the machine closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

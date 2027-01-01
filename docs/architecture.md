@@ -1103,7 +1103,7 @@ throws loses only its own changes, and the log names it. The run still counts as
 `fleet-audit` is too old). Never take the last three for "nothing found". The checks that came with 1.7.0 are `laterChecks` there.
 
 A job that worked on a machine asks for `full_check` when it ends, also when it failed (`src/worker/checkAfterJob.ts`), except those in `harmlessTypes` there, which change nothing on the machine.
-So after a fix the other findings that the same change put right go too. That takes a login, about half a minute, and the check waits while another job works on the machine, also a preview. Until then such a finding is still listed, and its preview shows nothing to change and says so.
+So after a fix the other findings that the same change put right go too. That takes about half a minute, and up to a minute until it is seen, and the check waits while another job works on the machine, also a preview. Until then such a finding is still listed, and its preview shows nothing to change and says so.
 
 ### Limits and measured times
 

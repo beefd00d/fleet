@@ -90,7 +90,7 @@ test('says nothing on the dashboard about services that nobody has set up', asyn
         .run(),
   });
   await openPage(page, address);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Fleet' }).first()).toBeVisible();
   await expect(page.getByText('cannot be read')).toHaveCount(0);
   await expect(page.getByText(problem)).toHaveCount(0);
 });

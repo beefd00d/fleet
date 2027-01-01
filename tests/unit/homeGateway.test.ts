@@ -24,7 +24,7 @@ import { findRoute } from '../../src/server/home/homeGateway';
 import { describeHomePorts, readHomePorts, readNetworkSnapshot } from '../../src/server/home/homeSnapshots';
 import { startHostKeyReading } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { checkNow, readMachineChecks } from '../../src/server/checks/readChecks';
+import { checkNow, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
 import { readJob } from '../../src/server/jobs/readJobs';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
@@ -671,6 +671,23 @@ describe('the open ports of a home', () => {
     await look(8123, 22);
     accept(8123);
   };
+
+  it('shows the open ports of its home while Fleet has not set it up, and nothing old', async () => {
+    await findPorts();
+    const [ofHome] = database.select().from(checkResult).all();
+    if (!ofHome) throw new Error('The home has no result');
+    database
+      .insert(checkResult)
+      .values({ ...ofHome, id: undefined, checkKey: 'hostname', severity: 'warning' })
+      .run();
+    database.update(machine).set({ manageLevel: 'record' }).where(eq(machine.id, gatewayId)).run();
+    expect(isAtRisk()).toBe(true);
+    const shown = readMachineChecks(database, gatewayId);
+    expect(shown.isChecked).toBe(false);
+    expect(shown.checks.map(({ key }) => key)).toEqual(['exposure_home_ports']);
+    expect(findings()).toEqual([[describePort(22), 'critical']]);
+    expect(readChecksPage(database).checks.map(({ machineId }) => machineId)).toContain(gatewayId);
+  });
 
   it('keeps what was found and accepted when the gateway is switched off and on at the same home', async () => {
     await findPorts();
