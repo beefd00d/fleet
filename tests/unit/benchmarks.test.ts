@@ -298,7 +298,9 @@ describe('what a machine answers', () => {
       isToolMissing: true,
     });
     expect(readCheck('state=inactive\nTraceback')).toBeNull();
-    expect(readLook('state=active\n{"lines":[],"skipped":null,"result":null}\n\n')).toMatchObject({ isRunning: true });
+    expect(readLook('state=active\nsystem=running\n{"lines":[],"skipped":null,"result":null}\n\n')).toMatchObject({
+      isRunning: true,
+    });
     expect(readLook('state=active\nsystem=running\n\n')).toEqual({
       isRunning: true,
       isStopping: false,
@@ -308,7 +310,9 @@ describe('what a machine answers', () => {
     });
     expect(readLook('state=inactive\nsystem=stopping\n\n')).toMatchObject({ isRunning: false, isStopping: true });
     // systemd does not answer at the very end of a shutdown.
-    expect(readLook('state=\nsystem=\n\n')).toBeNull();
+    for (const silent of ['state=\nsystem=', 'state=inactive\nsystem=', 'state=inactive\nsystem=unknown']) {
+      expect(readLook(`${silent}\n\n`)).toBeNull();
+    }
     expect(readLook('state=active\nsystem=running\n{"lines":5}\n')).toMatchObject({ state: null, isDamaged: true });
     expect(readLook('nothing')).toBeNull();
   });

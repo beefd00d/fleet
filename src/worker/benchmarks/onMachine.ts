@@ -100,7 +100,7 @@ interface Look {
 
 /** Null also when systemd gave no answer, which says nothing about the test. */
 export function readLook(output: string): Look | null {
-  if (!/^state=\S/m.test(output)) return null;
+  if (!/^state=\S/m.test(output) || !/^system=(?!unknown$)\S/m.test(output)) return null;
   const state = readLastLine(output, benchmarkStateSchema);
   const isDamaged = state === null && !/(^|\n)system=.*$/.test(output.trim());
   const isStopping = /^system=stopping$/m.test(output);
