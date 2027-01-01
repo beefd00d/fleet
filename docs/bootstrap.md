@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.73.0 |
+| Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:35 CST |
+| Last modified | 2027-01-01 00:06 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1210,10 +1210,14 @@ How to read some of them:
   A disk that does not answer is left after a time limit, also when its process cannot be stopped.
 - `health.disks[].state` is `read`, `asleep`, `off` (SMART is switched off on it), `unsupported` (the disk of a virtual machine, or the array of a RAID controller, whose disks have entries of their own) or `unreadable`. What counts is the answer of the disk and not its kind. `health` has the numbers of SATA, SAS and NVMe under the same names, and null for what a disk does not say.
 - `health.disks[].health.self_test.last` is not always the newest test. One that failed stays until the same kind or a long one passes, because a short test does not read the whole disk. One that was stopped counts only when there is no other.
-- All programs that ask disks have 140 seconds together, so that one broken disk does not cost the whole answer.
-- `kernel.messages_read.since` is the time from which on all messages were read, normally 7 days ago. They are read from the newest back, for at most 20 seconds. With too many of them `kernel.messages` is `partial`. `has_all_kinds` is false when more than 100 kinds of messages were there and only the newest are listed.
+- All programs that ask disks have 120 seconds together, so that one broken disk does not cost the whole answer.
+- `kernel.log` has one entry for each look at the messages of the kernel, the oldest first. A look reads on after the cursor in `--kernel-after <cursor>`, or after the last look in the file of `--go-on-from <file>`, whose looks it repeats. Without either it begins with the last 7 days.
+  - It ends after 30 seconds or 100 kinds of messages. Then `is_behind` is true, and `cursor` is the last message that it read.
+  - `lost_since` is set when the journal does not have the position any more. What is between it and `first_at` cannot be read.
+  - When `journalctl` fails after some messages, the answer is `partial` and has them.
+  - The program only reads the position and prints the new one. It writes nothing. On the central machine the service saves the result, as before.
 - `health.arrays[].identifier` is the UUID from `mdadm --detail`, and that of a pool in `kernel.filesystem_errors` its GUID. Null when it could not be read, and for other filesystems.
-- `kernel.messages` has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
+- `messages` in it has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
 - `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
 - `kernel.memory_errors` is `not installed` without memory that reports errors (ECC), as on nearly all virtual machines.
 - `kernel.boot.stopped_in_order` is false after a crash or a loss of power, and null when the journal has nothing from before the start.
@@ -1350,8 +1354,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
 | `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
 | `kernel.mounts` | List of `mount_point`, `type`, `device`, `wanted_read_only` (null without a line in `/etc/fstab`), `is_read_only`, `is_stopped` |
-| `kernel.messages` | List of `kind` (`disk_error`, `disk_reset`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
-| `kernel.messages_read` | `since`, `has_all_kinds` |
+| `kernel.log` | List of `after`, `cursor`, `since`, `until`, `is_behind`, `first_at`, `lost_since`, `messages`, and `mounted` (devices that were mounted). `messages` is a list of `kind` (`disk_error`, `disk_reset`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
 | `kernel.memory_errors` | `corrected`, `uncorrected`, both since the last start |
 | `kernel.temperatures` | List of `chip`, `label`, `degrees`, `high`, `critical` |
 | `kernel.filesystem_errors` | List of `name`, `identifier`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |

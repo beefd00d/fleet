@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:35 CST |
+| Last modified | 2027-01-01 00:06 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1515,10 +1515,18 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 
 - **The `value` of a finding has no number that changes.** The value is part of its identity, so a count there would report it again each time. Counts are in `meaning`. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
 - **What disappears is a finding.** What fails completely is not in the answer at all. The snapshot has every array, every ZFS pool, and every disk **that once said something about its health** (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. A disk without SMART, such as one of a virtual machine, is not kept and never reported as gone.
-- **What makes a thing the same one:** the UUID of an array and the GUID of a pool, and the serial number of a disk. `assignReferences` takes each known disk once, the one with the same name first, so that two disks with the same serial number count as two. A disk that sleeps may also be found by its name. One without SMART may not, because a USB stick can take the name of a disk that died.
+- **What makes a thing the same one:** the serial number of a disk, the UUID of an array and the GUID of a pool. `assignReferences` finds the known part for each, and that `reference` is in the `id` of every finding about it. The name in Linux is in the text only: `state` of a finding says what is wrong without the name, and with the same `id` and `state` it is no new finding.
+- **Two disks with one serial number** count as two, the one with the same name first. When one of them is gone and any of them was failing, that is critical, because nobody can tell which one it is.
+- **Fleet says "cannot tell" instead of "gone"** (`unclear`) when something is there that does not say which one it is: a disk that gives no answer and has another serial number in Linux, or an array without its UUID. A disk that always was there like this (`strangers`) hides nothing. When only one array is missing and only one does not say its UUID, they are the same.
 - **What could be read before and cannot be read now is unknown, never fine.** `readAgain` in `judges/hardware.ts` makes a problem of an absent part that was there in the last 90 days (`readAt`), so that open findings stay. A judge that gives null deletes its result. When that had open findings, `saveResults` writes the event "Not checked any more".
 - **A command on a page has every name from a machine through `shellQuote`** (`src/shared/shellQuote.ts`), and is left out when `showText` would change the name.
-- **A machine with very many messages:** `fleet-audit` stops after 20 seconds and says from when on it read all of them (`kernel.messages_read`). `addMessages` keeps what each look saw, without overlap, and `completeMessages` adds it up. When a time of the last 7 days was left out, the answer stays `partial`, so nothing that is open ends.
+- **The messages of the kernel are read on from a position** (the cursor of the journal), from the oldest to the newest, for at most 30 seconds. What does not fit is left to the next look. Nothing counts twice and nothing is left out:
+  - Fleet keeps the cursor in the snapshot, saved in one transaction with what was read, and sends it with the next look (`--kernel-after`). When an answer is lost, the next look begins at the same place. **Nothing is written on the machine for it.**
+  - The central machine goes on from its own last result and repeats its looks of the last 7 days (`kernel.log`). `findNewLooks` takes those that come after the cursor of Fleet.
+  - `addKernelLog` keeps what each look found until 7 days after the last message, and `kernel.messages` is the sum. Only the clock of the machine counts here (`generated_at`, and the moments in the journal).
+  - When the journal does not have the position any more, the look begins anew with the last 7 days. What was gone before Fleet read it is kept as `lost`.
+  - The checks note what is not read. After 6 hours behind, or with something lost, it is also a finding: "Some messages of the kernel were not read".
+- **"Became read-only" ends when the filesystem is mounted again.** `/proc/mounts` alone does not tell it: ext4 and XFS can still say `rw` there after they stopped themselves (seen with Ubuntu 24.04 and Debian 13). So the message of the stop counts until a message of a mount, a restart, or a mount that was shown as read-only and is not any more.
 - **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
 - **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "Hardware is managed by the provider", and what nobody can see there.
 - **Read-only** counts when `/etc/fstab` wants the place writable, or when the filesystem stopped itself. Findings from messages of the kernel end 7 days after the last one.

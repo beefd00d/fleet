@@ -3,7 +3,12 @@ import { saveResults } from '../../server/checks/saveResults';
 import { readSubject } from '../../server/checks/subject';
 import { machine } from '../../server/database/schema';
 import { hasJobWorkedSince } from '../../server/detection/savedAudit';
-import { hasSection, saveHardware, type HardwareSection } from '../../server/hardware/hardwareSnapshot';
+import {
+  hasSection,
+  readKernelCursor,
+  saveHardware,
+  type HardwareSection,
+} from '../../server/hardware/hardwareSnapshot';
 import { describeError } from '../../server/log';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import type { TaskOutcome } from '../../server/schedules/schedules';
@@ -72,7 +77,11 @@ async function askMachine(
   const answer =
     isCentral && directory
       ? readCentralAudit(directory)
-      : await auditAlone(reading, section).then((found) => ({ ...found, seenAt: new Date() }));
+      : await auditAlone(
+          reading,
+          section,
+          section === 'kernel' ? readKernelCursor(reading.database, reading.machineId) : null,
+        ).then((found) => ({ ...found, seenAt: new Date() }));
   if ('problem' in answer) return answer;
   const audit = parseAudit(answer.audit);
   return audit

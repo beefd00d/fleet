@@ -27,6 +27,8 @@ export interface ObservedItem {
   id: string;
   /** How it is, as the owner reads it. Another value of the same thing is another finding. */
   value: string;
+  /** As in `CheckDifference`. */
+  state?: string;
   /** Only for a rule that holds everywhere. For a list it comes from the expected state. */
   expected: string | null;
   severity: CheckSeverity;
@@ -180,6 +182,8 @@ export const subjectOf = (id: string): string | null => (id.startsWith('port:') 
 /** The answers of the machine for one check, with everything that it could not say. */
 export class Evidence {
   readonly problems: string[] = [];
+  /** What nobody could look at, although the answer is whole. */
+  readonly notes: string[] = [];
 
   constructor(readonly subject: Subject) {}
 
@@ -215,10 +219,11 @@ export class Evidence {
   }
 
   found(items: ObservedItem[], notChecked: string | null = null): Observation {
+    const notes = [...new Set([...this.notes, ...(notChecked ? [notChecked] : [])])];
     return {
       items: limitItems(mergeSame(items)),
       problem: this.problems.length > 0 ? showText(this.problems.join('. ')) : null,
-      notChecked,
+      notChecked: notes.join('. ') || null,
     };
   }
 }

@@ -14,6 +14,8 @@ const originSchema = z.enum(['fleet', 'fleet owner']);
 const expectedItemSchema = z.object({
   id: z.string(),
   value: z.string(),
+  /** As in `CheckDifference`. */
+  state: z.string().optional(),
   origin: originSchema.optional(),
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
@@ -61,8 +63,11 @@ export const compareSeverity = (first: CheckSeverity, second: CheckSeverity) =>
 export const worstOf = (differences: Pick<CheckDifference, 'severity'>[], other: CheckSeverity): CheckSeverity =>
   differences.map(({ severity }) => severity).sort(compareSeverity)[0] ?? other;
 
-const isSame = (first: Pick<CheckDifference, 'id' | 'actual'>, second: Pick<CheckDifference, 'id' | 'actual'>) =>
-  first.id === second.id && first.actual === second.actual;
+const hasSameState = (first: { state?: string | undefined }, second: { state?: string | undefined }) =>
+  first.state !== undefined && first.state === second.state;
+type Comparable = Pick<CheckDifference, 'id' | 'actual' | 'state'>;
+const isSame = (first: Comparable, second: Comparable) =>
+  first.id === second.id && (first.actual === second.actual || hasSameState(first, second));
 
 export interface Comparison {
   differences: CheckDifference[];
@@ -91,20 +96,21 @@ export function compare(
   if (!isReviewed) return { differences: [], expected: null, actual, hasSeenFinding: false };
 
   const known = expected ?? [];
-  const isExpected = ({ id, value }: Pick<ObservedItem, 'id' | 'value'>) =>
-    known.some((entry) => entry.id === id && entry.value === value);
+  const isExpected = (item: Pick<ObservedItem, 'id' | 'value' | 'state'>) =>
+    known.some((entry) => entry.id === item.id && (entry.value === item.value || hasSameState(entry, item)));
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
-    .map(({ id, value, severity, meaning, answeredAt, expected: rule }) => ({
+    .map(({ id, value, state, severity, meaning, answeredAt, expected: rule }) => ({
       id,
       severity,
       meaning,
       expected: isList ? expectedValue(id) : rule,
       actual: value,
       firstSeenAt: now.toISOString(),
+      ...(state && { state }),
       ...(answeredAt && { answeredAt }),
     }));
   const missing: CheckDifference[] =
@@ -134,7 +140,7 @@ export function compare(
       !isThere(entry) &&
       !isGone({ ...entry, value: entry.actual ?? entry.expected ?? '' }) &&
       // Accepted meanwhile.
-      !(entry.actual !== null && isExpected({ id: entry.id, value: entry.actual })),
+      !(entry.actual !== null && isExpected({ id: entry.id, value: entry.actual, state: entry.state })),
   );
   return {
     differences: limitDifferences([...carried, ...seen], now).sort((first, second) =>
@@ -169,11 +175,13 @@ function limitDifferences(differences: CheckDifference[], now: Date): CheckDiffe
 export const toExpected = ({
   id,
   value,
+  state,
   origin,
   answeredAt,
-}: Pick<ObservedItem, 'id' | 'value' | 'origin' | 'answeredAt'> | ExpectedItem): ExpectedItem => ({
+}: Pick<ObservedItem, 'id' | 'value' | 'state' | 'origin' | 'answeredAt'> | ExpectedItem): ExpectedItem => ({
   id,
   value,
+  ...(state && { state }),
   ...(origin && { origin }),
   ...(answeredAt && { answeredAt }),
 });

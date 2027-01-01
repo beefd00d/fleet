@@ -1693,12 +1693,11 @@ class HealthOfTheHardware(unittest.TestCase):
         return [health[field] for field in fields]
 
     def read_messages(self, *messages):
-        """The newest message first, a second apart."""
-        lines = [
-            json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": str((1_800_000_000 - number) * 1_000_000)})
-            for number, message in enumerate(messages)
-        ]
-        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages(("\n".join(lines).splitlines()))]
+        """From the oldest to the newest."""
+        look = audit.KernelLook()
+        for message in messages:
+            self.assertTrue(look.add(b"__REALTIME_TIMESTAMP=1800000000000000", message.encode()))
+        return [(group["kind"], group["subject"], group["count"]) for group in look.groups.values()]
 
     def test_a_failing_disk(self):
         disk = self.describe("made-up-sata-failing")
@@ -1846,8 +1845,8 @@ class HealthOfTheHardware(unittest.TestCase):
     def test_a_filesystem_that_was_mounted_again_is_not_stopped(self):
         stopped = "EXT4-fs (sda1): Remounting filesystem read-only"
         mounted = "EXT4-fs (sda1): mounted filesystem 0 r/w with ordered data mode. Quota mode: none."
-        self.assertEqual(self.read_messages(stopped, mounted), [("filesystem_stopped", "sda1", 1)])
-        self.assertEqual(self.read_messages(mounted, stopped), [])
+        self.assertEqual(self.read_messages(mounted, stopped), [("filesystem_stopped", "sda1", 1)])
+        self.assertEqual(self.read_messages(stopped, mounted), [])
 
     def test_messages_about_memory_and_heat(self):
         self.assertEqual(
@@ -1877,53 +1876,135 @@ class HealthOfTheHardware(unittest.TestCase):
         )
         self.assertEqual([message[0] for message in messages], ["out_of_memory", "out_of_memory_limit"])
 
-    def read_log(self, answers):
-        """`answers` has what the journal says for each span: lines, or a failure."""
-        calls = []
+    JOURNALCTL = """#!/usr/bin/python3
+import json, pathlib, sys, time
+folder = pathlib.Path(__file__).parent
+plan = json.loads((folder / "plan").read_text())
+with (folder / "calls").open("a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\\n")
+start = next(part for part in sys.argv if part.startswith(("--cursor=", "--since=")))
+names = [entry[0] for entry in plan["entries"]]
+wanted = start.removeprefix("--cursor=")
+entries = plan["entries"][names.index(wanted) if wanted in names else 0:]
+for index, (cursor, message) in enumerate(entries):
+    if index == plan.get("hangs_at"):
+        sys.stdout.flush()
+        time.sleep(60)
+    data = message.encode("latin-1" if plan.get("is_binary") else "utf-8")
+    moment = int(cursor.split("t=")[1].split(";")[0], 16)
+    out = f"__CURSOR={cursor}\\n__REALTIME_TIMESTAMP={moment}\\n_BOOT_ID=1\\n".encode()
+    if plan.get("is_binary"):
+        out += b"MESSAGE\\n" + len(data).to_bytes(8, "little") + data + b"\\n\\n"
+    else:
+        out += b"MESSAGE=" + data + b"\\n\\n"
+    sys.stdout.buffer.write(out)
+sys.stdout.flush()
+print(plan.get("problem", ""), end="", file=sys.stderr)
+sys.exit(plan.get("code", 0))
+"""
+    NOW = 1_800_000_000
 
-        def run(arguments, **_):
-            calls.append(arguments)
-            answer = answers[len(calls) - 1]
-            if isinstance(answer, Exception):
-                raise answer
-            return "".join(f"{line}\n" for line in answer)
+    def cursor(self, number, seconds_ago=0):
+        return f"s=aa;i={number:x};t={(self.NOW - seconds_ago) * 1_000_000:x}"
 
-        audit.try_kernel_log.cache_clear()
-        self.addCleanup(audit.try_kernel_log.cache_clear)
-        with mock.patch.multiple(audit, run_command=run, require_own_hardware=lambda: None), mock.patch.object(audit.time, "time", lambda: 1_800_000_000):
-            return audit.run_check(audit.read_kernel_messages), audit.run_check(audit.read_start_of_messages), calls
+    def read_log(self, entries, before=None, **plan):
+        """One look with a stand-in for journalctl. Each entry has a cursor and a message."""
+        with tempfile.TemporaryDirectory() as folder:
+            program = pathlib.Path(folder, "journalctl")
+            program.write_text(self.JOURNALCTL)
+            program.chmod(0o755)
+            pathlib.Path(folder, "plan").write_text(json.dumps({"entries": entries, **plan}))
+            environment = {**audit.COMMAND_ENVIRONMENT, "PATH": folder}
+            with mock.patch.multiple(audit, COMMAND_ENVIRONMENT=environment, require_own_hardware=lambda: None), \
+                 mock.patch.dict("os.environ", {"PATH": folder}), mock.patch.object(audit.time, "time", lambda: self.NOW):
+                answer = audit.run_check(lambda: audit.read_kernel_log(before or {"after": None, "looks": []}))
+            self.calls = [json.loads(line) for line in pathlib.Path(folder, "calls").read_text().splitlines()]
+        return answer
 
-    def test_a_machine_with_very_many_messages(self):
-        line = json.dumps({"MESSAGE": "EXT4-fs error (device sda1): x", "__REALTIME_TIMESTAMP": "1799999000000000"})
-        messages, start, calls = self.read_log([[line], [], [], [], []])
-        self.assertEqual((messages["status"], messages["value"][0]["count"], start["value"]["since"]), ("known", 1, "2027-01-08T08:00:00Z"))
-        # No span leaves out a time.
-        spans = [[part for part in call if part.startswith(("--since", "--until"))] for call in calls]
-        self.assertEqual(spans[0], ["--since=@1799999100", "--until=@1800000000"])
-        self.assertEqual(spans[1][1], "--until=@1799999100")
-        # What was read before the time was over counts, and it says from when on.
-        messages, start, _ = self.read_log([[line], audit.Unknown(audit.TIMED_OUT)])
-        self.assertEqual((messages["status"], len(messages["value"]), start["value"]["since"]), ("partial", 1, "2027-01-15T07:45:00Z"))
-        messages, start, calls = self.read_log([audit.Unknown(audit.TIMED_OUT)])
-        self.assertEqual((messages["status"], start["status"], len(calls)), ("unknown", "unknown", 1))
-        # A character that Python takes for the end of a line is part of a message.
-        strange = json.dumps({"MESSAGE": "EXT4-fs error (device sda1): \u2028x", "__REALTIME_TIMESTAMP": "1799999000000000"}, ensure_ascii=False)
-        messages, start, _ = self.read_log([[strange], [], [], [], []])
-        self.assertEqual((messages["status"], start["value"]["has_all_kinds"]), ("known", True))
-        with mock.patch.object(audit, "MAXIMUM_MESSAGE_GROUPS", 0):
-            self.assertFalse(self.read_log([[line], [], [], [], []])[1]["value"]["has_all_kinds"])
-        with mock.patch.object(audit, "MAXIMUM_KERNEL_MESSAGES", 1):
-            messages, start, _ = self.read_log([[line]])
-        self.assertEqual((messages["status"], start["value"]["since"]), ("partial", "2027-01-15T07:43:21Z"))
+    ERROR = "EXT4-fs error (device sda1): x"
+
+    def test_a_look_goes_on_where_the_last_one_ended(self):
+        first, second, third = self.cursor(1, 300), self.cursor(2, 200), self.cursor(3, 100)
+        answer = self.read_log([(first, self.ERROR), (second, "nothing")])
+        [look] = answer["value"]
+        self.assertEqual((answer["status"], look["after"], look["cursor"], look["is_behind"]), ("known", None, second, False))
+        self.assertEqual((look["since"], look["first_at"], look["until"]), ("2027-01-08T08:00:00Z", "2027-01-15T07:55:00Z", "2027-01-15T08:00:00Z"))
+        self.assertEqual([group["count"] for group in look["messages"]], [1])
+        entries = [(first, self.ERROR), (second, self.ERROR), (third, self.ERROR)]
+        [look] = self.read_log(entries, {"after": second, "looks": []})["value"]
+        self.assertEqual((look["after"], look["cursor"], look["messages"][0]["count"]), (second, third, 1))
+        [look] = self.read_log(entries, {"after": third, "looks": []})["value"]
+        self.assertEqual((look["cursor"], look["messages"], look["is_behind"]), (third, [], False))
+
+    def test_a_look_without_time_keeps_what_it_read(self):
+        entries = [(self.cursor(number, 300 - number), self.ERROR) for number in range(5)]
+        with mock.patch.object(audit, "JOURNAL_TIMEOUT_SECONDS", 1):
+            answer = self.read_log(entries, hangs_at=3)
+        [look] = answer["value"]
+        self.assertEqual((answer["status"], look["is_behind"], look["cursor"]), ("known", True, entries[2][0]))
+        self.assertEqual((look["messages"][0]["count"], look["until"]), (3, "2027-01-15T07:55:02Z"))
+        with mock.patch.object(audit, "JOURNAL_TIMEOUT_SECONDS", 1):
+            [look] = self.read_log(entries, {"after": entries[2][0], "looks": []}, hangs_at=1)["value"]
+        self.assertEqual((look["is_behind"], look["cursor"], look["messages"]), (True, entries[2][0], []))
+
+    def test_a_look_without_room_stops_before_the_first_message_that_does_not_fit(self):
+        entries = [(self.cursor(number), f"EXT4-fs error (device sd{letter}1): x") for number, letter in enumerate("aabac")]
+        with mock.patch.object(audit, "MAXIMUM_MESSAGE_GROUPS", 2):
+            [look] = self.read_log(entries)["value"]
+            self.assertEqual([group["count"] for group in look["messages"]], [3, 1])
+            self.assertEqual((look["is_behind"], look["cursor"]), (True, entries[3][0]))
+            [look] = self.read_log(entries, {"after": look["cursor"], "looks": []})["value"]
+        self.assertEqual([group["subject"] for group in look["messages"]], ["sdc1"])
+
+    def test_a_journal_that_lost_the_position(self):
+        lost = self.cursor(1, 500)
+        [look] = self.read_log([(self.cursor(7, 60), self.ERROR)], {"after": lost, "looks": []})["value"]
+        self.assertEqual((look["after"], look["lost_since"], look["first_at"]), (None, "2027-01-15T07:51:40Z", "2027-01-15T07:59:00Z"))
+        self.assertEqual([call[-3][:8] for call in self.calls], ["--cursor", "--since="])
+        [look] = self.read_log([], {"after": lost, "looks": []})["value"]
+        self.assertEqual((look["cursor"], look["first_at"], look["messages"]), (None, None, []))
+
+    def test_a_journal_that_cannot_be_read(self):
+        failing = {"code": 1, "problem": "Bad message"}
+        answer = self.read_log([(self.cursor(1), self.ERROR)], **failing)
+        self.assertEqual((answer["status"], answer["value"][0]["messages"][0]["count"]), ("partial", 1))
+        self.assertIn("Bad message", answer["problems"][0])
+        self.assertTrue(answer["value"][0]["is_behind"])
+        self.assertEqual(self.read_log([], **failing)["reason"], audit.COMMAND_FAILED)
+        # Some versions end like this when there is nothing.
+        self.assertEqual(self.read_log([], code=1)["status"], "known")
+
+    def test_the_central_machine_keeps_its_looks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "latest.json")
+            self.assertEqual(audit.find_earlier_looks(path), {"after": None, "looks": []})
+            entries = [(self.cursor(number), self.ERROR) for number in range(4)]
+            before = {"after": None, "looks": []}
+            for end in (1, 2, 4):
+                path.write_text(json.dumps({"sections": {"kernel": {"log": self.read_log(entries[:end], before)}}}))
+                before = audit.find_earlier_looks(path)
+            self.assertEqual([look["messages"][0]["count"] for look in before["looks"]], [1, 1, 2])
+            for content in ("", "[]", '{"sections": {"kernel": {"log": {"status": "unknown"}}}}', '{"sections": {"kernel": {"log": {"value": []}}}}'):
+                path.write_text(content)
+                self.assertEqual(audit.find_earlier_looks(path), {"after": None, "looks": []})
+        with mock.patch.object(audit, "MAXIMUM_SIZE_OF_LOOKS", 4):
+            self.assertEqual(len(audit.limit_looks(before["looks"])), 2)
 
     def test_unusual_texts_in_the_journal(self):
-        self.assertEqual(audit.decode_journal_text([72, 105, 27, 255]), "Hi \ufffd")
-        self.assertEqual(audit.decode_journal_text(None), "")
-        entry = {"MESSAGE": "EXT4-fs error (device sda1): password=hunter2 \u202e", "__REALTIME_TIMESTAMP": "1800000000000000"}
-        [group] = audit.parse_kernel_messages((json.dumps(entry).splitlines()))
-        self.assertEqual(group["last_at"], "2027-01-15T08:00:00Z")
+        text = "EXT4-fs error (device sda1): password=hunter2 \x1b\xff\n\n__CURSOR=s=1;t=1\n\n"
+        [look] = self.read_log([(self.cursor(1), text), (self.cursor(2), text)], is_binary=True)["value"]
+        [group] = look["messages"]
+        self.assertEqual((group["count"], group["last_at"], look["cursor"]), (2, "2027-01-15T08:00:00Z", self.cursor(2)))
         self.assertNotIn("hunter2", group["last_message"])
-        self.assertNotIn("\u202e", group["last_message"])
+        self.assertTrue(group["last_message"].isprintable())
+        [look] = self.read_log([(self.cursor(1), "EXT4-fs error (device sda1): \u2028 \u202e")])["value"]
+        self.assertTrue(look["messages"][0]["last_message"].isprintable())
+
+    def test_an_entry_that_is_cut_off(self):
+        whole = b"__CURSOR=a\nMESSAGE\n" + (10).to_bytes(8, "little") + b"0123\n\n6789\n\n"
+        for end in range(len(whole)):
+            self.assertEqual([entry[1] for entry in audit.split_journal_export(whole[:end])], [None])
+        self.assertEqual([entry[1:] for entry in audit.split_journal_export(whole)], [(b"__CURSOR=a", b"0123\n\n6789"), (None, b"")])
 
     def test_hostile_messages_take_no_time(self):
         started = time.monotonic()
@@ -2031,7 +2112,7 @@ class HealthOfTheHardware(unittest.TestCase):
 
     def test_a_container_has_no_hardware(self):
         with mock.patch.object(audit, "read_virtualization", lambda: {"type": "lxc", "is_container": True}):
-            for read in (audit.read_kernel_messages, audit.read_disk_health, audit.read_filesystem_errors, audit.read_arrays, audit.read_scrubs):
+            for read in (lambda: audit.read_kernel_log({}), audit.read_disk_health, audit.read_filesystem_errors, audit.read_arrays, audit.read_scrubs):
                 self.assertEqual(audit.run_check(read)["reason"], audit.NOT_INSTALLED)
 
     def test_whether_the_system_was_stopped_in_order(self):

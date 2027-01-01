@@ -91,6 +91,17 @@ const judgeFromEither =
     return isAbsent ? null : judge(new Evidence(subject), subject);
   };
 
+/** Something is there that does not say which one it is, so nobody can say that the other one is gone. */
+function noteUnclear(evidence: Evidence, kind: Part['kind']) {
+  for (const { name } of evidence.subject.hardware?.listParts(kind, 'unclear') ?? []) {
+    evidence.problems.push(
+      showText(
+        `${name} was not found, but another ${kind} does not say which one it is, so Fleet cannot tell whether it is gone`,
+      ),
+    );
+  }
+}
+
 const describeMissing = (
   part: Part,
   title: string,
@@ -99,24 +110,44 @@ const describeMissing = (
 ): ObservedItem => ({
   id: makeId(part.kind, part.reference, 'gone'),
   value: showText(`${title} is gone`),
+  state: 'gone',
   expected: 'Still there',
   severity,
   meaning: joinSentences(severity === 'critical' && backupFirst, text, 'If you removed it yourself, this is expected.'),
 });
 
+const describeSpan = ({ since, until }: { since: string; until: string }) => `from ${at(since)} to ${at(until)}`;
+/** Which messages of the kernel nobody read, in sentences. */
+function describeUnread({ hardware }: Subject): string[] {
+  const { lost = [], after = null } = hardware?.unread ?? {};
+  return [
+    ...(after ? [`The messages of the kernel after ${at(after)} are not read yet, because there are very many`] : []),
+    ...(lost.length > 0
+      ? [
+          `The messages of the kernel ${lost.map(describeSpan).join(' and ')} were gone from the journal before Fleet read them`,
+        ]
+      : []),
+  ];
+}
+
 /** An empty list where the machine has nothing to say about it. */
 function readMessages(evidence: Evidence, ...kinds: Message['kind'][]): Message[] {
   const messages = readAgain(evidence, 'kernel.messages');
-  return Array.isArray(messages) ? messages.filter(({ kind }) => kinds.includes(kind)) : [];
+  if (!Array.isArray(messages)) return [];
+  evidence.notes.push(...describeUnread(evidence.subject));
+  return messages.filter(({ kind }) => kinds.includes(kind));
 }
 
 const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, evidence) => {
   const boot = evidence.readIfPresent('kernel.boot');
   const startedAt = boot && typeof boot === 'object' ? new Date(boot.started_at).getTime() : 0;
-  // Before Linux 6.15 only this message tells that ext4 or XFS stopped itself. The names of devices hold until the next start.
-  const stopped = readMessages(evidence, 'filesystem_stopped').filter(
+  // XFS, and ext4 in some versions of Linux, still say then that they can be written to, so only this message tells. Fleet forgets it when the
+  // filesystem is mounted again. The names of devices hold until the next start. Without the messages the mounts alone still show a repair.
+  const log = new Evidence(evidence.subject);
+  const stopped = readMessages(log, 'filesystem_stopped').filter(
     ({ last_at: lastAt }) => new Date(lastAt).getTime() >= startedAt,
   );
+  const notes = [...log.problems, ...log.notes].join('. ') || null;
   return evidence.found(
     mounts.flatMap((mount): ObservedItem[] => {
       const message = stopped.find(({ subject }) => subject === mount.device);
@@ -132,11 +163,12 @@ const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, 
             backupBeforeRepair,
             'Programs cannot save anything there. A filesystem does this by itself after an error of its disk.',
             showText(`It is ${mount.type}${mount.device ? ` on ${mount.device}` : ''}.`),
-            message && describeMessage(message),
+            message && `The kernel said so ${at(message.last_at)}: ${showText(message.last_message)}`,
           ),
         },
       ];
     }),
+    notes && showText(notes),
   );
 });
 
@@ -151,10 +183,25 @@ const describeResets = (message: Message): ObservedItem => ({
   ),
 });
 
-const judgeDiskErrors = judgeFrom('hardware_disk_errors', 'kernel.messages', (messages, evidence) =>
-  evidence.found(
-    messages
-      .filter(({ kind, count }) => kind === 'disk_error' || (kind === 'disk_reset' && count >= repeatedErrors))
+/** The other checks only note it. Here it is a finding, because an error of a disk can be among them. */
+function describeUnreadFinding(subject: Subject): ObservedItem[] {
+  const { lost = [], isBehindForLong = false } = subject.hardware?.unread ?? {};
+  if (lost.length === 0 && !isBehindForLong) return [];
+  return [
+    {
+      id: makeId('messages', 'unread'),
+      value: 'Some messages of the kernel were not read',
+      expected: 'All of them',
+      severity: 'warning',
+      meaning: `${describeUnread(subject).join('. ')}. An error of a disk can be among them. Look on the machine what writes so many: journalctl -k`,
+    },
+  ];
+}
+
+const judgeDiskErrors = judgeFrom('hardware_disk_errors', 'kernel.messages', (_, evidence, subject) =>
+  evidence.found([
+    ...readMessages(evidence, 'disk_error', 'disk_reset')
+      .filter(({ kind, count }) => kind === 'disk_error' || count >= repeatedErrors)
       .map((message): ObservedItem => {
         if (message.kind === 'disk_reset') return describeResets(message);
         const isRepeated = message.count >= repeatedErrors;
@@ -171,7 +218,8 @@ const judgeDiskErrors = judgeFrom('hardware_disk_errors', 'kernel.messages', (me
           ),
         };
       }),
-  ),
+    ...describeUnreadFinding(subject),
+  ]),
 );
 
 const judgeFilesystems = judgeFrom(
@@ -180,15 +228,17 @@ const judgeFilesystems = judgeFrom(
   (filesystems, evidence, { hardware }) => {
     const mounts = evidence.readIfPresent('kernel.mounts');
     const messages = readMessages(evidence, 'filesystem_error');
+    noteUnclear(evidence, 'pool');
     const counted = filesystems.filter(
       ({ errors, lost_files: lostFiles, type, state }) =>
         errors > 0 || lostFiles > 0 || (type === 'zfs' ? state !== 'ONLINE' : state !== null),
     );
     const placeOf = (device: string) =>
       (Array.isArray(mounts) && mounts.find((mount) => mount.device === device)?.mount_point) || device;
-    const create = (place: string, evidenceText: (string | null | false)[]): ObservedItem => ({
-      id: makeId('filesystem', place),
+    const create = (place: string, evidenceText: (string | null | false)[], reference = place): ObservedItem => ({
+      id: makeId('filesystem', reference),
       value: showText(`Errors on ${place}`),
+      state: 'errors',
       expected: 'None',
       severity: 'critical',
       meaning: joinSentences(backupBeforeRepair, 'Files there can be damaged.', ...evidenceText),
@@ -196,14 +246,19 @@ const judgeFilesystems = judgeFrom(
     return evidence.found([
       ...counted.map(({ name, type, device, errors, last_error_at: lastAt, lost_files: lostFiles, state }) => {
         const message = messages.find(({ subject }) => subject === device);
-        return create(name, [
-          showText(
-            `The ${type} filesystem has counted ${countOf(errors, 'error')}${lastAt ? `, the last ${at(lastAt)}` : ''}.`,
-          ),
-          state !== null && state !== 'ONLINE' && showText(`Its state is ${state}.`),
-          lostFiles > 0 && `It could not repair the data of ${lostFiles} files or parts of them.`,
-          message ? describeMessage(message) : null,
-        ]);
+        const reference = type === 'zfs' ? hardware?.referenceOf('pool', name) : name;
+        return create(
+          name,
+          [
+            showText(
+              `The ${type} filesystem has counted ${countOf(errors, 'error')}${lastAt ? `, the last ${at(lastAt)}` : ''}.`,
+            ),
+            state !== null && state !== 'ONLINE' && showText(`Its state is ${state}.`),
+            lostFiles > 0 && `It could not repair the data of ${lostFiles} files or parts of them.`,
+            message ? describeMessage(message) : null,
+          ],
+          reference,
+        );
       }),
       // XFS has no counter, so its messages are all that there is.
       ...messages
@@ -219,13 +274,13 @@ const judgeFilesystems = judgeFrom(
 const describePart = (subject: string) => (subject === 'memory' ? 'the memory' : 'the processor');
 
 const memorySources = ['kernel.messages', 'kernel.memory_errors'] as const;
-const judgeMemory = judgeFromEither('hardware_memory', memorySources, (evidence, { hardware, wasThere }) => {
+const judgeMemory = judgeFromEither('hardware_memory', memorySources, (evidence, { hardware }) => {
   const counters = readAgain(evidence, 'kernel.memory_errors');
   const uncorrected = readMessages(evidence, 'hardware_uncorrected');
   const corrected = readMessages(evidence, 'hardware_corrected');
   const counted = counters && typeof counters === 'object' ? counters : null;
   // Without memory that reports its errors, "no errors" would say more than anybody knows.
-  if (counters === 'absent' && uncorrected.length + corrected.length === 0 && !wasThere('hardware_memory')) return null;
+  if (counters === 'absent' && uncorrected.length + corrected.length === 0) return null;
   const increase = hardware?.increaseOf(correctedMemoryCounter) ?? 0;
   const items: ObservedItem[] = uncorrected.map((message) => ({
     id: makeId('memory', 'uncorrected', message.subject),
@@ -274,10 +329,10 @@ function findLimit({ chip, label, high, critical }: AuditValue<'kernel.temperatu
 }
 
 const heatSources = ['kernel.messages', 'kernel.temperatures'] as const;
-const judgeTemperature = judgeFromEither('hardware_temperature', heatSources, (evidence, { wasThere }) => {
+const judgeTemperature = judgeFromEither('hardware_temperature', heatSources, (evidence) => {
   const sensors = readAgain(evidence, 'kernel.temperatures');
   const messages = readMessages(evidence, 'overheating');
-  if (sensors === 'absent' && messages.length === 0 && !wasThere('hardware_temperature')) return null;
+  if (sensors === 'absent' && messages.length === 0) return null;
   const all = Array.isArray(sensors) ? sensors : [];
   const isHotterThan = (sensor: (typeof all)[number], margin: number) => {
     const limit = findLimit(sensor);
@@ -363,7 +418,8 @@ const counterTexts: Readonly<Record<(typeof diskCounters)[number], string>> = {
   media_errors: 'errors when reading or writing',
 };
 
-const referenceIn = (hardware: Subject['hardware'], disk: Disk) => hardware?.referenceOf(disk) ?? disk.name;
+const referenceIn = (hardware: Subject['hardware'], disk: Disk) =>
+  hardware?.referenceOf('disk', disk.name) ?? disk.name;
 const diskFindings = ['failing', 'worn', 'growing', 'heat'] as const;
 const diskId = (reference: string, kind: (typeof diskFindings)[number]) => makeId('disk', reference, kind);
 const diskTestId = (reference: string) => makeId('disk test', reference);
@@ -389,6 +445,7 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
   ): ObservedItem => ({
     id: diskId(reference, kind),
     value: showText(`${name} ${text}`),
+    state: text,
     expected,
     severity,
     meaning: joinSentences(severity === 'critical' && backupFirst, meaning, describeDisk(disk.model)),
@@ -464,6 +521,7 @@ const listSpeakingDisks = (all: Disk[], hidden: Part[]) =>
 
 /** What is known from before stays for a disk that gives no answer now, also when its name is another one. */
 function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]): Observation {
+  noteUnclear(evidence, 'disk');
   const hidden = evidence.subject.hardware?.listParts('disk', 'hidden') ?? [];
   const hiddenIds = hidden.flatMap(({ reference }) => [
     ...diskFindings.map((kind) => diskId(reference, kind)),
@@ -481,16 +539,20 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
   );
   return {
     ...evidence.found(items, notes.join('. ') || null),
-    cannotTell: ({ id, value }) =>
+    cannotTell: ({ id }) =>
       hiddenIds.includes(id) ||
-      disks.some((disk) => value === showText(`${disk.name} is too hot`) && isDiskHot(disk, coolerByDegrees)),
+      disks.some(
+        (disk) =>
+          id === diskId(referenceIn(evidence.subject.hardware, disk), 'heat') && isDiskHot(disk, coolerByDegrees),
+      ),
   };
 }
 
 const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, subject) => {
   const disks = listSpeakingDisks(all, subject.hardware?.listParts('disk', 'hidden') ?? []);
   const missing = subject.hardware?.listParts('disk', 'missing') ?? [];
-  if (disks.length === 0 && missing.length === 0) return null;
+  const unclear = subject.hardware?.listParts('disk', 'unclear') ?? [];
+  if (disks.length + missing.length + unclear.length === 0) return null;
   return foundOnDisks(disks, evidence, [
     ...disks.flatMap((disk) => judgeDisk(disk, subject)),
     ...missing.map((part) =>
@@ -500,6 +562,8 @@ const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, s
         part.wasFailing ? 'critical' : 'warning',
         joinSentences(
           'This disk was there before. One that fails completely disappears like this.',
+          subject.hardware?.hasTwin(part) &&
+            'Another disk has the same serial number, so it can also be that one. Compare them with their labels.',
           describeDisk(part.detail),
         ),
       ),
@@ -523,6 +587,7 @@ const judgeDiskTests = judgeFrom('hardware_disk_tests', 'health.disks', (all, ev
         {
           id: diskTestId(referenceIn(hardware, disk)),
           value: showText(`${disk.name} failed its self-test`),
+          state: 'failed',
           expected: 'Passed',
           severity: 'critical',
           meaning: joinSentences(
@@ -552,6 +617,7 @@ const spareDisks: Readonly<Record<string, number>> = { linear: 0, raid0: 0, raid
 const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence, { hardware, wasThere }) => {
   const missing = hardware?.listParts('array', 'missing') ?? [];
   if (arrays.length === 0 && missing.length === 0 && !wasThere('hardware_raid')) return null;
+  noteUnclear(evidence, 'array');
   return evidence.found([
     ...missing.map((part) =>
       describeMissing(
@@ -563,6 +629,7 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
     ),
     ...arrays.flatMap((array): ObservedItem[] => {
       const { name, level, expected_members: expected, working_members: working, failed, work, mismatches } = array;
+      const reference = hardware?.referenceOf('array', name) ?? name;
       const isIncomplete = expected !== null && working !== null && working < expected;
       const title = showText(`${name}${level ? ` (${level})` : ''}`);
       const hasLostData =
@@ -585,8 +652,9 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
         ...(problem
           ? [
               {
-                id: makeId('array', name),
+                id: makeId('array', reference),
                 value: `${title} ${problem}`,
+                state: problem,
                 expected: 'All disks work',
                 severity: 'critical' as const,
                 meaning: joinSentences(
@@ -602,8 +670,9 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
         ...(mismatches
           ? [
               {
-                id: makeId('mismatches', name),
+                id: makeId('mismatches', reference),
                 value: `The disks of ${title} differ`,
+                state: 'mismatches',
                 expected: 'The same data on each',
                 severity: 'warning' as const,
                 meaning:
@@ -627,12 +696,13 @@ const judgeScrubs = judgeFrom('hardware_scrubs', 'health.scrubs', (scrubs, evide
   if (scrubs.length === 0 && !wasThere('hardware_scrubs')) return null;
   return evidence.found(
     scrubs.flatMap(({ name, type, state, finished_at: finishedAt }): ObservedItem[] => {
-      const last = finishedAt ? new Date(finishedAt) : (hardware?.scrubbedAt(name) ?? null);
+      const last = finishedAt ? new Date(finishedAt) : (hardware?.scrubbedAt({ name, type }) ?? null);
       const isRecent = last !== null && now.getTime() - last.getTime() <= longestWithoutScrubDays * dayMilliseconds;
       if (isRecent || state === 'running') return [];
       return [
         {
-          id: makeId('scrub', name),
+          id: makeId('scrub', (type === 'zfs' && hardware?.referenceOf('pool', name)) || name),
+          state: 'not verified',
           value: showText(`${name} was not verified in the last ${longestWithoutScrubDays} days`),
           expected: `Every ${longestWithoutScrubDays} days`,
           severity: 'warning',

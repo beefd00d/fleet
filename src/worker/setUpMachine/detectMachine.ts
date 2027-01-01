@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { shellQuote } from '../../shared/shellQuote';
 import { applyDetection } from '../../server/detection/applyDetection';
 import type { WorkerSettings } from '../../server/settings';
 import { StepFailure, type JobContext } from '../jobContext';
@@ -18,9 +19,16 @@ export type AuditSection = 'proxmox' | 'ssh' | 'firewall' | (typeof sectionsOfOw
  * works before anything is installed, and always with the version that this Fleet knows. `-IB` as in its first line: nothing
  * in the folder of the user is loaded or written.
  */
-export function auditScript({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, section?: AuditSection) {
+export function auditScript(
+  { FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings,
+  section?: AuditSection,
+  kernelCursor: string | null = null,
+) {
   const program = readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
-  const parameters = section ? ` --section ${section}` : sectionsOfOwnTasks.map((name) => ` --skip ${name}`).join('');
+  const goOn = kernelCursor === null ? '' : ` --kernel-after ${shellQuote(kernelCursor)}`;
+  const parameters = section
+    ? ` --section ${section}${goOn}`
+    : sectionsOfOwnTasks.map((name) => ` --skip ${name}`).join('');
   return `python3 -IB -${parameters} <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`;
 }
 

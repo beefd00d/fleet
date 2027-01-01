@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import re
+import select
 import shlex
 import socket
 import stat
@@ -26,7 +27,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.8.1"
+SCRIPT_VERSION = "1.9.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -3636,13 +3637,16 @@ def read_proxmox_firewall():
 DISK_TIMEOUT_SECONDS = 30
 ALL_DISKS_TIMEOUT_SECONDS = 90
 # For all programs that ask disks together. Fleet waits 180 seconds for the whole answer.
-DISK_COMMANDS_SECONDS = 130
+DISK_COMMANDS_SECONDS = 120
 DISKS_AT_ONCE = 4
-JOURNAL_TIMEOUT_SECONDS = 20
-# Back from now. Fleet looks every hour, so the first two are enough to miss nothing.
-HOURS_OF_KERNEL_SPANS = [0.25, 2, 12, 48, 7 * 24]
-MAXIMUM_KERNEL_MESSAGES = 5000
+JOURNAL_TIMEOUT_SECONDS = 30
+DAYS_OF_KERNEL_MESSAGES = 7
+JOURNAL_BYTES_AT_ONCE = 1 << 20
+JOURNAL_CURSOR = re.compile(r"[0-9a-z]+=[0-9a-f]+(;[0-9a-z]+=[0-9a-f]+)*")
 MAXIMUM_MESSAGE_GROUPS = 100
+MAXIMUM_MOUNTED = 1000
+# For the looks that a run on the central machine keeps for Fleet.
+MAXIMUM_SIZE_OF_LOOKS = 2000
 MAXIMUM_MESSAGE_LENGTH = 300
 # What systemd writes at the end of an orderly stop: the journal stops, and the one that looks after logins shuts down.
 ORDERLY_END_MESSAGES = ["d93fb3c9c24d451a97cea615ce59c00b", "98268866d1d54a499c4e98921d93bc40"]
@@ -3692,12 +3696,12 @@ OVERHEATING_MESSAGES = [re.compile(pattern) for pattern in (
     r"(?:mce: )?CPU\d+: (?:Core|Package) temperature(?: is)? above threshold", r"thermal .{0,100}critical temperature reached",
 )]
 KILLED_FOR_MEMORY = re.compile(r"(Memory cgroup out|Out) of memory(?: \([^)]*\))?: Killed process \d+ \((.*)\) total-vm")
-# Only narrows down what the journal hands over. The patterns above decide.
-KERNEL_MESSAGE_WORDS = "|".join([
+# Only saves time with the many others. The patterns above decide.
+KERNEL_MESSAGE_WORDS = re.compile("|".join([
     " error, dev ", "exception Emask", "timing out command", "attempting task abort", "hard resetting link", "^Buffer I/O error", "^nvme nvme", "failed command: ", "offline device", "Medium access timeout", "^EXT[234]-fs ",
     "^Aborting journal", "^XFS ", r"^BTRFS: error", "^BTRFS (error|critical)", "^EDAC MC", "^Memory failure", r"\[Hardware Error\]",
     "^mce: ", "temperature", "Killed process",
-])
+]).encode())
 
 SMART_DISK = re.compile(r"^(sd[a-z]+|hd[a-z]+|nvme\d+(c\d+)?n\d+)$")
 NVME_CONTROLLER = re.compile(r"^(nvme\d+)(?:c\d+)?n\d+$")
@@ -3818,101 +3822,172 @@ def find_message_kind(message):
     return None
 
 
-def decode_journal_text(value):
-    """The journal writes a text with unusual characters as a list of numbers, and one that is too long as nothing."""
-    text = bytes(value).decode("utf-8", "replace") if isinstance(value, list) else value or ""
-    return "".join(character if character.isprintable() else " " for character in text)
+def split_journal_export(data):
+    """The position, the beginning and the message of each whole entry, and then how much of `data` they are. A message with unusual characters
+    comes with its length, and can have empty lines in it."""
+    start = 0
+    while (end := data.find(b"\n\n", start)) >= 0:
+        long = data.find(b"\nMESSAGE\n", start, end + 1)
+        if long >= 0:
+            text = long + len(b"\nMESSAGE\n") + 8
+            after = text + int.from_bytes(data[text - 8:text], "little")
+            end = data.find(b"\n\n", after) if text <= len(data) else -1
+            if end < 0:
+                break
+            header, message = data[start:long], data[text:after]
+        else:
+            header, separator, message = data[start:end].partition(b"\nMESSAGE=")
+            message = message.partition(b"\n")[0] if separator else b""
+        start = end + 2
+        yield start, header, message
+    yield start, None, b""
 
 
-def parse_kernel_messages(lines):
-    """`lines` has the newest message first."""
-    groups = {}
-    mounted_again = set()
-    for line in lines:
-        entry = json.loads(line)
-        message = decode_journal_text(entry.get("MESSAGE"))
-        if mounted := MOUNTED_FILESYSTEM.match(message):
-            mounted_again.add(mounted[1])
-            continue
-        found = find_message_kind(message)
-        if not found or found[0] == "filesystem_stopped" and found[1] in mounted_again:
-            continue
-        moment = format_moment(int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000)
-        group = groups.setdefault(found, {
-            "kind": found[0], "subject": found[1], "count": 0, "first_at": moment, "last_at": moment,
-            "last_message": hide_secrets(message)[:MAXIMUM_MESSAGE_LENGTH],
-        })
-        group["count"] += 1
-        group["first_at"] = moment
-    return list(groups.values())
+def find_journal_field(header, name):
+    return re.search(rf"^{name}=(.*)$", header.decode("ascii", "replace"), re.MULTILINE)[1]
 
 
-def collect_kernel_log():
-    """The messages of the last days, the time from which on all of them were read (None for none), and what is missing. It reads one span after the
-    other, the newest first, because a machine can have millions of messages and the newest matter most."""
-    now = int(time.time())
-    end = time.monotonic() + JOURNAL_TIMEOUT_SECONDS
-    lines, since, problems = [], None, []
-    newer = now
-    for hours in HOURS_OF_KERNEL_SPANS:
-        start = now - int(hours * 3600)
-        seconds_left = end - time.monotonic()
-        lines_left = MAXIMUM_KERNEL_MESSAGES - len(lines)
-        try:
-            if seconds_left <= 0:
-                raise Unknown(TIMED_OUT)
-            # Code 1 only means that there is no such message.
-            found = run_command([
-                "journalctl", "--quiet", "--no-pager", f"--since=@{start}", f"--until=@{newer}", "--reverse", f"--lines={lines_left}",
-                "--output=json", "--output-fields=MESSAGE", "--case-sensitive=yes", f"--grep={KERNEL_MESSAGE_WORDS}",
-                "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel",
-            ], accepted_codes=(0, 1), timeout=seconds_left)
-        except Unknown as failure:
-            if since is None or failure.reason != TIMED_OUT:
-                raise
-            problems.append(f"there are too many messages, so only those since {format_moment(since)} were read")
-            break
-        # Not splitlines, because a message can hold other characters that it takes for the end of a line.
-        found = [line for line in found.split("\n") if line]
-        lines += found
-        if len(found) >= lines_left:
-            since = int(json.loads(found[-1])["__REALTIME_TIMESTAMP"]) // 1_000_000 + 1
-            problems.append(f"only the newest {MAXIMUM_KERNEL_MESSAGES} messages were read")
-            break
-        since = newer = start
-    return lines, since, problems
+def find_moment_of_cursor(cursor):
+    return int(re.search(r"(?:^|;)t=([0-9a-f]+)", cursor)[1], 16) // 1_000_000
 
 
-@functools.cache
-def try_kernel_log():
-    """Two checks need it. A failure is kept too, because it can have taken all the time there is."""
+class KernelLook:
+    """What one look found in the messages of the kernel, from the oldest to the newest."""
+
+    def __init__(self):
+        self.groups = {}
+        self.mounted = set()
+        self.first_header = self.last_header = None
+        self.is_full = False
+
+    def add(self, header, message):
+        """False when it has no room. Then nothing of this message is kept, and the next look begins with it."""
+        if KERNEL_MESSAGE_WORDS.search(message):
+            text = "".join(character if character.isprintable() else " " for character in message.decode("utf-8", "replace"))
+            mounted = MOUNTED_FILESYSTEM.match(text)
+            found = None if mounted else find_message_kind(text)
+            if (mounted and len(self.mounted) >= MAXIMUM_MOUNTED) or (
+                found and found not in self.groups and len(self.groups) >= MAXIMUM_MESSAGE_GROUPS
+            ):
+                self.is_full = True
+                return False
+            if mounted:
+                self.mounted.add(mounted[1])
+                # It was mounted again after it stopped itself.
+                self.groups.pop(("filesystem_stopped", mounted[1]), None)
+            elif found:
+                moment = format_moment(int(find_journal_field(header, "__REALTIME_TIMESTAMP")) // 1_000_000)
+                group = self.groups.setdefault(found, {"kind": found[0], "subject": found[1], "count": 0, "first_at": moment})
+                group["count"] += 1
+                group.update(last_at=moment, last_message=hide_secrets(text)[:MAXIMUM_MESSAGE_LENGTH])
+        self.first_header = self.first_header or header
+        self.last_header = header
+        return True
+
+
+def read_journal(look, start, end, skipped=None):
+    """Adds the messages from `start` on. Gives what stopped it: None at the end of the journal, or the reason. With `skipped` the first entry must
+    have that cursor, and is left out. False when it has another one."""
+    process = subprocess.Popen(
+        ["journalctl", "--quiet", "--no-pager", "--output=export", "--output-fields=MESSAGE", start, "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=COMMAND_ENVIRONMENT, cwd="/",
+    )
+    rest = b""
     try:
-        return collect_kernel_log()
-    except Unknown as failure:
-        return failure
+        while True:
+            # It is not waited for, because one that reads from a broken disk cannot be stopped.
+            if (seconds_left := end - time.monotonic()) <= 0 or not select.select([process.stdout], [], [], seconds_left)[0]:
+                return TIMED_OUT
+            data = os.read(process.stdout.fileno(), JOURNAL_BYTES_AT_ONCE)
+            if not data:
+                break
+            rest += data
+            used = 0
+            for position, header, message in split_journal_export(rest):
+                if header is None:
+                    break
+                if skipped:
+                    if find_journal_field(header, "__CURSOR") != skipped:
+                        return False
+                    skipped = None
+                elif not look.add(header, message):
+                    return f"more than {MAXIMUM_MESSAGE_GROUPS} kinds of messages"
+                used = position
+            rest = rest[used:]
+        _, problem = process.communicate(timeout=max(1, end - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT
+    finally:
+        process.kill()
+        process.stdout.close()
+        process.stderr.close()
+    if skipped:
+        return False
+    if process.returncode:
+        text = " ".join(problem.decode("utf-8", "replace").split())
+        # Some versions end with code 1 when there is no entry.
+        return f"journalctl ended with code {process.returncode}: {text}" if text or process.returncode != 1 else None
+    return None
 
 
-def read_kernel_log():
-    result = try_kernel_log()
-    if isinstance(result, Unknown):
-        raise result
-    return result
+def take_kernel_look(after):
+    """Reads on after the cursor `after`, or the last days without one. What it has no time for is left to the next look."""
+    started_at = int(time.time())
+    end = time.monotonic() + JOURNAL_TIMEOUT_SECONDS
+    lost_since = None
+    try:
+        look = KernelLook()
+        stopped = read_journal(look, f"--cursor={after}", end, after) if after else False
+        if stopped is False:
+            lost_since = find_moment_of_cursor(after) if after else None
+            after = None
+            stopped = read_journal(look, f"--since=@{started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600}", end)
+    except FileNotFoundError:
+        raise Unknown(NOT_INSTALLED, "journalctl not found") from None
+    has_failed = bool(stopped) and stopped != TIMED_OUT and not look.is_full
+    if has_failed and not look.last_header:
+        raise Unknown(COMMAND_FAILED, stopped)
+    cursor = find_journal_field(look.last_header, "__CURSOR") if look.last_header else after
+    since = find_moment_of_cursor(after) if after else started_at - DAYS_OF_KERNEL_MESSAGES * 24 * 3600
+    until = started_at if not stopped else find_moment_of_cursor(cursor) if cursor else since
+    result = {
+        "after": after, "cursor": cursor, "since": format_moment(since), "until": format_moment(until), "is_behind": bool(stopped),
+        "first_at": format_moment(find_moment_of_cursor(find_journal_field(look.first_header, "__CURSOR"))) if look.first_header else None,
+        "lost_since": format_moment(lost_since) if lost_since is not None else None,
+        "messages": list(look.groups.values()), "mounted": sorted(look.mounted),
+    }
+    return result, [stopped] if has_failed else []
 
 
-def read_kernel_messages():
+def limit_looks(looks):
+    """Those of the last days, and the newest first when they have too much in them. Somebody who reads seldom then misses the oldest."""
+    earliest = format_moment(time.time() - DAYS_OF_KERNEL_MESSAGES * 24 * 3600)
+    kept, size = [], 0
+    for look in reversed(looks):
+        size += 1 + len(look["messages"]) + len(look["mounted"])
+        if kept and (size > MAXIMUM_SIZE_OF_LOOKS or look["until"] < earliest):
+            break
+        kept.insert(0, look)
+    return kept
+
+
+def read_kernel_log(before):
+    """`before` has the looks that an earlier run wrote down, or only the cursor to go on from."""
     require_own_hardware()
-    lines, _, problems = read_kernel_log()
-    groups = parse_kernel_messages(lines)
-    if len(groups) > MAXIMUM_MESSAGE_GROUPS:
-        problems = [*problems, f"only {MAXIMUM_MESSAGE_GROUPS} of {len(groups)} kinds of messages are listed"]
-    groups = groups[:MAXIMUM_MESSAGE_GROUPS]
-    return Partial(groups, problems) if problems else groups
+    look, problems = take_kernel_look(before["after"])
+    has_gone_on = look["after"] or look["lost_since"]
+    looks = limit_looks([*(before["looks"] if has_gone_on else []), look])
+    return Partial(looks, problems) if problems else looks
 
 
-def read_start_of_messages():
-    require_own_hardware()
-    lines, since, _ = read_kernel_log()
-    return {"since": format_moment(since), "has_all_kinds": len(parse_kernel_messages(lines)) <= MAXIMUM_MESSAGE_GROUPS}
+def find_earlier_looks(path):
+    """From the result of the last run. Without one that can be read, the look begins anew."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            looks = json.load(file)["sections"]["kernel"]["log"]["value"]
+        return {"after": looks[-1]["cursor"], "looks": looks}
+    except (OSError, ValueError, LookupError, TypeError):
+        return {"after": None, "looks": []}
 
 
 def read_memory_errors(folder="/sys/devices/system/edac/mc"):
@@ -4357,6 +4432,8 @@ def read_scrubs():
 
 # --- Putting it together
 
+# What the options say about it.
+KERNEL_LOOKS_BEFORE = {"after": None, "looks": []}
 SECTIONS = {
     "system": {
         "hostname": read_hostname,
@@ -4449,8 +4526,7 @@ SECTIONS = {
     # What changes within an hour, and is quick to read.
     "kernel": {
         "mounts": read_all_mounts,
-        "messages": read_kernel_messages,
-        "messages_read": read_start_of_messages,
+        "log": lambda: read_kernel_log(KERNEL_LOOKS_BEFORE),
         "memory_errors": read_memory_errors,
         "temperatures": read_temperatures,
         "filesystem_errors": read_filesystem_errors,
@@ -4506,7 +4582,15 @@ def main():
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
     parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
+    parser.add_argument("--kernel-after", metavar="CURSOR", help="read only the messages of the kernel after this cursor of the journal")
+    parser.add_argument("--go-on-from", metavar="FILE", help="read only those that are not in this earlier output, and repeat its own")
     options = parser.parse_args()
+    if options.kernel_after:
+        if not JOURNAL_CURSOR.fullmatch(options.kernel_after) or ";t=" not in options.kernel_after:
+            parser.error("this is no cursor of the journal")
+        KERNEL_LOOKS_BEFORE["after"] = options.kernel_after
+    elif options.go_on_from:
+        KERNEL_LOOKS_BEFORE.update(find_earlier_looks(options.go_on_from))
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
     report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])

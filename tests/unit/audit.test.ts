@@ -38,7 +38,8 @@ describe('readAuditCheck', () => {
     const recorded = ['machine-after-setup', 'later-checks', 'made-up-failing-hardware'].flatMap((name) =>
       namesIn(readRecorded(name)),
     );
-    expect(checkNames.filter((check) => !recorded.includes(check))).toEqual([]);
+    // Fleet makes the messages from `kernel.log`.
+    expect(checkNames.filter((check) => check !== 'kernel.messages' && !recorded.includes(check))).toEqual([]);
   });
 
   it('never takes a gap for an answer', () => {

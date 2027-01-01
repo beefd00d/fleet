@@ -2,6 +2,7 @@ import { and, eq, gte, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   auditChecks,
+  journalCursor,
   readAuditCheck,
   type Audit,
   type AuditCheckName,
@@ -39,37 +40,41 @@ const partSchema = z.object({
   /** The same for as long as it is the same thing. */
   reference: z.string(),
   name: z.string(),
+  /** The serial number of a disk, the UUID of an array or the GUID of a pool. */
+  identifier: z.string().nullable(),
   /** The level of an array or the model of a disk. */
   detail: z.string().nullable(),
-  /** Only of a disk. */
-  serial: z.string().nullable(),
   /** It showed a serious fault when it was seen last. */
   wasFailing: z.boolean(),
-  /** `hidden` is there but says nothing now, such as a disk that sleeps. */
-  state: z.enum(['present', 'hidden', 'missing']),
+  /**
+   * `hidden` is there but says nothing now, such as a disk that sleeps. `unclear` was not found, but something is there that does not say
+   * which one it is.
+   */
+  state: z.enum(['present', 'hidden', 'unclear', 'missing']),
   /** The name of a hidden one now. */
   hiddenAs: z.string().nullable(),
 });
 export type Part = z.infer<typeof partSchema>;
 /** A machine that was taken over must not fill the database. */
 const mostParts = 300;
-const mostSightings = 1000;
-const sightingSchema = z.object({
-  kind: z.string(),
-  subject: z.string().nullable(),
-  count: z.number(),
-  first_at: moment,
-  last_at: moment,
-  last_message: z.string(),
-});
-/** What is known of the messages of the kernel, for a machine that writes too many to read them all at each look. */
-const messagesSchema = z.object({
-  readAt: moment,
-  /** From when on nothing was left out. */
-  since: moment,
-  /** Without overlap, so that the counts can be added. */
+const mostSightings = 3000;
+/** After a flood of messages, a few looks reach the end again. */
+const longBehindMilliseconds = 6 * 60 * 60 * 1000;
+const sightingSchema = auditChecks['kernel.messages'].element;
+const spanSchema = z.object({ since: moment, until: moment });
+/** What is known of the messages of the kernel. All moments in it are of the clock of the machine. */
+const kernelLogSchema = z.object({
+  /** The position in the journal up to which everything was read. Saved together with what was read, so nothing counts twice or is left out. */
+  cursor: journalCursor.nullable(),
+  until: moment,
+  /** Since when the looks do not reach the end of the journal. */
+  behindSince: moment.nullable(),
+  lookedAt: moment,
+  /** What was gone from the journal before Fleet read it. */
+  lost: z.array(spanSchema),
   sightings: z.array(sightingSchema),
 });
+type KernelLog = z.infer<typeof kernelLogSchema>;
 const sectionSchema = z.object({ seenAt: moment, checks: z.record(z.string(), z.unknown()) });
 const snapshotSchema = z.object({
   kernel: sectionSchema.nullable(),
@@ -79,13 +84,15 @@ const snapshotSchema = z.object({
   bootId: z.string().nullable(),
   /** Those of the last days that Fleet did not start. */
   restarts: z.array(restartSchema),
-  /** When a scrub finished last, by pool or filesystem. */
+  /** When a scrub finished last, by the reference of a pool or the place of a filesystem. */
   scrubs: z.record(z.string(), moment),
   /** Every disk that said something about its health, and every array and pool, because one that fails completely is not in the answer at all. */
   parts: z.array(partSchema),
-  /** The `reference` of each disk of the last answer, by its name. */
-  diskReferences: z.record(z.string(), z.string()),
-  messages: messagesSchema.nullable(),
+  /** The `reference` of each thing in the last answer, by its name. */
+  references: z.record(z.enum(partKinds), z.record(z.string(), z.string())),
+  /** Disks that give no answer and that are none of the known ones. */
+  strangers: z.array(z.string()),
+  kernelLog: kernelLogSchema.nullable(),
   /** When each check of `fleet-audit` was read last. */
   readAt: z.record(z.string(), moment),
 });
@@ -97,13 +104,17 @@ export interface HardwareHistory {
   /** By how much a counter grew in the last 7 days. */
   increaseOf: (counter: string) => number;
   restarts: readonly Restart[];
-  scrubbedAt: (name: string) => Date | null;
+  scrubbedAt: (scrub: Pick<AuditValue<'health.scrubs'>[number], 'name' | 'type'>) => Date | null;
   listParts: (kind: PartKind, state: Part['state']) => Part[];
   /** Whether it is lower than it was. */
   wasSetBack: (counter: string) => boolean;
-  referenceOf: (disk: Pick<Disk, 'name'>) => string;
+  referenceOf: (kind: PartKind, name: string) => string;
+  /** Whether more than one disk has its serial number. */
+  hasTwin: (part: Part) => boolean;
   /** Whether the machine could say this before. For disks: whether one of them said something. */
   wasRead: (check: AuditCheckName) => boolean;
+  /** What is not read of the messages of the kernel. */
+  unread: { lost: readonly z.infer<typeof spanSchema>[]; after: string | null; isBehindForLong: boolean };
 }
 
 const nothingYet: HardwareSnapshot = {
@@ -114,12 +125,12 @@ const nothingYet: HardwareSnapshot = {
   restarts: [],
   scrubs: {},
   parts: [],
-  diskReferences: {},
-  messages: null,
+  references: { disk: {}, array: {}, pool: {} },
+  strangers: [],
+  kernelLog: null,
   readAt: {},
 };
 
-type Disk = AuditValue<'health.disks'>[number];
 export const diskCounters = ['reallocated', 'pending', 'media_errors'] as const;
 export const diskCounter = (reference: string, counter: (typeof diskCounters)[number]) =>
   `disk ${counter} ${reference}`;
@@ -163,182 +174,311 @@ function count(
   counters[name] = { value, seenAt: at, changes: [...(before?.changes ?? []), ...(by === 0 ? [] : [{ at, by }])] };
 }
 
-type PresentPart = Omit<Part, 'kind' | 'state' | 'hiddenAs'>;
-
-/** Compares what is there now with what was seen before. */
-function updateParts(
-  before: readonly Part[],
-  kind: PartKind,
-  present: readonly PresentPart[],
-  hiddenAs: ReadonlyMap<string, string> = new Map(),
-): Part[] {
-  const absent = before
-    .filter((part) => part.kind === kind && !present.some(({ reference }) => reference === part.reference))
-    .map((part): Part => {
-      const name = hiddenAs.get(part.reference) ?? null;
-      return { ...part, state: name === null ? 'missing' : 'hidden', hiddenAs: name };
-    });
-  const now = present.map((part): Part => ({ ...part, kind, state: 'present', hiddenAs: null }));
-  return [...before.filter((part) => part.kind !== kind), ...now, ...absent].slice(0, mostParts);
-}
-
-/** For things with an identifier that they keep. When it could not be read now or before, the name has to do. */
-function updateIdentified(
-  before: readonly Part[],
-  kind: PartKind,
-  present: readonly { name: string; identifier: string | null; detail: string | null }[],
-): Part[] {
-  const known = before.filter((part) => part.kind === kind);
-  const isKnownByName = (part: Part) => part.reference === part.name;
-  const now = present.map(({ name, identifier, detail }) => {
-    const sameName = known.filter((part) => part.name === name);
-    const reference =
-      identifier ?? (sameName.find(({ state }) => state === 'present') ?? sameName[0])?.reference ?? name;
-    return { reference, name, detail, serial: null, wasFailing: true };
-  });
-  const isIdentifiedNow = (part: Part) =>
-    part.kind === kind &&
-    isKnownByName(part) &&
-    present.some(({ name, identifier }) => name === part.name && identifier !== null);
-  return updateParts(
-    before.filter((part) => !isIdentifiedNow(part)),
-    kind,
-    now,
-  );
+/** Something in an answer that can be one of the known parts. */
+interface Thing extends Pick<Part, 'name' | 'identifier' | 'detail' | 'wasFailing'> {
+  /** It is there, but gives no answer. */
+  isSilent: boolean;
+  /** Nobody knows whether `identifier` is the one that it had before. */
+  isDoubtful: boolean;
 }
 
 /**
- * Finds the known disk that each one is. Its name can change at a start, so the serial number comes first. Some makers give several disks the
- * same one, so each known disk is taken once, and the one with the same name before the others.
+ * Finds the known part that each thing is. The name can change at a start, so the identifier comes first. Some makers give several disks the
+ * same serial number, so each part is taken only once, and the one with the same name before the others.
  */
-function assignReferences(before: readonly Part[], disks: readonly Disk[]): Map<Disk, string> {
-  const known = before.filter(({ kind }) => kind === 'disk');
-  const references = new Map<Disk, string>();
+function assignReferences(known: readonly Part[], things: readonly Thing[]): Map<Thing, string> {
+  const references = new Map<Thing, string>();
   const taken = new Set<string>();
-  const assign = (isSame: (part: Part, disk: Disk) => boolean) => {
-    for (const disk of disks) {
-      if (references.has(disk)) continue;
-      const fitting = known.filter((part) => !taken.has(part.reference) && isSame(part, disk));
+  const assign = (isSame: (part: Part, thing: Thing) => boolean) => {
+    for (const thing of things) {
+      if (references.has(thing)) continue;
+      const fitting = known.filter((part) => !taken.has(part.reference) && isSame(part, thing));
       const part = fitting.find(({ state }) => state !== 'missing') ?? fitting[0];
       if (!part) continue;
-      references.set(disk, part.reference);
+      references.set(thing, part.reference);
       taken.add(part.reference);
     }
   };
-  const hasSerial = (part: Part, { serial }: Disk) => serial !== null && part.serial === serial;
-  const hasName = (part: Part, { name }: Disk) => part.name === name;
-  assign((part, disk) => hasSerial(part, disk) && hasName(part, disk));
-  assign(hasSerial);
-  // A disk that gives no answer can have another serial number here, because Linux says it then and not the disk. One without SMART is more
-  // likely another disk that took the name, such as a USB stick.
-  assign(
-    (part, disk) =>
-      hasName(part, disk) &&
-      (disk.serial === null || (disk.state === 'unsupported' ? part.serial === null : disk.state !== 'read')),
-  );
+  const hasIdentifier = (part: Part, { identifier }: Thing) => identifier !== null && part.identifier === identifier;
+  const hasName = (part: Part, { name }: Thing) => part.name === name;
+  assign((part, thing) => hasIdentifier(part, thing) && hasName(part, thing));
+  assign(hasIdentifier);
+  assign((part, thing) => hasName(part, thing) && (part.identifier === null || thing.identifier === null));
   const isFree = (reference: string) => !taken.has(reference) && !known.some((part) => part.reference === reference);
-  for (const disk of disks) {
-    if (references.has(disk)) continue;
-    const { serial, name } = disk;
-    const reference = serial !== null && isFree(serial) ? serial : serial === null ? name : `${serial} ${name}`;
-    references.set(disk, reference);
+  for (const thing of things) {
+    if (references.has(thing)) continue;
+    const { identifier, name } = thing;
+    const first = identifier ?? name;
+    let reference = first;
+    for (let number = 1; !isFree(reference); number += 1) {
+      reference = number === 1 ? `${first} ${name}` : `${first} ${name} ${number}`;
+    }
+    references.set(thing, reference);
     taken.add(reference);
   }
   return references;
 }
 
-/** Only a whole answer tells that something is gone. */
-function findParts(before: readonly Part[], audit: Audit, references: ReadonlyMap<Disk, string>): Part[] {
-  let parts = [...before];
-  if (readAuditCheck(audit, 'health.disks').status === 'known') {
-    const disks = [...references];
-    const present = disks
-      .filter(([{ state }]) => state === 'read')
-      .map(([disk, reference]) => ({
-        reference,
-        name: disk.name,
-        detail: disk.model,
-        serial: disk.serial,
-        wasFailing:
-          disk.health?.passed === false ||
-          Boolean(disk.health?.failing.length) ||
-          disk.health?.self_test.last?.result === 'failed',
-      }));
-    const silent = disks.filter(([{ state }]) => state !== 'read');
-    parts = updateParts(parts, 'disk', present, new Map(silent.map(([{ name }, reference]) => [reference, name])));
-  }
-  const arrays = readAuditCheck(audit, 'health.arrays');
-  if (arrays.status === 'known') {
-    parts = updateIdentified(
-      parts,
-      'array',
-      arrays.value.map(({ name, identifier, level }) => ({ name, identifier, detail: level })),
-    );
-  }
-  const filesystems = readAuditCheck(audit, 'kernel.filesystem_errors');
-  if (filesystems.status === 'known') {
-    parts = updateIdentified(
-      parts,
-      'pool',
-      filesystems.value
-        .filter(({ type }) => type === 'zfs')
-        .map(({ name, identifier }) => ({ name, identifier, detail: null })),
-    );
-  }
-  return parts;
+interface Found {
+  parts: Part[];
+  references: Record<string, string>;
+  strangers: string[];
 }
 
-type Messages = NonNullable<HardwareSnapshot['messages']>;
-type Sighting = Messages['sightings'][number];
-const isSameMessage = (first: Pick<Sighting, 'kind' | 'subject'>, second: Pick<Sighting, 'kind' | 'subject'>) =>
-  first.kind === second.kind && first.subject === second.subject;
-
-/** Adds what a look read to what those before saw. */
-function addMessages(before: Messages | null, audit: Audit, now: Date): Messages | null {
-  const current = valueOf(audit, 'kernel.messages');
-  const reading = valueOf(audit, 'kernel.messages_read');
-  if (!current || !reading) return before;
-  const readAt = now.toISOString();
-  const { since } = reading;
-  const isOlder = (first: string, second: string) => new Date(first) < new Date(second);
-  const older = (before?.sightings ?? []).flatMap((sighting) => {
-    if (now.getTime() - new Date(sighting.last_at).getTime() >= changeMilliseconds) return [];
-    if (isOlder(sighting.last_at, since)) return [sighting];
-    if (!isOlder(sighting.first_at, since)) return [];
-    // This look read a part of them again. The first one is older for certain.
-    const again = current.find((message) => isSameMessage(message, sighting))?.count ?? 0;
-    return [{ ...sighting, count: Math.max(1, sighting.count - again), last_at: sighting.first_at }];
+/** Compares what is there now with what was seen before. Only a whole answer tells that something is gone. */
+function findParts(
+  before: readonly Part[],
+  kind: PartKind,
+  things: readonly Thing[],
+  { isWhole, strangers = [] }: { isWhole: boolean; strangers?: readonly string[] },
+): Found {
+  const known = before.filter((part) => part.kind === kind);
+  const references = assignReferences(known, things);
+  const isKnown = (reference: string) => known.some((part) => part.reference === reference);
+  const found = [...references].map(([thing, reference]) => ({ thing, reference }));
+  const unidentified = found.filter(({ thing, reference }) => thing.isDoubtful && !isKnown(reference));
+  const unmatched = known.filter(
+    (part) => part.state !== 'missing' && !found.some(({ reference }) => reference === part.reference),
+  );
+  const nameOf = ({ thing }: (typeof found)[number]) => thing.identifier ?? thing.name;
+  // One that was there beside all known ones is none of them.
+  const candidates = unidentified.filter((entry) => !strangers.includes(nameOf(entry)));
+  const [candidate] = candidates;
+  const [lost] = unmatched;
+  // Only one is missing and only one does not say which it is.
+  if (candidate && lost && candidates.length === 1 && unmatched.length === 1 && !candidate.thing.isSilent) {
+    candidate.reference = lost.reference;
+    unmatched.pop();
+    candidates.pop();
+  }
+  const isUnclear = unmatched.length > 0 && candidates.length > 0;
+  const now = found.flatMap(({ thing, reference }): Part[] => {
+    const part = known.find((entry) => entry.reference === reference);
+    if (thing.isSilent) return part ? [{ ...part, state: 'hidden', hiddenAs: thing.name }] : [];
+    if (!part && isUnclear && candidates.some((entry) => entry.reference === reference)) return [];
+    const { name, detail, wasFailing } = thing;
+    const identifier = thing.identifier ?? part?.identifier ?? null;
+    return [{ kind, reference, name, detail, identifier, wasFailing, state: 'present', hiddenAs: null }];
   });
-  const isConnected = before !== null && !isOlder(before.readAt, since);
-  const start = isConnected && isOlder(before.since, since) ? before.since : since;
-  const sightings = [...current, ...older];
-  const isWhole = reading.has_all_kinds && sightings.length <= mostSightings;
-  return { readAt, since: isWhole ? start : readAt, sightings: sightings.slice(0, mostSightings) };
+  const absent = known
+    .filter((part) => !now.some(({ reference }) => reference === part.reference))
+    .map((part): Part => {
+      const state = part.state !== 'missing' && isUnclear ? 'unclear' : 'missing';
+      // Any disk of a group with one serial number can be the one that is gone.
+      const wasFailing =
+        part.wasFailing ||
+        (part.identifier !== null && known.some((other) => other.identifier === part.identifier && other.wasFailing));
+      return { ...part, state, wasFailing, hiddenAs: null };
+    });
+  return {
+    parts: isWhole
+      ? [...before.filter((part) => part.kind !== kind), ...now, ...absent].slice(0, mostParts)
+      : [...before],
+    references: Object.fromEntries(found.map(({ thing, reference }) => [thing.name, reference])),
+    strangers: isUnclear || !isWhole ? [...strangers] : unidentified.map(nameOf),
+  };
 }
 
-/**
- * A machine with very many messages is not read back for 7 days. What the looks before saw then stands for the rest. As long as they left out
- * a time of these days, the answer stays one that is not whole.
- */
-function completeMessages(audit: Audit, messages: Messages | null, now: Date): Audit {
-  const answer = readAuditCheck(audit, 'kernel.messages');
-  if (answer.status !== 'partial' || !messages) return audit;
-  const merged: Sighting[] = [];
-  for (const sighting of messages.sightings) {
-    const index = merged.findIndex((message) => isSameMessage(message, sighting));
-    const newest = merged[index];
-    // The newest comes first.
-    if (newest) {
-      merged[index] = { ...newest, count: newest.count + sighting.count, first_at: sighting.first_at };
-    } else merged.push(sighting);
+/** What one answer says about disks, arrays and pools. */
+function addParts(
+  before: HardwareSnapshot,
+  audit: Audit,
+): Pick<HardwareSnapshot, 'parts' | 'references' | 'strangers'> {
+  let { parts, strangers } = before;
+  const references = { ...before.references };
+  const add = (kind: PartKind, name: AuditCheckName, things: Thing[] | undefined) => {
+    if (!things) return;
+    const isWhole = readAuditCheck(audit, name).status === 'known';
+    const found = findParts(parts, kind, things.slice(0, mostParts), {
+      isWhole,
+      ...(kind === 'disk' && { strangers }),
+    });
+    parts = found.parts;
+    references[kind] = found.references;
+    if (kind === 'disk') strangers = found.strangers;
+  };
+  add(
+    'disk',
+    'health.disks',
+    valueOf(audit, 'health.disks')?.map(({ name, serial, model, state, health }) => ({
+      name,
+      identifier: serial,
+      detail: model,
+      wasFailing:
+        health?.passed === false || Boolean(health?.failing.length) || health?.self_test.last?.result === 'failed',
+      isSilent: state !== 'read',
+      // Linux says the serial number then and not the disk, and it can be another one. One without SMART was never one of the known disks.
+      isDoubtful: state !== 'read' && state !== 'unsupported',
+    })),
+  );
+  const describeIdentified = ({ name, identifier }: Pick<Thing, 'name' | 'identifier'>, detail: string | null) => ({
+    name,
+    identifier,
+    detail,
+    wasFailing: true,
+    isSilent: false,
+    isDoubtful: identifier === null,
+  });
+  add(
+    'array',
+    'health.arrays',
+    valueOf(audit, 'health.arrays')?.map((array) => describeIdentified(array, array.level)),
+  );
+  add(
+    'pool',
+    'kernel.filesystem_errors',
+    valueOf(audit, 'kernel.filesystem_errors')
+      ?.filter(({ type }) => type === 'zfs')
+      .map((pool) => describeIdentified(pool, null)),
+  );
+  return { parts, references, strangers };
+}
+
+type Sighting = KernelLog['sightings'][number];
+type Look = AuditValue<'kernel.log'>[number];
+const isOlder = (first: string, second: string) => new Date(first) < new Date(second);
+const isSameMessage = (first: Sighting, second: Sighting) =>
+  first.kind === second.kind && first.subject === second.subject;
+/** Each entry of `sightings` adds its count, and the newest text counts. */
+function addUp(sightings: readonly Sighting[], keyOf: (sighting: Sighting) => string): Sighting[] {
+  const sums = new Map<string, Sighting>();
+  for (const sighting of sightings) {
+    const key = keyOf(sighting);
+    const sum = sums.get(key);
+    const newest = sum && isOlder(sighting.last_at, sum.last_at) ? sum : sighting;
+    sums.set(key, {
+      ...newest,
+      count: sighting.count + (sum?.count ?? 0),
+      first_at: sum && isOlder(sum.first_at, sighting.first_at) ? sum.first_at : sighting.first_at,
+    });
   }
-  const isWhole = now.getTime() - new Date(messages.since).getTime() >= changeMilliseconds;
-  const completed = isWhole
-    ? { status: 'known', value: merged }
-    : { status: 'partial', value: merged, problems: answer.problems };
+  return [...sums.values()].sort((first, second) => (isOlder(first.last_at, second.last_at) ? 1 : -1));
+}
+
+/** The looks that Fleet does not know yet. */
+function findNewLooks(before: KernelLog | null, looks: readonly Look[]): readonly Look[] {
+  if (!before) return looks;
+  const last = looks.at(-1);
+  // The result of the central machine can be read twice.
+  if (last?.cursor === before.cursor && last.until === before.until) return [];
+  if (!before.cursor) return looks;
+  const same = looks.findLastIndex(({ cursor }) => cursor === before.cursor);
+  if (same >= 0) return looks.slice(same + 1);
+  const next = looks.findIndex(({ after }) => after === before.cursor || after === null);
+  if (next >= 0) return looks.slice(next);
+  // Fleet did not read for so long that the looks between are not kept any more.
+  const later = looks.findIndex(({ since }) => !isOlder(since, before.until));
+  return later < 0 ? [] : looks.slice(later);
+}
+
+/** A look that began anew reads again what is still in the journal. */
+function dropReadAgain(sightings: readonly Sighting[], { first_at: firstAt, messages }: Look): Sighting[] {
+  if (firstAt === null) return [...sightings];
+  return sightings.flatMap((sighting) => {
+    if (isOlder(sighting.last_at, firstAt)) return [sighting];
+    if (!isOlder(sighting.first_at, firstAt)) return [];
+    const again = messages.find((message) => isSameMessage(message, sighting))?.count ?? 0;
+    return sighting.count > again ? [{ ...sighting, count: sighting.count - again }] : [];
+  });
+}
+
+/** Adds the looks of an answer to what those before found. */
+function addKernelLog(before: HardwareSnapshot, audit: Audit, now: string): KernelLog | null {
+  const looks = valueOf(audit, 'kernel.log') ?? [];
+  const isRecent = (at: string) => new Date(now).getTime() - new Date(at).getTime() < changeMilliseconds;
+  // What is writable again is no longer stopped by what earlier looks read. A new message of this one still counts.
+  const isWritableAgain = findRepairedDevices(before, audit);
+  const isOver = ({ kind, subject }: Sighting) => kind === 'filesystem_stopped' && isWritableAgain.has(subject);
+  let log = before.kernelLog && {
+    ...before.kernelLog,
+    sightings: before.kernelLog.sightings.filter((sighting) => !isOver(sighting)),
+  };
+  for (const look of findNewLooks(log, looks)) {
+    const isAnew = look.after === null;
+    const kept: Sighting[] = isAnew ? dropReadAgain(log?.sightings ?? [], look) : (log?.sightings ?? []);
+    const lost = [...(log?.lost ?? [])];
+    const oldest = look.first_at ?? look.until;
+    if (isAnew && look.lost_since && isOlder(look.lost_since, oldest)) {
+      lost.push({ since: look.lost_since, until: oldest });
+    } else if (log?.cursor && !isAnew && look.after !== log.cursor && isOlder(log.until, look.since)) {
+      lost.push({ since: log.until, until: look.since });
+    } else if (!log && !isAnew) {
+      const start = new Date(new Date(now).getTime() - changeMilliseconds).toISOString();
+      if (isOlder(start, look.since)) lost.push({ since: start, until: look.since });
+    }
+    log = {
+      cursor: look.cursor,
+      until: look.until,
+      behindSince: log?.behindSince ?? null,
+      lookedAt: now,
+      lost,
+      sightings: [
+        ...kept.filter(({ kind, subject }) => kind !== 'filesystem_stopped' || !look.mounted.includes(subject)),
+        ...look.messages,
+      ],
+    };
+  }
+  if (!log) return null;
+  const last = looks.at(-1);
+  if (last && last.cursor === log.cursor) {
+    log = { ...log, until: last.until, behindSince: last.is_behind ? (log.behindSince ?? now) : null };
+  }
+  const startedAt = valueOf(audit, 'kernel.boot')?.started_at;
+  const sightings = log.sightings.filter((sighting) =>
+    sighting.kind === 'filesystem_stopped'
+      ? // It stays stopped until it is mounted again, however long that takes.
+        !(startedAt && isOlder(sighting.last_at, startedAt))
+      : isRecent(sighting.last_at),
+  );
+  return {
+    ...log,
+    lookedAt: now,
+    lost: log.lost.filter(({ until }) => isRecent(until)),
+    // One entry for each day is enough to forget them in time.
+    sightings: addUp(sightings, ({ kind, subject, last_at: lastAt }) =>
+      JSON.stringify([kind, subject, lastAt.slice(0, 'YYYY-MM-DD'.length)]),
+    ).slice(0, mostSightings),
+  };
+}
+
+/** Devices whose mounts all showed that they could not be written to at the last look, and do not show it any more. */
+function findRepairedDevices(before: HardwareSnapshot, audit: Audit): Set<string | null> {
+  const old = before.kernel && valueOf(auditOf('kernel', before.kernel.checks), 'kernel.mounts');
+  const current = valueOf(audit, 'kernel.mounts');
+  if (!old || !current) return new Set();
+  const isClosed = (mount: (typeof current)[number]) => mount.is_read_only || mount.is_stopped;
+  const closed = old.filter(isClosed).map(({ device }) => device);
+  return new Set(
+    closed.filter(
+      (device) =>
+        current.some((mount) => mount.device === device) &&
+        !current.some((mount) => mount.device === device && isClosed(mount)),
+    ),
+  );
+}
+
+/** The checks judge the messages of all looks. When this one could not read them, what is known stays, with the reason. */
+function withMessages(audit: Audit, log: KernelLog | null): Audit {
+  const kernel = audit.sections.kernel;
+  if (!kernel) return audit;
+  const answer = readAuditCheck(audit, 'kernel.log');
+  const value = log && addUp(log.sightings, ({ kind, subject }) => JSON.stringify([kind, subject]));
+  const problems = {
+    partial: () => (answer.status === 'partial' ? answer.problems : []),
+    unknown: () => [answer.status === 'unknown' ? answer.reason : ''],
+    absent: () => ['not on this machine any more'],
+    missing: () => ['not known to the fleet-audit of this machine'],
+  };
+  const messages =
+    value === null
+      ? kernel.log
+      : answer.status === 'known'
+        ? { status: 'known', value }
+        : { status: 'partial', value, problems: problems[answer.status]() };
+  const { messages: _, ...rest } = kernel;
   return {
     ...audit,
-    sections: { ...audit.sections, kernel: { ...audit.sections.kernel, messages: completed } },
+    sections: { ...audit.sections, kernel: { ...rest, ...(messages !== undefined && { messages }) } },
   };
 }
 
@@ -374,8 +514,13 @@ function addSection(
   { audit: answer, now }: { audit: Audit; now: Date },
 ): HardwareSnapshot {
   const before = readHardwareSnapshot(database, machineId);
-  const messages = addMessages(before.messages, answer, now);
-  const audit = completeMessages(answer, messages, now);
+  // What could not be read for very long is not known any more.
+  const isWithin = (at: string, milliseconds: number) => now.getTime() - new Date(at).getTime() < milliseconds;
+  const readLogAt = before.readAt['kernel.log'];
+  const isForgotten = !readLogAt || !isWithin(readLogAt, forgetMilliseconds);
+  const kernelLog =
+    section === 'kernel' ? addKernelLog(before, answer, answer.generated_at ?? now.toISOString()) : before.kernelLog;
+  const audit = withMessages(answer, isForgotten && !valueOf(answer, 'kernel.log') ? null : kernelLog);
   const counters = { ...before.counters };
   const scrubs = { ...before.scrubs };
   const boot = valueOf(audit, 'kernel.boot');
@@ -384,18 +529,17 @@ function addSection(
   const memory = valueOf(audit, 'kernel.memory_errors');
   // The kernel counts from zero after each start.
   count(counters, correctedMemoryCounter, { value: memory?.corrected ?? null, now, startsAgain: hasRestarted });
-  const disks = valueOf(audit, 'health.disks')?.slice(0, mostParts);
-  const references = assignReferences(before.parts, disks ?? []);
-  for (const [disk, reference] of references) {
+  const found = addParts(before, audit);
+  for (const disk of valueOf(audit, 'health.disks')?.slice(0, mostParts) ?? []) {
     for (const counter of diskCounters) {
-      count(counters, diskCounter(reference, counter), {
+      count(counters, diskCounter(found.references.disk[disk.name] ?? disk.name, counter), {
         value: disk.health?.[counter] ?? null,
         now,
       });
     }
   }
-  for (const { name, finished_at: finishedAt } of valueOf(audit, 'health.scrubs') ?? []) {
-    if (finishedAt) scrubs[name] = finishedAt;
+  for (const { name, type, finished_at: finishedAt } of valueOf(audit, 'health.scrubs') ?? []) {
+    if (finishedAt) scrubs[scrubReference(found.references, { name, type })] = finishedAt;
   }
 
   const restarts = [...before.restarts];
@@ -405,7 +549,6 @@ function addSection(
       restarts.push({ bootId: boot.id, at: at.toISOString(), wasInOrder: boot.stopped_in_order });
     }
   }
-  const isWithin = (at: string, milliseconds: number) => now.getTime() - new Date(at).getTime() < milliseconds;
   return {
     ...before,
     [section]: { seenAt: now.toISOString(), checks: audit.sections[section] ?? {} },
@@ -420,18 +563,16 @@ function addSection(
     bootId: boot?.id ?? before.bootId,
     restarts: restarts.filter(({ at }) => isWithin(at, changeMilliseconds)),
     scrubs: Object.fromEntries(Object.entries(scrubs).filter(([, at]) => isWithin(at, forgetMilliseconds))),
-    parts: findParts(before.parts, audit, references),
-    diskReferences: disks
-      ? Object.fromEntries([...references].map(([{ name }, reference]) => [name, reference]))
-      : before.diskReferences,
-    messages,
+    ...found,
+    kernelLog,
     readAt: {
       ...Object.fromEntries(Object.entries(before.readAt).filter(([, at]) => isWithin(at, forgetMilliseconds))),
       ...Object.fromEntries(
         Object.keys(audit.sections[section] ?? {})
           .map((check) => `${section}.${check}`)
           .filter(isCheckName)
-          .filter((name) => valueOf(audit, name) !== null)
+          // Messages that are only remembered were not read.
+          .filter((name) => valueOf(audit, name === 'kernel.messages' ? 'kernel.log' : name) !== null)
           .map((name) => [name, now.toISOString()]),
       ),
     },
@@ -439,29 +580,51 @@ function addSection(
 }
 
 /** A machine chooses the names, and one such as `constructor` is there in every object. */
-export const findScrub = (scrubs: HardwareSnapshot['scrubs'], name: string) =>
-  Object.hasOwn(scrubs, name) ? scrubs[name] : undefined;
+const findOwn = (values: Readonly<Record<string, string>>, name: string): string | undefined =>
+  Object.hasOwn(values, name) ? values[name] : undefined;
 
-export const describeHistory = ({
-  counters,
-  restarts,
-  scrubs,
-  parts,
-  diskReferences,
-  readAt,
-}: HardwareSnapshot): HardwareHistory => ({
-  increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + Math.max(0, by), 0),
-  wasSetBack: (counter) => (counters[counter]?.changes ?? []).some(({ by }) => by < 0),
-  restarts,
-  scrubbedAt: (name) => {
-    const at = findScrub(scrubs, name);
-    return at ? new Date(at) : null;
-  },
-  listParts: (kind, state) => parts.filter((part) => part.kind === kind && part.state === state),
-  referenceOf: ({ name }) => (Object.hasOwn(diskReferences, name) && diskReferences[name]) || name,
-  wasRead: (check) =>
-    readAt[check] !== undefined && (check !== 'health.disks' || parts.some(({ kind }) => kind === 'disk')),
-});
+/** A pool keeps its scrubs under another name. */
+const scrubReference = (
+  references: HardwareSnapshot['references'],
+  { name, type }: Pick<AuditValue<'health.scrubs'>[number], 'name' | 'type'>,
+) => (type === 'zfs' && findOwn(references.pool, name)) || name;
+export const findScrub = (
+  { scrubs, references }: Pick<HardwareSnapshot, 'scrubs' | 'references'>,
+  scrub: Pick<AuditValue<'health.scrubs'>[number], 'name' | 'type'>,
+) => findOwn(scrubs, scrubReference(references, scrub));
+
+export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
+  const { counters, restarts, parts, references, readAt, kernelLog } = saved;
+  const { until, behindSince, lookedAt = '', lost = [] } = kernelLog ?? {};
+  return {
+    increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + Math.max(0, by), 0),
+    wasSetBack: (counter) => (counters[counter]?.changes ?? []).some(({ by }) => by < 0),
+    restarts,
+    scrubbedAt: (scrub) => {
+      const at = findScrub(saved, scrub);
+      return at ? new Date(at) : null;
+    },
+    listParts: (kind, state) => parts.filter((part) => part.kind === kind && part.state === state),
+    referenceOf: (kind, name) => findOwn(references[kind], name) ?? name,
+    hasTwin: ({ kind, identifier }) =>
+      identifier !== null && parts.filter((part) => part.kind === kind && part.identifier === identifier).length > 1,
+    wasRead: (check) =>
+      readAt[check] !== undefined && (check !== 'health.disks' || parts.some(({ kind }) => kind === 'disk')),
+    unread: {
+      lost,
+      after: behindSince ? (until ?? null) : null,
+      isBehindForLong: Boolean(
+        until &&
+        behindSince &&
+        new Date(lookedAt).getTime() - new Date(behindSince).getTime() >= longBehindMilliseconds,
+      ),
+    },
+  };
+};
+
+/** Where the next look at the messages of the kernel goes on. */
+export const readKernelCursor = (database: Reader, machineId: string) =>
+  readHardwareSnapshot(database, machineId).kernelLog?.cursor ?? null;
 
 /** In the timezone of Fleet, as `YYYY-MM-DD`. */
 const dayOf = (now: Date) =>

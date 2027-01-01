@@ -326,6 +326,17 @@ const presentChecks = {
   ),
 };
 
+/** It goes back to the machine as a parameter. */
+export const journalCursor = z.string().regex(/^(?=.{1,300}$)[0-9a-z]+=[0-9a-f]+(;[0-9a-z]+=[0-9a-f]+)*$/);
+const kernelMessage = z.object({
+  kind: z.enum(kernelMessageKinds),
+  subject: text,
+  count,
+  first_at: moment,
+  last_at: moment,
+  last_message: text,
+});
+
 /**
  * The checks that package A of phase 3 adds. An older program does not give them, and then `readAuditCheck` says `missing`. No command
  * and no value of an environment variable is ever in them without `hide_secrets`.
@@ -461,19 +472,27 @@ const laterChecks = {
       is_stopped: z.boolean(),
     }),
   ),
-  /** What the kernel reported in the last 7 days, added up. */
-  'kernel.messages': z.array(
+  /** What each look at the messages of the kernel found, the oldest first. Only the central machine gives more than one. */
+  'kernel.log': z.array(
     z.object({
-      kind: z.enum(kernelMessageKinds),
-      subject: text,
-      count,
-      first_at: moment,
-      last_at: moment,
-      last_message: text,
+      /** The position in the journal that it went on from. Null when it began anew, with the last 7 days. */
+      after: journalCursor.nullable(),
+      cursor: journalCursor.nullable(),
+      since: moment,
+      /** Everything up to here was read. */
+      until: moment,
+      /** It had no time or room for the rest. The next look goes on there. */
+      is_behind: z.boolean(),
+      first_at: moment.nullable(),
+      /** The moment of the position that the journal does not have any more. */
+      lost_since: moment.nullable(),
+      messages: z.array(kernelMessage),
+      /** Devices with a filesystem that was mounted, after the last sign that it stopped itself. */
+      mounted: z.array(text),
     }),
   ),
-  /** From when on all messages were read. A machine that writes very many is not read further back. */
-  'kernel.messages_read': z.object({ since: moment, has_all_kinds: z.boolean() }),
+  /** Not of `fleet-audit`: Fleet adds it up from all looks of the last 7 days. */
+  'kernel.messages': z.array(kernelMessage),
   /** Since the last start. Only where the memory can report its errors. */
   'kernel.memory_errors': z.object({ corrected: count, uncorrected: count }),
   'kernel.temperatures': z.array(

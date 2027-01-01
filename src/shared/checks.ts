@@ -486,6 +486,8 @@ export const checkDifferenceSchema = z.object({
   expected: z.string().nullable(),
   /** Null when what was expected is missing. */
   actual: z.string().nullable(),
+  /** What is wrong, without the name of the thing, which can change. With the same one it is no new finding. */
+  state: z.string().optional(),
   firstSeenAt: z.iso.datetime(),
   /** What it means, in plain words. */
   meaning: z.string(),

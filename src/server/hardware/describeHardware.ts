@@ -136,12 +136,12 @@ function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHisto
   };
 }
 
-const describeMissingDisk = ({ name, detail, serial }: Part): ReturnType<typeof describeDisk> => ({
+const describeMissingDisk = ({ name, detail, identifier }: Part): ReturnType<typeof describeDisk> => ({
   name,
   kind: null,
   size: null,
   model: detail,
-  serial,
+  serial: identifier,
   note: 'It is gone. Fleet saw it before',
   isHealthy: null,
   readings: [],
@@ -223,8 +223,8 @@ function writeProviderMessage(
     ...list('What was found', findings),
     ...list('Disks', [
       ...missing.map(
-        ({ name, detail, serial }) =>
-          `${name}, which is gone: ${detail ?? 'unknown model'}, serial number ${serial ?? 'unknown'}`,
+        ({ name, detail, identifier }) =>
+          `${name}, which is gone: ${detail ?? 'unknown model'}, serial number ${identifier ?? 'unknown'}`,
       ),
       ...disks
         .filter(({ state }) => state !== 'unsupported')
@@ -332,7 +332,8 @@ export function describeHardware(database: Reader, machineId: string, now = new 
         describeDisk(
           disk,
           history,
-          disk.serial !== null && saved.parts.filter(({ serial }) => serial === disk.serial).length > 1,
+          disk.serial !== null &&
+            saved.parts.filter(({ kind, identifier }) => kind === 'disk' && identifier === disk.serial).length > 1,
         ),
       ),
     ],
@@ -355,7 +356,7 @@ export function describeHardware(database: Reader, machineId: string, now = new 
       text: `${errors === 0 ? 'No errors counted' : `${errors.toLocaleString('en-US')} ${errors === 1 ? 'error' : 'errors'} counted`}${state ? `, state ${state}` : ''}`,
     })),
     scrubs: (valueOf(health, 'health.scrubs') ?? []).map(({ name, type, state, finished_at: finishedAt }) => {
-      const last = finishedAt ?? findScrub(saved.scrubs, name);
+      const last = finishedAt ?? findScrub(saved, { name, type });
       const since = last ? `Last verified ${formatMoment(new Date(last))}` : 'Never verified, as far as Fleet knows';
       return { name, type, text: state === 'running' ? `${since}. A scrub runs now` : since };
     }),

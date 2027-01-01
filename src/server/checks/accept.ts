@@ -106,10 +106,10 @@ const shortList = (values: string[]) =>
 
 function acceptDifferences(known: ExpectedItem[], chosen: CheckDifference[], { items }: Actual): ExpectedItem[] {
   const rest = known.filter(({ id }) => !chosen.some((entry) => entry.id === id));
-  const added = chosen.flatMap(({ id, actual, answeredAt }) => {
+  const added = chosen.flatMap(({ id, actual, state, answeredAt }) => {
     if (actual === null) return [];
     const origin = items.find((item) => item.id === id)?.origin;
-    return [toExpected({ id, value: actual, origin, answeredAt })];
+    return [toExpected({ id, value: actual, state, origin, answeredAt })];
   });
   return [...rest, ...added];
 }

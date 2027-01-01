@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.105.0 |
+| Version | 0.106.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:25 CST |
+| Last modified | 2027-01-01 00:06 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -475,6 +475,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 569 | The test file has no name on the disk, and the test ends by itself when Fleet does not ask any more. `trap` is not used for the cleanup of a run | No way to end it, not even a power cut, leaves a file. A `trap` does not run after `kill -9` |
 | 570 | What a machine could say before and cannot now keeps its findings and is unknown, for 90 days. After that the check goes away, with an event when it had open findings | Silence is no proof of a repair. For ever would leave a warning that nobody can end after a move to another kind of machine |
 | 571 | A disk without SMART that disappears is no finding | Nearly all of them are disks of virtual machines and USB sticks, which come and go and have names that change. Fleet would report ordinary work as a fault |
-| 572 | Arrays and pools are known by their UUID and GUID, and no longer by level and name | The level does not tell two arrays apart, so a lost one was hidden by another that only got a new number |
+| 572 | Arrays and pools are known by their UUID and GUID, and no longer by level and name. See 586 | The level does not tell two arrays apart, so a lost one was hidden by another that only got a new number |
 | 573 | A filesystem that becomes read-only again after it was writable again is a new critical message each time, without a pause | It does not become writable by itself: somebody mounted it again, and then it failed again. That is what the owner has to know |
-| 574 | `fleet-audit` reads the messages of the kernel for at most 20 seconds, the newest first, and Fleet adds what the looks before saw | A machine can write millions of them in a week. An option with the time of the last look would not work on the central machine, where a timer runs the program |
+| 574 | Replaced by 585. `fleet-audit` read the messages of the kernel from the newest back, and Fleet added what the looks before saw | Parts could be missed or count twice |
+| 585 | The messages of the kernel are read on from a cursor of the journal. Fleet keeps the cursor, not the machine, and the central machine repeats its looks of 7 days | A cursor on the machine moves also when its answer never arrives, and those messages would be lost. So `fleet-audit` still writes nothing |
+| 586 | A disk, array or pool is the same one by its serial number, UUID or GUID, for all its findings. Its name in Linux is only shown | Linux can give other names at a start, and the owner would be told of the same fault again |
+| 587 | When nobody can prove which thing is there, Fleet says that it cannot tell, and the check is unknown. Of two disks with one serial number the one that is gone counts as the failing one | A false "gone" makes the owner change a good disk, and a false "fine" hides a dead one |
+| 588 | Unread messages of the kernel are a finding after 6 hours, and at once when the journal lost them | After a flood a few looks reach the end again. After that the owner has to know what nobody looks at |
+| 589 | "Became read-only" has no limit of 7 days, and ends with a mount or a restart | It stays read-only for longer too, and some versions of Linux show it nowhere but in that one message |

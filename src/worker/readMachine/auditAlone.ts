@@ -29,6 +29,7 @@ const lastLine = (text: string) => text.trim().split('\n').at(-1)?.slice(0, most
 export async function auditAlone(
   { database, settings, signal, machineId, reads }: MachineReading,
   section?: AuditSection,
+  kernelCursor: string | null = null,
 ): Promise<{ audit: unknown } | { problem: string }> {
   const adminUser = settings.FLEET_ADMIN_USER;
   const access = findWayIn(database, machineId, adminUser);
@@ -43,7 +44,7 @@ export async function auditAlone(
     const { output, problems, hasTimedOut, firstOutputAfter } = await runSsh({ directory, signal }, access, files, {
       command: asRoot,
       // The first line is the sudo password, which none of these logins needs. The empty line of `echo` marks the end of the login.
-      input: `\necho\n${auditScript(settings, section)}`,
+      input: `\necho\n${auditScript(settings, section, kernelCursor)}`,
       loginWith: loginWithFleetKey,
       timeoutMilliseconds: auditMilliseconds,
     });

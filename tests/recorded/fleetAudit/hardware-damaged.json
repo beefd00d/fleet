@@ -74,48 +74,60 @@
           }
         ]
       },
-      "messages": {
+      "log": {
         "status": "known",
         "value": [
           {
-            "kind": "filesystem_error",
-            "subject": "loop5",
-            "count": 10,
-            "first_at": "2027-01-01T03:17:45Z",
-            "last_at": "2027-01-01T03:17:45Z",
-            "last_message": "BTRFS error (device loop5): bdev /dev/loop5 errs: wr 0, rd 0, flush 0, corrupt 10, gen 0"
-          },
-          {
-            "kind": "filesystem_stopped",
-            "subject": "loop8",
-            "count": 1,
-            "first_at": "2027-01-01T03:12:21Z",
-            "last_at": "2027-01-01T03:12:21Z",
-            "last_message": "EXT4-fs (loop8): Remounting filesystem read-only"
-          },
-          {
-            "kind": "filesystem_error",
-            "subject": "loop8",
-            "count": 2,
-            "first_at": "2027-01-01T03:12:21Z",
-            "last_at": "2027-01-01T03:12:21Z",
-            "last_message": "Aborting journal on device loop8-8."
-          },
-          {
-            "kind": "out_of_memory_limit",
-            "subject": "python3",
-            "count": 1,
-            "first_at": "2027-01-01T03:12:21Z",
-            "last_at": "2027-01-01T03:12:21Z",
-            "last_message": "Memory cgroup out of memory: Killed process 3181 (python3) total-vm:223860kB, anon-rss:30412kB, file-rss:6896kB, shmem-rss:0kB, UID:0 pgtables:132kB oom_score_adj:0"
-          },
-          {
-            "kind": "disk_error",
-            "subject": "dm-0",
-            "count": 3,
-            "first_at": "2027-01-01T03:12:21Z",
-            "last_at": "2027-01-01T03:12:21Z",
-            "last_message": "Buffer I/O error on dev dm-0, logical block 125, async page read"
+            "after": null,
+            "cursor": "s=00;i=1;t=663fbb3f7c43d",
+            "since": "2026-12-24T12:00:00Z",
+            "until": "2027-01-01T03:19:44Z",
+            "is_behind": false,
+            "first_at": "2026-12-24T12:00:00Z",
+            "lost_since": null,
+            "messages": [
+              {
+                "kind": "filesystem_error",
+                "subject": "loop5",
+                "count": 10,
+                "first_at": "2027-01-01T03:17:45Z",
+                "last_at": "2027-01-01T03:17:45Z",
+                "last_message": "BTRFS error (device loop5): bdev /dev/loop5 errs: wr 0, rd 0, flush 0, corrupt 10, gen 0"
+              },
+              {
+                "kind": "filesystem_stopped",
+                "subject": "loop8",
+                "count": 1,
+                "first_at": "2027-01-01T03:12:21Z",
+                "last_at": "2027-01-01T03:12:21Z",
+                "last_message": "EXT4-fs (loop8): Remounting filesystem read-only"
+              },
+              {
+                "kind": "filesystem_error",
+                "subject": "loop8",
+                "count": 2,
+                "first_at": "2027-01-01T03:12:21Z",
+                "last_at": "2027-01-01T03:12:21Z",
+                "last_message": "Aborting journal on device loop8-8."
+              },
+              {
+                "kind": "out_of_memory_limit",
+                "subject": "python3",
+                "count": 1,
+                "first_at": "2027-01-01T03:12:21Z",
+                "last_at": "2027-01-01T03:12:21Z",
+                "last_message": "Memory cgroup out of memory: Killed process 3181 (python3) total-vm:223860kB, anon-rss:30412kB, file-rss:6896kB, shmem-rss:0kB, UID:0 pgtables:132kB oom_score_adj:0"
+              },
+              {
+                "kind": "disk_error",
+                "subject": "dm-0",
+                "count": 3,
+                "first_at": "2027-01-01T03:12:21Z",
+                "last_at": "2027-01-01T03:12:21Z",
+                "last_message": "Buffer I/O error on dev dm-0, logical block 125, async page read"
+              }
+            ],
+            "mounted": []
           }
         ]
       },
@@ -210,13 +222,6 @@
           "id": "c1c0f168-8552-4ef1-abbd-d2fa93af8421",
           "started_at": "2027-01-01T03:10:36Z",
           "stopped_in_order": null
-        }
-      },
-      "messages_read": {
-        "status": "known",
-        "value": {
-          "since": "2026-12-25T03:13:00Z",
-          "has_all_kinds": true
         }
       }
     },

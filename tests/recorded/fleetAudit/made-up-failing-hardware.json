@@ -18,32 +18,44 @@
           }
         ]
       },
-      "messages": {
+      "log": {
         "status": "known",
         "value": [
           {
-            "kind": "disk_error",
-            "subject": "sda",
-            "count": 12,
-            "first_at": "2026-12-30T09:00:00Z",
-            "last_at": "2026-12-31T11:00:00Z",
-            "last_message": "critical medium error, dev sda, sector 4096 op 0x0:(READ) flags 0x0"
-          },
-          {
-            "kind": "hardware_corrected",
-            "subject": "memory",
-            "count": 2,
-            "first_at": "2026-12-30T09:00:00Z",
-            "last_at": "2026-12-31T10:00:00Z",
-            "last_message": "EDAC MC0: 1 CE memory read error on CPU_SrcID#0"
-          },
-          {
-            "kind": "overheating",
-            "subject": "processor",
-            "count": 4,
-            "first_at": "2026-12-30T09:00:00Z",
-            "last_at": "2026-12-31T10:00:00Z",
-            "last_message": "mce: CPU3: Core temperature is above threshold, cpu clock is throttled (total events = 1)"
+            "after": null,
+            "cursor": "s=00;i=1;t=663fbb3f7c43d",
+            "since": "2026-12-24T12:00:00Z",
+            "until": "2026-12-31T12:00:00Z",
+            "is_behind": false,
+            "first_at": "2026-12-24T12:00:00Z",
+            "lost_since": null,
+            "messages": [
+              {
+                "kind": "disk_error",
+                "subject": "sda",
+                "count": 12,
+                "first_at": "2026-12-30T09:00:00Z",
+                "last_at": "2026-12-31T11:00:00Z",
+                "last_message": "critical medium error, dev sda, sector 4096 op 0x0:(READ) flags 0x0"
+              },
+              {
+                "kind": "hardware_corrected",
+                "subject": "memory",
+                "count": 2,
+                "first_at": "2026-12-30T09:00:00Z",
+                "last_at": "2026-12-31T10:00:00Z",
+                "last_message": "EDAC MC0: 1 CE memory read error on CPU_SrcID#0"
+              },
+              {
+                "kind": "overheating",
+                "subject": "processor",
+                "count": 4,
+                "first_at": "2026-12-30T09:00:00Z",
+                "last_at": "2026-12-31T10:00:00Z",
+                "last_message": "mce: CPU3: Core temperature is above threshold, cpu clock is throttled (total events = 1)"
+              }
+            ],
+            "mounted": []
           }
         ]
       },
@@ -94,13 +106,6 @@
           "id": "00000000-0000-4000-8000-000000000001",
           "started_at": "2026-12-01T00:00:00Z",
           "stopped_in_order": true
-        }
-      },
-      "messages_read": {
-        "status": "known",
-        "value": {
-          "since": "2026-12-25T03:13:00Z",
-          "has_all_kinds": true
         }
       }
     },
