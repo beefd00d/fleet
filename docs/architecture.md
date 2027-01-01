@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.120.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:23 CST |
+| Last modified | 2027-01-01 14:46 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1088,7 +1088,8 @@ once. The arithmetic is in `timing.ts` beside it.
 - **Which machines:** `listCheckedMachines` in `src/server/machines/checkedMachines.ts`: active, not `record`, and not of a kind that Fleet never logs in to. The central machine always.
 - **Spread:** an interval of a machine runs on a fixed grid, moved by a share of the interval that comes from a hash of the task and the machine's ID
   (`spreadOf`). So machines do not start together, also not after a restart, and an extra run in between moves nothing. With a window, the share is
-  that of the window.
+  that of the window. After a run in its window, the window and not the grid says on which day an interval of whole days comes next, and a shorter interval waits for at least half of
+  itself (`findNextRun`). Otherwise a change of the clocks or of the timezone moves the grid against the window, and a run comes twice in one night or not at all. Today only a call of the server function makes an interval with a window: the pages and the defaults use a cron expression for it.
 - **A `cron_expression` without a window is exact,** so all machines without a row of their own start then, 4 at once.
 - **A window** is from `window_start` to `window_end`, minutes after midnight in the timezone of Fleet, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
   `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. When the clocks
@@ -1345,7 +1346,7 @@ A worker that stops ends its run through `end` of the job definition, or its nex
 
 - Pulse gives counters since the start of a machine. Each poll adds the difference to the period (`addTraffic`). `traffic_counter` has the last counters.
 - **A counter that is lower than before started again,** so all of it is new. What was sent between the last poll and the restart is lost. When that gap is more than 5 minutes, the period is marked as incomplete.
-- **A period** runs from the reset day to the next one at midnight in the timezone of Fleet (`findPeriod`). After a change of the timezone it moves by some hours and is incomplete, as after a change of the day. Periods that have ended keep their bounds, which the page then shows in the new timezone. A change to the west in the first hours of a period shows the one before, with only those hours, until it ends again. Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
+- **A period** runs from the reset day to the next one at midnight in the timezone of Fleet (`findPeriod`). After a change of the timezone the running period keeps its start and its bytes, and ends on the same day of the new timezone. When that moment has passed there, it ends with the last report and the next one begins where it ended (`settlePeriod`). So no byte is lost or counted twice, and a period can be up to 26 hours longer or shorter once. Periods that have ended keep their bounds, which the page then shows in the new timezone. Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
 - **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. One that was away starts again and makes the period incomplete. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
 - Nothing is counted at home. A Proxmox node has no counters in Pulse, and its page says so.
 - **When the way of counting is not confirmed,** in and out together are compared with the allowance, because that is the strictest way, and the page says "Counting method not confirmed".
@@ -1441,11 +1442,13 @@ There is one for all of Fleet: how times are shown, when schedules run, and wher
 - **After a change no run is repeated.** The same time of day then comes up to 26 hours earlier or later. `countFrom` therefore looks when the last run was due in the timezone of then, and waits for half of the pause after it (`findEndOfRepetition`): a daily run comes 12 to 36 hours
   after the one before. It counts from when that run was due and not from its start, or **Run now** on a Thursday would take the place of the run on Sunday. The setting keeps the last 20 timezones for this, with the moment in which each ended.
 - **A run that the change has put into the past starts at once, unless it has a window on a set day.** That one waits for the next such window, as one that was missed. So a change to the east in the night before the 1st can leave out the benchmark and the long self-test of the disks of that month.
+- **A daily run in a window** comes 12 to 36 hours after the one before too, when the timezone changes within 12 hours after it. After a later change the window of the new timezone can be over already, and the run waits for the next one, up to 47 hours after the one before.
+- **A saved value that cannot be read** counts as none: `FLEET_TIMEZONE` and no history, with one line in the log of each process.
 - **The scheduler reads everything in one transaction** (`findDueTasks`), or a timezone that is saved in the middle would count without its history.
 - **On the machines** only the time of the automatic updates has the timezone in it. The server function calls `applyTimezone`, which queues `apply_update_schedule` for each machine with a time of day, also one with its own schedule. When the owner changes it again while that job runs, the job writes it again. For a machine on
   which another job waits or runs, none is queued. It is shown as not following its schedule, as after a change of the schedule, and nothing tries again: see 499 in `KNOWN_ISSUES.md`. The clock of a machine stays in UTC. The restart window is only in Fleet, so it moves at once.
 - **Two things do not follow.** The automatic updates of the central machine, which Fleet never changes, keep `fleet_timezone` of `/etc/fleet/bootstrap.yml`. A benchmark that waits for the next night already keeps its moment.
-- **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`, which a new Debian or Ubuntu does not have, so the roles would stop. `toCurrentTimezone` in `src/shared/timezones.ts` gives the new name.
+- **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`, which a new Debian or Ubuntu does not have, so the roles would stop. `findTimezone` in `src/shared/timezones.ts` gives the new name. The page accepts only that one, with its capitals, because the machines look for a file with this name. `FLEET_TIMEZONE` is corrected instead, such as `US/Central` or `america/chicago`, and only a name that does not exist stops the start.
 
 ### The pages of schedules
 

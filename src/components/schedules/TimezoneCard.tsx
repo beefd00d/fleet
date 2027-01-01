@@ -1,7 +1,7 @@
 import { Button, Form, Select } from 'antd';
 import { useSyncExternalStore } from 'react';
 import { changeTimezone } from '../../functions/schedules';
-import { listTimezones, timezoneSchema, toCurrentTimezone } from '../../shared';
+import { findTimezone, listTimezones, timezoneSchema } from '../../shared';
 import { SettingCard } from '../common/SettingCard';
 
 interface Typed {
@@ -17,10 +17,7 @@ const neverChanges = () => () => undefined;
 const useDeviceTimezone = (): string | null =>
   useSyncExternalStore(
     neverChanges,
-    () => {
-      const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-      return timezoneSchema.safeParse(timeZone).success ? toCurrentTimezone(timeZone) : null;
-    },
+    () => findTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone),
     () => null,
   );
 

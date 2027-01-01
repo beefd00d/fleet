@@ -22,27 +22,36 @@ const currentNames: Readonly<Record<string, string>> = {
   'Asia/Rangoon': 'Asia/Yangon',
   'Asia/Saigon': 'Asia/Ho_Chi_Minh',
   'Atlantic/Faeroe': 'Atlantic/Faroe',
-  'Etc/UTC': utc,
   'Europe/Kiev': 'Europe/Kyiv',
   'Pacific/Enderbury': 'Pacific/Kanton',
   'Pacific/Ponape': 'Pacific/Pohnpei',
   'Pacific/Truk': 'Pacific/Chuuk',
 };
 
-export const toCurrentTimezone = (timezone: string): string => currentNames[timezone] ?? timezone;
+const toCurrentName = (timezone: string): string => currentNames[timezone] ?? timezone;
+
+/** The name that Fleet uses for a timezone, or null when there is none. `Intl` does not care about capitals, and the files of the timezones on a machine do. */
+export function findTimezone(name: string): string | null {
+  // `Intl` also takes an offset such as +05:00, which systemd on the machines does not.
+  if (!/^[a-z]/i.test(name)) return null;
+  try {
+    return toCurrentName(new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions().timeZone);
+  } catch {
+    return null;
+  }
+}
 
 export const listTimezones = (): string[] =>
-  [...new Set([utc, ...Intl.supportedValuesOf('timeZone').map(toCurrentTimezone)])].toSorted();
+  [...new Set([utc, ...Intl.supportedValuesOf('timeZone').map(toCurrentName)])].toSorted();
 
-export const timezoneSchema = z.string().refine(
-  (timezone) => {
-    // `Intl` also takes an offset such as +05:00, which systemd on the machines does not.
-    if (!/^[A-Z]/.test(timezone)) return false;
-    try {
-      return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: timezone }));
-    } catch {
-      return false;
-    }
-  },
-  { message: 'Must be a timezone, such as America/Chicago' },
-);
+const timezoneProblem = 'Must be a timezone, such as America/Chicago';
+
+export const timezoneSchema = z.string().refine((name) => findTimezone(name) === name, { message: timezoneProblem });
+
+/** Another way to write a timezone that exists, such as US/Central, becomes the usual one. For what was not chosen from the list. */
+export const correctedTimezoneSchema = z.string().transform((name, context) => {
+  const timezone = findTimezone(name);
+  if (timezone !== null) return timezone;
+  context.addIssue({ code: 'custom', message: timezoneProblem });
+  return z.NEVER;
+});

@@ -3,14 +3,12 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import {
   fleetTaskKeys,
   machineTaskKeys,
-  isMachineTask,
   oldestAcceptable,
   taskDefinitions,
   type MachineTaskKey,
   type RunTimings,
   type ScheduleTarget,
   type TaskKey,
-  type Timing,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { integrationState, machine, schedule, scheduleRun, taskRequest } from '../database/schema';
@@ -101,10 +99,12 @@ function judgeTasks(database: Database, now: Date, noteClosed?: (due: DueTask) =
       const after = countFrom({ ...row, taskKey: target.taskKey }, lastStart ?? null, timezoneHistory);
       // Nobody knows since when a machine without a run could have had one.
       const waitsFrom = lastStart ? latestOf(row.updatedAt, timezoneHistory.changedAt) : now;
-      const dueAt = findDueRun(row, after, now, spread);
+      const timezoneThen = timezoneHistory.timezoneAt(after);
+      const dueAt = findDueRun(row, after, now, spread, timezoneThen);
       if (dueAt) return [{ ...target, dueAt, waitsFrom }];
       // With a cron expression a run that missed its window is given up.
-      const closed = noteClosed && !row.cronExpression && row.windowStart !== null && findNextRun(row, after, spread);
+      const closed =
+        noteClosed && !row.cronExpression && row.windowStart !== null && findNextRun(row, after, spread, timezoneThen);
       if (closed && closed <= now) noteClosed({ ...target, dueAt: closed, waitsFrom });
       return [];
     } catch (error) {
@@ -139,22 +139,23 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
  * the change has put into the past starts at once.
  */
 export function countFrom(
-  row: Pick<Schedule, 'updatedAt' | 'createdAt'> & Timing & { taskKey: TaskKey },
+  row: Pick<Schedule, 'cronExpression' | 'updatedAt' | 'createdAt'> & { taskKey: TaskKey },
   lastStart: Date | null,
   { timezoneAt }: TimezoneHistory,
 ): Date {
-  const { taskKey, cronExpression, windowStart, updatedAt, createdAt } = row;
+  const { taskKey, cronExpression, updatedAt, createdAt } = row;
   const from = lastStart ?? createdAt;
   const { minimumSeconds } = taskDefinitions[taskKey];
   const afterChange =
     cronExpression && updatedAt > from
       ? latestOf(updatedAt, lastStart && halfwayAfter(lastStart, minimumSeconds * millisecondsPerSecond))
       : from;
-  // An interval without a window is the same in every timezone, and that of Fleet itself counts from the last run.
-  const followsTimezone = cronExpression !== null || (windowStart !== null && isMachineTask(taskKey));
-  if (!lastStart || !followsTimezone) return afterChange;
+  // `findNextRun` looks after an interval.
+  if (!lastStart || cronExpression === null) return afterChange;
   const before = timezoneAt(lastStart);
-  return before === getTimezone() ? afterChange : latestOf(afterChange, findEndOfRepetition(row, lastStart, before));
+  return before === getTimezone()
+    ? afterChange
+    : latestOf(afterChange, findEndOfRepetition(cronExpression, lastStart, before));
 }
 
 const halfwayAfter = (start: Date, pause: number) => new Date(start.getTime() + pause / 2);

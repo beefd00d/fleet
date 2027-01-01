@@ -17,8 +17,7 @@ function findReset(year: number, month: number, resetDay: number, timezone: stri
 }
 
 /** The billing period that a moment is in. The calendar month while nobody knows the day of the reset. Days begin in the timezone of Fleet. */
-export function findPeriod(moment: Date, resetDay: number | null): Period {
-  const timezone = getTimezone();
+export function findPeriod(moment: Date, resetDay: number | null, timezone = getTimezone()): Period {
   const day = resetDay ?? firstDay;
   const [year = 0, monthOfYear = 0] = dayOf(moment, timezone).split('-').map(Number);
   const month = monthOfYear - 1;

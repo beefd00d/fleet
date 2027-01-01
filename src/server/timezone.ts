@@ -1,36 +1,50 @@
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { timezoneSchema, toCurrentTimezone, type ChangeResult } from '../shared';
+import { correctedTimezoneSchema, type ChangeResult } from '../shared';
 import type { Database, Reader } from './database/connection';
 import { setting } from './database/schema';
 import { recordEvent } from './events/events';
-import { readSavedSetting, writeSavedSetting } from './savedSettings';
+import { writeLog } from './log';
+import { writeSavedSetting } from './savedSettings';
 import { readDefaultTimezone } from './settings';
 
 const settingKey = 'timezone';
 const mostEarlier = 20;
 const savedSchema = z.object({
-  timezone: timezoneSchema,
+  timezone: correctedTimezoneSchema,
   /** Those before it, the oldest first. The schedules need the one in which the last run was. */
-  earlier: z.array(z.object({ timezone: timezoneSchema, until: z.iso.datetime() })),
+  earlier: z.array(z.object({ timezone: correctedTimezoneSchema, until: z.iso.datetime() })),
 });
 
-let readSaved = (): string | undefined => undefined;
-let known: { saved: string | undefined; timezone: string } | undefined;
+type Saved = z.infer<typeof savedSchema>;
+
+const selectText = (database: Reader) =>
+  database
+    .select({ text: sql<string>`${setting.value}` })
+    .from(setting)
+    .where(eq(setting.key, settingKey));
+
+/** Null when it cannot be read. The timezone of the installation counts then, so that no page and no task depends on it. */
+function parseSaved(text: string): Saved | null {
+  try {
+    return savedSchema.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readSaved(database: Reader): Saved | null {
+  const row = selectText(database).get();
+  return row ? parseSaved(row.text) : null;
+}
+
+let readText = (): string | undefined => undefined;
+let known: { text: string | undefined; timezone: string } | undefined;
 
 /** From now on `getTimezone` gives what is saved in this database. The process calls it once its tables exist. */
 export function followSavedTimezone(database: Database) {
-  const query = database
-    .select({ text: sql<string>`${setting.value}` })
-    .from(setting)
-    .where(eq(setting.key, settingKey))
-    .prepare();
-  readSaved = () => query.get()?.text;
-}
-
-function parseSaved(text: string | undefined): string | undefined {
-  const saved = text === undefined ? undefined : savedSchema.safeParse(JSON.parse(text)).data;
-  return saved?.timezone;
+  const query = selectText(database).prepare();
+  readText = () => query.get()?.text;
 }
 
 /**
@@ -38,10 +52,14 @@ function parseSaved(text: string | undefined): string | undefined {
  * read from the database each time, so that a change works at once in `web` and in the worker.
  */
 export function getTimezone(): string {
-  const saved = readSaved();
+  const text = readText();
   // Only reading is cheap. Checking a name takes longer than writing a time.
-  if (!known || known.saved !== saved) {
-    known = { saved, timezone: toCurrentTimezone(parseSaved(saved) ?? readDefaultTimezone()) };
+  if (!known || known.text !== text) {
+    const saved = text === undefined ? null : parseSaved(text);
+    known = { text, timezone: saved?.timezone ?? readDefaultTimezone() };
+    if (text !== undefined && !saved) {
+      writeLog('warning', 'The saved timezone cannot be read', { used: known.timezone });
+    }
   }
   return known.timezone;
 }
@@ -50,28 +68,30 @@ export interface TimezoneHistory {
   /** Null when the owner never changed it. */
   changedAt: Date | null;
   timezoneAt: (moment: Date) => string;
+  /** All that Fleet had, the one that counts now first. */
+  timezones: string[];
 }
 
 export function readTimezoneHistory(database: Reader): TimezoneHistory {
-  const earlier = (readSavedSetting(database, settingKey, savedSchema)?.earlier ?? []).map((one) => ({
+  const earlier = (readSaved(database)?.earlier ?? []).map((one) => ({
     timezone: one.timezone,
     until: new Date(one.until),
   }));
   return {
     changedAt: earlier.at(-1)?.until ?? null,
     timezoneAt: (moment) => earlier.find(({ until }) => until > moment)?.timezone ?? getTimezone(),
+    timezones: [getTimezone(), ...earlier.toReversed().map(({ timezone }) => timezone)],
   };
 }
 
-export const saveTimezone = (database: Database, chosen: string, actor: string): ChangeResult =>
+export const saveTimezone = (database: Database, timezone: string, actor: string): ChangeResult =>
   database.transaction(
     (transaction): ChangeResult => {
-      const timezone = toCurrentTimezone(chosen);
       const before = getTimezone();
       if (timezone === before) return { ok: true };
-      const earlier = readSavedSetting(transaction, settingKey, savedSchema)?.earlier ?? [];
+      const earlier = readSaved(transaction)?.earlier ?? [];
       const ended = { timezone: before, until: new Date().toISOString() };
-      const value: z.infer<typeof savedSchema> = { timezone, earlier: [...earlier, ended].slice(-mostEarlier) };
+      const value: Saved = { timezone, earlier: [...earlier, ended].slice(-mostEarlier) };
       writeSavedSetting(transaction, settingKey, value);
       const message = `Timezone: from ${before} to ${timezone}`;
       recordEvent(transaction, { machineId: null, type: 'timezone_changed', message, actor });

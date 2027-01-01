@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { machine, trafficPeriod } from '../../src/server/database/schema';
 import { unknownToPulse, type PulseSnapshot } from '../../src/server/integrations/pulse';
+import { followSavedTimezone, saveTimezone } from '../../src/server/timezone';
 import { addTraffic } from '../../src/server/traffic/addTraffic';
 import { findCountedInterfaces } from '../../src/server/traffic/countedInterfaces';
 import { findPeriod } from '../../src/server/traffic/findPeriod';
@@ -72,6 +73,7 @@ describe('counting the traffic', () => {
   let machineId: string;
   beforeEach(async () => {
     database = await createDatabase();
+    followSavedTimezone(database);
     machineId = prepareMachines(database).addMachine({ name: 'atlas', lifecycle: 'active' }).id;
   });
 
@@ -170,6 +172,112 @@ describe('counting the traffic', () => {
     expect(periods()).toEqual([[600, 700, false]]);
     expect(database.select().from(trafficPeriod).get()?.periodStart).toEqual(day('2027-01-15'));
   });
+
+  const rows = () =>
+    database
+      .select()
+      .from(trafficPeriod)
+      .orderBy(trafficPeriod.periodStart)
+      .all()
+      .map(({ periodStart, periodEnd, bytesIn }) => [
+        periodStart.toISOString().slice(0, 16),
+        periodEnd.toISOString().slice(0, 16),
+        bytesIn,
+      ]);
+  const choose = (timezone: string) => saveTimezone(database, timezone, 'owner@example.dev');
+
+  describe('with a change of the timezone', () => {
+    it('to the east closes the month that is over there, and counts on in a new one', () => {
+      choose('America/Chicago');
+      report('2027-01-20T12:00:00Z', [1000, 0]);
+      report('2027-01-31T15:20:00Z', [2000, 0]);
+      choose('Asia/Tokyo');
+      report('2027-01-31T15:30:30Z', [2001, 0]);
+      report('2027-01-31T15:31:00Z', [2003, 0]);
+      report('2027-02-01T07:00:00Z', [2010, 0]);
+      expect(rows()).toEqual([
+        ['2027-01-01T06:00', '2027-01-31T15:20', 1000],
+        ['2027-01-31T15:20', '2027-02-28T15:00', 10],
+      ]);
+      report('2027-02-28T14:59:50Z', [2050, 0]);
+      report('2027-02-28T15:00:10Z', [2057, 0]);
+      expect(rows().slice(1)).toEqual([
+        ['2027-01-31T15:20', '2027-02-28T15:00', 50],
+        ['2027-02-28T15:00', '2027-03-31T15:00', 7],
+      ]);
+    });
+
+    it('to the east keeps the month also when the clock of the machine went back a little', () => {
+      choose('America/Chicago');
+      report('2027-01-20T12:00:00Z', [1000, 0]);
+      report('2027-01-31T15:20:30Z', [2000, 0]);
+      choose('Asia/Tokyo');
+      report('2027-01-31T15:20:10Z', [2005, 0]);
+      report('2027-01-31T15:20:40Z', [2007, 0]);
+      expect(rows()).toEqual([
+        ['2027-01-01T06:00', '2027-01-31T15:20', 1000],
+        ['2027-01-31T15:20', '2027-02-28T15:00', 7],
+      ]);
+    });
+
+    it('to the east after the month ended leaves no time in two periods', () => {
+      choose('America/Chicago');
+      report('2027-01-20T12:00:00Z', [1000, 0]);
+      report('2027-02-01T05:59:50Z', [2000, 0]);
+      choose('Asia/Tokyo');
+      report('2027-02-01T06:00:10Z', [2005, 0]);
+      expect(rows()).toEqual([
+        ['2027-01-01T06:00', '2027-02-01T06:00', 1000],
+        ['2027-02-01T06:00', '2027-02-28T15:00', 5],
+      ]);
+    });
+
+    it('to the west counts on in the month that has begun already', () => {
+      choose('Asia/Tokyo');
+      report('2027-01-20T12:00:00Z', [1000, 0]);
+      report('2027-01-31T14:59:50Z', [2000, 0]);
+      report('2027-01-31T15:00:10Z', [2004, 0]);
+      choose('America/Chicago');
+      report('2027-01-31T15:30:00Z', [2010, 0]);
+      report('2027-02-01T05:59:50Z', [2020, 0]);
+      report('2027-02-01T06:00:10Z', [2030, 0]);
+      expect(rows()).toEqual([
+        ['2026-12-31T15:00', '2027-01-31T15:00', 1000],
+        ['2027-01-31T15:00', '2027-03-01T06:00', 30],
+      ]);
+      report('2027-03-01T05:59:50Z', [2040, 0]);
+      report('2027-03-01T06:00:10Z', [2041, 0]);
+      expect(rows().map(([, , bytes]) => bytes)).toEqual([1000, 40, 1]);
+    });
+
+    it('in the middle of the month moves only its end, and back again', () => {
+      choose('America/Chicago');
+      report('2027-01-10T12:00:00Z', [1000, 0]);
+      choose('Asia/Tokyo');
+      report('2027-01-10T12:00:30Z', [1100, 0]);
+      expect(rows()).toEqual([['2027-01-01T06:00', '2027-01-31T15:00', 100]]);
+      choose('America/Chicago');
+      report('2027-01-10T12:01:00Z', [1200, 0]);
+      expect(rows()).toEqual([['2027-01-01T06:00', '2027-02-01T06:00', 200]]);
+    });
+  });
+
+  it.each(['America/Chicago', 'Asia/Tokyo'])(
+    'gives the running period its new start when both reset days end it on the same day, in %s',
+    (timezone) => {
+      choose(timezone);
+      const setResetDay = (trafficResetDay: number) =>
+        database.update(machine).set({ trafficResetDay }).where(eq(machine.id, machineId)).run();
+      setResetDay(30);
+      report('2027-02-10T12:00:00Z', [1000, 0]);
+      report('2027-02-10T12:00:30Z', [1500, 0]);
+      setResetDay(31);
+      report('2027-02-10T12:01:00Z', [1600, 0]);
+      const { start, end } = findPeriod(new Date('2027-02-10T12:01:00Z'), 31);
+      expect(rows()).toEqual([[start.toISOString().slice(0, 16), end.toISOString().slice(0, 16), 600]]);
+      expect(periods()).toEqual([[600, 0, false]]);
+    },
+  );
 
   it('does not take the counters of another machine for its own', () => {
     report('2027-01-10T12:00:00Z', [1000, 1000]);
