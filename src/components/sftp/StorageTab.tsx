@@ -4,6 +4,7 @@ import { Alert, Button, Popconfirm, Space } from 'antd';
 import { suggestLocationForAddress } from '../../functions/locations';
 import { confirmFingerprintOfSftp, readFingerprintOfSftp, sftpQuery, testLoginToSftp } from '../../functions/sftp';
 import type { SftpStorage } from '../../server/sftp/describeSftp';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -123,7 +124,11 @@ function LoginState({ machineId, storage }: LoginStateProps) {
         title="Fleet does not know the fingerprint of the storage yet"
         description={
           <>
-            {job?.problem && <p className="mt-0 mb-2 wrap-anywhere">{job.problem}.</p>}
+            {job?.problem && (
+              <p className="mt-0 mb-2 wrap-anywhere">
+                <LinkedText text={job.problem} />.
+              </p>
+            )}
             <Space wrap>
               {readFingerprint}
               {job && <JobLink jobId={job.id} />}
@@ -150,7 +155,9 @@ function LoginState({ machineId, storage }: LoginStateProps) {
         }
         description={
           <>
-            <p className="mt-0 mb-2 wrap-anywhere">{problem.text}.</p>
+            <p className="mt-0 mb-2 wrap-anywhere">
+              <LinkedText text={problem.text} />.
+            </p>
             {isChanged && (
               <p className="mt-0 mb-2">
                 Fleet sent neither the password nor the key, and does not log in by itself. Ask the provider whether the
@@ -158,7 +165,9 @@ function LoginState({ machineId, storage }: LoginStateProps) {
               </p>
             )}
             {isChanged && !job?.isTest && job?.problem && (
-              <p className="mt-0 mb-2 wrap-anywhere">The fingerprint could not be read: {job.problem}.</p>
+              <p className="mt-0 mb-2 wrap-anywhere">
+                The fingerprint could not be read: <LinkedText text={job.problem} />.
+              </p>
             )}
             {status === 'refused' && (
               <p className="mt-0 mb-2">

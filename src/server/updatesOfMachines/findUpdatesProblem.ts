@@ -74,6 +74,6 @@ export function findRestartProblem(database: Reader, machineId: string, now = ne
   // A look at the machine after it proves that it is back.
   const away = findSiblingAway(database, machineId, now, ['failed', 'cancelled']);
   return away
-    ? `${nameOf(away.name)} has the same main role, and its last restart did not end well. Run "Full setup check" on its tab Schedules first, which shows that it is back`
+    ? `${nameOf(away.name)} has the same main role, and its last restart did not end well. Run "Full setup check" first, on its page under Schedules, which shows that it is back`
     : null;
 }

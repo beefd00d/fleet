@@ -1,11 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { Alert, Button, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { pulseUsageQuery, startPulseInstallation } from '../../functions/pulse';
 import type { PulseUsage } from '../../server/machines/pulseUsage';
 import { trafficCountingLabels } from '../../shared';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { formatTerabytes, unknownText } from './machineText';
 
@@ -124,9 +125,13 @@ export function PulseWarning({ machineId }: { machineId: string }) {
       title="The setup could not connect this machine to Pulse"
       description={
         <>
-          <p className="mt-0 mb-2 break-words">{connectionProblem}</p>
+          <p className="mt-0 mb-2 break-words">
+            <LinkedText text={connectionProblem} />
+          </p>
           {installProblem ? (
-            <p className="m-0">{installProblem}.</p>
+            <p className="m-0">
+              <LinkedText text={installProblem} />.
+            </p>
           ) : (
             <InstallButton machineId={machineId} isProxmoxNode={isProxmoxNode} isAgain />
           )}
@@ -138,7 +143,7 @@ export function PulseWarning({ machineId }: { machineId: string }) {
 
 /** Installs the agent, or says what has to be done first. Nothing for a Proxmox node whose setup did it. */
 function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsage }) {
-  const { usage, installProblem, connectionProblem, isCentral, isProxmoxNode, pulse } = data;
+  const { usage, installProblem, connectionProblem, isCentral, isProxmoxNode } = data;
   // The warning above the tabs has the button then.
   if (connectionProblem) return null;
   if (isCentral) {
@@ -154,7 +159,7 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
   if (installProblem) {
     return usage ? null : (
       <p className="m-0">
-        {installProblem}. {pulse.state !== 'set' && <Link to="/settings/integrations">Open Integrations</Link>}
+        <LinkedText text={installProblem} />.
       </p>
     );
   }

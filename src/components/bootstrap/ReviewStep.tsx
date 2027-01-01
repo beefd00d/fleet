@@ -6,6 +6,7 @@ import { rolesQuery } from '../../functions/catalog';
 import { startSetup } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
 import type { Login, SetupPlan } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { NamesPreview } from '../dns/NamesPreview';
 import type { ConnectionAnswers } from './ConnectionForm';
 import { useLoginStart } from './useLoginStart';
@@ -86,7 +87,7 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
             <span className="w-6 shrink-0 text-end text-text-secondary">{index + 1}.</span>
             <div className="min-w-0 break-words">
               <strong>{title}</strong> {skipped && <Tag>Skipped</Tag>}
-              <div className="text-text-secondary">{skipped ?? effect}</div>
+              <div className="text-text-secondary"><LinkedText text={skipped ?? effect} /></div>
               {key === 'dns' && !skipped && (
                 <div className="mt-3">
                   <NamesPreview

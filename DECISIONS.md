@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 14:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -540,3 +540,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 765 | A card of a schedule has the tag On or Off in its title, and a task that is off shows the timing that it gets back | "Off" under "Schedule of machines without their own" looked like the timing of some machines only, and hid what comes back. That label is now "Default for machines" |
 | 766 | What each scheduled task does is in one guide, `scheduled-tasks`, that opens in the drawer of the other guides | It can be searched and downloaded like the others, and needs no second way to show documentation |
 | 767 | The first schedule of each task is typed in that guide, and a test compares it with the code. It is not filled in when the page is shown | The file can then be read on GitHub and in the download without a placeholder, and the test fails on any difference |
+| 760 | The texts of the server and the worker stay plain text, and the browser makes links of the pages that they name, from one list | The same texts go to logs, the database and messages outside Fleet, where a link of the app means nothing. What a machine says can be in them, so nothing but the list counts |
+| 761 | The name of a tab is a link only where the screen says which machine the text is about | The text does not say it, and a guess could lead to the wrong machine. So a text about another machine says "on its page under Schedules", which is never a link |
+| 762 | "Open Integrations" after the reason why the Pulse agent cannot be installed is gone | The reason names Settings > Integrations itself where that helps, and is a link now. For other reasons the button led to a page that could not help |

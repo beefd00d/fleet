@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { makePreviewedChange, previewQuery } from '../../functions/firewall';
 import type { FixStart, ShownPreview } from '../../shared';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { useStartJob } from '../machineUpdates/useStartJob';
 
 const dialogWidth = 640;
@@ -23,7 +24,9 @@ export function PreviewDialog({ title, start, onClose }: PreviewDialogProps) {
     <Modal open={start !== null} title={title} onCancel={onClose} footer={null} width={dialogWidth} destroyOnHidden>
       {start?.kind === 'by_hand' && (
         <>
-          <p className="wrap-anywhere">{start.reason}.</p>
+          <p className="wrap-anywhere">
+            <LinkedText text={start.reason} onFollow={onClose} />.
+          </p>
           {start.commands.map((command) => (
             <Command key={command} where="On a command line" text={command} />
           ))}
@@ -50,12 +53,12 @@ function ChangeDialog({ title, jobId, onClose }: { title: string; jobId: string;
       destroyOnHidden
     >
       {isError && <Alert className="mb-3" type="warning" showIcon title="Fleet does not answer" />}
-      <div aria-live="polite">{describe(preview)}</div>
+      <div aria-live="polite">{describe(preview, onClose)}</div>
     </Modal>
   );
 }
 
-function describe(preview: ShownPreview): ReactNode {
+function describe(preview: ShownPreview, onClose: () => void): ReactNode {
   if (preview.state === 'looking') {
     return (
       <div className="flex items-center gap-2 text-text-secondary">
@@ -64,7 +67,14 @@ function describe(preview: ShownPreview): ReactNode {
     );
   }
   if (preview.state === 'failed') {
-    return <Alert type="error" showIcon title="Fleet cannot do this" description={preview.problem} />;
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Fleet cannot do this"
+        description={<LinkedText text={preview.problem} onFollow={onClose} />}
+      />
+    );
   }
   const { changes, notes } = preview;
   return (

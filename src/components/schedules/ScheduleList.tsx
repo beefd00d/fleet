@@ -3,6 +3,7 @@ import { Button, Card, Popconfirm, Tag } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { resetTaskSchedule, startTaskNow } from '../../functions/schedules';
 import type { ShownSchedule } from '../../server/schedules/listSchedules';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { scheduleLinkOf } from '../guides/guideLinks';
@@ -72,7 +73,11 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
               ))}
             </div>
           )}
-          {applyProblem && <div className="text-error">{applyProblem}</div>}
+          {applyProblem && (
+            <div className="text-error">
+              <LinkedText text={applyProblem} />
+            </div>
+          )}
         </Part>
         {!isKeptByMachine && (
           <>
@@ -80,7 +85,9 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
               {lastRun ? (
                 <>
                   <div>{lastRun.at}</div>
-                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>{lastRun.result}</div>
+                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>
+                    <LinkedText text={lastRun.result} />
+                  </div>
                 </>
               ) : (
                 'Never'

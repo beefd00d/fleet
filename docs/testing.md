@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.121.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 14:50 CST |
 
 ## The web app
 
@@ -85,6 +85,7 @@ Code of the worker that reads a variable which only `web` has fails on a real ma
 | `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines take under 500 ms |
 | `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, no alert for services without an access, Settings > Health limits |
+| `tests/unit/pageReferences.test.ts`, `tests/end-to-end/pageLinks.spec.ts` | That a text which names a page links to it, and that no text in `src` names a page without a route. In the browser: the note of a task, an alert, a problem of a machine, a job and a message |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |

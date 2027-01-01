@@ -31,6 +31,7 @@ export * from './home';
 export * from './trueNas';
 export * from './trueNasSetup';
 export * from './notifications';
+export * from './pageReferences';
 export * from './schedules';
 export * from './timezones';
 export * from './supportEnd';

@@ -3,6 +3,7 @@ import { Alert, Button, Modal, Spin } from 'antd';
 import { useState } from 'react';
 import { installUpdatesOnMachines, updateRunPreviewQuery } from '../../functions/machineUpdates';
 import type { UpdateRunPreview, UpdateScope } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { installTitles } from './InstallUpdates';
 import { useStartJob } from './useStartJob';
 
@@ -35,7 +36,7 @@ export function InstallOnMachines({ machineIds, scope }: { machineIds: string[];
 function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview }) {
   return (
     <>
-      {problem && <Alert type="error" showIcon title={`${problem}.`} />}
+      {problem && <Alert type="error" showIcon title={<LinkedText text={`${problem}.`} />} />}
       <p>One machine after the other, in this order:</p>
       <ol className="max-h-80 overflow-y-auto pl-5" aria-label="What is installed">
         {machines.map(({ id, name, packages, leftOut, interruptions }) => (

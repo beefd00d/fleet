@@ -1,23 +1,34 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import type { ChangeResult, FieldChange } from '../../shared';
 import { describeFailure } from '../connection/connection';
+import { LinkedText, MachineOfTexts } from './LinkedText';
 
 /** Of the last success. The next one takes its place, so that quick changes do not pile up. */
 let successCount = 0;
 const detailsWidth = 560;
 
-/** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
-export function useChange() {
+/**
+ * Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed.
+ * `onFollow` closes the dialog of the change when the owner follows a link in the reason of a refusal.
+ */
+export function useChange({ onFollow }: { onFollow?: () => void } = {}) {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const machineId = useContext(MachineOfTexts);
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,
     /** Left out when the change shows itself, such as by a dialog that opens. */
     success?: string,
     /** For a screen that says at the field why the change was refused. */
-    showProblem: (problem: string) => void | Promise<void> = (problem) => void message.error(problem),
+    showProblem: (problem: string) => void | Promise<void> = (problem) =>
+      void message.error(
+        // A message is drawn outside the page, so it has to be told.
+        <MachineOfTexts value={machineId}>
+          <LinkedText text={problem} onFollow={onFollow} />
+        </MachineOfTexts>,
+      ),
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();

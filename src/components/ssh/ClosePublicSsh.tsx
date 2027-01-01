@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Button, Checkbox, Descriptions, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { startLockdown } from '../../functions/publicSsh';
@@ -99,7 +99,17 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
                 {
                   key: 'home',
                   label: 'Home network',
-                  children: `${homeNetwork.network}. SSH on port ${fleetSshPort} stays open from there. Fleet found it on the machine, with the address ${homeNetwork.address}. If that is not your home network, make the right address the primary one first, under Addresses.`,
+                  children: (
+                    <>
+                      {homeNetwork.network}. SSH on port {fleetSshPort} stays open from there. Fleet found it on the
+                      machine, with the address {homeNetwork.address}. If that is not your home network, make the right
+                      address the primary one first, under{' '}
+                      <Link to="/machines/$machineId" params={{ machineId: machine.id }} search={{ tab: 'addresses' }}>
+                        Addresses
+                      </Link>
+                      .
+                    </>
+                  ),
                 },
               ]
             : []),

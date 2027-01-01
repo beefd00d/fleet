@@ -4,6 +4,7 @@ import { Alert, Button, Dropdown, Empty, Space } from 'antd';
 import { useState } from 'react';
 import { pauseMonitorAlerts, uptimeQuery } from '../../functions/uptime';
 import type { MonitorSettings, ShownMonitor } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -54,12 +55,25 @@ export function UptimeView({ machineId }: UptimeViewProps) {
         <Alert
           type="warning"
           showIcon
-          title="Nothing is checked, because the schedule is off. Turn it on in Settings > Schedules"
+          title={
+            <>
+              Nothing is checked, because the schedule is off. Turn it on in{' '}
+              <Link to="/settings/schedules">Settings &gt; Schedules</Link>
+            </>
+          }
         />
       )}
-      {monitors.length > 0 && problem && <Alert type="error" showIcon title={problem} />}
+      {monitors.length > 0 && problem && <Alert type="error" showIcon title={<LinkedText text={problem} />} />}
       {!isCentralRegistered && (
-        <Alert type="info" showIcon title="Register the machine that Fleet runs on first, in Settings > Setup" />
+        <Alert
+          type="info"
+          showIcon
+          title={
+            <>
+              Register the machine that Fleet runs on first, in <Link to="/settings/setup">Settings &gt; Setup</Link>
+            </>
+          }
+        />
       )}
       <Space wrap>
         <Button type="primary" disabled={!isCentralRegistered} onClick={() => setEdited('new')}>

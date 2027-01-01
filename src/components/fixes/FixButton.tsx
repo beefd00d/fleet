@@ -2,11 +2,10 @@ import { useNavigate } from '@tanstack/react-router';
 import { Button, Modal } from 'antd';
 import { useState } from 'react';
 import { fixNames, startFix } from '../../functions/firewall';
-import { checkDefinitions, type FixAction, type FixStart, type ShownCheck } from '../../shared';
+import { checkDefinitions, type FixAction, type FixStart, type MachineTab, type ShownCheck } from '../../shared';
 import { useChange } from '../common/useChange';
 import { NamesPreview } from '../dns/NamesPreview';
 import { useStartJob } from '../machineUpdates/useStartJob';
-import type { MachineTab } from '../machines/machineTabs';
 import { PreviewDialog } from './PreviewDialog';
 
 /** These have a place of their own, which shows exactly what they do and has their button. */

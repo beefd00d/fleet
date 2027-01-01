@@ -104,7 +104,7 @@ function HostingForm({ machine: current, onDone }: { machine: PlacedMachine; onD
   const [kind, setKind] = useState(kinds.includes(details.kind) ? details.kind : kinds[0]);
   const [takesNewIdentifier, setTakesNewIdentifier] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const change = useChange();
+  const change = useChange({ onFollow: onDone });
   useHeldPage();
   const confirmChanges = useConfirmChanges();
   const hasIdentifier = primaryRoleId !== null;

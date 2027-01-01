@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Form, Input, Popconfirm, Space, Typography } from 'antd';
 import { useState } from 'react';
 import {
@@ -8,6 +9,7 @@ import {
   testHeartbeatAddress,
 } from '../../functions/integrations';
 import { heartbeatAddressSchema } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -59,11 +61,16 @@ export function HeartbeatForm() {
         <Alert
           type="warning"
           showIcon
-          title="Fleet sends no signals, because the schedule is off. Turn it on in Settings > Schedules"
+          title={
+            <>
+              Fleet sends no signals, because the schedule is off. Turn it on in{' '}
+              <Link to="/settings/schedules">Settings &gt; Schedules</Link>
+            </>
+          }
         />
       )}
       {problems.map((text) => (
-        <Alert key={text} type="warning" showIcon title={text} />
+        <Alert key={text} type="warning" showIcon title={<LinkedText text={text} />} />
       ))}
       {lastSentAt && <Typography.Text type="secondary">Last signal: {lastSentAt}</Typography.Text>}
       <Form form={form} name="heartbeat" layout="vertical" onFinish={(values) => void save(values)}>

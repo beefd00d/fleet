@@ -6,6 +6,7 @@ import { publicSshQuery, turnOffFirstLogin } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
 import { listPorts, type FirstLogin as FirstLoginState, type PublicSsh as PublicSshState } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -36,7 +37,11 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
         {isClosed && (closedSince ? `, since ${closedSince}.` : '.')}
         {checkedAt && <span className="text-text-secondary"> Last checked: {checkedAt}.</span>}
       </p>
-      {finding && <p className="mb-2">{finding}</p>}
+      {finding && (
+        <p className="mb-2">
+          <LinkedText text={finding} />
+        </p>
+      )}
       {state === 'unknown' && !finding && !problem && (
         <p className="mb-2">
           Close it to find out. That changes nothing that is right already. If a job tried it before, that job says what
@@ -44,7 +49,11 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
         </p>
       )}
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
-      {!isClosed && !command && problem && <p className="mb-2 text-text-secondary">{problem}.</p>}
+      {!isClosed && !command && problem && (
+        <p className="mb-2 text-text-secondary">
+          <LinkedText text={problem} />.
+        </p>
+      )}
       {!command && !problem && (
         <ClosePublicSsh
           machine={machine}
@@ -65,8 +74,8 @@ function CentralCommand({ command, problem }: { command: string; problem: string
   return (
     <>
       <p className="mb-2">
-        {problem}. First close SSH on another machine from here, to see that it works. Then run this on the workstation
-        that installed Fleet, in the same folder:
+        {problem && <LinkedText text={problem} />}. First close SSH on another machine from here, to see that it works.
+        Then run this on the workstation that installed Fleet, in the same folder:
       </p>
       <p className="mb-2">
         <CopyableText text={command} />

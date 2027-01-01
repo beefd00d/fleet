@@ -1,10 +1,12 @@
 import { PageContainer } from '@ant-design/pro-components';
+import { Link } from '@tanstack/react-router';
 import { Alert, Card, Space, Tabs, Tag, Timeline } from 'antd';
 import type { ReactNode } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import type { ShownSchedule } from '../../server/schedules/listSchedules';
-import { isServer, type JobSummary } from '../../shared';
+import { isServer, machineTabNames, type JobSummary, type MachineTab } from '../../shared';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
@@ -21,7 +23,7 @@ import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
 import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
-import { isMachineTab, type MachineTab } from './machineTabs';
+import { isMachineTab } from './machineTabs';
 import { MachineUsage, PulseWarning } from './MachineUsage';
 import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
@@ -45,27 +47,32 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
   const server = isServer(kind);
   const isWatchedTrueNas = machine.isTrueNas && machine.lifecycle === 'active';
   const isActiveStorage = kind === 'sftp' && machine.lifecycle === 'active';
+  const tabLink = (named: MachineTab) => (
+    <Link to="/machines/$machineId" params={{ machineId: machine.id }} search={{ tab: named }}>
+      {machineTabNames[named]}
+    </Link>
+  );
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
-  const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
-    { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
+  const tabs: { key: MachineTab; label?: string; children: ReactNode; isHidden?: boolean }[] = [
+    { key: 'overview', children: <MachineOverview machine={machine} /> },
     {
       key: 'truenas',
-      label: 'TrueNAS',
       children: <TrueNasTab key={machine.id} machineId={machine.id} />,
       isHidden: !isWatchedTrueNas,
     },
     {
       key: 'checks',
-      label: 'Checks',
       children: (
         <MachineCheckList
           machineId={machine.id}
           emptyText={
-            isActiveStorage
-              ? 'Fleet checks this storage once you entered its login on the tab Storage'
-              : machine.isTrueNas
-                ? 'Fleet checks TrueNAS once Pulse reads it. The tab TrueNAS says how'
-                : 'Fleet checks this machine once it is set up'
+            isActiveStorage ? (
+              <>Fleet checks this storage once you entered its login on the tab {tabLink('storage')}</>
+            ) : machine.isTrueNas ? (
+              <>Fleet checks TrueNAS once Pulse reads it. The tab {tabLink('truenas')} says how</>
+            ) : (
+              'Fleet checks this machine once it is set up'
+            )
           }
         />
       ),
@@ -73,101 +80,100 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     },
     {
       key: 'firewall',
-      label: 'Firewall',
       children: <FirewallTab machineId={machine.id} />,
       isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
     },
     {
       key: 'updates',
-      label: 'Updates',
       children: <MachineUpdates machineId={machine.id} />,
       isHidden: !server || machine.lifecycle !== 'active',
     },
     {
       key: 'system',
-      label: 'System',
       children: <SystemTab key={machine.id} machineId={machine.id} />,
       // Both come from a login on the machine, and Fleet has none on TrueNAS.
       isHidden: !server || machine.isTrueNas,
     },
     {
       key: 'hardware',
-      label: 'Hardware',
       children: <HardwareTab key={machine.id} machineId={machine.id} />,
       isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
     },
     {
       key: 'storage',
-      label: 'Storage',
       children: <StorageTab key={machine.id} machineId={machine.id} />,
       isHidden: !isActiveStorage,
     },
     {
       key: 'uptime',
-      label: 'Uptime',
       children: <UptimeView key={machine.id} machineId={machine.id} />,
       isHidden: machine.lifecycle !== 'active',
     },
     {
       key: 'benchmarks',
-      label: 'Benchmarks',
       children: <BenchmarksTab key={machine.id} machineId={machine.id} />,
       // A retired one keeps its results.
       isHidden: !server || machine.setupExclusion !== null || !['active', 'retired'].includes(machine.lifecycle),
     },
-    { key: 'usage', label: 'Usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
-    { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
+    { key: 'usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
+    { key: 'costs', ...(server && { label: 'Costs and traffic' }), children: <MachineCosts machine={machine} /> },
     {
       key: 'addresses',
-      label: 'Addresses',
       children: <AddressList machine={machine} />,
       isHidden: kind === 'sftp' && machine.addresses.length === 0,
     },
-    { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server || machine.isTrueNas },
-    { key: 'guests', label: 'Guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
+    { key: 'disks', children: <DiskList machine={machine} />, isHidden: !server || machine.isTrueNas },
+    { key: 'guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
     {
       key: 'schedules',
-      label: 'Schedules',
       children: <ScheduleList schedules={schedules} />,
       isHidden: schedules.length === 0,
     },
-    { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} />, isHidden: !server },
-    { key: 'events', label: 'Events', children: <EventList events={events} /> },
+    { key: 'jobs', children: <JobList jobs={jobs} />, isHidden: !server },
+    { key: 'events', children: <EventList events={events} /> },
   ];
   const shownTabs = tabs.filter(({ isHidden }) => !isHidden);
   return (
-    <PageContainer
-      title={machineTitle(machine)}
-      subTitle={machine.identifier}
-      tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
-      extra={
-        <Space wrap>
-          <SetUpButton machine={machine} />
-          {machine.locationId && (machine.primaryRoleId || !server) && (
-            <AssignMachine machine={{ ...machine, locationId: machine.locationId }} />
-          )}
-        </Space>
-      }
-      content={
-        <>
-          <StatusText status={machine.status} isDown={machine.isDown} />
-          <span className="text-text-secondary"> · {machine.reasons.join('. ')}</span>
-          <MachineSources sources={machine.sources} />
-          {machine.setupExclusion && <p className="mt-1 mb-0 text-text-secondary">{machine.setupExclusion}.</p>}
-        </>
-      }
-    >
-      {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
-      {machine.roleNote && <Alert className="mb-4" type="warning" showIcon title={machine.roleNote} />}
-      <PulseWarning machineId={machine.id} />
-      <Card size="small">
-        <Tabs
-          activeKey={shownTabs.some(({ key }) => key === tab) ? tab : 'overview'}
-          onChange={(key) => isMachineTab(key) && onTab(key)}
-          items={shownTabs.map(({ key, label, children }) => ({ key, label, children }))}
-        />
-      </Card>
-    </PageContainer>
+    <MachineOfTexts value={machine.id}>
+      <PageContainer
+        title={machineTitle(machine)}
+        subTitle={machine.identifier}
+        tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
+        extra={
+          <Space wrap>
+            <SetUpButton machine={machine} />
+            {machine.locationId && (machine.primaryRoleId || !server) && (
+              <AssignMachine machine={{ ...machine, locationId: machine.locationId }} />
+            )}
+          </Space>
+        }
+        content={
+          <>
+            <StatusText status={machine.status} isDown={machine.isDown} />
+            <span className="text-text-secondary"> · {machine.reasons.join('. ')}</span>
+            <MachineSources sources={machine.sources} />
+            {machine.setupExclusion && (
+              <p className="mt-1 mb-0 text-text-secondary">
+                <LinkedText text={machine.setupExclusion} />.
+              </p>
+            )}
+          </>
+        }
+      >
+        {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
+        {machine.roleNote && (
+          <Alert className="mb-4" type="warning" showIcon title={<LinkedText text={machine.roleNote} />} />
+        )}
+        <PulseWarning machineId={machine.id} />
+        <Card size="small">
+          <Tabs
+            activeKey={shownTabs.some(({ key }) => key === tab) ? tab : 'overview'}
+            onChange={(key) => isMachineTab(key) && onTab(key)}
+            items={shownTabs.map(({ key, label = machineTabNames[key], children }) => ({ key, label, children }))}
+          />
+        </Card>
+      </PageContainer>
+    </MachineOfTexts>
   );
 }
 

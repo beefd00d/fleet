@@ -40,6 +40,7 @@
 - **Each schedule says in its title whether it is on,** on **Settings > Schedules** and on the tab Schedules of a machine. One that is off still shows when it would run.
 - **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".
 - **Schedules run in the timezone that the pages show,** also when the containers have no `TZ`. Before, "at 02:00" was then 02:00 in UTC.
+- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
 
 ## To do by hand
 

@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Space, Spin } from 'antd';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cancelJob, findOnTailnet, tailnetSuggestionQuery } from '../../functions/jobs';
 import type { FailureReason, JobPage, MachineAccess } from '../../shared';
 import type { AddressRow } from '../../server/machines/readMachine';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { TailscaleRule } from '../integrations/TailscaleRule';
 import { endBanCommand, turnOnTailscaleSshCommand } from './setupCommands';
@@ -104,11 +106,17 @@ const reasonsWithoutConsole: readonly (FailureReason | null)[] = [
   'gateway_unavailable',
 ];
 
-function sentenceOf(job: JobPage | null): string {
+function describeEnd(job: JobPage | null): ReactNode {
   if (!job) return 'Fleet cannot find this job any more';
   if (job.state === 'cancelled') return 'You stopped this';
   if (job.state === 'interrupted') return 'Fleet stopped while it was working on this';
-  return job.steps.find(({ note }) => note)?.note ?? 'This failed. The page of the job has its output';
+  const note = job.steps.find((step) => step.note)?.note;
+  if (note) return <LinkedText text={note} />;
+  return (
+    <>
+      This failed. <Link to="/jobs/$jobId" params={{ jobId: job.id }}>The page of the job</Link> has its output
+    </>
+  );
 }
 
 export interface FailureActions {
@@ -188,7 +196,7 @@ export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps
         className="mb-4"
         type="error"
         showIcon
-        title={<span className="wrap-anywhere">{sentenceOf(job)}</span>}
+        title={<span className="wrap-anywhere">{describeEnd(job)}</span>}
         description={
           questions && (
             <ul className="m-0 list-disc ps-5">

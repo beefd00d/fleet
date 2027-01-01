@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Tag } from 'antd';
 import type { ShownCheck } from '../../shared';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { CheckItem } from './CheckItem';
 import { splitChecks } from './checkText';
 
@@ -37,7 +38,10 @@ export function CheckList({
             <strong>{titles.length === 1 ? titles[0] : `${titles.length} checks could not run`}</strong>
           </div>
           <div className="mt-1">
-            Since {unknownSince}: {note}
+            Since {unknownSince}:{' '}
+            <MachineOfTexts value={machineId}>
+              <LinkedText text={note} />
+            </MachineOfTexts>
           </div>
           {titles.length > 1 && <div className="text-text-secondary">{titles.join(', ')}</div>}
         </li>

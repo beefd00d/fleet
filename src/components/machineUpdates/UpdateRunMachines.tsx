@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Badge, type BadgeProps } from 'antd';
 import type { UpdateRun, UpdateRunState } from '../../shared';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 
 const states: Record<UpdateRunState, { label: string; badge: BadgeProps['status'] }> = {
   waiting: { label: 'Waiting', badge: 'default' },
@@ -29,7 +30,13 @@ export function UpdateRunMachines({ run }: { run: UpdateRun }) {
               </Link>
             )}
           </div>
-          {note && <div className="break-words text-text-secondary">{note}</div>}
+          {note && (
+            <div className="break-words text-text-secondary">
+              <MachineOfTexts value={id}>
+                <LinkedText text={note} />
+              </MachineOfTexts>
+            </div>
+          )}
         </li>
       ))}
     </ol>
