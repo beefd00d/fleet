@@ -4,26 +4,35 @@
 fleet-firewall-rules plan <request>    Say what would change, and change nothing
 fleet-firewall-rules apply <request>   Change it. The caller has armed fleet-rollback before
 fleet-firewall-rules judge <request>   Only refuse, when a refusing rule with the comment "fleet", which the role firewall
-                                       takes away because Fleet makes none, is what keeps SSH closed
+                                       takes away because Fleet makes none, is what keeps SSH closed. With openings, only
+                                       when the files that this role makes UFW load would open SSH
+fleet-firewall-rules verify <request>  Only refuse, when something that is loaded now opens SSH and did not before
 
 The request is JSON in base64, so that nothing in it is ever read by a shell:
   add        rules that must be there, with the comment "fleet owner": action, protocol, port, source
   remove     rules that must not be there, with the fields that fleet-audit gives them
   ssh_ports, is_locked, home_network   what the machine is, for what is refused. home_network is empty for one that is not at home
-  judge needs only the last line
-Prints one line of JSON: changes, notes, refusal.
+  openings   what fleet-audit said before the change about what can let SSH in. Empty when public SSH is not closed
+  openings_now   the same after it, only for verify
+  judge needs only ssh_ports, is_locked, home_network and its rules, and for the second question openings and turns_ipv6_on.
+             Without rules (null) only the files as they are count, for a role that changes no rule but has an undo
+Prints one line of JSON: changes, notes, refusal, and has_run_ufw, which is false when nothing was touched.
 """
 import base64
 import ipaddress
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
 OWNER_COMMENT = "fleet owner"
 FLEET_COMMENT = "fleet"
 RULE_FILES = {"ipv4": "/etc/ufw/user.rules", "ipv6": "/etc/ufw/user6.rules"}
+UFW_SETTINGS = "/etc/ufw/ufw.conf"
+RULE_CHAINS = {"ipv4": "ufw-user-input", "ipv6": "ufw6-user-input"}
+LOADED_RULES = {"ipv4": ["iptables-save", "-t", "filter"], "ipv6": ["ip6tables-save", "-t", "filter"]}
 ANYWHERE = {"ipv4": "0.0.0.0/0", "ipv6": "::/0"}
 TAILNETS = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
 # is_private of ipaddress is not the same in every version of Python.
@@ -37,6 +46,7 @@ PORT = re.compile(r"[1-9][0-9]{0,4}(:[1-9][0-9]{0,4})?")
 LARGEST_PORT = 65535
 LONGEST_TEXT = 300
 COMMAND_SECONDS = 120
+COMMAND_ENVIRONMENT = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}
 # Everything that makes two rules the same one for UFW. A second one with another action or comment replaces the first.
 IDENTITY = (
     "family", "direction", "protocol", "to_address", "to_port", "to_application",
@@ -48,6 +58,10 @@ class Refusal(Exception):
     """A change that must not be made, with the reason for the owner."""
 
 
+class OpensSsh(Refusal):
+    """Because of a rule that lets in the internet."""
+
+
 def show(text):
     """Text of the machine without control characters, short enough for a line."""
     return "".join(letter if letter.isprintable() else "\ufffd" for letter in str(text))[:LONGEST_TEXT]
@@ -57,9 +71,9 @@ def parse_rules(text, family):
     """The "### tuple ###" lines, as fleet-audit reads them."""
     rules = []
     for line in text.splitlines():
-        if not line.startswith("### tuple ### "):
+        if not line.startswith("### tuple ###"):
             continue
-        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        line, _, comment = line.removeprefix("### tuple ###").partition(" comment=")
         fields = line.split()
         action, protocol, to_port, to_address, from_port, from_address = fields[:6]
         applications = [None, None]
@@ -88,9 +102,12 @@ def parse_rules(text, family):
     return rules
 
 
-def read_rules():
+def read_rules(has_ipv6):
+    """Without IPv6 UFW neither reads nor loads the file for it, and drops all of it."""
     rules = []
     for family, path in RULE_FILES.items():
+        if family == "ipv6" and not has_ipv6:
+            continue
         with open(path, encoding="utf-8", errors="replace") as file:
             rules += parse_rules(file.read(), family)
     return rules
@@ -340,7 +357,7 @@ def refuse_difference(rule, port, network, interface, request, is_opened):
             f"This rule lets it in, so remove that one first: {describe(rule)}" if rule
             else "UFW is set to let in what no rule refuses, so change that first with: sudo ufw default deny incoming"
         )
-        raise Refusal(
+        raise OpensSsh(
             f"Public SSH is closed on this machine, and after this change port {port} for SSH would be open to the internet again. {reason}"
         )
     if interface == TAILNET_INTERFACE and is_inside(network, TAILNETS):
@@ -352,6 +369,196 @@ def refuse_difference(rule, port, network, interface, request, is_opened):
                 f"After this change port {port} for SSH would be closed to your home network, which is your way in when "
                 "Tailscale does not work"
             )
+
+
+# --- What UFW loads from its files. It writes only the file of the address family that it changes, and then loads both.
+
+
+LINE_OPTIONS = {
+    "-A": "chain", "-s": "from_address", "-d": "to_address", "-i": "interface_in", "-o": "interface_out", "-p": "protocol",
+    "--dport": "to_port", "--dports": "to_port", "--sport": "from_port", "--sports": "from_port", "-j": "target",
+}
+# They decide nothing.
+ADDITIONS = {"--reject-with", "--comment"}
+PLAIN_MODULES = ("tcp", "udp", "multiport", "comment")
+# How fleet-audit ends an opening that is only in the files. A comment in the rule can hold the same words, but not at the end.
+ONLY_IN_FILES = re.compile(r"\(in ([^()]+), loaded at the next start\)$")
+DEFAULTS_FILE = "/etc/default/ufw"
+OPEN_DEFAULT = "-P INPUT ACCEPT"
+RELOAD_GUARD = "fleet-reload"
+
+
+def read_line(line):
+    """What iptables prints for a rule, and whether that is all that is in the line."""
+    try:
+        words = shlex.split(line)
+    except ValueError:  # A text that was cut has no end.
+        return {}, False
+    parts, is_plain = {}, True
+    while words:
+        word = words.pop(0)
+        value = words[0] if words else None
+        if value is not None and word in LINE_OPTIONS and LINE_OPTIONS[word] not in parts:
+            parts[LINE_OPTIONS[word]] = words.pop(0)
+        elif word in ADDITIONS or (word == "-m" and value in PLAIN_MODULES):
+            del words[:1]
+        else:
+            is_plain = False
+    return parts, is_plain
+
+
+def is_network(address):
+    """Python reads 0.0.0.255 as the length 24, and iptables as a mask that fits every network."""
+    if not re.fullmatch(r"[0-9A-Fa-f:.]+(/[0-9]{1,3})?", address):
+        return False
+    try:
+        ipaddress.ip_network(address, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
+def make_rule(family, action, parts):
+    return {
+        "family": family, "action": action, "direction": "in", "protocol": "tcp",
+        "to_address": parts.get("to_address", ANYWHERE[family]), "to_port": parts.get("to_port", "any"), "to_application": None,
+        "from_address": parts.get("from_address", ANYWHERE[family]), "from_port": parts.get("from_port", "any"),
+        "from_application": None, "interface_in": parts.get("interface_in"), "interface_out": None, "log": None, "comment": "",
+    }
+
+
+def read_loaded_ways(family, lines):
+    """Rules of which one thing is sure: whoever gets in by these does get in by the loaded lines."""
+    chain = RULE_CHAINS[family]
+    helper = chain.removesuffix("input")
+    rules = []
+    for line in lines:
+        parts, is_plain = read_line(line)
+        target = parts.get("target")
+        # Whoever tries too often is refused only for a while.
+        if parts.get("chain") != chain or target in (None, "LOG", f"{helper}logging-input", f"{helper}limit"):
+            continue
+        is_readable = " ! " not in line and all(is_network(parts[end]) for end in ("from_address", "to_address") if end in parts)
+        if is_readable and parts.get("protocol", "tcp") not in ("tcp", "all"):
+            continue
+        if target not in ("ACCEPT", f"{helper}limit-accept"):
+            rules.append(make_rule(family, "deny", parts if is_readable else {}))
+        elif is_plain and is_readable:
+            rules.append(make_rule(family, "allow", parts))
+    return rules
+
+
+def is_turned_on():
+    """UFW loads nothing with a change of a rule while it is off in its own settings."""
+    with open(UFW_SETTINGS, encoding="utf-8", errors="replace") as file:
+        return bool(re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE))
+
+
+def read_loaded(has_ipv6, guarded=()):
+    """None when UFW is off and nothing keeps the machine closed. After a reload that was cut off something can, and an undo turns UFW on."""
+    rules, is_loaded = [], is_turned_on() or bool(guarded)
+    for family, command in LOADED_RULES.items():
+        if family == "ipv6" and not has_ipv6:
+            continue
+        result = subprocess.run(
+            command, capture_output=True, encoding="utf-8", errors="replace", timeout=COMMAND_SECONDS, check=False,
+            stdin=subprocess.DEVNULL, env=COMMAND_ENVIRONMENT,
+        )
+        if result.returncode != 0:
+            raise Refusal(f"The loaded rules could not be read: {show(result.stderr or result.stdout)}")
+        is_loaded = is_loaded or f":{RULE_CHAINS[family]} " in result.stdout or ":INPUT DROP" in result.stdout
+        rules += read_loaded_ways(family, result.stdout.splitlines())
+    return rules if is_loaded else None
+
+
+def is_guarded(family):
+    """While UFW loads its files, the role firewall keeps the machine closed with a chain of its own (before.init). A cut-off one stays."""
+    return subprocess.run(
+        ["iptables" if family == "ipv4" else "ip6tables", "-t", "mangle", "-S", RELOAD_GUARD], capture_output=True, timeout=COMMAND_SECONDS,
+        check=False, stdin=subprocess.DEVNULL, env=COMMAND_ENVIRONMENT,
+    ).returncode == 0
+
+
+def belongs_to(rule, opening):
+    """Whether UFW makes this line of the rule."""
+    parts, _ = read_line(opening["rule"])
+
+    def is_same_place(end):
+        address = parts.get(end, ANYWHERE[opening["family"]])
+        return normalize_address(address) == normalize_address(rule[end])
+
+    return (
+        rule["action"] not in REFUSING and rule["direction"] == "in" and rule["family"] == opening["family"]
+        and parts.get("chain") == RULE_CHAINS[opening["family"]]
+        and is_same_place("from_address") and is_same_place("to_address")
+        and parts.get("to_port", "any") == rule["to_port"] and parts.get("from_port", "any") == rule["from_port"]
+        and parts.get("interface_in") == rule["interface_in"] and parts.get("interface_out") == rule["interface_out"]
+        and rule["protocol"] in ("any", parts.get("protocol"))
+    )
+
+
+def is_from_known_source(opening, request):
+    source = opening["source"]
+    return source is not None and is_network(source) and is_known_source(ipaddress.ip_network(source, strict=False), request)
+
+
+def refuse_loading(loaded, before, after, request, lets_in_by_default=False):
+    """
+    Refuses when the files open SSH once UFW loads them, and it is closed now. `after` has the rules of UFW. A line that somebody put into
+    a file is none, so fleet-audit names it. Nobody knows its place among the rules, so it counts as the first one. The other files of UFW
+    count too, because the undo loads them all. The web app judges the same way, and both have the cases in tests/loading.json as their test.
+    """
+    try:
+        refuse_result(loaded, after, request, lets_in_by_default)
+    except Refusal as refusal:
+        # Two rules that are only in the files would each have to go before the other one.
+        way_out = f". If that is refused too, take the lines of both out of {' and '.join(RULE_FILES.values())}"
+        raise Refusal(
+            f"UFW loads all its rules from its files again with a change, and they are not what is loaded now. {refusal}"
+            f"{way_out if isinstance(refusal, OpensSsh) else ''}"
+        ) from None
+    taken_away = [rule for rule in before if rule not in after]
+    for opening in request["openings"]:
+        only_in_files = ONLY_IN_FILES.search(opening["rule"])
+        if only_in_files:
+            counts = not any(belongs_to(rule, opening) for rule in taken_away)
+        else:
+            counts = f"-A {RULE_CHAINS[opening['family']]} " in opening["rule"] and not any(belongs_to(rule, opening) for rule in before)
+        if not counts:
+            continue
+        ports = opening["ports"] or request["ssh_ports"]
+        source = opening["source"] if opening["source"] and is_network(opening["source"]) else ANYWHERE[opening["family"]]
+        line = [make_rule(opening["family"], "allow", {"to_port": str(port), "from_address": source}) for port in ports]
+        try:
+            refuse_result(loaded, [*line, *after], {**request, "ssh_ports": sorted({*request["ssh_ports"], *ports})}, lets_in_by_default)
+        except OpensSsh:
+            files = only_in_files[1] if only_in_files else RULE_FILES[opening["family"]]
+            # It can be in the file or not, and only the loaded one is known.
+            loaded_too = "" if only_in_files else (
+                f" when it is there, and out of the loaded rules with {'iptables' if opening['family'] == 'ipv4' else 'ip6tables'} -D"
+            )
+            way_out = (
+                f'Set DEFAULT_INPUT_POLICY to "DROP" in {DEFAULTS_FILE} first' if files == DEFAULTS_FILE
+                else f'Take it out of {files} first, with the line "### tuple ###" before it if that one is for the same port{loaded_too}'
+            )
+            raise Refusal(
+                "UFW loads its files again with a change or its undo, and this in them would then open SSH to the internet: "
+                f'{show(opening["rule"])}. {way_out}. After that, press "Check now"'
+            ) from None
+
+
+def refuse_new_openings(request):
+    """What nobody could know before the change, such as a file that somebody wrote a moment ago."""
+    def list_loaded(openings):
+        return [
+            {name: opening[name] for name in ("family", "rule", "source")} for opening in openings
+            if not ONLY_IN_FILES.search(opening["rule"]) and not is_from_known_source(opening, request)
+        ]
+
+    before = list_loaded(request["openings"])
+    for opening in list_loaded(request["openings_now"]):
+        if opening not in before:
+            raise Refusal(f"After the change this can let the internet in to SSH, and did not before: {show(opening['rule'])}")
 
 
 def is_fleets(rule):
@@ -373,10 +580,22 @@ def list_after(existing, removed, added):
     return [*reversed(refusing), *(rule for rule in existing if rule not in removed), *letting_in]
 
 
-def plan(request, existing, has_ipv6, lets_in_by_default=False):
-    """Returns the rules to remove and those to add."""
+def plan(request, existing, has_ipv6, lets_in_by_default=False, loaded=None, is_open_now=True):
+    """Returns the rules to remove and those to add. is_open_now is for a default that lets everything in: whether that is so already."""
     removed, added = compare(request, existing, has_ipv6)
-    refuse_result(existing, list_after(existing, removed, added), request, lets_in_by_default)
+    after = list_after(existing, removed, added)
+    refuse_result(existing, after, request, lets_in_by_default)
+    # Taking away comes first, and each command takes effect at once.
+    steps = [list_after(existing, removed, []), after] if removed and added else [after]
+    for step in steps:
+        try:
+            refuse_result(existing, step, request, lets_in_by_default)
+        except OpensSsh as refusal:
+            if step is after:
+                raise
+            raise Refusal(f"This change first takes the old rule away. {refusal}") from None
+        if loaded is not None and (removed or added):
+            refuse_loading(loaded, existing, step, request, lets_in_by_default and is_open_now)
     return removed, added
 
 
@@ -390,11 +609,8 @@ def read_wanted(wanted, family):
     }
 
 
-def judge_own(request, existing, has_ipv6):
-    """
-    The role firewall takes away what has the comment of Fleet and is not in its list, and then adds what is missing. It also
-    sets the default to deny, so only the rules decide.
-    """
+def list_own(request, existing, has_ipv6):
+    """The rules that the role firewall leaves, and those that it adds. What has the comment of Fleet and is not in its list goes."""
     listed = [
         read_wanted(wanted, family) for wanted in request["rules"] for family in (["ipv4", "ipv6"] if has_ipv6 else ["ipv4"])
         if "from" not in wanted or ipaddress.ip_network(wanted["from"], strict=False).version == int(family[-1])
@@ -402,9 +618,63 @@ def judge_own(request, existing, has_ipv6):
     places = [identify(rule) for rule in listed]
     after = [rule for rule in existing if not is_fleets(rule) or (rule["action"] == "allow" and identify(rule) in places)]
     present = [identify(rule) for rule in after]
-    refuse_result(
-        existing, [*after, *(rule for rule in listed if identify(rule) not in present)], request, lets_in_by_default=False,
-    )
+    return after, [rule for rule in listed if identify(rule) not in present]
+
+
+def judge_own(request, existing, has_ipv6):
+    """The role also sets the default to deny, so only the rules decide."""
+    kept, missing = list_own(request, existing, has_ipv6)
+    refuse_result(existing, [*kept, *missing], request)
+
+
+def list_ways_in(rules, request):
+    """Every port for SSH on every network card that a rule names, and on any other one."""
+    interfaces = {OTHER_INTERFACE, *(rule["interface_in"] for rule in rules if rule["interface_in"])}
+    return {(interface, port) for interface in interfaces - {LOOPBACK_INTERFACE, TAILNET_INTERFACE} for port in request["ssh_ports"]}
+
+
+def list_refused_ways(ways, rules, family):
+    """Those that a rule refuses for every sender before another rule lets everybody in."""
+    whole = ipaddress.ip_network(ANYWHERE[family])
+    incoming = [rule for rule in rules if rule["direction"] == "in" and rule["protocol"] in ("any", "tcp")]
+    first = {
+        (interface, port): Order([rule for rule in incoming if fits_port(rule, port)], family, whole, interface, 1).find(whole)
+        for interface, port in ways
+    }
+    return {way for way, rule in first.items() if rule and rule["action"] in REFUSING}
+
+
+def list_open_defaults(request):
+    return [opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT and not opening.get("closed_interfaces")]
+
+
+def judge_own_loading(request, existing, loaded, has_ipv6, guarded=()):
+    """The role firewall makes UFW load its files, the first time while the rules that go away are still in them."""
+    steps = [existing]
+    if request["rules"] is not None:
+        kept, missing = list_own(request, existing, has_ipv6)
+        steps = [[*existing, *missing], [*kept, *missing]]
+
+    # With a default that lets everything in, only these are closed now.
+    ways = list_ways_in([*loaded, *existing], request)
+    closed_ways = {
+        family: ways if family in guarded else list_refused_ways(ways, loaded, family)
+        for family in list_open_defaults(request)
+    }
+    # Where nothing keeps SSH out now, as when UFW is off, nothing gets worse.
+    open_families = [family for family, closed in closed_ways.items() if not closed]
+    # The same default in the file opens nothing when the rules in the files refuse SSH as well.
+    harmless_defaults = [family for family, closed in closed_ways.items() if closed <= list_refused_ways(ways, existing, family)]
+
+    def list_closed(entries):
+        return [entry for entry in entries if entry["family"] not in open_families]
+
+    openings = [
+        opening for opening in list_closed(request["openings"])
+        if opening["family"] not in harmless_defaults or not opening["rule"].startswith(f"{OPEN_DEFAULT} ")
+    ]
+    for step in steps:
+        refuse_loading(list_closed(loaded), list_closed(existing), list_closed(step), {**request, "openings": openings})
 
 
 def compare(request, existing, has_ipv6):
@@ -484,7 +754,7 @@ def compose_command(rule, verb):
 def run_ufw(arguments):
     result = subprocess.run(
         arguments, capture_output=True, text=True, timeout=COMMAND_SECONDS, check=False,
-        stdin=subprocess.DEVNULL, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"},
+        stdin=subprocess.DEVNULL, env=COMMAND_ENVIRONMENT,
     )
     if result.returncode != 0:
         raise Refusal(f"UFW did not accept the change: {show(result.stderr or result.stdout)}")
@@ -511,21 +781,32 @@ def describe_changes(removed, added):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply", "judge"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply", "judge", "verify"):
         sys.exit(__doc__)
     request = json.loads(base64.b64decode(sys.argv[2], validate=True))
-    answer = {"changes": [], "notes": [], "refusal": None}
+    answer = {"changes": [], "notes": [], "refusal": None, "has_run_ufw": False}
     try:
-        has_ipv6, lets_in_by_default = read_settings()
-        existing = read_rules()
-        if sys.argv[1] == "judge":
-            judge_own(request, existing, has_ipv6)
+        if sys.argv[1] == "verify":
+            refuse_new_openings(request)
         else:
-            removed, added = plan(request, existing, has_ipv6, lets_in_by_default)
+            has_ipv6, lets_in_by_default = read_settings()
+            existing = read_rules(has_ipv6)
+            guarded = [family for family in RULE_FILES if is_guarded(family)]
+        if sys.argv[1] == "judge" and "openings" in request:
+            has_ipv6 = has_ipv6 or request["turns_ipv6_on"]
+            judge_own_loading(request, read_rules(has_ipv6), read_loaded(has_ipv6, guarded) or [], has_ipv6, guarded)
+        elif sys.argv[1] == "judge":
+            judge_own(request, existing, has_ipv6)
+        if sys.argv[1] in ("plan", "apply"):
+            families = {"ipv4", "ipv6"} if has_ipv6 else {"ipv4"}
+            # fleet-audit names nothing that lets SSH in on a machine where public SSH is not closed.
+            is_open_now = not request["is_locked"] or (not guarded and families <= set(list_open_defaults(request)))
+            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6, guarded), is_open_now)
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
+            answer["has_run_ufw"] = True
             apply(removed, added)
-            present = read_rules()
+            present = read_rules(has_ipv6)
             left, missing = compare(request, present, has_ipv6)
             if left or missing:
                 raise Refusal(f"UFW did not do all of it. Still to do: {'. '.join(describe_changes(left, missing))}")

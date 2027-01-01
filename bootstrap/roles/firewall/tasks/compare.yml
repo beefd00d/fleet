@@ -159,3 +159,8 @@
       {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv4'}).splitlines() }}
     firewall_rules_ipv6: >-
       {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv6'}).splitlines() }}
+
+# The lockdown role asks the same before it arms its undo.
+- name: Stop when UFW would open SSH with its files
+  ansible.builtin.include_tasks: judge-loading.yml
+  when: firewall_needs_change and fleet_is_locked_down | bool and not fleet_firewall_leave_undo_armed | bool
