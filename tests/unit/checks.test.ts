@@ -11,6 +11,7 @@ import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/own
 import type { OutsideLook, Subject } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { checkNow, listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
+import { saveRegistration } from '../../src/server/dokploy/registration';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -1458,6 +1459,123 @@ describe('a machine that Fleet has set up', () => {
     addUser('mal\u202elory');
     check();
     expect(read('accounts_logins').differences[0]?.actual).toContain('mal\ufffdlory (changed for this page');
+  });
+});
+
+describe('a machine that Fleet made a server of Dokploy', () => {
+  const fingerprint = 'SHA256:dokploy';
+  const port = (protocol: string, number: number, container = 'dokploy-traefik') => ({
+    address: '0.0.0.0',
+    container,
+    container_port: number,
+    image: 'traefik:v3.8.3',
+    port: number,
+    protocol,
+    scope: 'any',
+  });
+  const listensOn = (protocol: string, number: number, programs = ['dockerd']) => ({
+    address: '*',
+    interface: null,
+    port: number,
+    processes: programs.map((program) => ({
+      executable: `/usr/bin/${program}`,
+      program,
+      unit: 'docker.service',
+      user: 'root',
+    })),
+    protocol,
+    scope: 'any',
+  });
+  const addKey = (added: string, options: string[] = []) => {
+    const files = valueOf<{ user: string; keys: object[] }[]>('ssh.authorized_keys');
+    files
+      .find(({ user }) => user === 'alex')
+      ?.keys.push({ type: 'ssh-ed25519', fingerprint: added, comment: 'dokploy', options });
+  };
+  const addContainerPorts = (...ports: object[]) => {
+    const { containers, services } = valueOf<{ containers: object[]; services: object[] }>('exposure.container_ports');
+    set('exposure.container_ports', { containers: [...containers, ...ports], services });
+  };
+  const addListening = (...entries: object[]) =>
+    set('exposure.listening', [...valueOf<object[]>('exposure.listening'), ...entries]);
+  const addToDockerGroup = (name: string) => {
+    const groups = valueOf<Record<string, string[]>>('accounts.admin_groups');
+    set('accounts.admin_groups', { ...groups, docker: [...(groups.docker ?? []), name] });
+  };
+  const becomeServer = () => {
+    addKey(fingerprint);
+    addToDockerGroup('alex');
+    addContainerPorts(port('tcp', 80), port('tcp', 443), port('udp', 443));
+    addListening(listensOn('tcp', 2377), listensOn('tcp', 7946), listensOn('udp', 7946), listensOn('udp', 4789, []));
+  };
+  const register = () =>
+    saveRegistration(database, machineId, {
+      serverId: 'server-1',
+      address: '100.64.0.9',
+      loginKey: `ssh-ed25519 ${fingerprint}`,
+    });
+
+  beforeEach(() => {
+    set('exposure.container_ports', { containers: [], services: [] });
+    set('accounts.admin_groups', { sudo: ['alex'] });
+    check({ isSetUp: true });
+    acceptAll();
+  });
+
+  it.each<JobType>(['register_in_dokploy', 'set_up_machine'])('expects what the job %s brought', (type) => {
+    becomeServer();
+    register();
+    finishJob(type);
+    check();
+    expect(open()).toEqual([]);
+    check();
+    expect(open()).toEqual([]);
+  });
+
+  it('still tells of everything else that came at the same time', () => {
+    becomeServer();
+    addKey('SHA256:stranger');
+    addToDockerGroup('mallory');
+    addContainerPorts(port('tcp', 8080), port('tcp', 80, 'other'));
+    addListening(listensOn('tcp', 4444), listensOn('tcp', 7946, ['nc']));
+    register();
+    finishJob('register_in_dokploy');
+    check();
+    expect(
+      ['ssh_keys', 'accounts_sudo', 'exposure_containers', 'exposure_programs'].map((key) =>
+        read(key as CheckKey).differences.map(({ actual }) => actual),
+      ),
+    ).toEqual([
+      ['alex: ssh-ed25519 SHA256:stranger'],
+      ['mallory is in the group docker'],
+      ['TCP port 80: container other, port 80 inside', 'TCP port 8080: container dokploy-traefik, port 8080 inside'],
+      ['TCP port 4444: /usr/bin/dockerd', 'TCP port 7946: /usr/bin/nc'],
+    ]);
+  });
+
+  it('expects nothing without such a job, and nothing that was a finding before it', () => {
+    becomeServer();
+    check();
+    const found = open();
+    expect(found).toHaveLength(9);
+    register();
+    finishJob('register_in_dokploy');
+    check();
+    expect(open()).toEqual(found);
+  });
+
+  it('leaves alone what was expected and is gone at the moment', () => {
+    addContainerPorts(port('tcp', 9000, 'site'));
+    check();
+    acceptAll();
+    set('exposure.container_ports', { containers: [], services: [] });
+    becomeServer();
+    register();
+    finishJob('register_in_dokploy');
+    check();
+    addContainerPorts(port('tcp', 9000, 'site'));
+    check();
+    expect(open()).toEqual([]);
   });
 });
 

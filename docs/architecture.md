@@ -1495,6 +1495,7 @@ still counts as seen.
 | `lock_down_machine`, a fix with the role `firewall` | The rules that the role `firewall` wants |
 | `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
 | `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
+| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik`, and the ports of Docker Swarm |
 | Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
 
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.

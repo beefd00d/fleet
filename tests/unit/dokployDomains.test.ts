@@ -130,7 +130,7 @@ describe('the monitors that Fleet suggests for the domains in Dokploy', () => {
     addRecord({ name: 'blog', content: '192.0.2.20' });
     database
       .insert(monitor)
-      .values({ reach: 'internet', type: 'http', target: 'http://known.example.net/health' })
+      .values({ name: 'Known', reach: 'internet', type: 'http', target: 'http://known.example.net/health' })
       .run();
     expect(names()).toEqual([
       // DNS knows better than the list of services which of the two machines visitors reach.

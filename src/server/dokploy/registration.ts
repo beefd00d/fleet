@@ -12,7 +12,12 @@ import { notConnectedNote } from './findDokploySkip';
 // job asks it again each time. Kept because `web` cannot ask Dokploy, and because a server is found by its ID after its address changed.
 
 const registrationsKey = 'dokploy_servers';
-const registrationSchema = z.object({ serverId: z.string(), address: z.string() });
+const registrationSchema = z.object({
+  serverId: z.string(),
+  address: z.string(),
+  /** The type and the fingerprint of the key that Dokploy logs in with, so that a check knows who put it there. */
+  loginKey: z.string(),
+});
 export type Registration = z.infer<typeof registrationSchema>;
 const registrationsSchema = z.record(idSchema, registrationSchema);
 

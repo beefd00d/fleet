@@ -9,13 +9,15 @@ import { readActual, toExpected, type ExpectedItem } from './compare';
 import { itemOfRule, readLoadedText } from './judges/firewall';
 import type { ItemOrigin, Observation, ObservedItem, Subject } from './observation';
 import { isRuleOfUfw, isSame, placeRules } from './orderOfRules';
+import { listDokployChanges } from './dokployChanges';
 import { adoptOwnFiles } from './ownFirewallFiles';
 
 type ResultRow = typeof checkResult.$inferSelect;
 
 interface OwnChange {
   key: CheckKey;
-  origin: ItemOrigin;
+  /** None for what anybody could have made. Then `values` has to name it. */
+  origin: ItemOrigin | undefined;
   startedAt: Date;
   /** For rules: which ones are its work. Others with the same comment are not. */
   values?: ReadonlySet<string> | undefined;
@@ -28,6 +30,8 @@ interface OwnChange {
 /** These bring their own keys and users. Only things that show by themselves that Fleet made them. */
 const setupKeys: readonly CheckKey[] = ['ssh_keys', 'accounts_logins', 'accounts_sudo'];
 const setupTypes: readonly string[] = ['set_up_machine', 'set_up_proxmox_node'] satisfies JobType[];
+/** A setup has the step for Dokploy too. */
+const dokployTypes: readonly string[] = ['set_up_machine', 'register_in_dokploy'] satisfies JobType[];
 const firewallTypes: readonly string[] = [...setupTypes, 'lock_down_machine' satisfies JobType];
 /** Only these make the change in their parameters. `preview_change` has the same ones, and only looks. */
 const changingTypes: readonly string[] = ['fix_check', 'change_firewall'] satisfies JobType[];
@@ -128,7 +132,15 @@ export function adoptOwnChanges(
       ),
     )
     .all()
-    .flatMap(({ startedAt, ...row }) => (startedAt ? listOwnChanges({ ...row, startedAt }, new Set(fleetRules)) : []))
+    .flatMap(({ startedAt, ...row }): OwnChange[] => {
+      if (!startedAt) return [];
+      const ofDokploy = dokployTypes.includes(row.type) ? listDokployChanges(transaction, subject) : [];
+      return [
+        ...listOwnChanges({ ...row, startedAt }, new Set(fleetRules)),
+        // `removed` is empty, so that nothing else without an origin counts as taken away by it.
+        ...ofDokploy.map((change): OwnChange => ({ ...change, origin: undefined, startedAt, removed: [] })),
+      ];
+    })
     .filter((change) => change.key === key);
   if (changes.length === 0) return expected;
   const { items, problem } = observation;

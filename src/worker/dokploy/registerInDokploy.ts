@@ -10,6 +10,7 @@ import {
   saveRegistration,
 } from '../../server/dokploy/registration';
 import { changeDokploy, DokployError, type DokployServer, type DokploySshKey } from '../../server/integrations/dokploy';
+import { fingerprintOf } from '../../server/ssh/fingerprint';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import { fleetSshPort } from '../../shared';
 import { runPlaybook, type Variables } from '../ansible';
@@ -166,7 +167,11 @@ async function register(context: JobContext, dokploy: Dokploy, address: string) 
   }
   // Another run of Dokploy's setup would restart its agent for nothing.
   if ((await findMissingParts(dokploy, server.serverId))?.length !== 0) await setUp(context, dokploy, server);
-  saveRegistration(database, machineId, { serverId: server.serverId, address });
+  saveRegistration(database, machineId, {
+    serverId: server.serverId,
+    address,
+    loginKey: `${publicKey.split(' ')[0]} ${fingerprintOf(publicKey)}`,
+  });
   log('Dokploy has everything that it needs on the machine');
 }
 
