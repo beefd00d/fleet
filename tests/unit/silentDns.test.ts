@@ -34,7 +34,6 @@ const countLooking = (database: Database) =>
 const isRunning = ({ status }: { status: string }) => status === 'running';
 
 it('starts another job at once beside many that wait for a DNS server without an answer', async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   const silent = createSocket('udp4');
   await new Promise<void>((resolve) => silent.bind(0, '127.0.0.1', resolve));
   onTestFinished(() => void silent.close());

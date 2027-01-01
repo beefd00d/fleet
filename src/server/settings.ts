@@ -69,7 +69,6 @@ const sharedSettings = {
   /** Folders shared with the updater on the machine: `request` and `status`. Without them there is no updater. */
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
-  FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
   // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
   FLEET_AUDIT_DIRECTORY: z.string().min(1).optional(),
   /** Locks the secrets that Fleet keeps in files. Kept outside the data folder, so that no backup has both. */
@@ -116,6 +115,8 @@ export const webSettingsSchema = z
       '::1',
     ]),
     FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
+    /** The image of the worker does not have this folder. */
+    FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
     // What the installer was told about the machine that Fleet runs on. The first-run setup starts with it.
     FLEET_CENTRAL_NAME: machineNameSchema.optional(),
     FLEET_CENTRAL_LOCATION: locationCodeSchema.optional(),

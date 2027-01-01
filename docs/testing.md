@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.95.0 |
+| Version | 0.96.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:45 CST |
+| Last modified | 2026-12-31 17:13 CST |
 
 ## The web app
 
@@ -46,6 +46,21 @@
 - The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
 - The suggested location in the browser tests comes from `writeExampleLookups`. See "Location lookups in tests".
 - Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
+
+### What each process can reach
+
+Code of the worker that reads a variable which only `web` has fails on a real machine and nowhere else. These find it:
+
+- **Every unit test has exactly the variables of the container `web`,** from `compose.yaml` and the image (`tests/unitEnvironment.ts`, `tests/containerEnvironment.ts`). When code
+  in `src/worker/` is among the callers, `getWebSettings` gets those of the container `worker` instead, and fails like there. Only what the installer always sets has a value.
+  **Never set a variable in a test to make other code work.** A test sets only what it is about.
+- It looks at the callers, so it does not see a function in `src/server/` that a test calls itself. `tests/integration/containers.test.ts` does: the build of the worker must not contain
+  `getWebSettings` or a setting of `web`, and the build of `web` must not use `node:child_process` or read a setting of the worker. A build has only what something in it can reach.
+- The same file starts the built worker with the variables of its container, in a folder with only the files of its image. It asks for every scheduled task and queues a job of every type. None
+  may miss a setting or a file. The machines there refuse every connection, so what comes after a login is covered only by the search in the build, which finds no missing files. Several jobs end
+  before their login, because nobody has confirmed or entered what they need.
+- **A program that the image lacks is not found by these tests,** because this computer may have it. Add it to `docker/worker.Dockerfile`.
+- **Give a machine in a test of the worker a reading,** with `addTailscaleReading`. Without one `readMonitoring` skips most of its work.
 
 ### Tests of the machine screens
 
@@ -94,6 +109,7 @@ The four projects share the server with the three machines, so a test that chang
 
 | File | Covers |
 |---|---|
+| `tests/integration/containers.test.ts`, `tests/unit/containerEnvironment.test.ts` | What each process can reach, see there |
 | `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |

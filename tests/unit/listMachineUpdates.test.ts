@@ -20,7 +20,6 @@ const settings = {
 let database: Database;
 let machines: ReturnType<typeof prepareMachines>;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   vi.stubEnv('FLEET_TIMEZONE', settings.FLEET_TIMEZONE);
   database = await createDatabase();
   machines = prepareMachines(database);

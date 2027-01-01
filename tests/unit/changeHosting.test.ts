@@ -77,7 +77,6 @@ const addTyped = (machineId: string, address: string) =>
   addAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null });
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   onTestFinished(() => void vi.unstubAllEnvs());
   database = await createDatabase();
   seedDatabase(database, exampleSeedDirectory);

@@ -28,7 +28,7 @@ import type { CheckKey, Timing } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { restartInWindow } from '../../src/worker/tasks/restartInWindow';
-import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const minute = 60_000;
@@ -42,7 +42,6 @@ let fakes: string;
 let machines: ReturnType<typeof prepareMachines>;
 let machineId: string;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   vi.stubEnv('FLEET_ADMIN_USER', 'alex');
   // Far from midnight, whatever the time of the machine that runs the tests.
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 30, 12) });
@@ -95,6 +94,7 @@ function addManaged(name: string) {
     .values({ machineId: id, method: 'fleet_key', status: 'working', ...wayIn })
     .run();
   saw(id);
+  addTailscaleReading(database, id);
   return id;
 }
 

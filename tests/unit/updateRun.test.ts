@@ -21,7 +21,7 @@ import { describePreview, planRun } from '../../src/server/updatesOfMachines/upd
 import type { WaitingPackage } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
-import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const minute = 60_000;
@@ -65,6 +65,7 @@ function addManaged(name: string, values: Partial<typeof machine.$inferInsert> =
     .insert(sshAccess)
     .values({ machineId, method: 'fleet_key', status: 'working', ...wayIn })
     .run();
+  addTailscaleReading(database, machineId);
   return machineId;
 }
 

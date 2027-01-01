@@ -62,7 +62,6 @@ let dataDirectory: string;
 let output: string[];
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   output = [];
   vi.spyOn(process.stdout, 'write').mockImplementation((text) => output.push(String(text)) > 0);
   onTestFinished(() => {

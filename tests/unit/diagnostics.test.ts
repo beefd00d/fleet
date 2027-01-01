@@ -31,7 +31,6 @@ const now = Date.now();
 let database: Database;
 let machines: ReturnType<typeof prepareMachines>;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   database = await createDatabase();
   machines = prepareMachines(database);
   work.readMachine.mockReset().mockResolvedValue(undefined);

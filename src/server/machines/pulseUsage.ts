@@ -8,7 +8,7 @@ import { jobParametersSchema } from '../jobs/jobParameters';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
-import { getWebSettings } from '../settings';
+import { getTimezone } from '../settings';
 import { findCountedInterfaces } from '../traffic/countedInterfaces';
 import { isOnTailnet } from './tailnet';
 import { countTraffic, toTerabytes } from './traffic';
@@ -97,7 +97,7 @@ function readConnectionProblem(database: Reader, machineId: string, reportedAt: 
 }
 
 const formatDay = (moment: Date) =>
-  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: getWebSettings().FLEET_TIMEZONE }).format(moment);
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: getTimezone() }).format(moment);
 const formatIso = (text: string | null) => text && formatMoment(new Date(text));
 
 /** How busy a machine is and what it has sent and received. Only from the database, so it also works without Pulse. */

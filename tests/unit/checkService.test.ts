@@ -6,14 +6,14 @@ import type { Database } from '../../src/server/database/connection';
 import type { Job } from '../../src/server/jobs/claimJob';
 import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
 import { readServiceCheck } from '../../src/server/jobs/readJobs';
-import { checkResult, job, machine, snapshot } from '../../src/server/database/schema';
+import { checkResult, job, machine } from '../../src/server/database/schema';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import type { CheckRequest } from '../../src/shared';
 import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
 import { checkService } from '../../src/worker/domains/checkService';
 import type { JobContext } from '../../src/worker/jobContext';
 import { probePort, type PortAnswer } from '../../src/worker/ssh';
-import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 vi.mock('../../src/worker/ssh', async (load) => ({
   ...(await load<typeof import('../../src/worker/ssh')>()),
@@ -137,14 +137,17 @@ describe('the check before a name points at a machine', () => {
         'unchecked',
         'Whether silver is healthy is not known. Only old data from Tailscale',
       ],
+      [
+        'with a finding and old data only',
+        { isOnline: true, readAt: yesterday, finding: 'critical' },
+        'warning',
+        'silver is at risk. Critical finding: Firewall. Only old data from Tailscale',
+      ],
       ['not monitored', {}, 'unchecked', 'Whether silver is healthy is not known. Not monitored yet'],
       ['not set up', { values: { lifecycle: 'draft' } }, 'warning', 'silver is not set up yet'],
     ])('is said with the worst reason: %s', async (_, facts, state, text) => {
       const { isOnline, readAt = new Date(), finding, values } = facts;
-      if (isOnline !== undefined) {
-        const payload = { name: 'silver', isOnline, lastSeenAt: null, keyExpiresAt: null, isRemoved: false };
-        database.insert(snapshot).values({ machineId, integration: 'tailscale', payload, fetchedAt: readAt }).run();
-      }
+      if (isOnline !== undefined) addTailscaleReading(database, machineId, isOnline, readAt);
       if (finding) {
         const times = { firstSeenAt: readAt, checkedAt: readAt };
         database

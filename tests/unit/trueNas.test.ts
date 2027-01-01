@@ -91,7 +91,6 @@ const addAddress = (id: string, host: string, scope: Scope) =>
     .get().id;
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   onTestFinished(() => void vi.unstubAllEnvs());
   output = [];
   vi.spyOn(process.stdout, 'write').mockImplementation((text) => output.push(String(text)) > 0);

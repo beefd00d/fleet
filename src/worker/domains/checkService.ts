@@ -62,7 +62,7 @@ const knownHealth: Partial<Record<ShownStatus, { state: CheckState; phrase: stri
   offline: { state: 'warning', phrase: 'is offline' },
 };
 
-/** The status that the dashboard shows, with the worst reason. */
+/** The status that the dashboard shows, with the worst reason, and with why nobody knows whether it is online now. */
 function describeMachine(database: Database, machineId: string): ServiceCheck['lines'][number] {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const name = target?.name ?? 'The machine';
@@ -70,12 +70,13 @@ function describeMachine(database: Database, machineId: string): ServiceCheck['l
   if (target?.lifecycle !== 'active' || !health) {
     return { state: 'warning', text: `${name} is not set up yet`, isAboutMachine: true };
   }
-  const { status, isDown, reasons } = health;
+  const { status, isDown, reasons, unknownReason } = health;
   const known = knownHealth[status];
+  const said = new Set([...reasons.slice(0, 1), ...(unknownReason ? [unknownReason] : [])]);
   const start = known
     ? `${name} ${known.phrase}${isDown && status !== 'down' ? ' and down' : ''}`
     : `Whether ${name} is healthy is not known`;
-  return { state: known?.state ?? 'unchecked', text: [start, ...reasons.slice(0, 1)].join('. '), isAboutMachine: true };
+  return { state: known?.state ?? 'unchecked', text: [start, ...said].join('. '), isAboutMachine: true };
 }
 
 interface Report {

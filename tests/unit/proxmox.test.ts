@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, guest, machine } from '../../src/server/database/schema';
 import { applyDetection } from '../../src/server/detection/applyDetection';
@@ -18,7 +18,6 @@ let nodeId: string;
 let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
 let applications: ReturnType<typeof prepareMachines>['applications'];
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   database = await createDatabase();
   const prepared = prepareMachines(database);
   ({ addMachine, applications } = prepared);

@@ -106,7 +106,6 @@ const log = () => readFileSync(join(fakes, 'log'), 'utf8').trim().split('\n');
 const options = () => ({ actor, settings });
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   fakes = createTemporaryDirectory();
   for (const [name, script] of Object.entries(programs)) {
     set(name, `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);

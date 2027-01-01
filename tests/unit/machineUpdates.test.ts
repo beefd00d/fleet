@@ -73,7 +73,6 @@ let fakes: string;
 let machines: ReturnType<typeof prepareMachines>;
 let machineId: string;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   // Read once for the whole file, by `getWebSettings`.
   vi.stubEnv('FLEET_TIMEZONE', timezone);
   vi.stubEnv('FLEET_ADMIN_USER', 'alex');

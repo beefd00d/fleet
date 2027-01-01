@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.95.0 |
+| Version | 0.96.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:01 CST |
+| Last modified | 2026-12-31 18:04 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -20,6 +20,20 @@
 
 They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
 applied every migration that the worker's own version knows.
+
+**The two containers have different variables, files and programs.** Code in `src/server/` can run in both, so it takes the settings that it needs as a parameter, or
+reads only what both have, like `getTimezone`. `getWebSettings` fails in the worker, because `FLEET_OWNER_LOGINS` is missing there.
+
+| | Only `web` | Only `worker` | Both |
+|---|---|---|---|
+| Variables from `compose.yaml` | `FLEET_OWNER_LOGINS`, `FLEET_TRUSTED_PROXIES`, `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | None | `TZ`, `FLEET_TIMEZONE`, `FLEET_HOST_DIRECTORY`, `FLEET_AUDIT_DIRECTORY`, `FLEET_RELEASES_ADDRESS`, `FLEET_ADMIN_USER`, `FLEET_ADMIN_SSH_KEYS`, `FLEET_BASE_DOMAIN`, `FLEET_SECRET_KEY`, `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` |
+| Variables from the image | `FLEET_HOST`, `FLEET_PORT` | `FLEET_LOCATION_DATABASE_ADDRESS`, `ANSIBLE_COLLECTIONS_PATH`, Ansible in `PATH` | `NODE_ENV`, `FLEET_DATA_DIRECTORY` |
+| Files in the image | `data/` | `bootstrap/`, `/opt/ansible` | `dist/`, `drizzle/`, `package.json`, `node_modules/` |
+| Programs | None | `ssh`, `ssh-keygen`, `ssh-keyscan`, `sshpass`, `python3`, Ansible | |
+| Mounts | None | None | `/data`, `/host/request`, `/host/status` (read-only), `/host/audit` (read-only), `/tmp` in memory |
+| Network | `fleet-private`. Port 22 on the tailnet is closed | `fleet-worker`, also to port 22 on the tailnet | The internet, the names of the tailnet |
+
+The mounts are the same, so `web` could read the sealed SSH keys and logins, but nothing in it does. "What each process can reach" in `docs/testing.md` says how the tests keep it so.
 
 ## Data flow
 
@@ -392,7 +406,7 @@ With `coversNames` the job also stops when a record was added to the entry after
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
 - A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: Dokploy and the certificate on the new machine are always `unchecked`, because the check does not ask for them, and so is
   IPv6 when the central machine has none.
-- **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
+- **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason, and with why nobody knows whether it is online now, such as only old data. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
   When the service runs on another machine than the one that visitors reach, that one has a line too.
   These lines have `isAboutMachine`, because a healthy machine does not mean that Fleet looked at the service: the button then still says **Move without the check** when nothing else could be looked at.
 - For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them,

@@ -9,6 +9,8 @@ export interface MachineStatus {
   isDown: boolean;
   /** Everything that is wrong, the worst first. */
   reasons: string[];
+  /** The one of the reasons that says why nobody knows whether it is online now, such as only old data. */
+  unknownReason: string | null;
 }
 
 const lifecycleReasons: Record<Exclude<MachineLifecycle, 'active'>, string> = {
@@ -70,12 +72,14 @@ function explainUnknown(sources: SourceState[]): string | null {
  */
 export function describeStatus(facts: MachineFacts): MachineStatus {
   const { lifecycle, alwaysOn, sources, criticals, warnings, comparableMilliseconds } = facts;
-  if (lifecycle !== 'active') return { status: lifecycle, isDown: false, reasons: [lifecycleReasons[lifecycle]] };
+  if (lifecycle !== 'active')
+    return { status: lifecycle, isDown: false, reasons: [lifecycleReasons[lifecycle]], unknownReason: null };
 
   const { up, down } = compareSources(sources, comparableMilliseconds);
   const isDown = down.length > 0 && up.length === 0;
   if (isDown && !alwaysOn) {
-    return { status: 'offline', isDown: false, reasons: ['Switched off or not reachable. It is not always on'] };
+    const reasons = ['Switched off or not reachable. It is not always on'];
+    return { status: 'offline', isDown: false, reasons, unknownReason: null };
   }
   // A machine that is just being switched off is noticed by one service before the other.
   const disagreement =
@@ -93,10 +97,11 @@ export function describeStatus(facts: MachineFacts): MachineStatus {
   ];
   if (problems.length === 0) {
     return unknown
-      ? { status: 'unknown', isDown, reasons: [unknown] }
-      : { status: 'healthy', isDown, reasons: [`Online, ${says(up)} ${listLabels(up)}`] };
+      ? { status: 'unknown', isDown, reasons: [unknown], unknownReason: unknown }
+      : { status: 'healthy', isDown, reasons: [`Online, ${says(up)} ${listLabels(up)}`], unknownReason: null };
   }
   const status = criticals.length > 0 ? 'at_risk' : isDown ? 'down' : 'warning';
   // Without any service there is nothing old that the owner could take for new.
-  return { status, isDown, reasons: unknown && sources.length > 0 ? [...problems, unknown] : problems };
+  const unknownReason = sources.length > 0 ? unknown : null;
+  return { status, isDown, reasons: unknownReason ? [...problems, unknownReason] : problems, unknownReason };
 }
