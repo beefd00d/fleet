@@ -35,7 +35,7 @@ const progressTitles: Readonly<Record<UpdateReport['action'], (version: string) 
 export function UpdatePage({ state: initialState }: { state: UpdateState }) {
   const { state, isConnected } = useUpdateProgress(initialState);
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex max-w-settings flex-col gap-4">
       {state.request?.isRunning ? (
         <Progress state={state} request={state.request} isConnected={isConnected} />
       ) : (

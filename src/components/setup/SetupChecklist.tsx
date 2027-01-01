@@ -38,7 +38,7 @@ export function SetupChecklist() {
     { item: 'log_servers', title: 'Log servers', content: <LogServers /> },
   ];
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex max-w-settings flex-col gap-4">
       {parts.map(({ item, title, content }, index) => {
         const status = statusOf(item);
         return (

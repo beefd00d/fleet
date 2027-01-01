@@ -12,7 +12,7 @@ export function NotificationsPage() {
     data: { targets, messages },
   } = useSuspenseQuery(notificationsQuery());
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex max-w-settings flex-col gap-4">
       {targets.every(({ state }) => state === 'missing') && (
         <Alert type="info" showIcon title="Fleet sends no messages until you enter at least one address" />
       )}

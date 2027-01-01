@@ -53,7 +53,7 @@ export function BackupPage() {
     setIsBusy(false);
   };
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex max-w-settings flex-col gap-4">
       {data.hasLastRunFailed && (
         <Alert type="error" showIcon title="The last backup on schedule failed. The reason is in Fleet's log." />
       )}
