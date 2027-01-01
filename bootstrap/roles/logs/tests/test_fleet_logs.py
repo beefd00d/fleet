@@ -36,7 +36,8 @@ class WithFolders(unittest.TestCase):
         (self.folder / "logs").mkdir()
         self.cursor_file = self.folder / "upload-state"
         patcher = mock.patch.multiple(
-            logs, STATE_FILE=str(self.folder / "logs" / "state.json"), ENDED_FILE=str(self.folder / "logs" / "ended"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file))
+            logs, STATE_FILE=str(self.folder / "logs" / "state.json"), ENDED_FILE=str(self.folder / "logs" / "ended"),
+            ROOM_FILE=str(self.folder / "logs" / "room"), QUEUE_FOLDER=str(self.queues), UPLOAD_STATE_FILE=str(self.cursor_file))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -344,6 +345,15 @@ class Looking(WithFolders):
                 logs.save_state({**logs.read_state(), "checkpoint": checkpoint})
                 self.look(METRICS % 0)
                 self.assertEqual(logs.read_state()["checkpoint"]["started"], 1000)
+
+    def test_a_disk_that_was_full_is_told_once_there_is_room(self):
+        self.assertIsNone(self.look(METRICS % 0)["journal_gap_at"])
+        self.assertIsNone(self.look(METRICS % 0, now=10_500)["journal_gap_at"])
+        with mock.patch.object(logs.os, "fsync", side_effect=OSError(28, "No space left on device")), self.assertRaises(logs.StateNotSaved):
+            self.look(METRICS % 0, now=11_000)
+        told = self.look(METRICS % 0, now=12_000)["journal_gap_at"]
+        self.assertEqual(told, "1970-01-01T03:20:00Z")
+        self.assertEqual(self.look(METRICS % 0, now=13_000)["journal_gap_at"], told)
 
     def test_how_much_a_day_makes(self):
         soon_after_a_start = (METRICS % 0).replace("seconds 1000", "seconds 86000")

@@ -22,6 +22,8 @@ import urllib.request
 STATE_FILE = "/var/lib/fleet/logs/state.json"
 # Only there after vlagent ended in order. It is deleted at each start, which works on a full disk too.
 ENDED_FILE = "/var/lib/fleet/logs/ended-in-order"
+# Deleted when the state cannot be saved, because that works on a full disk. The next look sees that it is gone.
+ROOM_FILE = "/var/lib/fleet/logs/disk-has-room"
 QUEUE_FOLDER = "/var/lib/vlagent/persistent-queue"
 UPLOAD_STATE_FILE = "/var/lib/private/systemd/journal-upload/state"
 UPLOAD_UNIT = "systemd-journal-upload.service"
@@ -78,6 +80,8 @@ def save_state(state):
             os.fsync(file.fileno())
         os.replace(new_file, STATE_FILE)
     except OSError as error:
+        with contextlib.suppress(OSError):
+            os.remove(ROOM_FILE)
         raise StateNotSaved(error.strerror) from error
 
 
@@ -392,12 +396,17 @@ def look():
         print(f"The journal could not be read: {type(error).__name__}")
     delivery.update(looked_at=describe_moment(now), buffer_bytes=state.get("buffer_bytes"))
     with change_state() as latest:
+        # journald cannot store lines on a full disk, and nobody else knows how many.
+        if latest.get("had_room") and not os.path.exists(ROOM_FILE):
+            report_gap(latest)
         gaps = [found.get("journal_gap_at") for found in (delivery, latest.get("delivery") or {})]
         delivery["journal_gap_at"] = max(filter(None, gaps), default=None)
         known = {**(latest.get("delivered") or {}), **delivered}
         # vlagent can have started with another list meanwhile.
-        latest.update(delivery=delivery, counted_until=counted_until, checkpoint=checkpoint,
+        latest.update(had_room=True, delivery=delivery, counted_until=counted_until, checkpoint=checkpoint,
                       delivered={url: known.get(url) for url in latest.get("urls") or []})
+    with open(ROOM_FILE, "w"):
+        pass
 
 
 def main():

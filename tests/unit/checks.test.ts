@@ -1620,7 +1620,7 @@ describe('the sending of logs', () => {
     check({ keys });
     expect(values('services_vlagent')).toEqual([expect.stringContaining(`never got to ${first}`)]);
     expect(values('services_journal_upload')).toEqual([
-      expect.stringContaining('deleted unsent'),
+      expect.stringContaining('lost before they were sent'),
       expect.stringContaining('12 lines refused so far, last from docker.service'),
     ]);
     now = new Date(now.getTime() + 8 * 24 * hour);
