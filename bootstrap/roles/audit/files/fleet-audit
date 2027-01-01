@@ -10,6 +10,7 @@ import binascii
 import concurrent.futures
 import contextlib
 import datetime
+import fcntl
 import functools
 import glob
 import hashlib
@@ -25,6 +26,7 @@ import shlex
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.12.0"
+SCRIPT_VERSION = "1.13.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 SSHD_FOLDER = "/run/sshd"
@@ -3328,6 +3330,20 @@ def read_docker_rules():
     }
 
 
+PACKAGE_GUARD = "/usr/local/lib/fleet/package-guard"
+
+
+def read_package_guard():
+    """Whether dpkg finds Fleet's own "ufw" first when apt runs it. A later file of apt can set another path."""
+    require_ufw()
+    path = run_command(["apt-config", "dump", "--format", "%v%n", "DPkg::Path"]).strip()
+    return {
+        "has_program": os.access(f"{PACKAGE_GUARD}/ufw", os.X_OK),
+        "has_settings": not is_absent("/etc/apt/apt.conf.d/99fleet-package-guard"),
+        "is_used": path.split(":")[0] == PACKAGE_GUARD,
+    }
+
+
 def is_known_rule(table, rule):
     words = shlex.split(rule)
     target = comment = None
@@ -3991,6 +4007,28 @@ def read_package_lists():
 
 def read_held_packages():
     return [package["name"] for package in read_installed_packages() if package["is_held"]]
+
+
+DPKG_LOCK = "/var/lib/dpkg/lock"
+DPKG_JOURNAL = "/var/lib/dpkg/updates"
+
+
+def is_dpkg_running():
+    """Asks who has the lock without taking it, because that could stop an installation."""
+    layout = "hhqqi"
+    with open(DPKG_LOCK, "rb") as file:
+        answer = fcntl.fcntl(file, fcntl.F_GETLK, struct.pack(layout, fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0))
+    return struct.unpack(layout, answer)[0] != fcntl.F_UNLCK
+
+
+def read_unfinished_packages():
+    """What an installation that was cut off has left. Nothing while one runs."""
+    output = run_command(["dpkg-query", "--show", "--showformat=${binary:Package}\\t${db:Status-Status}\\n"])
+    states = dict(line.split("\t") for line in output.splitlines())
+    packages = [name for name, state in states.items() if state not in ("installed", "config-files", "not-installed")]
+    has_journal = any(name.isdigit() for name in os.listdir(DPKG_JOURNAL))
+    is_cut_off = bool(packages or has_journal) and not is_dpkg_running()
+    return {"is_cut_off": is_cut_off, "packages": packages if is_cut_off else []}
 
 
 def count_paid_updates(packages, known, waiting):
@@ -5494,6 +5532,7 @@ SECTIONS = {
         "ufw_rules": read_ufw_rules,
         "ssh_openings": read_ssh_openings,
         "docker_rules": read_docker_rules,
+        "package_guard": read_package_guard,
         "other_firewalls": read_other_firewalls,
     },
     "exposure": {"listening": read_listening, "container_ports": read_container_ports},
@@ -5526,6 +5565,7 @@ SECTIONS = {
         "waiting": read_waiting_updates,
         "lists": read_package_lists,
         "held": read_held_packages,
+        "unfinished": read_unfinished_packages,
         "paid_plan": read_paid_plan,
         "restart": read_restart,
         "automatic_run": read_automatic_run,

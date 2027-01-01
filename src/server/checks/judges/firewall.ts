@@ -297,3 +297,28 @@ export const judgeDockerRules: Judge = (subject) => {
     cannotTell: ({ id }) => families.some(([family]) => notLookedAt.some((fault) => id === idOf(fault, family))),
   };
 };
+
+/** Only where public SSH is closed: before that an update can open nothing. */
+export const judgePackageGuard: Judge = (subject) => {
+  if (isProxmoxNode(subject.roleCode)) return null;
+  const evidence = new Evidence(subject);
+  const lockdown = evidence.readIfPresent('recovery.lockdown');
+  if (lockdown === 'absent' || lockdown === 'missing' || lockdown?.locked_down === false) return null;
+  const guard = evidence.readIfPresent('firewall.package_guard');
+  if (guard === 'absent' || guard === 'missing') return notThere('firewall.package_guard', guard);
+  if (!guard || (guard.has_program && guard.is_used)) return evidence.found([]);
+  const isOverridden = guard.has_program && guard.has_settings;
+  return evidence.found([
+    {
+      id: makeId('package guard'),
+      value: isOverridden ? 'Another setting of apt turns the protection off' : 'The protection is not installed',
+      expected: 'In place',
+      severity: 'warning',
+      meaning:
+        'An update, such as the one of openssh-server at night, can make UFW load its files. A line in them that lets SSH in would then open it to the internet. ' +
+        (isOverridden
+          ? 'A later file in /etc/apt/apt.conf.d or /etc/apt/apt.conf sets DPkg::Path. Take that line out on the machine.'
+          : 'Run the setup of this machine again, or press "Fix it".'),
+    },
+  ]);
+};

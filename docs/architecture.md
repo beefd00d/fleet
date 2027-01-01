@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.117.0 |
+| Version | 0.118.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:20 CST |
+| Last modified | 2027-01-01 11:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1529,6 +1529,7 @@ targets that were asked count. A target that it left out is a problem, never "cl
 |---|---|---|
 | SSH | critical | `ssh_public_ports` (`close_public_ssh`, quick), `ssh_listening` and `ssh_logins` (`run_sshd_role`), `ssh_keys` (`remove_key`, reviewed), `ssh_setup_key` (`remove_setup_key`) |
 | Firewall | critical | `firewall_on` (`run_firewall_role`, quick), `firewall_defaults` and `firewall_docker_rules` (`run_firewall_role`), `firewall_rules` (`run_firewall_rules_role`, reviewed) |
+| Firewall | warning | `firewall_package_guard` (`run_firewall_role`). Only where public SSH is closed |
 | Exposure | critical | `exposure_from_outside` and `exposure_programs` (nothing, reviewed), `exposure_containers` (`stop_container`, reviewed), `exposure_home_ports` (nothing) |
 | Accounts | critical | `accounts_logins` and `accounts_sudo` (`lock_user`, reviewed) |
 | Tailscale | warning | `tailscale_ssh` (`run_tailscale_role`), `tailscale_connected`, `tailscale_tag` and `tailscale_key` (nothing) |

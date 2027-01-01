@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.120.0 |
+| Version | 0.121.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:38 CST |
+| Last modified | 2027-01-01 11:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -527,3 +527,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 727 | A machine that follows the default of a task whose time it keeps itself can save exactly that time without a change in the form | The default is spread over an hour, and the same time of its own is exact (`isExactTime`). The button would otherwise make that impossible |
 | 728 | No entry of a breadcrumb is a link | Only pages in a group of the menu have a breadcrumb, and the only group, Settings, has no page. An entry that gets a page one day needs a link then |
 | 729 | A machine whose own schedule is the same as the default is marked "Own schedule" and offers **Reset to default** | It does not follow later changes of the default. Saving it unchanged ended that before, and the button is disabled now |
+| 740 | The chain that keeps SSH closed during `fleet-rollback load` is among the rules that are put back, and goes only after a look has found SSH closed without it | The rules come back one table after the other. Without the chain in them, SSH was open for up to 42 ms while the rule of the script was still there |
+| 741 | The chain is called from `raw` too, and goes by the first packet of a connection and not by its state | A script that empties `mangle` or turns off the tracking of connections is then no way around it. One that empties both tables is a limit: to refuse scripts by their text would miss some and refuse good ones |
+| 742 | A missing package guard is a check of its own with the severity warning, and not a part of "Public SSH is closed" | SSH is closed there, and only an update together with a line that waits would open it. **Fix it** of the critical check would close SSH again, which does not help |
+| 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
+| 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |

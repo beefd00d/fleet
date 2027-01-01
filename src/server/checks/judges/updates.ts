@@ -26,13 +26,21 @@ export const judgeSecurityUpdates: Judge = (subject) => {
   }
   const names = updates.packages.filter(({ isSecurity }) => isSecurity).map(({ name }) => showText(name));
   const rest = names.length > mostNames ? ` and ${names.length - mostNames} more` : '';
-  return evidence.found(
-    toItems(findProblems(subject)?.waiting, {
+  const unfinished = evidence.readIfPresent('updates.unfinished');
+  const cutOff = unfinished !== 'absent' && unfinished !== 'missing' && unfinished?.is_cut_off ? unfinished : null;
+  const left = cutOff?.packages.slice(0, mostNames).map(showText).join(', ');
+  return evidence.found([
+    ...toItems(findProblems(subject)?.waiting, {
       id: makeId('security'),
       expected: 'Installed',
       meaning: `Known holes stay open on this machine. Waiting: ${names.slice(0, mostNames).join(', ')}${rest}.`,
     }),
-  );
+    ...toItems(cutOff && { severity: 'warning', text: 'An installation of packages was cut off' }, {
+      id: makeId('unfinished'),
+      expected: 'Finished',
+      meaning: `It can stop the automatic updates without a message. "Install all updates" finishes it.${left ? ` Not finished: ${left}.` : ''}`,
+    }),
+  ]);
 };
 
 export const judgeAutomaticUpdates: Judge = (subject) => {

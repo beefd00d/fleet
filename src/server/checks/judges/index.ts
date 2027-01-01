@@ -3,7 +3,13 @@ import type { Judge } from '../observation';
 import { judgeLogins, judgeSudo } from './accounts';
 import { judgeBenchmarks } from './benchmarks';
 import { judgeContainers, judgeFromOutside, judgePrograms } from './exposure';
-import { judgeDockerRules, judgeFirewallDefaults, judgeFirewallOn, judgeFirewallRules } from './firewall';
+import {
+  judgeDockerRules,
+  judgeFirewallDefaults,
+  judgeFirewallOn,
+  judgeFirewallRules,
+  judgePackageGuard,
+} from './firewall';
 import { hardwareJudges } from './hardware';
 import { judgeHomePorts } from './home';
 import { judgeNames } from './names';
@@ -41,6 +47,7 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   firewall_defaults: judgeFirewallDefaults,
   firewall_rules: judgeFirewallRules,
   firewall_docker_rules: judgeDockerRules,
+  firewall_package_guard: judgePackageGuard,
   exposure_from_outside: judgeFromOutside,
   exposure_programs: judgePrograms,
   exposure_containers: judgeContainers,

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:38 CST |
+| Last modified | 2027-01-01 11:37 CST |
 
 ## The web app
 
@@ -443,7 +443,7 @@ before each test and compare them after it.
 | The same lines, loaded by hand, then a change and a login that is cut off | The undo runs, and the job says that SSH is open to the internet, with the rule |
 | `export DEFAULT_INPUT_POLICY=ACCEPT` in `/etc/default/ufw`, or a script of your own in `/etc/ufw/before.init` with the right to run | Refused, with the line. After `sudo fleet-rollback load` the script is known |
 | A line for port 5822 in `user.rules`, a rule with a profile (`ufw allow OpenSSH` with a source), an older `openssh-server`, then `systemctl start apt-daily-upgrade.service` with nobody logged in | The package is updated, nothing is loaded, `journalctl -t fleet` names the line. Watch port 5822 from a second machine |
-| A script in `after.init` that opens 5822 and then sleeps, and `kill -9` of `fleet-rollback load` during it | Port 5822 never answers from outside. The chain `fleet-load` is there until the next `load` |
+| A script in `after.init` that opens 5822 and then sleeps, and `kill -9` of `fleet-rollback load` during it | Port 5822 never answers from outside. The chain `fleet-load` is there until a `load` finds SSH closed without it. Poll every 1 to 2 milliseconds, because a gap while the rules are put back is that short |
 | `IPV6=no` in `/etc/default/ufw`, `ufw reload`, then the role `firewall` | IPv6 is on again, and the role does not take the two rules for `lo` for another firewall. The same with `IPV6=yes` written back and not loaded, where `ufw status` and each change of a rule fail until the role has run `ufw reload` |
 | A unit that runs `sshd -D -f /etc/ssh/second.conf` with `Port 2322`, enabled and not started | Fails, and names the unit and the port |
 | A socket on 443 that starts `systemd-socket-proxyd 127.0.0.1:5822`, with 443 open in UFW | Fails and names 443. The page says "open, on port 443" |

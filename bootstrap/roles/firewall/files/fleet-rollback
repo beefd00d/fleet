@@ -56,8 +56,11 @@ readonly UFW_SCRIPTS=(/etc/ufw/before.init /etc/ufw/after.init)
 readonly AUDIT=/usr/local/sbin/fleet-audit
 # The rules from before a load by hand, for fleet-audit.
 readonly RULES_BEFORE=/run/fleet-rollback.rules
-# A chain that keeps SSH closed during such a load. It stays when the load is killed, until the next load, an undo or a restart.
+# A chain that keeps SSH closed during such a load. It stays when the load is killed, until SSH is closed behind it too, or a restart.
 readonly LOAD_GUARD=fleet-load
+# The table and the chain from which it is called: after a redirect to another port, and before one, so that a script of the owner
+# that empties one table does not open SSH.
+readonly LOAD_GUARD_PLACES=("mangle INPUT" "raw PREROUTING")
 # The ways that stay open behind it: the tailnet, and the machine and its containers.
 readonly TRUSTED_CARDS=(lo tailscale0 docker0 docker_gwbridge br-+)
 # How often an undo loads the files again when somebody else writes into them at that moment.
@@ -923,7 +926,7 @@ start_ssh() {
 
 add_opening() {
   local program
-  remove_mangle_chain INPUT "$LOAD_GUARD"
+  remove_load_guard
   for program in $(firewall_programs); do
     change_opening "$program" -C 2>/dev/null || attempt change_opening "$program" -I
   done
@@ -964,7 +967,7 @@ open_ssh() {
   local program
   get_past_iptables_lock
   close_opening
-  remove_mangle_chain INPUT "$LOAD_GUARD"
+  remove_load_guard
   for program in $(firewall_programs); do attempt change_opening "$program" -I; done
   does_ssh_answer || is_ssh_valid || attempt write_minimal_ssh
   attempt start_ssh
@@ -1394,14 +1397,14 @@ clear_docker_rules() {
   done
 }
 
-# remove_mangle_chain <chain that sends packets there> <chain>
-remove_mangle_chain() {
+# remove_chain <table> <chain that sends packets there> <chain>
+remove_chain() {
   local program
   for program in iptables ip6tables; do
-    while "$program" -t mangle -D "$1" -j "$2" 2>/dev/null; do :; done
-    if "$program" -t mangle -S "$2" >/dev/null 2>&1; then
-      attempt "$program" -t mangle -F "$2"
-      attempt "$program" -t mangle -X "$2"
+    while "$program" -t "$1" -D "$2" -j "$3" 2>/dev/null; do :; done
+    if "$program" -t "$1" -S "$3" >/dev/null 2>&1; then
+      attempt "$program" -t "$1" -F "$3"
+      attempt "$program" -t "$1" -X "$3"
     fi
   done
 }
@@ -1440,24 +1443,72 @@ mark_scripts() {
 
 is_locked_down() { grep -qs '"locked_down": *true' "$LOCKDOWN_FACT"; }
 
-# The jump to it comes last, so with the jump it is complete.
 has_load_guard() {
-  local program
-  for program in $(firewall_programs); do "$program" -t mangle -C INPUT -j "$LOAD_GUARD" 2>/dev/null || return 1; done
+  local program place table from
+  for program in $(firewall_programs); do
+    for place in "${LOAD_GUARD_PLACES[@]}"; do
+      read -r table from <<< "$place"
+      ! "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || return 0
+    done
+  done
+  return 1
 }
 
-# After a redirect to another port and before the rules of UFW, which a load does not touch here.
+is_load_guard_whole() {
+  local program place table from
+  for program in $(firewall_programs); do
+    for place in "${LOAD_GUARD_PLACES[@]}"; do
+      read -r table from <<< "$place"
+      "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || return 1
+    done
+  done
+}
+
+remove_load_guard() {
+  local place table from
+  for place in "${LOAD_GUARD_PLACES[@]}"; do
+    read -r table from <<< "$place"
+    remove_chain "$table" "$from" "$LOAD_GUARD"
+  done
+}
+
+# What is there already stays as it is, because it can be all that keeps SSH closed. The jump comes last, so with it the chain is complete.
 put_up_load_guard() {
-  local program card ports
+  local program place table from card ports
   # SSH can also listen on a port that is not in the settings of this tool.
   ports=$({ ssh_ports | tr , '\n'; sshd -T 2>/dev/null | sed -n 's/^port //Ip'; } | sort -un | paste -sd,)
-  remove_mangle_chain INPUT "$LOAD_GUARD"
   for program in $(firewall_programs); do
-    "$program" -t mangle -N "$LOAD_GUARD" || return 1
-    for card in "${TRUSTED_CARDS[@]}"; do "$program" -t mangle -A "$LOAD_GUARD" -i "$card" -j RETURN || return 1; done
-    "$program" -t mangle -A "$LOAD_GUARD" -p tcp -m multiport --dports "$ports" -m conntrack --ctstate NEW -j DROP &&
-      "$program" -t mangle -I INPUT -j "$LOAD_GUARD" || return 1
+    for place in "${LOAD_GUARD_PLACES[@]}"; do
+      read -r table from <<< "$place"
+      ! "$program" -t "$table" -C "$from" -j "$LOAD_GUARD" 2>/dev/null || continue
+      "$program" -t "$table" -N "$LOAD_GUARD" 2>/dev/null || "$program" -t "$table" -F "$LOAD_GUARD" || return 1
+      for card in "${TRUSTED_CARDS[@]}"; do "$program" -t "$table" -A "$LOAD_GUARD" -i "$card" -j RETURN || return 1; done
+      # Not by the state of the connection, which a script can turn off. Connections to other machines only pass through.
+      "$program" -t "$table" -A "$LOAD_GUARD" -p tcp -m addrtype --dst-type LOCAL -m tcp --syn -m multiport --dports "$ports" -j DROP &&
+        "$program" -t "$table" -I "$from" -j "$LOAD_GUARD" || return 1
+    done
   done
+}
+
+# Only when SSH is closed without it too. Sets ssh_now.
+take_down_load_guard() {
+  has_load_guard || return 0
+  look_at_ssh --ssh-now
+  case $ssh_now in closed*) remove_load_guard ;; *) return 1 ;; esac
+}
+
+# For the owner: how to get rid of what lets SSH in behind the guard. Uses ssh_now, which is text of this machine, so only a plain rule
+# is made into a command.
+explain_load_guard() {
+  local program rule commands="" rules=${ssh_now#open }
+  while read -r rule; do
+    [[ $rule =~ ^-A\ INPUT\ [A-Za-z0-9\ ./:!,_-]+$ ]] || continue
+    for program in $(firewall_programs); do
+      ! "$program" -S INPUT | grep -qxFe "$rule" || commands+="sudo $program -D ${rule#-A } && "
+    done
+  done <<< "${rules//, then /$'\n'}"
+  echo "The chain $LOAD_GUARD in memory keeps SSH closed, except over the tailnet, and stays, because this is what SSH is without it: $ssh_now." \
+    "To get rid of both, repair the script of UFW, then run ${commands:-what takes this rule out of memory, and }sudo fleet-rollback load"
 }
 
 # After a load by hand that let SSH in. In memory only, because the files are the owner's.
@@ -1472,7 +1523,7 @@ load_rules_again() {
 
 # For the owner, who has written a script of UFW and says with this that it is right. Without an undo: that would run the same script.
 load() {
-  local before ipv4 ipv6 had_guard=false
+  local before ipv4 ipv6 meanwhile="" had_guard=false
   ! is_proxmox || fail "Proxmox's firewall loads its files by itself"
   [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished, so this has loaded nothing"
   look_at_ssh --ssh-after-load
@@ -1484,45 +1535,49 @@ load() {
   if is_locked_down && grep -qsiE '^[[:space:]]*MANAGE_BUILTINS=["'\'']?yes' /etc/default/ufw; then
     fail "nothing was loaded, because with MANAGE_BUILTINS=yes in /etc/default/ufw UFW takes away what keeps SSH closed during a load. Set it to no"
   fi
-  if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); } ||
-    ! { rm -rf "$RULES_BEFORE" && mkdir -m 700 "$RULES_BEFORE" && echo "$ipv4" > "$RULES_BEFORE/ipv4" && echo "$ipv6" > "$RULES_BEFORE/ipv6"; }; then
-    fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
-  fi
-  # One that a killed load has left can be all that keeps SSH closed, so it is not built again.
   ! has_load_guard || had_guard=true
-  if is_locked_down && [ "$had_guard" = false ] && ! put_up_load_guard; then
-    remove_mangle_chain INPUT "$LOAD_GUARD"
+  if is_locked_down && ! put_up_load_guard; then
+    [ "$had_guard" = true ] || remove_load_guard
     fail "SSH could not be kept closed during the load, so nothing was loaded"
   fi
+  # With the guard in it, so that putting these rules back never leaves a moment without it.
+  if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); } ||
+    ! { rm -rf "$RULES_BEFORE" && mkdir -m 700 "$RULES_BEFORE" && echo "$ipv4" > "$RULES_BEFORE/ipv4" && echo "$ipv6" > "$RULES_BEFORE/ipv6"; }; then
+    [ "$had_guard" = true ] || remove_load_guard
+    fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
+  fi
   load_ufw || take_back_load "UFW could not load its files"
+  if is_locked_down; then
+    meanwhile="A chain in memory kept it closed meanwhile"
+    is_load_guard_whole || meanwhile="A script of UFW took away a part of what keeps it closed during a load, so it can have been open for a moment"
+  fi
   look_at_ssh --ssh-since "$RULES_BEFORE"
   [ "$ssh_now" != closed ] || look_at_ssh --ssh-now
   case $ssh_now in
     closed*) ;;
     open*)
       rm -f "$SCRIPTS_RECORD"
-      if is_locked_down; then
-        take_back_load "with what was loaded, SSH is $OPEN_TO_INTERNET: ${ssh_now#open }. A rule in memory kept it closed meanwhile"
-      fi
+      [ -z "$meanwhile" ] || take_back_load "with what was loaded, SSH is $OPEN_TO_INTERNET: ${ssh_now#open }. $meanwhile"
       take_back_load "SSH was $OPEN_TO_INTERNET after the load: ${ssh_now#open }" ;;
     *) take_back_load "it could not be read whether SSH is open after the load: ${ssh_now#unknown }" ;;
   esac
-  remove_mangle_chain INPUT "$LOAD_GUARD"
+  remove_load_guard
   rm -rf "$RULES_BEFORE"
   [ "$(mark_scripts)" = "$before" ] || fail "a script of UFW was changed meanwhile, so it is not remembered. Run this again"
   if ! { (umask 077 && printf '%s\n' "$before" > "$SCRIPTS_RECORD.partial") && mv "$SCRIPTS_RECORD.partial" "$SCRIPTS_RECORD"; }; then
     fail "could not write $SCRIPTS_RECORD"
   fi
   echo "UFW has loaded its files, and its scripts are known now. To the internet, SSH is $ssh_now."
+  case $meanwhile in "A script"*) warn "$meanwhile" ;; esac
 }
 
-# take_back_load <why>: with the variables of load. A guard that a load before this one has left is among the rules from before.
+# take_back_load <why>: with the variables of load.
 take_back_load() {
   local result
   if ! result=$(load_rules_again "$ipv4" "$ipv6"); then
-    ! has_load_guard || result+=", so the rule in memory that keeps SSH closed stays. The tailnet still gets in. Repair the files and run this again"
-  elif [ "$had_guard" = false ]; then
-    remove_mangle_chain INPUT "$LOAD_GUARD"
+    ! has_load_guard || result+=", so the chain $LOAD_GUARD in memory, which keeps SSH closed, stays. The tailnet still gets in. Repair the files and run this again"
+  elif ! take_down_load_guard; then
+    result+=". $(explain_load_guard)"
   fi
   rm -rf "$RULES_BEFORE"
   fail "$1. Now $result"
@@ -1553,13 +1608,13 @@ restore_ufw() {
   if is_ufw_on_in "$from"; then
     attempt load_ufw_as_saved "$from"
   else
-    remove_mangle_chain PREROUTING fleet-reload
+    remove_chain mangle PREROUTING fleet-reload
   fi
   # With files from before the rules for the tailnet, those stay loaded until the next restart. They close nothing but the
   # way of containers to Tailscale SSH, which the older files leave open.
   if ! grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules; then
     clear_docker_rules
-    remove_mangle_chain FORWARD fleet-tailnet
+    remove_chain mangle FORWARD fleet-tailnet
   fi
 }
 
@@ -1651,7 +1706,7 @@ restore() {
   while read -r path; do
     is_ssh_path "$path" || attempt restore_path "$from" "$path"
   done < <(list_paths "$from")
-  if is_proxmox; then restore_proxmox_firewall "$from"; else restore_ufw "$from"; remove_mangle_chain INPUT "$LOAD_GUARD"; fi
+  if is_proxmox; then restore_proxmox_firewall "$from"; else restore_ufw "$from"; fi
 }
 
 begin() { ln -sfn "$1" "$BEGUN" || warn "could not write $BEGUN"; }
@@ -1766,13 +1821,18 @@ run() {
   rm -f "$BLOCKED"
   local result=restored
   ssh="as before"
-  # The files that were put back can hold a line that lets SSH in, and then closed is not what it is now.
+  # The files that were put back can hold a line that lets SSH in, and then closed is not what it is now. A guard that a load has left
+  # was there before this undo, and goes only when nothing is open behind it.
   if is_locked_down_in "$from" && ! is_proxmox; then
     look_at_ssh --ssh-now
-    case $ssh_now in
-      closed*) ;;
-      open*) result=open ssh=$OPEN_TO_INTERNET ;;
-      *) ssh="not known" ;;
+    if [[ $ssh_now == closed* ]]; then
+      remove_load_guard
+    elif has_load_guard; then
+      ssh="closed by a chain in memory"
+    fi
+    case $ssh:$ssh_now in
+      "as before:open"*) result=open ssh=$OPEN_TO_INTERNET ;;
+      "as before:unknown"*) ssh="not known" ;;
     esac
   fi
   write_last_run "$from" "$result" usable "$ssh"
@@ -1782,6 +1842,7 @@ run() {
   fi
   case $ssh in
     "$OPEN_TO_INTERNET") warn "the undo ran, and SSH is $OPEN_TO_INTERNET: ${ssh_now#open }" ;;
+    "closed by"*) warn "the undo ran. $(explain_load_guard)" ;;
     "not known") warn "the undo ran, and nobody knows whether SSH is $OPEN_TO_INTERNET: ${ssh_now#unknown }" ;;
     *) echo "Restored." ;;
   esac

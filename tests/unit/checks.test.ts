@@ -208,6 +208,34 @@ describe('a machine that Fleet has set up', () => {
     });
   });
 
+  describe('the protection against updates that open SSH', () => {
+    const guard = (values: object) =>
+      set('firewall.package_guard', { has_program: true, has_settings: true, is_used: true, ...values });
+    const closed = (isClosed: boolean) =>
+      set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isClosed });
+    const values = () => read('firewall_package_guard').differences.map(({ actual }) => actual);
+
+    it('is needed only where public SSH is closed', () => {
+      guard({ has_program: false, has_settings: false, is_used: false });
+      closed(false);
+      check();
+      expect(open()).not.toContain('firewall_package_guard');
+      closed(true);
+      check();
+      expect(values()).toEqual(['The protection is not installed']);
+      guard({});
+      check();
+      expect(read('firewall_package_guard').state).toBe('ok');
+    });
+
+    it('is found when a later setting of apt turns it off', () => {
+      closed(true);
+      guard({ is_used: false });
+      check();
+      expect(values()).toEqual(['Another setting of apt turns the protection off']);
+    });
+  });
+
   it('has nothing open, and stays so', () => {
     check();
     expect(open().filter((key) => key !== 'recovery_restore_ssh')).toEqual([]);
@@ -1021,6 +1049,15 @@ describe('a machine that Fleet has set up', () => {
       saveUpdates(values);
       expect(stateOf(key)).toBe(expected);
       expect(messages()).toHaveLength(0);
+    });
+
+    it('warns about an installation that was cut off', () => {
+      set('updates.unfinished', { is_cut_off: true, packages: ['ufw'] });
+      saveUpdates({});
+      expect(stateOf('updates_security')).toBe('changed warning An installation of packages was cut off');
+      set('updates.unfinished', { is_cut_off: false, packages: [] });
+      check();
+      expect(stateOf('updates_security')).toBe('ok');
     });
 
     it('sends a message only for what is critical', () => {

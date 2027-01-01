@@ -235,6 +235,8 @@ const presentChecks = {
       widens: z.boolean().optional(),
     }),
   ),
+  /** What keeps an update of packages from making UFW load a line that opens SSH. */
+  'firewall.package_guard': z.object({ has_program: z.boolean(), has_settings: z.boolean(), is_used: z.boolean() }),
   'firewall.docker_rules': perFamily(
     z.object({
       in_file: z.array(text),
@@ -421,6 +423,8 @@ const laterChecks = {
   'updates.waiting': z.array(z.object({ name: text, installed: maybeText, available: text, is_security: z.boolean() })),
   'updates.lists': z.object({ refreshed_at: moment.nullable() }),
   'updates.held': z.array(text),
+  /** What an installation that was cut off has left. */
+  'updates.unfinished': z.object({ is_cut_off: z.boolean(), packages: z.array(text) }),
   'updates.paid_plan': z.object({ security_count: count }),
   'updates.restart': z.object({ needed: z.boolean(), reasons: z.array(text), since: moment.nullable() }),
   'updates.automatic_run': z.object({

@@ -204,6 +204,13 @@
         "status": "known",
         "value": ["docker-ce"]
       },
+      "unfinished": {
+        "status": "known",
+        "value": {
+          "is_cut_off": true,
+          "packages": ["ufw"]
+        }
+      },
       "paid_plan": {
         "status": "known",
         "value": {
@@ -257,6 +264,16 @@
               "comment": "fleet"
             }
           ]
+        }
+      }
+    },
+    "firewall": {
+      "package_guard": {
+        "status": "known",
+        "value": {
+          "has_program": true,
+          "has_settings": true,
+          "is_used": true
         }
       }
     }

@@ -140,6 +140,13 @@ export const checkDefinitions = {
     fix: 'run_firewall_role',
     appliesFrom: 'always',
   },
+  firewall_package_guard: {
+    area: 'firewall',
+    title: 'Updates of packages cannot open SSH',
+    severity: 'warning',
+    fix: 'run_firewall_role',
+    appliesFrom: 'always',
+  },
   exposure_from_outside: {
     area: 'exposure',
     title: 'No unexpected port answers from outside',
