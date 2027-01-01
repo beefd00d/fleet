@@ -17,11 +17,9 @@ import { describeRule, itemOfFile, itemOfRule, readLoadedText } from '../checks/
 import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
+import { reloadCommand } from '../firewall/findRuleProblem';
 import { ownFirewallFiles } from '../checks/ownFirewallFiles';
 import { isPlainText } from './centralCommands';
-
-/** Loads the files of UFW, so it is only shown when what is in them may count. */
-export const reloadCommand = 'sudo ufw reload';
 
 /** Only a lockdown puts these right on a machine whose public SSH is not closed: until then the roles keep port 22 open. */
 export function needsLockdown(key: CheckKey, difference: CheckDifference, audit: Audit): boolean {
@@ -280,6 +278,11 @@ function resolveRule({ audit, difference }: Finding): Resolution {
           ? 'Load the files again'
           : 'If that rule is a finding too, put that one right, and this goes with it. Otherwise press "This is expected"'),
       actual === null ? reloadCommand : 'sudo ufw status numbered',
+    );
+  }
+  if (loaded && actual === null) {
+    return byHand(
+      'The rule of UFW that made this is gone too. If you removed it, press "This is expected". If not, add it again on the tab Firewall',
     );
   }
   return byHand(

@@ -1,5 +1,5 @@
 import type { AddressFamily, UfwRule } from '../../shared';
-import { everywhereOf, isEverywhere, isLettingIn } from './rules';
+import { everywhereOf, fitsPort, isEverywhere, isLettingIn } from './rules';
 
 const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
   '-A': 'chain',
@@ -82,6 +82,39 @@ export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): bo
   if (rule.protocol === 'any' && parts.protocol && (rule.to_port === 'any' || !['tcp', 'udp'].includes(parts.protocol)))
     return false;
   return parts.target === (isLettingIn(rule) ? 'ACCEPT' : 'DROP') && ['allow', 'deny'].includes(rule.action);
+}
+
+const targetOfAction: Readonly<Record<string, string>> = { allow: 'ACCEPT', deny: 'DROP', reject: 'REJECT' };
+const rejectKind = / --reject-with \S+/;
+
+/** UFW makes one line of it for each protocol. One with a limit, a log or an application has more in it. */
+export const isOneLine = (rule: UfwRule) =>
+  Object.hasOwn(targetOfAction, rule.action) && !(rule.log ?? rule.to_application ?? rule.from_application);
+
+/** Whether these lines are what UFW makes of the rules, in the same order, and nothing more. Each rule is one line here. */
+export function areLoadedAs(rules: readonly UfwRule[], family: AddressFamily, lines: readonly string[]): boolean {
+  return (
+    rules.length === lines.length &&
+    rules.every((rule, index) => {
+      const { isPlain, ...parts } = readParts((lines[index] ?? '').replace(rejectKind, ''));
+      const isForAny = parts.protocol === undefined;
+      return (
+        isPlain &&
+        isForSame(rule, family, parts) &&
+        parts.target === targetOfAction[rule.action] &&
+        (rule.protocol !== 'any' || isForAny === (rule.to_port === 'any' && rule.from_port === 'any'))
+      );
+    })
+  );
+}
+
+/** Whether a line of UFW's own chain can decide about TCP to one of these ports. In doubt it can. */
+export function canDecideAbout(line: string, family: AddressFamily, ports: readonly number[]): boolean {
+  const { chain, protocol, port } = readParts(line);
+  if (chain !== `${prefixOf[family]}-user-input`) return false;
+  // What comes after a "!" means the opposite.
+  if (line.includes(' ! ')) return true;
+  return protocol !== 'udp' && (port === undefined || ports.some((one) => fitsPort({ to_port: port }, one)));
 }
 
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */

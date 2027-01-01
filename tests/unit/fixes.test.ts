@@ -28,8 +28,10 @@ import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import {
+  addressFamilies,
   changeFirewallSchema,
   parseAudit,
+  type AddressFamily,
   type CheckKey,
   type JobType,
   type OwnerRule,
@@ -508,25 +510,28 @@ describe('the tab Firewall', () => {
       .onConflictDoUpdate({ target: firewallState.machineId, set: values })
       .run();
   };
-  /** What UFW loads of these rules over IPv4. */
+  /** What UFW loads of these rules. */
   const setLoaded = (rules: UfwRule[]) => {
-    const loaded = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
-    const lines = rules
-      .filter(({ family }) => family === 'ipv4')
-      .map((one) =>
-        [
-          '-A ufw-user-input',
-          ...(one.from_address === '0.0.0.0/0' ? [] : [`-s ${one.from_address}`]),
-          ...(one.interface_in ? [`-i ${one.interface_in}`] : []),
-          ...(one.to_port === 'any'
-            ? []
-            : [
-                `-p ${one.protocol} -m ${/[:,]/.test(one.to_port) ? 'multiport --dports' : `${one.protocol} --dport`} ${one.to_port}`,
-              ]),
-          `-j ${one.action === 'allow' ? 'ACCEPT' : 'DROP'}`,
-        ].join(' '),
-      );
-    loaded.rules = [...loaded.rules.filter((text) => !text.startsWith('-A ufw-user-input ')), ...lines];
+    const loaded = valueOf<Record<AddressFamily, { rules: string[] }>>(audit, 'firewall.ufw_loaded');
+    for (const family of addressFamilies) {
+      const chain = family === 'ipv4' ? 'ufw-user-input' : 'ufw6-user-input';
+      const lines = rules
+        .filter((one) => one.family === family)
+        .map((one) =>
+          [
+            `-A ${chain}`,
+            ...(['0.0.0.0/0', '::/0'].includes(one.from_address) ? [] : [`-s ${one.from_address}`]),
+            ...(one.interface_in ? [`-i ${one.interface_in}`] : []),
+            ...(one.to_port === 'any'
+              ? []
+              : [
+                  `-p ${one.protocol} -m ${/[:,]/.test(one.to_port) ? 'multiport --dports' : `${one.protocol} --dport`} ${one.to_port}`,
+                ]),
+            `-j ${one.action === 'allow' ? 'ACCEPT' : 'DROP'}`,
+          ].join(' '),
+        );
+      loaded[family].rules = [...loaded[family].rules.filter((text) => !text.startsWith(`-A ${chain} `)), ...lines];
+    }
   };
   /** What `fleet-audit` says can let SSH in, behind which rule ever. */
   const setOpenings = (...rules: string[]) => {
@@ -853,15 +858,70 @@ describe('the tab Firewall', () => {
         expect(remove(shield)).toMatchObject(refuses(opening));
       }
       setOpenings();
-      const own = ruleOnMachine({ to_port: '5822', from_address: '203.0.113.9', comment: '' });
+      const own = ruleOnMachine({ to_port: '5822', from_address: '100.64.0.0/10', comment: '' });
       setRules(own);
       check();
       expect(remove(own).ok).toBe(true);
       setLoaded([own]);
       check();
+      expect(remove(own)).toMatchObject(refuses('Load it first with: sudo ufw reload'));
+      // The files open SSH here, so they must not be loaded.
+      const opening = ruleOnMachine({ to_port: '22', comment: '' });
+      setRules(own, opening);
+      setLoaded([own, opening]);
+      check();
       expect(remove(own)).toMatchObject(
         refuses('Load it first with: sudo iptables -I ufw-user-input -i tailscale0 -j ACCEPT'),
       );
+    });
+
+    it('gives no command to delete a rule unless the loaded ones are exactly those of the files', () => {
+      const second = ruleOnMachine({ action: 'deny', to_port: '5800:5900', comment: '' });
+      const ofSecond = '-A ufw-user-input -p tcp -m multiport --dports 5800:5900';
+      const accept = '-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT';
+      const linesNow = () => valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules;
+      const changeLoaded = (from: string, ...to: string[]) => {
+        setRules(shield, second, wide);
+        setOpenings(accept);
+        const lines = linesNow();
+        expect(lines).toContain(from);
+        lines.splice(lines.indexOf(from), 1, ...to);
+        check();
+      };
+      changeLoaded(accept, accept, '-A ufw-user-input -p tcp -m tcp --dport 9000 -j ACCEPT');
+      expect(remove(shield).ok && remove(shield)).toMatchObject({
+        start: { commands: expect.arrayContaining([expect.any(String)]) },
+      });
+      for (const lines of [
+        [accept, `${ofSecond} -j DROP`],
+        [`${ofSecond} -j LOG`],
+        [`${ofSecond} -m limit --limit 3/min -j DROP`],
+        ['-A ufw-user-input -p udp -m multiport --dports 5800:5900 -j DROP'],
+        [`${ofSecond} -j DROP`, '-A ufw-user-input ! -p udp -j ACCEPT'],
+      ]) {
+        changeLoaded(`${ofSecond} -j DROP`, ...lines);
+        expect(remove(shield), lines.join()).toMatchObject(refuses('has not loaded its rules about SSH exactly'));
+      }
+    });
+
+    it('lets a rule that rejects be deleted, which UFW loads with an answer for TCP', () => {
+      const own = ruleOnMachine({ action: 'reject', to_port: '5822', comment: '' });
+      setRules(own);
+      const { rules: lines } = valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4;
+      const index = lines.findIndex((text) => text.includes('5822'));
+      lines[index] = '-A ufw-user-input -p tcp -m tcp --dport 5822 -j REJECT --reject-with tcp-reset';
+      check();
+      expect(remove(own)).toMatchObject({ start: { commands: expect.arrayContaining(['sudo ufw delete <number>']) } });
+    });
+
+    it('says that the rule is gone when only its loaded line was expected', () => {
+      setRules(ruleOnMachine({ to_port: '9000', comment: '' }));
+      check(true);
+      setRules();
+      check();
+      expect(fix('firewall_rules', 'Loaded over IPv4')).toMatchObject({
+        start: { commands: [], reason: expect.stringContaining('gone too') },
+      });
     });
 
     it('gives no command to delete a rule while another one that protects is only in the files', () => {

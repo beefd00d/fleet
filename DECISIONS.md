@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:04 CST |
+| Last modified | 2026-12-31 18:11 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -413,7 +413,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 464 | The migration at the end of Phase 3 moves only the marks of messages out of `setting`, to `notification.deliveries`, and drops `ssh_access.via_machine_id`. All other state in `setting` and `snapshot` stays | The marks are the only ones of which there is one for each message. The rest is one row for all of Fleet that is overwritten, one answer for each machine, which `snapshot` is for, or gone within a day. Moving it would be a risk without a use. The spec lists `via_machine_id`, but nothing ever filled it, for the reason in 327 |
 | 465 | A mark that cannot be read during the update is dropped, and the message is sent again. The log says so | A critical message that comes twice is better than one that never comes, and better than an update that fails |
 | 474 | The check before a move says the health of the new machine with the worst reason, and with "Only old data" when that is so, and warns for `offline` too. A healthy machine alone does not count as a check of the service | The dashboard has the other reasons. A machine that may be switched off is no fault there, but a name that points at it reaches nothing. Otherwise the button would say **Move** where Fleet could not ask for the service, such as on its own machine |
-| 484 | No component of the browser makes a command that changes who gets in. The server makes it after the judgement, or gives the reason without a command | The tab Firewall made the two commands for removing a rule itself, and following them opened SSH on a closed central machine |
+| 484 | No component of the browser makes a command that changes who gets in. The server makes it after the judgement, or gives the reason instead | The tab Firewall made the two commands for removing a rule itself, and following them opened SSH on a closed central machine |
 | 485 | `before.init` and `after.init` are expected when they are exactly what the role writes for the present state of the lockdown, whoever wrote them | The content proves itself, where "a job ran" would also accept what somebody else wrote meanwhile. It also ends findings that are there already, and works for the central machine, which has no job |
 | 486 | A finding about the order of the rules names pairs of rules, and only pairs that one packet can fit and of which one lets it in. `limit` counts as letting in | A hash said nothing to the owner, and could not become right again after Fleet had added a rule |
 | 487 | A refusal from outside is saved with its port, like an open port, and not as a failure of the lockdown | A failure ends only with another lockdown. A full check that logs in proves the same |
@@ -421,5 +421,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 489 | Fleet does not start the audit of the central machine. **Check now** says when it ran, when it runs again, and the command | A third request file would let the web process start one more program as root, for an answer that comes within the hour |
 | 490 | At home, a missing `fleet-restore-ssh` is no finding while SSH is not closed | A machine at home may stay open to its network, and only a lockdown brings the program |
 | 491 | For the central machine Fleet gives no command about the firewall while a fact that the judgement needs is not known | Elsewhere the machine judges again, so a guess does no harm. Here nothing does |
-| 492 | On the central machine a rule that lets SSH in can be deleted in any state, and one that refuses only when what is loaded proves that SSH stays closed | `install.sh --lockdown` stops for a rule of the owner that lets SSH in and says to delete it, so a refusal would leave no way out |
+| 492 | On the central machine a rule that refuses SSH can be deleted only when the loaded rules about SSH are exactly those of the files. For one that lets SSH in only the owner's own way in has to be loaded | `install.sh --lockdown` stops for a rule of the owner that lets SSH in and says to delete it, so a refusal would leave no way out |
 | 494 | Each unit test has exactly the variables of the container `web`, and code called by `src/worker/` those of `worker`. Both are read from `compose.yaml` and the images. The builds are searched for what belongs to the other process | The worker read a setting that only `web` has, and the tests hid it because they set it. A list of variables kept by hand would get old. One test file often queues a job as `web` and then runs it as the worker, so a choice for each file does not work |
