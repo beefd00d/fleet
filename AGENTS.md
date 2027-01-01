@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 14:20 CST |
 
 ## What Fleet is
 
@@ -28,6 +28,7 @@ to build. This file and `docs/` describe only what exists now.
 - Services: at `/services` and in a tab of each machine, what runs there: the services of Dokploy with their live state, the apps of TrueNAS, and containers that Dokploy does not manage. The dashboard counts them.
 - Checks: at `/checks` and in a tab of each machine. Every 6 hours Fleet compares each machine with its expected state (SSH, firewall, users, keys, sudo, open ports, containers, services), every hour SSH and the firewall, and looks from outside. The owner accepts what is right with **This is expected**.
   Everything critical that is new is sent at once. See "Checks" in `docs/architecture.md`.
+- Notifications: the bell in the title bar opens a log of what Fleet told and of the short messages of this page. Entries are marked as read or dismissed, and a finding that is open can be fixed from there. See "The panel Notifications" in `docs/architecture.md`.
 - Fixes: **Fix it** on a finding, and the tab Firewall of a machine, where rules are added, edited and removed. The owner sees the exact change first, and the machine undoes it by itself when Fleet cannot log in again. See "Fixes" in `docs/architecture.md`.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Uptime: at `/uptime` and in a tab of each machine. Websites, ports and pings, checked from the central machine and from machines that the owner chooses, over SSH and with nothing installed there. One message for an outage and one for its end. A heartbeat to an outside service tells the owner when Fleet itself is down. See "Uptime" in `docs/architecture.md`.
@@ -89,7 +90,7 @@ to build. This file and `docs/` describe only what exists now.
    Raise the version on each change.
 9. Do not add features beyond the spec. Ideas go in `IDEAS.md`. `FLEET_SPEC.md` in the root of the repository is the authority. Its
    section 13, "Phases and acceptance criteria", lists what is in scope for each phase, and `PROGRESS.md` says which phase is being built.
-   Only the owner can allow an exception. It gets an entry in `DECISIONS.md`, and the docs say "beyond the spec". Additions now: reverse DNS names (104), the limits and times in Diagnostics (277, 278), and a key of TrueNAS in Fleet (380), which **still waits for the owner's answer**.
+   Only the owner can allow an exception. It gets an entry in `DECISIONS.md`, and the docs say "beyond the spec". Additions now: reverse DNS names (104), the limits and times in Diagnostics (277, 278), the panel Notifications in the title bar (750), and a key of TrueNAS in Fleet (380), which **still waits for the owner's answer**.
    The column `ssh_access.via_machine_id` of the spec was dropped, because nothing filled it (464). Other deviations are in `DECISIONS.md` too, such as 89, 142, 143 and 184.
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.

@@ -34,6 +34,7 @@ const kindLabels: Readonly<Record<NotificationKind, Label>> = {
   daily_summary: { text: 'Daily summary' },
   test: { text: 'Test' },
 };
+const lineOf = ({ check, text }: OpenToldFinding) => `${check.title}: ${text}`;
 const labelOf = ({ severity, kind }: PanelEntry): Label =>
   severity ? { color: severityColors[severity], text: severityLabels[severity] } : kindLabels[kind];
 
@@ -122,6 +123,9 @@ function SessionList({ timeZone }: { timeZone: string | undefined }) {
 function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: () => void; onDismiss: () => void }) {
   const { title, body, at, isRead, machine, isAboutChecks, openFindings } = entry;
   const isOpen = openFindings.length > 0;
+  // These are listed below, each with its button.
+  const openLines = openFindings.slice(0, findingsShown).map(lineOf);
+  const otherLines = body.split('\n').filter((line) => !openLines.includes(line));
   return (
     <Entry
       label={labelOf(entry)}
@@ -130,7 +134,7 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
       details={machine ? `${machine.name}, ${at}` : at}
       body={
         <>
-          <div className="mt-1 whitespace-pre-line">{body}</div>
+          <div className="mt-1 whitespace-pre-line">{otherLines.join('\n')}</div>
           {isOpen && <OpenFindings findings={openFindings} />}
           {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any more.</div>}
         </>
@@ -168,14 +172,10 @@ function OpenFindings({ findings }: { findings: OpenToldFinding[] }) {
     <div className="mt-2">
       <strong>Still open</strong>
       <ul aria-label="Still open" className="m-0 flex list-none flex-col gap-2 p-0">
-        {findings.slice(0, findingsShown).map(({ check, text, mark, canFix }) => (
-          <li key={`${check.key} ${mark}`}>
-            {check.title}: {text}
-            {canFix && (
-              <div className="mt-1">
-                <FixButton check={check} mark={mark} />
-              </div>
-            )}
+        {findings.slice(0, findingsShown).map((finding) => (
+          <li key={`${finding.check.key} ${finding.mark}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0">{lineOf(finding)}</span>
+            {finding.canFix && <FixButton check={finding.check} mark={finding.mark} />}
           </li>
         ))}
       </ul>

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 10:08 CST |
+| Last modified | 2027-01-01 14:20 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -222,9 +222,11 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 `/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
 
+- **The bell in the title bar** is on every page: `notifications/NotificationBell` with its panel, `NotificationPanel`. See "The panel Notifications".
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
+- **Show a short message only with `notifications/useToast`,** never with `message` of antd: it also writes the message into the panel. A warning or an error stays for 10 seconds or until a click.
 - **When a job or one of its steps has ended, what was read before is old.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
   a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then reads again what the page shows and marks the rest,
   also an answer that was still on its way. Steps count because a move changes the records long before its job ends. No page needs code of its own for this. One that
@@ -1581,6 +1583,19 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 **No text of a line** goes into an event, the output of a job, a message or the log of Fleet.
 
+### The panel Notifications
+
+Beyond the spec, asked for by the owner (750). `src/server/notifications/panel.ts` reads it, and `src/functions/notifications.ts` has its server functions: `fetchUnreadCount`, `fetchNotificationPanel`, `markNotificationRead`, `markNotificationsRead` and `dismissNotification`.
+
+- **From Fleet:** the newest 100 rows of `notification` that were not dismissed, whether or not an address is set up. **Every caller of `notify` is shown there,** so its `title` has to say on one line what it is about, and `body` must not be empty. `expectReadableEntries` in `tests/readableEntries.ts` checks that: call it in the test of a new caller.
+- **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
+- **What is still open is worked out when the panel is read,** from `check_result` (`listOpenDifferences`). `notification.findings` says which findings a message told about, each with its `firstSeenAt`: one that ended and came back has another moment, and a message of its own.
+- **An entry with an open finding cannot be dismissed.** `dismiss` asks again in its transaction. Findings of a machine that Fleet does not check any more are not open.
+- **Fix it is the `FixButton` of the page Checks,** with the same preview and the same jobs. Nothing in the panel starts a change in another way.
+- **Reading and dismissing touch only `read_at` and `dismissed_at`,** which the sender, the daily summary and Settings > Notifications do not look at.
+- **The number on the bell is in no loader,** so no page waits for it. The browser asks for it after the page is there, then once a minute, and after each change or job as everything else. The panel itself is read when it opens, and every 30 seconds while it is open.
+- The panel closes when another page opens (`onBeforeNavigate`).
+
 ## Checks
 
 After each audit Fleet compares the machine with what is expected of it. The code is in `src/server/checks/`, and what needs a network in `src/worker/checks/`.
@@ -1590,7 +1605,7 @@ After each audit Fleet compares the machine with what is expected of it. The cod
    what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, and its row goes away. That is for what the owner or Fleet decided, never for what a machine does not say.
    One that misses what the check is about gives `notThere`.
 3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
-4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks. The history of the machine gets `check_changed`.
+4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks, with the list of its findings. The history of the machine gets `check_changed`.
 
 `quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node) and the keys that have `isQuick`: public SSH, and the firewall being on.
 

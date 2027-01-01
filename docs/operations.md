@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:51 CST |
+| Last modified | 2027-01-01 14:20 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -241,6 +241,7 @@ The spec's
 - **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.
 - **Benchmark** runs on the 1st of each month between 02:00 and 05:00, one machine after the other. It loads the CPU and the disk for about 4 minutes, and the network test uses at most 10 GB for each machine (**Settings > Benchmarks**). A machine that is busy, or whose turn did not come, is skipped, with the reason on its tab Benchmarks. When its turn did not come, Fleet tries again the next night.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
+- **The bell in the title bar** has the same messages, also without any address, and what this page has said since it was loaded. An entry with a finding that is open cannot be dismissed: fix it, or press **This is expected** on the page of the machine.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
 - **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
 - **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
