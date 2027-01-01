@@ -247,7 +247,7 @@ test('the restart window needs a beginning and an end, and nobody starts it by h
   await dialog.getByRole('switch', { name: 'On' }).click();
   await dialog.getByLabel('From').fill('23:00');
   await dialog.getByLabel('Until').fill('');
-  await expect(dialog.getByRole('alert')).toContainText('when the window begins and ends');
+  await expect(dialog.getByRole('alert')).toContainText('when the window starts and ends');
   await dialog.getByLabel('Until').fill('01:00');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await takeScreenshot(page, 'schedule-restart-window');
@@ -325,7 +325,7 @@ test.describe('on a device in another timezone', () => {
     await expect(entries.filter({ hasText: 'Asia/Kathmandu (UTC+05:45)' })).toBeVisible();
     await choice.fill('new york');
     await pick(page, describeTimezone('America/New_York'));
-    await expect(page.getByText('Times are shown in America/New_York now')).toBeVisible();
+    await expect(page.getByText('Times are now shown in America/New_York')).toBeVisible();
     await expectTimesIn('America/New_York');
     // Also in a window that says where the timezone is chosen.
     await openPage(page, `${address}/settings/schedules`);

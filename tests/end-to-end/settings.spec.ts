@@ -114,7 +114,7 @@ for (const [name, listForms] of Object.entries(pages)) {
     const controls = page.locator('main').locator('input, textarea, select, [role="switch"]');
     if (name === 'diagnostics') {
       // Only filters, which save nothing.
-      await page.getByRole('switch', { name: 'One row for each machine' }).click();
+      await page.getByRole('switch', { name: 'One row per machine' }).click();
       await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
     } else if (forms.length === 0) {
       await expect(controls).toHaveCount(0);

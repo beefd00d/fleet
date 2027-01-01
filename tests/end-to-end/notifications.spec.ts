@@ -84,7 +84,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
   const edited = `${receiver.address}/hook/edited`;
   await fieldOf(page, 'webhook').fill(edited);
   await expect(buttonOf(page, 'webhook', testButton)).toBeDisabled();
-  await expect(page.getByText('Save the address before you send a test message to it')).toBeVisible();
+  await expect(page.getByText('Save the address before you send a test message')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await buttonOf(page, 'webhook', 'Save').click();
   await expect(page.getByTestId('webhook-state')).toHaveText('Not tested');
