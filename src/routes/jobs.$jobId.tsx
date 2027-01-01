@@ -7,8 +7,8 @@ export const Route = createFileRoute('/jobs/$jobId')({
   loader: async ({ context: { queryClient }, params: { jobId } }) => {
     if (!idSchema.safeParse(jobId).success) throw notFound();
     const [job] = await Promise.all([
-      queryClient.query({ ...jobQuery(jobId), staleTime: 'static' }),
-      queryClient.query({ ...jobLogQuery(jobId, queryClient), staleTime: 'static' }),
+      queryClient.query({ ...jobQuery(jobId), staleTime: Infinity }),
+      queryClient.query({ ...jobLogQuery(jobId, queryClient), staleTime: Infinity }),
     ]);
     if (!job) throw notFound();
   },

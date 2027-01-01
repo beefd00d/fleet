@@ -21,12 +21,14 @@ export function useChange() {
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();
-      // Also after a refusal, and before it is shown: something has changed, and the next form is filled from it.
-      await queryClient.invalidateQueries();
+      // Also after a refusal: something has changed, and the next form is filled from it.
+      const reading = queryClient.invalidateQueries();
       if (!result.ok) {
         await showProblem(result.problem);
+        await reading;
         return null;
       }
+      await reading;
       if (success === undefined) return result;
       // Not the same key again: antd would keep the time of the old message, and the new one could vanish at once.
       message.destroy(successCount);

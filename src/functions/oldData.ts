@@ -1,13 +1,13 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 
-/** Of the query that notices the end of a job. What it says is never thrown away. */
+/** Of the query that notices the end of a job. What it says is never marked as old. */
 export const jobProgressKey = ['jobProgress'];
 
 const isOther = ({ queryKey }: Query) => queryKey[0] !== jobProgressKey[0];
 
 /**
- * After a job changed something: reads again what the page shows, and marks the rest as old. That is not removed yet,
- * because a part of the page that opens later would leave the page empty until its data is there.
+ * After a job changed something: reads again what the page shows, and marks the rest as old. A loader with
+ * `staleTime: Infinity` reads what is marked again before its page opens. One with `'static'` would not.
  */
 export function markAsOld(queryClient: QueryClient) {
   // Their answers can be from before the change too, and such an answer takes the mark away. They are not stopped: a
@@ -19,14 +19,3 @@ export function markAsOld(queryClient: QueryClient) {
     promise?.then(markAgain, markAgain);
   }
 }
-
-/**
- * For a page that opens. A loader with `staleTime: 'static'` gives also what is marked as old, and a form is filled from it
- * and never again.
- */
-export const removeUnusedOldData = (queryClient: QueryClient) =>
-  queryClient.removeQueries({
-    type: 'inactive',
-    fetchStatus: 'idle',
-    predicate: (query) => isOther(query) && query.state.isInvalidated,
-  });

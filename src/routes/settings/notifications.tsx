@@ -4,7 +4,7 @@ import { NotificationsPage } from '../../components/notifications/NotificationsP
 import { notificationsQuery } from '../../functions/notifications';
 
 export const Route = createFileRoute('/settings/notifications')({
-  loader: ({ context: { queryClient } }) => queryClient.query({ ...notificationsQuery(), staleTime: 'static' }),
+  loader: ({ context: { queryClient } }) => queryClient.query({ ...notificationsQuery(), staleTime: Infinity }),
   component: () => (
     <PageContainer title="Notifications">
       <NotificationsPage />

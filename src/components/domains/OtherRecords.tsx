@@ -71,6 +71,7 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
       </div>
       {edited && (
         <RecordDialog
+          key={edited.record.id}
           domain={edited.record.domain}
           record={edited.record}
           isGone={!others.some((record) => record.id === edited.record.id && canEdit(record))}

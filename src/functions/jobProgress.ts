@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { readJobProgress, type JobProgress } from '../server/jobs/readJobProgress';
 import { noInputSchema } from '../shared';
-import { jobProgressKey, markAsOld, removeUnusedOldData } from './oldData';
+import { jobProgressKey, markAsOld } from './oldData';
 
 const followMilliseconds = 1000;
 /** For a job that was started somewhere else. */
@@ -29,10 +29,8 @@ export const jobProgressQuery = (queryClient: QueryClient) =>
   });
 
 /** For a page that opens. Asks once more while a job waits or runs, because one of its steps may have ended just now. */
-export async function removeOldData(queryClient: QueryClient) {
-  if (queryClient.getQueryData<JobProgress>(jobProgressKey)?.hasUnfinished) {
-    const answered = queryClient.refetchQueries({ queryKey: jobProgressKey });
-    await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, longestWaitMilliseconds))]);
-  }
-  removeUnusedOldData(queryClient);
+export async function noticeEnds(queryClient: QueryClient) {
+  if (!queryClient.getQueryData<JobProgress>(jobProgressKey)?.hasUnfinished) return;
+  const answered = queryClient.refetchQueries({ queryKey: jobProgressKey });
+  await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, longestWaitMilliseconds))]);
 }

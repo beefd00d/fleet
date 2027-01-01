@@ -227,16 +227,18 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
   a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then reads again what the page shows and marks the rest,
   also an answer that was still on its way. Steps count because a move changes the records long before its job ends. No page needs code of its own for this. One that
   follows a job itself calls `useNoticedJob`, so that the follower does not wait for its turn.
-- **Marked data is removed when the owner goes to another page** (`removeOldData`, called in `router.tsx`). A loader with `staleTime: 'static'` would still give it, and a form
-  is filled from it and never again. It is not removed before, because a part of the open page that opens later, such as a field to edit, would leave the page empty until its
-  data is there. While a job waits or runs, the follower is asked once more first, for at most one second, because a step may have ended just now. A job that only waits makes
-  nothing old. `defaultStaleReloadMode: 'blocking'` keeps the page before on the screen until the new one has its data. Otherwise a page that was open before shows at once and empty, and loses the place to which it was scrolled.
-- **A refusal reads everything again too**, before `useChange` shows it, so that the next form is filled from what is there now.
-- **A form stays when its record goes away**, with what was entered in it, and says that it cannot be saved. The dialog for a record is therefore in `OtherRecords` and not in the row.
-- **When Fleet refuses a request that only reads** with 401 or 403, `connection/ConnectionNotice` says that the owner is not signed in any more, and `JobFollower` stops asking until an answer comes again.
-  Fleet writes each refused request into its log.
-- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open, and what the page before it showed too is
-  not removed, so a form can be filled just before the end of a job is noticed. Only the values from the beginning let the server see that something has changed since. See `filledFrom` in `PointName`, and the record that `OtherRecords` gives to `RecordDialog`.
+- **The loaders of the routes use `staleTime: Infinity`**, so a page that opens takes what was read before, except what is marked: that is read again first. `'static'` would
+  give it too, and a form is filled from it and never again. A unit test looks for it. Nothing is removed, because a part of the open page that opens later, such as a field
+  to edit, would leave the page empty until its data is there.
+- **While a job waits or runs, a page that opens asks the follower once more first** (`noticeEnds`, called in `router.tsx`), for at most one second, because a step may have
+  ended just now. A job that only waits makes nothing old. `defaultStaleReloadMode: 'blocking'` keeps the page before on the screen until the new one has its data.
+- **A refusal reads everything again too**, so that the next form is filled from what is there now.
+- **A form for a name or a record stays when that goes away**, with what was entered in it, and says that it cannot be saved. The dialog for a record is therefore in `OtherRecords` and not in the row. It does not stay
+  when **Managed** is switched off for the last domain that the page shows.
+- **When Fleet refuses a request that only reads** with 401 or 403, `connection/ConnectionNotice` says that the owner is not signed in any more, and `fetchFromFleet` sends no other for a minute.
+  Fleet writes each refused request into its log, and a page can ask several times a second.
+- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open, and an answer that
+  was on its way when a step ended can still fill a form. Only the values from the beginning let the server see that something has changed since. See `filledFrom` in `PointName`, and the record that `OtherRecords` gives to `RecordDialog`.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a

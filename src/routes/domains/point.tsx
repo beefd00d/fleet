@@ -24,8 +24,8 @@ export const Route = createFileRoute('/domains/point')({
   validateSearch: searchSchema,
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...domainsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...pointTargetsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...domainsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...pointTargetsQuery(), staleTime: Infinity }),
     ]),
   component: Point,
 });

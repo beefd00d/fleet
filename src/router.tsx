@@ -2,13 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { createRouter } from '@tanstack/react-router';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
 import { ErrorPage, NotFoundPage } from './components/ErrorPages';
-import { removeOldData } from './functions/jobProgress';
+import { noticeEnds } from './functions/jobProgress';
 import { routeTree } from './routeTree.gen';
 
 export interface RouterContext {
   queryClient: QueryClient;
-  /** Resolves when a page that opens may use what was read before. */
-  waitForOldData: () => Promise<void>;
+  /** Resolves when it is known which of what was read before is old. */
+  waitForEnds: () => Promise<void>;
 }
 
 export function getRouter() {
@@ -16,15 +16,15 @@ export function getRouter() {
     // Fleet can answer over Tailscale while the browser believes that it is offline. A query would then wait for ever.
     defaultOptions: { queries: { networkMode: 'always' } },
   });
-  let removingOldData = Promise.resolve();
+  let noticingEnds = Promise.resolve();
   const router = createRouter({
     routeTree,
-    context: { queryClient, waitForOldData: () => removingOldData },
+    context: { queryClient, waitForEnds: () => noticingEnds },
     scrollRestoration: true,
     defaultPreload: 'intent',
     // Query decides whether data is still fresh, so the router must not keep its own copy.
     defaultPreloadStaleTime: 0,
-    // A page that was open before would otherwise show at once, and be empty until what was removed is there again.
+    // A page that was open before would otherwise show its old data at once, and a form would be filled from it for good.
     defaultStaleReloadMode: 'blocking',
     defaultErrorComponent: ErrorPage,
     defaultNotFoundComponent: NotFoundPage,
@@ -32,7 +32,7 @@ export function getRouter() {
   setupRouterSsrQueryIntegration({ router, queryClient });
   router.subscribe('onBeforeNavigate', ({ fromLocation, pathChanged }) => {
     // The first page has just been read by the server.
-    if (fromLocation && pathChanged) removingOldData = removeOldData(queryClient);
+    if (fromLocation && pathChanged) noticingEnds = noticeEnds(queryClient);
   });
   return router;
 }

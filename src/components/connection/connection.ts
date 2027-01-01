@@ -15,6 +15,8 @@ const answerUseMilliseconds = 1000;
 /** What Tailscale Serve answers while Fleet is away. */
 const gatewayStatuses: readonly number[] = [502, 503, 504];
 const refusedStatuses: readonly number[] = [401, 403];
+/** Fleet writes each refused request into its log, and a page can ask several times a second. */
+const refusalPauseMilliseconds = 60_000;
 
 const updatedProblem =
   'Fleet runs another version now. Reload this page, and look whether this was done before you try again.';
@@ -113,7 +115,13 @@ export const fetchFromFleet: typeof fetch = async (input, options) => {
   }
 };
 
+/** When Fleet last refused to let the owner read. */
+let refusedAt = 0;
+
 async function send(...[input, options, canRepeat]: [...Parameters<typeof fetch>, boolean]): Promise<Response> {
+  if (canRepeat && connection.refusal !== null && Date.now() - refusedAt < refusalPauseMilliseconds) {
+    throw new ConnectionProblem(connection.refusal);
+  }
   for (let attempt = 1; ; attempt += 1) {
     const response = await fetch(input, options).catch((error: unknown) => {
       if (options?.signal?.aborted) throw error;
@@ -129,7 +137,10 @@ async function send(...[input, options, canRepeat]: [...Parameters<typeof fetch>
       if (response.headers.get('content-type')?.startsWith('text/plain')) {
         const refusal = await response.text();
         // A change can also be refused for another reason, such as a wrong origin.
-        if (canRepeat && refusedStatuses.includes(response.status)) changeConnection({ refusal });
+        if (canRepeat && refusedStatuses.includes(response.status)) {
+          refusedAt = Date.now();
+          changeConnection({ refusal });
+        }
         throw new ConnectionProblem(refusal);
       }
       return response;

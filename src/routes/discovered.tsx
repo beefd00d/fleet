@@ -6,8 +6,8 @@ import { discoveredQuery, serviceHealthQuery } from '../functions/monitoring';
 export const Route = createFileRoute('/discovered')({
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...discoveredQuery(), staleTime: 'static' }),
-      queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
+      queryClient.query({ ...discoveredQuery(), staleTime: Infinity }),
+      queryClient.query({ ...serviceHealthQuery(), staleTime: Infinity }),
     ]),
   component: () => (
     <PageContainer

@@ -7,7 +7,7 @@ import { uptimeQuery } from '../functions/uptime';
 
 export const Route = createFileRoute('/uptime')({
   loader: ({ context: { queryClient } }) =>
-    queryClient.query({ ...uptimeQuery(), staleTime: 'static' }).then(() => undefined),
+    queryClient.query({ ...uptimeQuery(), staleTime: Infinity }).then(() => undefined),
   component: () => (
     <PageContainer
       title="Uptime"

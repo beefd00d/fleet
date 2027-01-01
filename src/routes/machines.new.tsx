@@ -15,10 +15,10 @@ export const Route = createFileRoute('/machines/new')({
   loaderDeps: ({ search: { discovered } }) => ({ discovered }),
   loader: ({ context: { queryClient }, deps: { discovered } }) =>
     Promise.all([
-      discovered && queryClient.query({ ...discoveredQuery(), staleTime: 'static' }),
-      queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
-      queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
+      discovered && queryClient.query({ ...discoveredQuery(), staleTime: Infinity }),
+      queryClient.query({ ...rolesQuery(), staleTime: Infinity }),
+      queryClient.query({ ...locationsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...suggestionsQuery(), staleTime: Infinity }),
     ]),
   component: NewMachinePage,
 });

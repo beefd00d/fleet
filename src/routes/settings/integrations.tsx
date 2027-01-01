@@ -11,11 +11,11 @@ import { pulseQuery } from '../../functions/pulse';
 export const Route = createFileRoute('/settings/integrations')({
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
-      queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
-      queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
-      queryClient.query({ ...pulseQuery(), staleTime: 'static' }),
-      queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
+      queryClient.query({ ...tailscaleQuery(), staleTime: Infinity }),
+      queryClient.query({ ...porkbunQuery(), staleTime: Infinity }),
+      queryClient.query({ ...heartbeatQuery(), staleTime: Infinity }),
+      queryClient.query({ ...pulseQuery(), staleTime: Infinity }),
+      queryClient.query({ ...serviceHealthQuery(), staleTime: Infinity }),
     ]),
   component: () => (
     <PageContainer title="Integrations">

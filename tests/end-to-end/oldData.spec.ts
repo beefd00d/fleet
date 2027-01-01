@@ -39,21 +39,21 @@ const watchForEmptyPage = (page: Page) =>
 const countEmptyPictures = (page: Page) =>
   page.evaluate(() => (window as unknown as { emptyPictures: number }).emptyPictures);
 
-const situations: { name: string; begin?: (database: Database) => void; end?: (database: Database) => void }[] = [
+const endJob = (database: Database) =>
+  void database.update(job).set({ status: 'succeeded', finishedAt: new Date() }).where(eq(job.status, 'queued')).run();
+
+const situations: {
+  name: string;
+  begin?: (database: Database) => void;
+  end?: (database: Database) => void;
+  isQuick?: boolean;
+}[] = [
   { name: 'no job waits' },
   { name: 'a job waits', begin: queueJob },
-  {
-    name: 'a job has just ended',
-    begin: queueJob,
-    end: (database) =>
-      void database
-        .update(job)
-        .set({ status: 'succeeded', finishedAt: new Date() })
-        .where(eq(job.status, 'queued'))
-        .run(),
-  },
+  { name: 'a job has just ended', begin: queueJob, end: endJob },
+  { name: 'a job ends and the page is still being read', begin: queueJob, end: endJob, isQuick: true },
 ];
-for (const { name, begin, end } of situations) {
+for (const { name, begin, end, isQuick = false } of situations) {
   test(`never shows an empty page and keeps the place on it while ${name}`, async ({ page, startOwnFleet }) => {
     const fleet = await startOwnFleet({
       prepare: (database) => {
@@ -69,9 +69,9 @@ for (const { name, begin, end } of situations) {
     await watchForEmptyPage(page);
     const place = await page.evaluate(() => window.scrollY);
     expect(place).toBeGreaterThan(300);
-    // The page is read before the click.
+    // The page is read before the click, or is still being read at the click.
     await link.hover();
-    await page.waitForTimeout(noticeMilliseconds);
+    await page.waitForTimeout(isQuick ? slowAnswerMilliseconds / 2 : noticeMilliseconds);
     if (end) withDatabase(fleet, end);
     await link.click();
     await expect(heading).toContainText('machine-40');
@@ -86,14 +86,14 @@ for (const { name, begin, end } of situations) {
 
 test.describe('after the sign-in was taken away', () => {
   test.use({ expectedStatuses: [403] });
-  test('says that Fleet does not let the owner in any more, and stops asking', async ({ page, startOwnFleet }) => {
-    const { address } = await startOwnFleet({
-      prepare: (database) => {
-        addManyMachines(database);
-        queueJob(database);
-      },
-    });
+  test('says that Fleet does not let the owner in any more, and asks no more', async ({ page, startOwnFleet }) => {
+    const { address, dataDirectory } = await startOwnFleet({ prepare: queueJob });
     await openPage(page, address);
+    // This page asks for the job and its output each second.
+    const database = openDatabase(databaseFileIn(dataDirectory));
+    const jobId = database.select().from(job).get()?.id;
+    database.$client.close();
+    await openPage(page, `${address}/jobs/${jobId}`);
     let refused = 0;
     // As after the owner's login was taken away.
     await page.route(/_serverFn/, (route) => {
@@ -103,13 +103,14 @@ test.describe('after the sign-in was taken away', () => {
     const notice = page.getByText('You are not signed in to Fleet any more');
     await expect(notice).toBeVisible();
     await expect(page.getByText('You may not use Fleet.')).toBeVisible();
-    // The tries again of the request that was refused first.
-    await page.waitForTimeout(8000);
+    // Those that were under way when the first was refused.
+    await page.waitForTimeout(1000);
     const before = refused;
-    await page.waitForTimeout(5000);
-    expect(refused - before).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(10_000);
+    expect(refused).toBe(before);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await page.getByRole('link', { name: 'Checks' }).locator('visible=true').first().click();
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByText('Waiting for its turn').first()).toBeVisible();
     await expect(notice).toBeHidden();
   });
 });
