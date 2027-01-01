@@ -1,0 +1,39 @@
+---
+# Also included by the lockdown role. UFW loads its files with most changes, and the undo loads them too, so a line that somebody put
+# into them can open SSH on a machine whose public SSH is closed.
+- name: Read whether UFW keeps anything closed
+  ansible.builtin.command: ufw status
+  register: firewall_loading_status
+  changed_when: false
+  check_mode: false
+
+- name: Judge what UFW would load
+  when: "'Status: active' in firewall_loading_status.stdout_lines"
+  block:
+    - name: Look at what can let SSH in
+      ansible.builtin.include_role:
+        name: firewall_rules
+        tasks_from: look
+        public: true
+
+    - name: Look whether the files open SSH
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules judge {{ firewall_judged_loading | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_loading
+      changed_when: false
+      check_mode: false
+      vars:
+        firewall_judged_loading:
+          ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
+          is_locked: true
+          rules: "{{ firewall_rules }}"
+          home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
+          openings: "{{ firewall_rules_found.value }}"
+
+    - name: Stop when they do
+      ansible.builtin.fail:
+        msg: "{{ firewall_loading_refusal }}. Nothing was changed"
+      when: firewall_loading_refusal is not none
+      vars:
+        firewall_loading_refusal: "{{ (firewall_loading.stdout_lines | select('match', '^{') | first | from_json).refusal }}"

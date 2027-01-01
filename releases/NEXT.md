@@ -13,7 +13,7 @@
 - **SFTP storage is watched.** Enter its login on the new tab **Storage** of the machine, and compare the fingerprint. Fleet then tells you when the login is refused,
   the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
 - **A change of the firewall no longer opens SSH by accident.** UFW loads its files with most changes, also a line that somebody put there by hand. On a machine whose public SSH is closed, Fleet now refuses such a change, or shows no
-  command for it, and names the line. When SSH opens all the same, the job takes the change back at once.
+  command for it, and names the line. The installer and a new setup stop in the same way. When SSH opens all the same, the job takes the change back at once.
 
 ## To do by hand
 

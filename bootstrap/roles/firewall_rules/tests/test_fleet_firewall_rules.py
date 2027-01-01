@@ -222,6 +222,10 @@ def read_loaded(lines):
     return [rule for family in rules.ANYWHERE for rule in rules.read_loaded_ways(family, [text for one, _, text in parts if one == family])]
 
 
+def rule_of_ssh():
+    return read_case(["ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"])[0]
+
+
 class Loading(unittest.TestCase):
     """What UFW loads from its files with a change. The web app has the same table."""
 
@@ -252,6 +256,32 @@ class Loading(unittest.TestCase):
                 rules.plan(wanted, present, True, loaded=loaded)
         self.assertEqual(rules.plan(request(remove=[opening]), present, True, loaded=loaded), ([opening], []))
         self.assertEqual(rules.plan(request(), present, True, loaded=loaded), ([], []))
+
+    def test_the_role_firewall_loads_nothing_that_opens_ssh(self):
+        loaded = read_loaded(["ipv4 -A ufw-user-input -i tailscale0 -j ACCEPT"])
+        raw = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)",
+               "source": None, "ports": [5822]}
+        in_ipv6 = {**raw, "family": "ipv6", "rule": "-A ufw6-before-input -p tcp --dport 22 -j ACCEPT (in /etc/ufw/before6.rules, loaded at the next start)"}
+        policy = {**raw, "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)"}
+        not_started = {**raw, "rule": "UFW does not start with the machine, so nothing is closed after the next start"}
+
+        def judge(openings, existing=(TAILNET,), now=loaded):
+            own = {**request(openings=openings), "rules": [{"interface": "tailscale0", "direction": "in"}]}
+            rules.judge_own_loading(own, list(existing), now)
+
+        judge([])
+        # The role puts both right. Its undo would load a default that is only in the file.
+        judge([{**policy, "rule": "-P INPUT ACCEPT"}, policy, not_started])
+        for openings in ([raw], [in_ipv6], [policy], [{**policy, "family": "ipv6", "rule": "-P INPUT ACCEPT"}, policy]):
+            with self.subTest(openings), self.assertRaises(rules.Refusal) as caught:
+                judge(openings)
+            self.assertIn("would then open SSH to the internet", str(caught.exception))
+        # A rule of an older Fleet goes away in the same run, but only after the files were loaded with it.
+        for comment in (rules.FLEET_COMMENT, "mine"):
+            with self.subTest(comment), self.assertRaises(rules.Refusal):
+                judge([], [TAILNET, {**rule_of_ssh(), "comment": comment}])
+        # Nothing is closed yet.
+        judge([raw], [TAILNET, rule_of_ssh()], read_loaded(["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT"]))
 
     def test_finds_what_has_opened_ssh(self):
         opening = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT", "source": None, "ports": [5822]}

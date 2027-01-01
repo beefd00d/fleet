@@ -8,6 +8,7 @@ import argparse
 import base64
 import binascii
 import concurrent.futures
+import contextlib
 import datetime
 import functools
 import glob
@@ -26,7 +27,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.8.1"
+SCRIPT_VERSION = "1.8.2"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2263,8 +2264,14 @@ def compose_ufw(family, files, default_settings):
 def simplify_rule(rule):
     """The same for the text in a file and for the way in which iptables prints it."""
     options = {name: value for name, value in read_rule_options(rule).items() if name not in ("-m", "--comment")}
-    if "-s" in options:
-        options["-s"] = (re.sub(r"/(32|128)$", "", options["-s"][0]), options["-s"][1])
+    for name in ("-s", "-d"):
+        if name in options:
+            options[name] = (re.sub(r"/(32|128)$", "", options[name][0]), options[name][1])
+    for name in ("--dport", "--sport"):
+        # iptables prints the number of a service. One that is not known here is another rule at worst.
+        with contextlib.suppress(Unknown):
+            if name in options and ":" not in options[name][0]:
+                options[name] = (str(find_port_number(options[name][0])), options[name][1])
     return frozenset(options.items())
 
 

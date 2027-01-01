@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.104.0 |
+| Version | 0.105.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:21 CST |
+| Last modified | 2026-12-31 22:38 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -430,6 +430,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 509 | After a change of the rules the role `firewall_rules` asks `fleet-audit` again what can let SSH in, and undoes the change at once when there is something new, or when it cannot tell | A new login works as well when SSH is open to everybody, so it cannot be the only test. This needs no look from outside, which cannot reach every machine and would see nothing behind the firewall of a provider |
 | 510 | Fleet shows a command for the firewall of the central machine only when that machine has looked at itself in the last 10 minutes | The audit there runs once an hour, and nothing judges a command again. A sentence that asks the owner to look again first is easy to miss. The price is one command more, most times |
 | 511 | **This is expected** ends a finding, and never changes what the overview says about public SSH | The overview goes by the machine and by the look from outside. So after an accepted finding the checks are quiet and the overview still says that SSH is open, on purpose |
+| 512 | The roles `firewall` and `lockdown` judge the files of UFW as `firewall_rules` does, on a machine whose public SSH is closed and where UFW is on. `firewall` asks only when it would change something, and `lockdown` each time, before it arms its undo | A run of `firewall` that changes nothing loads nothing, so it is not stopped. `lockdown` would fail on the same line in its test at the end. Before the first lockdown nothing is closed. The undo loads the files too, so after arming it is too late |
 | 520 | A table `monitor_state` holds how each monitor is now, for each address family. The spec does not list it | The status of a machine and the dashboard need it in every list, and how often a monitor failed in a row must survive a restart of the worker. Out of the single results it would be worked out again for each page |
 | 521 | Results, hourly sums and incidents of a monitor have an address family. The spec does not list the column | The spec wants IPv4 and IPv6 reported separately, and both can be down at the same time |
 | 522 | An incident is a time in which a monitor was `down`. `partial` is only a state | The spec says that one place that fails never raises an alert, so it is no outage. The single results show which place failed |

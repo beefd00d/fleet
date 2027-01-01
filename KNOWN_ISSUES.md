@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:21 CST |
+| Last modified | 2026-12-31 22:38 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -265,7 +265,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
-| 417 | The role `firewall`, so also the installer and a fix of a finding about the firewall, loads the files of UFW without a look at lines in them that are no rules of UFW | A line in `/etc/ufw/user.rules` that opens SSH and is not loaded counts from then on, as after a restart. The check "Public SSH is closed" names such a line as critical before that | Put that finding right first |
+| 417 | The roles `firewall` and `lockdown` stop on a closed machine when the files of UFW would open SSH, but three cases are left. While IPv6 is turned off in UFW, `fleet-audit` does not look at lines in the files for IPv6 that are no rules, and the role `firewall` turns IPv6 on. While UFW is off nothing is closed, so nothing is stopped. The role `sshd` does not look, and when its change fails the undo loads the files | Such a line opens SSH | The check "Public SSH is closed" names it, for IPv6 that was off only after it was loaded. Take it out of its file, then close public SSH again |
 | 418 | `fleet-audit` names what the files of UFW would open, and not what they would close. A line that somebody put into them by hand and that refuses the tailnet is loaded with the next change of a rule | Fleet and you cannot get in over the tailnet any more. The undo does not help, because it loads the same files | At the console: take the line out of `/etc/ufw/user.rules` or `/etc/ufw/user6.rules` and run `sudo ufw reload`. At home SSH from the home network can still work |
 | 419 | The role `firewall_rules` looks at the files of UFW after its undo is armed and before it changes anything. A line that opens SSH and that somebody writes before the undo is armed stops the change. One that is written in the second after that look can be loaded, and the undo takes it back. One that `fleet-audit` does not recognize is loaded by the undo too | SSH is open until somebody acts | The job looks once more after the undo, and says it when SSH can still be open. Take the line out of its file, and press **Close public SSH** |
 | 430 | No real failing disk, self-test of an NVMe disk, ECC memory, overheating or sleeping disk was there to test the tab Hardware. Their answers were written by hand from the source of smartmontools and the kernel | A disk of another maker may say something in a form that Fleet does not know, and its value is then missing | On the first physical machine, compare the tab with `smartctl -x` |

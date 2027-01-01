@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.73.0 |
+| Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:22 CST |
+| Last modified | 2026-12-31 22:38 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -565,6 +565,9 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 5. Arm the undo, apply, prove a new connection works, confirm.
 
 The comparison in step 3 also stops the role when a rule with the comment `fleet` goes away and uncovers one that opens SSH to the internet, or that closes it to the tailnet or the home network. It asks `fleet-firewall-rules judge` of the role `firewall_rules`, which judges the rules as they are after the role: without what has the comment `fleet` and is not in the list of the role, and with what the list adds. In a preview it says in words what changes, and which rules begin to count when UFW was off.
+
+**On a machine whose public SSH is closed it also looks at what UFW would load** (`judge-loading.yml`). When something must change, it asks `fleet-audit` and `fleet-firewall-rules judge`, and stops before anything is armed when something in the files of UFW would open SSH that is closed
+now, also a default policy that lets everything in, because the undo would load it. The text names the line and its file, as in the role `firewall_rules`. It is not asked when nothing must change, before the first lockdown, or while UFW is off. So the installer, a setup and **Fix it** stop in the same way. The role `lockdown` asks the same in `check.yml` on a machine that is closed already.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
 "must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
@@ -1618,7 +1621,7 @@ from outside. Fleet runs the same role and does the steps of the workstation its
 user has sudo, the firewall role has been applied, no other undo is armed, `fleet_rollback_minutes` is at least 5, and
 no UFW rule without the comment `fleet` lets the internet reach 22 or `fleet_ssh_port`. That includes port ranges,
 `OpenSSH`, and rules for one source address. At home, rules for a private network are fine. From a workstation with
-Ansible, the connection must be over the tailnet.
+Ansible, the connection must be over the tailnet. A machine that is closed already must also have nothing in the files of UFW that would open SSH when they are loaded, because the undo would load it.
 
 These facts come from running `fleet-audit` itself, so there is one place that reads UFW's files and Tailscale.
 

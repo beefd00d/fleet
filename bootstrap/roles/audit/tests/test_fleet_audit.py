@@ -1001,6 +1001,12 @@ class Firewall(unittest.TestCase):
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]
         self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line})), 1)
         self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded), [])
+        line = "-A ufw6-before-input -s 2001:db8::1 -d 2001:db8::5 -p tcp --dport ssh -j ACCEPT"
+        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -d 2001:db8::5/128 -p tcp -m tcp --dport 22 -j ACCEPT"]
+        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line}, ports=[22])), 1)
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded, ports=[22]), [])
+        # A service that only UDP has.
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A ufw6-before-input -p udp --dport no-such-service -j ACCEPT"}), [])
 
     def test_saved_default_that_lets_everything_in_is_an_opening(self):
         found = self.find_saved(defaults={"DEFAULT_INPUT_POLICY": "ACCEPT"})

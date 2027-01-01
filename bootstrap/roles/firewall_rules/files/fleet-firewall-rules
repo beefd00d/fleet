@@ -4,7 +4,8 @@
 fleet-firewall-rules plan <request>    Say what would change, and change nothing
 fleet-firewall-rules apply <request>   Change it. The caller has armed fleet-rollback before
 fleet-firewall-rules judge <request>   Only refuse, when a refusing rule with the comment "fleet", which the role firewall
-                                       takes away because Fleet makes none, is what keeps SSH closed
+                                       takes away because Fleet makes none, is what keeps SSH closed. With openings, only
+                                       when the files that this role makes UFW load would open SSH
 fleet-firewall-rules verify <request>  Only refuse, when something that is loaded now opens SSH and did not before
 
 The request is JSON in base64, so that nothing in it is ever read by a shell:
@@ -13,7 +14,7 @@ The request is JSON in base64, so that nothing in it is ever read by a shell:
   ssh_ports, is_locked, home_network   what the machine is, for what is refused. home_network is empty for one that is not at home
   openings   what fleet-audit said before the change about what can let SSH in. Empty when public SSH is not closed
   openings_now   the same after it, only for verify
-  judge needs only ssh_ports, is_locked, home_network and its rules
+  judge needs only ssh_ports, is_locked, home_network and its rules, and openings for the second question
 Prints one line of JSON: changes, notes, refusal, and has_run_ufw, which is false when nothing was touched.
 """
 import base64
@@ -382,6 +383,7 @@ PLAIN_MODULES = ("tcp", "udp", "multiport", "comment")
 # How fleet-audit ends an opening that is only in the files. A comment in the rule can hold the same words, but not at the end.
 ONLY_IN_FILES = re.compile(r"\(in ([^()]+), loaded at the next start\)$")
 DEFAULTS_FILE = "/etc/default/ufw"
+OPEN_DEFAULT = "-P INPUT ACCEPT"
 
 
 def read_line(line):
@@ -444,11 +446,13 @@ def read_loaded_ways(family, lines):
     return rules
 
 
-def read_loaded(has_ipv6):
-    """None when UFW is off in its own settings, because then it loads nothing."""
+def is_turned_on():
+    """UFW loads nothing with a change of a rule while it is off in its own settings."""
     with open(UFW_SETTINGS, encoding="utf-8", errors="replace") as file:
-        if not re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE):
-            return None
+        return bool(re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE))
+
+
+def read_loaded(has_ipv6):
     rules = []
     for family, command in LOADED_RULES.items():
         if family == "ipv6" and not has_ipv6:
@@ -593,11 +597,8 @@ def read_wanted(wanted, family):
     }
 
 
-def judge_own(request, existing, has_ipv6):
-    """
-    The role firewall takes away what has the comment of Fleet and is not in its list, and then adds what is missing. It also
-    sets the default to deny, so only the rules decide.
-    """
+def list_own(request, existing, has_ipv6):
+    """The rules that the role firewall leaves, and those that it adds. What has the comment of Fleet and is not in its list goes."""
     listed = [
         read_wanted(wanted, family) for wanted in request["rules"] for family in (["ipv4", "ipv6"] if has_ipv6 else ["ipv4"])
         if "from" not in wanted or ipaddress.ip_network(wanted["from"], strict=False).version == int(family[-1])
@@ -605,9 +606,25 @@ def judge_own(request, existing, has_ipv6):
     places = [identify(rule) for rule in listed]
     after = [rule for rule in existing if not is_fleets(rule) or (rule["action"] == "allow" and identify(rule) in places)]
     present = [identify(rule) for rule in after]
-    refuse_result(
-        existing, [*after, *(rule for rule in listed if identify(rule) not in present)], request, lets_in_by_default=False,
-    )
+    return after, [rule for rule in listed if identify(rule) not in present]
+
+
+def judge_own(request, existing, has_ipv6):
+    """The role also sets the default to deny, so only the rules decide."""
+    kept, missing = list_own(request, existing, has_ipv6)
+    refuse_result(existing, [*kept, *missing], request)
+
+
+def judge_own_loading(request, existing, loaded):
+    """The role turns IPv6 on in UFW and makes it load its files, the first time while the rules that go away are still in them."""
+    kept, missing = list_own(request, existing, has_ipv6=True)
+    # While the default lets everything in now, the role puts that right and nothing gets worse. fleet-audit names the one in the file too.
+    open_families = [opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT]
+    openings = [
+        opening for opening in request["openings"] if opening["family"] not in open_families or not opening["rule"].startswith(f"{OPEN_DEFAULT} ")
+    ]
+    for step in ([*existing, *missing], [*kept, *missing]):
+        refuse_loading(loaded, existing, step, {**request, "openings": openings})
 
 
 def compare(request, existing, has_ipv6):
@@ -724,10 +741,12 @@ def main():
         else:
             has_ipv6, lets_in_by_default = read_settings()
             existing = read_rules(has_ipv6)
-        if sys.argv[1] == "judge":
+        if sys.argv[1] == "judge" and "openings" in request:
+            judge_own_loading(request, read_rules(has_ipv6=True), read_loaded(has_ipv6=True))
+        elif sys.argv[1] == "judge":
             judge_own(request, existing, has_ipv6)
         if sys.argv[1] in ("plan", "apply"):
-            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6))
+            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6) if is_turned_on() else None)
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
             answer["has_run_ufw"] = True
