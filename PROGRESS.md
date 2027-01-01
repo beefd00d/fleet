@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:03 CST |
+| Last modified | 2027-01-01 08:25 CST |
 
 ## Standing rules for everyone working on this
 
@@ -129,13 +129,21 @@ Open points:
 
 1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
    data holds for the central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in the acceptance test.
-2. The firewall, after the fourth test: the cases of the third test hold. Two ways are left in which a line that somebody wrote by hand
-   into the files of UFW is loaded by a change in Fleet, by `install.sh` or by the automatic undo, and opens SSH: a jump to a chain
-   that accepts, and spellings in files other than `user.rules` that Fleet does not read strictly. The fifth fix is being written: it
-   decides by what would be reachable and by whether the files are those that were last loaded, and not by single spellings.
-   0.3.0 is not released before a separate tester has tried it.
-3. The fixes of 3b and 3d, then one acceptance test of 3a to 3d on the merged state, and the documentation test by a fresh agent.
-4. Phase 4. Its plan is being written.
+2. The firewall, after the fifth break test. Fleet now loads a copy of the files of UFW in a network namespace of its own and refuses a
+   change that would open SSH. Where that trial runs, the tester could not get past it. Three ways are left in which a line that somebody
+   with root wrote by hand into the files of UFW, and did not load, opens SSH on a closed machine without that trial: the restart from
+   the app, an update of packages (also the nightly one), and a redirect to an address that the machine gets later. The seventh fix is
+   being written. It is the last round without a fixed list: the tester then tries exactly these cases again. When they hold, 0.3.0 is
+   released, and what is left is written down as a limit in `docs/security.md` and `KNOWN_ISSUES.md`.
+3. 3a to 3d: the fixes after the tests of hardware, uptime and benchmarks are merged. Open: one acceptance test of 3a to 3d on the
+   merged state, and the documentation test by a fresh agent.
+4. The Settings pages are being made alike: every saved value has a Save button, and a breadcrumb entry without a page is no link.
+5. Phase 4 is being built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
+   `0010_services_and_certificates`), services, Dokploy in the setup of a machine, and the delivery of logs to two log machines.
+   Running: a separate agent tries to break the delivery of logs, syslog port 5514 is being closed to containers, reading logs is
+   being joined with real delivery, and the logs of TrueNAS are being built. After that: the acceptance test of Phase 4, then Phase 4b.
+6. The provider of the rented test servers has locked the account, so new rented servers cannot be made. Tests run on virtual machines
+   of a Proxmox server. What needs a real public address is recorded as not tested.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts
