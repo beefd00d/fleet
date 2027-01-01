@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:00 CST |
+| Last modified | 2027-01-01 09:44 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -290,7 +290,7 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
   Tried: each token got a refusal for what the other may do, for deleting and for the page of VictoriaLogs.
 - On 5514 everybody on the tailnet who may reach it can write lines, because syslog has no login. **Containers can too, on the log machine and on every other one:** they reach the tailnet through their machine. The rule in `fleet-tailnet` closes only port 22 to them.
 - **What reads 5514 is not VictoriaLogs,** but `fleet-logs-syslog` with little memory, because a line without an end fills the memory of whoever reads it. Somebody who reaches the port can write lines and stop that reader for seconds at a time, but not stop VictoriaLogs.
-- **The audit log of TrueNAS says who logged in, from which address, and what was changed.** It is on both log servers then, for whoever has the token for reading. TrueNAS hides secrets in it.
+- **The audit log of TrueNAS says who logged in, from which address, and what was changed.** It is on both log servers then, for whoever has the token for reading. TrueNAS hides secrets in it. Over the tailnet it is encrypted, but after a restart TrueNAS dials before its Tailscale app runs: see `KNOWN_ISSUES.md` 541.
 - **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line.
 - On each machine, every local program can write to `vlagent` at `127.0.0.1:9429`, as it can to the journal. Containers cannot, unless they use the network of the host.
 - The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Dokploy shows neither. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.

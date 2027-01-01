@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:00 CST |
+| Last modified | 2027-01-01 09:44 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1465,7 +1465,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 - **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The others that stay unsure, and those of this system that do not work and stay as they are, are named where the key is deleted. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - **The step `truenas_logs`** (`sendTrueNasLogs.ts`) adds the log servers of Fleet to those in TrueNAS. TrueNAS overwrites its whole list, so `addLogServers` reads it in the same login and sends every entry back as it was. What cannot be done is
-  in `logs.problem` of the plan: it is shown, and changes nothing about the approval. Afterwards Fleet logs in up to four times and looks on each log server for the line of the audit log with the ID of that session. **A line that does not come
+  in `logs.problem` of the plan: it is shown, and changes nothing about the approval. Afterwards Fleet logs in up to four times and looks on each log server for the line of the audit log with the ID of that session, and not for an address, because Docker can replace it. **A line that does not come
   is no failure,** because the step after it deletes the key of the administrator.
 - With nothing left to change, a setup still deletes the temporary key.
 

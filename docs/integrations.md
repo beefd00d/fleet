@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:00 CST |
+| Last modified | 2027-01-01 09:44 CST |
 
 | Service | Client |
 |---|---|
@@ -626,11 +626,14 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 
 Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
 
-- **The lines arrive from the tailnet address of TrueNAS itself.** Docker on the log machine keeps it, seen with `tcpdump` on `tailscale0` and on the bridge, on Debian 13 and Ubuntu 24.04. It is in `remote_ip`.
+- **The lines reach the log machine from the tailnet address of TrueNAS itself,** seen with `tcpdump` on `tailscale0` on Debian 13 and Ubuntu 24.04.
+- **What the container sees, and so `remote_ip`, is that address or the gateway of its own Docker network,** such as `172.19.0.1`. It depends on which chain of `FORWARD` is first. After Docker started last, its chain accepts the packet and the address stays. After Tailscale started last, such as after a restart of the machine, `ts-forward` is first: it marks the packet, and `ts-postrouting` replaces the address. So nothing may decide by `remote_ip`.
+- **After a restart TrueNAS dials the log servers before its Tailscale app runs,** through its normal network. Where that leads nowhere, the lines of the start waited and arrived 4 minutes after the power was back. Where a router leads to the tailnet, the connection is made and then hangs when Tailscale starts: nothing arrived for 16 minutes, and then what had waited came.
 - The format is RFC 5424. `hostname` is the name in TrueNAS, and `app_name` the program, such as `systemd` or `kernel`.
 - Lines of the audit log have `app_name` `TNAUDIT_MIDDLEWARE`, `TNAUDIT_SYSTEM` and so on, no message, and the fields `TNAUDIT.event`, `.event_data`, `.user`, `.addr`, `.success` and `.sess`.
 - Logs of apps do not come.
-- **A line without an end** filled the memory of VictoriaLogs 1.57.0 (1 GB) after 254 MB, and the kernel killed it. `vlagent` with 128 MiB stopped after 37 to 39 MB, three times, and was back each time within seconds, while the lines of TrueNAS went on arriving.
+- **TrueNAS keeps nothing for a log machine that is off:** of 90 seconds without power nothing came afterwards, and new lines did within 4 minutes. While only VictoriaLogs was stopped for a minute, nothing was missing, because `fleet-logs-syslog` kept it.
+- **A line without an end** filled the memory of VictoriaLogs 1.57.0 (1 GB) after 254 MB, and the kernel killed it. `vlagent` with 128 MiB stopped after 8 to 48 MB, six times, and was back each time within seconds, while the lines of TrueNAS went on arriving.
 - A line of 1 MB or 20 MB does not arrive in either, and the lines after it do.
 
 ### Reading
