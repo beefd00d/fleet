@@ -14,14 +14,22 @@ export function readOwnAddresses(database: Reader, machineId: string) {
     rows.filter((row) => row.machineId !== machineId && row.status === 'active').map(({ address }) => address),
   );
   const own = rows.filter((row) => row.machineId === machineId && !ofOthers.has(row.address));
-  const addresses = new Set(own.map(({ address }) => address));
   const names = database
     .select({ record: dnsRecord, domainName: domain.name })
     .from(dnsRecord)
     .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
-    .where(inArray(dnsRecord.type, ['A', 'AAAA']))
+    .where(inArray(dnsRecord.type, ['A', 'AAAA', 'CNAME', 'ALIAS']))
     .all()
-    .filter(({ record }) => addresses.has(record.content))
-    .map(({ record, domainName }) => wholeName(domainName, record).toLowerCase());
-  return { ofOthers, own: new Set([...addresses, ...names]) };
+    .map(({ record, domainName }) => ({
+      name: wholeName(domainName, record).toLowerCase(),
+      target: record.content.toLowerCase().replace(/\.$/, ''),
+    }));
+  const found = new Set(own.map(({ address }) => address));
+  let countBefore: number;
+  // An alias can lead to another alias. Ends, because a round that adds nothing is the last one.
+  do {
+    countBefore = found.size;
+    for (const { name, target } of names) if (found.has(target)) found.add(name);
+  } while (found.size > countBefore);
+  return { ofOthers, own: found };
 }

@@ -129,7 +129,7 @@ describe('the check before a name points at a machine', () => {
       expect(found).toHaveLength(1);
       return found[0];
     };
-    const addTailnetAddress = (id: string, address: string) =>
+    const addAddress = (id: string, address: string) =>
       database.transaction((transaction) =>
         addAddressTo(transaction, { machineId: id, address, label: null, hosting: 'provider' }),
       );
@@ -139,7 +139,7 @@ describe('the check before a name points at a machine', () => {
       onTestFinished(() => dokploy.stop());
       dokployReadAccess.save(settings, dokploy.readAccess);
       // The address of the only server in the recorded answers.
-      addTailnetAddress(machineId, '100.64.0.7');
+      addAddress(machineId, '100.64.0.7');
     });
 
     it('says that it does, also for a wildcard and another way to write the name', async () => {
@@ -152,6 +152,15 @@ describe('the check before a name points at a machine', () => {
       }
       serveDomains(['bücher.example.com']);
       expect(await lineOf({ name: 'xn--bcher-kva.example.com' })).toMatchObject({ state: 'passed' });
+    });
+
+    it('knows the machine by its public address too', async () => {
+      const [server] = dokployAnswers.readKey['server.withSSHKey'];
+      dokploy.answerWith('server.withSSHKey', [{ ...server, ipAddress: '192.0.2.77' }]);
+      serveDomains(['photos.example.com']);
+      expect((await lineOf())?.text).toContain('is not registered there');
+      addAddress(machineId, '192.0.2.77');
+      expect(await lineOf()).toMatchObject({ state: 'passed' });
     });
 
     it('warns when it is nowhere, or only on another machine', async () => {

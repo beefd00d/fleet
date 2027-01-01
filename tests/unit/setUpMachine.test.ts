@@ -2069,28 +2069,47 @@ describe('preparing a machine for Dokploy', () => {
     expect(dokploy.state.servers).toMatchObject([{ serverId: 'server-9', ipAddress: '100.64.0.9' }]);
   });
 
-  it('recognises a server that was entered with a name that leads to the machine', async () => {
-    await setUp(passwordLogin);
+  it.each(['Box.example.dev', 'app01.example.dev', 'www.example.dev'])(
+    'recognises a server that was entered as %s, a name that leads to the machine',
+    async (ipAddress) => {
+      await setUp(passwordLogin);
+      connect();
+      const { id: domainId } = database
+        .insert(domain)
+        .values({ name: 'example.dev', provider: 'porkbun', managed: true })
+        .returning()
+        .get();
+      const records = [
+        { type: 'CNAME', name: 'www', content: 'app01.example.dev.' },
+        { type: 'CNAME', name: 'app01', content: 'box.example.dev' },
+        { type: 'A', name: 'box', content: '100.64.0.9' },
+      ];
+      database
+        .insert(dnsRecord)
+        .values(records.map((record) => ({ domainId, owner: 'external' as const, ...record })))
+        .run();
+      const own = { name: 'by hand', ipAddress, port: fleetSshPort, username: adminUser };
+      dokploy.state.servers.push({
+        serverId: 'server-9',
+        sshKeyId: null,
+        serverType: 'deploy',
+        enableDockerCleanup: true,
+        ...own,
+      });
+      expect(noteOf(await prepare())).toContain(`uses ${ipAddress}. Change it there to 100.64.0.9`);
+      expect(dokploy.state.servers).toHaveLength(1);
+    },
+  );
+
+  it('gives a server the key of Fleet when Dokploy does not list the one that it has', async () => {
     connect();
-    const { id: domainId } = database
-      .insert(domain)
-      .values({ name: 'example.dev', provider: 'porkbun', managed: true })
-      .returning()
-      .get();
-    database
-      .insert(dnsRecord)
-      .values({ domainId, type: 'A', name: 'box', content: '100.64.0.9', owner: 'external' })
-      .run();
-    const own = { name: 'by hand', ipAddress: 'Box.example.dev', port: fleetSshPort, username: adminUser };
-    dokploy.state.servers.push({
-      serverId: 'server-9',
-      sshKeyId: null,
-      serverType: 'deploy',
-      enableDockerCleanup: true,
-      ...own,
-    });
-    expect(noteOf(await prepare())).toContain('uses Box.example.dev. Change it there to 100.64.0.9');
-    expect(dokploy.state.servers).toHaveLength(1);
+    await setUp(passwordLogin);
+    const [server] = dokploy.state.servers;
+    if (!server) throw new Error('There is no server');
+    const { sshKeyId } = server;
+    server.sshKeyId = 'key-gone';
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(dokploy.state.servers).toMatchObject([{ sshKeyId }]);
   });
 
   it('leaves alone a server that the owner adds while the role runs', async () => {
