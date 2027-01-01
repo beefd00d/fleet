@@ -1,20 +1,34 @@
 ---
-# Also included by the lockdown role. UFW loads its files with most changes, and the undo loads them too, so a line that somebody put
-# into them can open SSH on a machine whose public SSH is closed.
-- name: Read whether UFW keeps anything closed
+# Also included by the roles lockdown and sshd. UFW loads its files with most changes, and the undo loads them too, so a line that
+# somebody put into them can open SSH on a machine whose public SSH is closed.
+- name: Read whether UFW is on
   ansible.builtin.command: ufw status
   register: firewall_loading_status
   changed_when: false
   check_mode: false
+  failed_when: false
 
+- name: Read what happens to what no rule decides
+  ansible.builtin.command: "{{ item }} -S INPUT"
+  loop: [iptables, ip6tables]
+  register: firewall_loading_policies
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# While UFW is off, SSH is open and loading its files closes the machine. But a flush of all rules can leave a machine closed.
 - name: Judge what UFW would load
-  when: "'Status: active' in firewall_loading_status.stdout_lines"
+  when: >-
+    'Status: active' in firewall_loading_status.stdout_lines
+    or firewall_loading_policies.results | map(attribute='stdout') | reject('match', '-P INPUT ACCEPT') | list | length > 0
   block:
     - name: Look at what can let SSH in
       ansible.builtin.include_role:
         name: firewall_rules
         tasks_from: look
         public: true
+      vars:
+        firewall_rules_looks_at_ipv6: true
 
     - name: Look whether the files open SSH
       ansible.builtin.script:

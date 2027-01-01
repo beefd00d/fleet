@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.75.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:52 CST |
+| Last modified | 2026-12-31 22:53 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -568,7 +568,8 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 The comparison in step 3 also stops the role when a rule with the comment `fleet` goes away and uncovers one that opens SSH to the internet, or that closes it to the tailnet or the home network. It asks `fleet-firewall-rules judge` of the role `firewall_rules`, which judges the rules as they are after the role: without what has the comment `fleet` and is not in the list of the role, and with what the list adds. In a preview it says in words what changes, and which rules begin to count when UFW was off.
 
 **On a machine whose public SSH is closed it also looks at what UFW would load** (`judge-loading.yml`). When something must change, it asks `fleet-audit` and `fleet-firewall-rules judge`, and stops before anything is armed when something in the files of UFW would open SSH that is closed
-now, also a default policy that lets everything in, because the undo would load it. The text names the line and its file, as in the role `firewall_rules`. It is not asked when nothing must change, before the first lockdown, or while UFW is off. So the installer, a setup and **Fix it** stop in the same way. The role `lockdown` asks the same in `check.yml` on a machine that is closed already.
+now, also a default policy that lets everything in, because the undo would load it. The text names the line and its file, as in the role `firewall_rules`. The files for IPv6 count also while IPv6 is off in UFW, because the role turns it on. It is not asked when nothing must change, before the first
+lockdown, or for an address family in which nothing keeps SSH out, as while UFW is off. So the installer, a setup and **Fix it** stop in the same way. The role `lockdown` asks the same in `check.yml` on a machine that is closed already, and the role `sshd` in a preview, because Fleet arms an undo after it.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
 "must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
@@ -1166,7 +1167,7 @@ Fleet's job. It must run as root, because half of the answers would silently be 
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
 else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the central one, whose timer runs everything.
-`--skip <name>` leaves an area out and can be repeated. Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
+`--skip <name>` leaves an area out and can be repeated. `--ufw-ipv6` looks at the files of UFW as if IPv6 were on in it, for the role `firewall`. Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
 
 **Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
 logs in for a job, for the look at a Proxmox node or for the tasks `full_check` every 6 hours and `quick_check` every hour, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.

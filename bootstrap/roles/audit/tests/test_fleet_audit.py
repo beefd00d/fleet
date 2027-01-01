@@ -996,6 +996,15 @@ class Firewall(unittest.TestCase):
                     mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
                 self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
 
+    def test_looks_at_ipv6_as_if_it_were_turned_on(self):
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": "*filter\n-A ufw6-user-input -p tcp --dport 22 -j ACCEPT\nCOMMIT\n",
+                 "/etc/default/ufw": "IPV6=no\n", "/etc/ufw/ufw.conf": "ENABLED=yes\n"}
+        for assumed, expected in (({}, 0), ({"IPV6": "yes"}, 1)):
+            with self.subTest(assumed), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": True}), \
+                    mock.patch.object(audit, "read_text", side_effect=files.get), mock.patch.object(audit, "ASSUMED_UFW_DEFAULTS", assumed):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
     def test_saved_rule_that_is_loaded_is_named_once(self):
         line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]

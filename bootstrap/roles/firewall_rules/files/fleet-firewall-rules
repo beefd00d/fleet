@@ -618,13 +618,18 @@ def judge_own(request, existing, has_ipv6):
 def judge_own_loading(request, existing, loaded):
     """The role turns IPv6 on in UFW and makes it load its files, the first time while the rules that go away are still in them."""
     kept, missing = list_own(request, existing, has_ipv6=True)
-    # While the default lets everything in now, the role puts that right and nothing gets worse. fleet-audit names the one in the file too.
-    open_families = [opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT]
-    openings = [
-        opening for opening in request["openings"] if opening["family"] not in open_families or not opening["rule"].startswith(f"{OPEN_DEFAULT} ")
+    # Where nothing keeps SSH out now, as when UFW is off, nothing gets worse.
+    open_families = [
+        opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT and not opening.get("closed_interfaces")
     ]
+
+    def list_closed(entries):
+        return [entry for entry in entries if entry["family"] not in open_families]
+
     for step in ([*existing, *missing], [*kept, *missing]):
-        refuse_loading(loaded, existing, step, {**request, "openings": openings})
+        refuse_loading(
+            list_closed(loaded), list_closed(existing), list_closed(step), {**request, "openings": list_closed(request["openings"])},
+        )
 
 
 def compare(request, existing, has_ipv6):

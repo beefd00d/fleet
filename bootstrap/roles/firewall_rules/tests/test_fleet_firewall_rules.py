@@ -271,8 +271,11 @@ class Loading(unittest.TestCase):
 
         judge([])
         # The role puts both right. Its undo would load a default that is only in the file.
-        judge([{**policy, "rule": "-P INPUT ACCEPT"}, policy, not_started])
-        for openings in ([raw], [in_ipv6], [policy], [{**policy, "family": "ipv6", "rule": "-P INPUT ACCEPT"}, policy]):
+        open_now = {**policy, "rule": "-P INPUT ACCEPT"}
+        judge([open_now, policy, not_started])
+        # UFW is off, so a line in its files makes nothing worse.
+        judge([open_now, {**open_now, "family": "ipv6"}, raw, in_ipv6], now=[])
+        for openings in ([raw], [in_ipv6], [policy], [{**open_now, "family": "ipv6"}, raw], [{**open_now, "closed_interfaces": ["eth0"]}, raw]):
             with self.subTest(openings), self.assertRaises(rules.Refusal) as caught:
                 judge(openings)
             self.assertIn("would then open SSH to the internet", str(caught.exception))

@@ -2,7 +2,7 @@
 # The rules that are loaded now, and the lines in the files of UFW.
 - name: Ask fleet-audit what can let SSH in
   ansible.builtin.script:
-    cmd: "{{ role_path }}/../audit/files/fleet-audit --section firewall"
+    cmd: "{{ role_path }}/../audit/files/fleet-audit --section firewall{{ ' --ufw-ipv6' if firewall_rules_looks_at_ipv6 | default(false) else '' }}"
     executable: /usr/bin/python3 -I
   register: firewall_rules_audit
   changed_when: false
