@@ -276,10 +276,16 @@ class Loading(unittest.TestCase):
         # UFW is off, so a line in its files makes nothing worse.
         judge([open_now, {**open_now, "family": "ipv6"}, raw, in_ipv6], now=[])
         # Unless something else keeps SSH out.
-        for now, guarded in (([], ["ipv4"]), (read_loaded(["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j DROP"]), [])):
-            judge([open_now, policy], now=now, guarded=guarded)
-            with self.subTest([now, guarded]), self.assertRaises(rules.Refusal):
-                judge([open_now, raw], now=now, guarded=guarded)
+        refusing = [rule("deny", port=str(port), source=None) for port in (22, 5822)]
+        refusing = [one for wanted in refusing for one in rules.expand(wanted, True)]
+        on_one_card = [{**one, "interface_in": "eth0"} for one in refusing]
+        for now, guarded in (([], ["ipv4"]), (refusing, []), (on_one_card, [])):
+            judge([open_now, policy], [TAILNET, *refusing], now=now, guarded=guarded)
+            for openings in ([open_now, raw], [open_now, policy]):
+                with self.subTest([now, guarded, openings]), self.assertRaises(rules.Refusal):
+                    judge(openings, now=now, guarded=guarded)
+        # Refused for one sender, and open for everybody else.
+        judge([open_now, raw], now=[one for one in rules.expand(rule("deny", port="5822", source="203.0.113.7"), True)])
         # A role that changes no rule: only its undo loads the files, as they are.
         judge([], wanted=None)
         for openings, existing in (([raw], [TAILNET]), ([], [TAILNET, rule_of_ssh()]), ([], [])):
@@ -314,8 +320,11 @@ class Program(unittest.TestCase):
     USER_RULES = "### tuple ### allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ###\tallow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in\n"
     LOADED = "*filter\n:ufw-user-input - [0:0]\n-A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT\nCOMMIT\n"
 
-    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes"):
-        answer = types.SimpleNamespace(returncode=0, stdout=loaded, stderr="")
+    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes", has_guard=False, default_accept=False):
+        def answer(command, **_):
+            is_missing = "mangle" in command and not has_guard
+            return types.SimpleNamespace(returncode=int(is_missing), stdout=loaded, stderr="")
+
         with tempfile.TemporaryDirectory() as folder:
             paths = {family: str(pathlib.Path(folder, family)) for family in rules.RULE_FILES}
             pathlib.Path(paths["ipv4"]).write_text(user_rules)
@@ -325,8 +334,8 @@ class Program(unittest.TestCase):
             settings = pathlib.Path(folder, "ufw.conf")
             settings.write_text(f"ENABLED={enabled}\n")
             with mock.patch.object(rules, "RULE_FILES", paths), mock.patch.object(rules, "UFW_SETTINGS", str(settings)), \
-                    mock.patch.object(rules, "read_settings", return_value=(ipv6 == "yes", False)), \
-                    mock.patch.object(rules.subprocess, "run", return_value=answer), mock.patch.object(sys, "argv", arguments), \
+                    mock.patch.object(rules, "read_settings", return_value=(ipv6 == "yes", default_accept)), \
+                    mock.patch.object(rules.subprocess, "run", side_effect=answer), mock.patch.object(sys, "argv", arguments), \
                     contextlib.redirect_stdout(output):
                 rules.main()
         return json.loads(output.getvalue())
@@ -341,6 +350,20 @@ class Program(unittest.TestCase):
         # After a reload that was cut off.
         self.assertIsNotNone(self.run_program(self.USER_RULES, self.LOADED, wanted, enabled="no")["refusal"])
         self.assertIsNotNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted)["refusal"])
+        # Flushed, and closed all the same.
+        for loaded, has_guard in (("*filter\n:INPUT DROP [0:0]\nCOMMIT\n", False), ("*filter\nCOMMIT\n", True)):
+            with self.subTest([loaded, has_guard]):
+                self.assertIsNotNone(self.run_program(self.USER_RULES, loaded, wanted, enabled="no", has_guard=has_guard)["refusal"])
+
+    def test_a_default_that_lets_in_counts_as_open_only_when_it_is_loaded(self):
+        web = self.USER_RULES.splitlines()[0]
+        open_now = {"family": "ipv4", "rule": "-P INPUT ACCEPT", "source": None, "ports": None}
+        in_file = {**open_now, "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)"}
+        for openings, has_guard, is_refused in (([open_now, in_file], False, False), ([open_now, in_file], True, True), ([in_file], False, True)):
+            with self.subTest([openings, has_guard]):
+                wanted = request(remove=rules.parse_rules(web, "ipv4"), openings=openings)
+                refusal = self.run_program(web, self.LOADED, wanted, has_guard=has_guard, default_accept=True)["refusal"]
+                self.assertEqual(refusal is not None, is_refused, refusal)
 
     def test_verify_answers_with_a_refusal(self):
         opening = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT", "source": None, "ports": [22]}

@@ -454,9 +454,9 @@ def is_turned_on():
         return bool(re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE))
 
 
-def read_loaded(has_ipv6):
-    """None when UFW is off and nothing of it is loaded. After a reload that was cut off it can be off with its rules loaded, and an undo turns it on."""
-    rules, is_loaded = [], is_turned_on()
+def read_loaded(has_ipv6, guarded=()):
+    """None when UFW is off and nothing keeps the machine closed. After a reload that was cut off something can, and an undo turns UFW on."""
+    rules, is_loaded = [], is_turned_on() or bool(guarded)
     for family, command in LOADED_RULES.items():
         if family == "ipv6" and not has_ipv6:
             continue
@@ -466,7 +466,7 @@ def read_loaded(has_ipv6):
         )
         if result.returncode != 0:
             raise Refusal(f"The loaded rules could not be read: {show(result.stderr or result.stdout)}")
-        is_loaded = is_loaded or f":{RULE_CHAINS[family]} " in result.stdout
+        is_loaded = is_loaded or f":{RULE_CHAINS[family]} " in result.stdout or ":INPUT DROP" in result.stdout
         rules += read_loaded_ways(family, result.stdout.splitlines())
     return rules if is_loaded else None
 
@@ -580,8 +580,8 @@ def list_after(existing, removed, added):
     return [*reversed(refusing), *(rule for rule in existing if rule not in removed), *letting_in]
 
 
-def plan(request, existing, has_ipv6, lets_in_by_default=False, loaded=None):
-    """Returns the rules to remove and those to add."""
+def plan(request, existing, has_ipv6, lets_in_by_default=False, loaded=None, is_open_now=True):
+    """Returns the rules to remove and those to add. is_open_now is for a default that lets everything in: whether that is so already."""
     removed, added = compare(request, existing, has_ipv6)
     after = list_after(existing, removed, added)
     refuse_result(existing, after, request, lets_in_by_default)
@@ -595,7 +595,7 @@ def plan(request, existing, has_ipv6, lets_in_by_default=False, loaded=None):
                 raise
             raise Refusal(f"This change first takes the old rule away. {refusal}") from None
         if loaded is not None and (removed or added):
-            refuse_loading(loaded, existing, step, request, lets_in_by_default)
+            refuse_loading(loaded, existing, step, request, lets_in_by_default and is_open_now)
     return removed, added
 
 
@@ -627,6 +627,27 @@ def judge_own(request, existing, has_ipv6):
     refuse_result(existing, [*kept, *missing], request)
 
 
+def list_ways_in(rules, request):
+    """Every port for SSH on every network card that a rule names, and on any other one."""
+    interfaces = {OTHER_INTERFACE, *(rule["interface_in"] for rule in rules if rule["interface_in"])}
+    return {(interface, port) for interface in interfaces - {LOOPBACK_INTERFACE, TAILNET_INTERFACE} for port in request["ssh_ports"]}
+
+
+def list_refused_ways(ways, rules, family):
+    """Those that a rule refuses for every sender before another rule lets everybody in."""
+    whole = ipaddress.ip_network(ANYWHERE[family])
+    incoming = [rule for rule in rules if rule["direction"] == "in" and rule["protocol"] in ("any", "tcp")]
+    first = {
+        (interface, port): Order([rule for rule in incoming if fits_port(rule, port)], family, whole, interface, 1).find(whole)
+        for interface, port in ways
+    }
+    return {way for way, rule in first.items() if rule and rule["action"] in REFUSING}
+
+
+def list_open_defaults(request):
+    return [opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT and not opening.get("closed_interfaces")]
+
+
 def judge_own_loading(request, existing, loaded, has_ipv6, guarded=()):
     """The role firewall makes UFW load its files, the first time while the rules that go away are still in them."""
     steps = [existing]
@@ -634,25 +655,23 @@ def judge_own_loading(request, existing, loaded, has_ipv6, guarded=()):
         kept, missing = list_own(request, existing, has_ipv6)
         steps = [[*existing, *missing], [*kept, *missing]]
 
-    def is_refused(family):
-        return family in guarded or any(
-            rule["family"] == family and rule["action"] in REFUSING and any(fits_port(rule, port) for port in request["ssh_ports"])
-            for rule in loaded
-        )
-
-    open_defaults = [
-        opening["family"] for opening in request["openings"] if opening["rule"] == OPEN_DEFAULT and not opening.get("closed_interfaces")
-    ]
+    # With a default that lets everything in, only these are closed now.
+    ways = list_ways_in([*loaded, *existing], request)
+    closed_ways = {
+        family: ways if family in guarded else list_refused_ways(ways, loaded, family)
+        for family in list_open_defaults(request)
+    }
     # Where nothing keeps SSH out now, as when UFW is off, nothing gets worse.
-    open_families = [family for family in open_defaults if not is_refused(family)]
+    open_families = [family for family, closed in closed_ways.items() if not closed]
+    # The same default in the file opens nothing when the rules in the files refuse SSH as well.
+    harmless_defaults = [family for family, closed in closed_ways.items() if closed <= list_refused_ways(ways, existing, family)]
 
     def list_closed(entries):
         return [entry for entry in entries if entry["family"] not in open_families]
 
-    # The same default in the file changes nothing.
     openings = [
         opening for opening in list_closed(request["openings"])
-        if opening["family"] not in open_defaults or not opening["rule"].startswith(f"{OPEN_DEFAULT} ")
+        if opening["family"] not in harmless_defaults or not opening["rule"].startswith(f"{OPEN_DEFAULT} ")
     ]
     for step in steps:
         refuse_loading(list_closed(loaded), list_closed(existing), list_closed(step), {**request, "openings": openings})
@@ -772,14 +791,15 @@ def main():
         else:
             has_ipv6, lets_in_by_default = read_settings()
             existing = read_rules(has_ipv6)
+            guarded = [family for family in RULE_FILES if is_guarded(family)]
         if sys.argv[1] == "judge" and "openings" in request:
             has_ipv6 = has_ipv6 or request["turns_ipv6_on"]
-            guarded = [family for family in RULE_FILES if is_guarded(family)]
-            judge_own_loading(request, read_rules(has_ipv6), read_loaded(has_ipv6) or [], has_ipv6, guarded)
+            judge_own_loading(request, read_rules(has_ipv6), read_loaded(has_ipv6, guarded) or [], has_ipv6, guarded)
         elif sys.argv[1] == "judge":
             judge_own(request, existing, has_ipv6)
         if sys.argv[1] in ("plan", "apply"):
-            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6))
+            is_open_now = not guarded and "ipv4" in list_open_defaults(request)
+            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6, guarded), is_open_now)
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
             answer["has_run_ufw"] = True
