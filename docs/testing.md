@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.101.0 |
+| Version | 0.101.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:39 CST |
+| Last modified | 2026-12-31 22:48 CST |
 
 ## The web app
 
@@ -607,7 +607,7 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 
 ### Uptime monitors on real machines
 
-Four VMs: the central machine with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from `192.88.99.0/24`, which is no longer used and which no other machine may be asked for. Then, with an ntfy topic of your own:
+Four VMs: the central machine with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
 
 - Save `dpkg-query -W` of every VM before, and compare at the end. Ubuntu updates itself meanwhile: `/var/log/apt/history.log` says who installed what.
 - Stop the service, and start it again. One message each, the first within 3 minutes.
