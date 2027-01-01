@@ -18,12 +18,12 @@ test.afterEach(() => Promise.all([porkbun.stop(), tailscale.stop()]));
 
 const secretKey = 'a'.repeat(64);
 
-test('the keys of Porkbun are entered in the setup, tested, replaced and removed', async ({ page, startOwnFleet }) => {
+test('the keys of Porkbun are entered, tested, replaced and removed', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     installer: true,
     environment: { FLEET_PORKBUN_ADDRESS: porkbun.address, FLEET_SECRET_KEY: secretKey },
   });
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('porkbun');
   await card.getByLabel('API key', { exact: true }).fill('something else');
   await card.getByRole('button', { name: 'Test and save' }).click();
@@ -32,14 +32,13 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await card.getByLabel('Secret key').fill('sk1_wrong');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Porkbun does not accept this API key and secret')).toBeVisible();
-  await expect(card.getByText('Done', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('porkbun-state')).toHaveText('Not set');
   await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByText('Done', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
 
   await openPage(page, `${address}/settings/integrations`);
   const saved = page.getByTestId('porkbun');
-  await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
   // On a phone the time of the test once left the name no room.
   await saved.scrollIntoViewIfNeeded();
   await expect(saved.getByText('Porkbun', { exact: true })).toBeInViewport({ ratio: 1 });
@@ -57,12 +56,12 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await expect(page.getByTestId('porkbun-state')).toHaveText('Not set');
 });
 
-test('the client of Tailscale is entered in the setup, tested and removed', async ({ page, startOwnFleet }) => {
+test('the client of Tailscale is entered, tested and removed', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     installer: true,
     environment: { FLEET_TAILSCALE_ADDRESS: tailscale.address, FLEET_SECRET_KEY: secretKey },
   });
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('tailscale');
   await expect(card.getByRole('region', { name: 'Rule for Tailscale SSH' })).toContainText('"action": "accept"');
   await card.getByLabel('Client ID').fill(exampleClient.clientId);
@@ -79,14 +78,12 @@ test('the client of Tailscale is entered in the setup, tested and removed', asyn
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('The client may not use tag:server')).toBeVisible();
   await expect(card.getByText('The client may not read devices')).toBeVisible();
-  await expect(card.getByText('To do', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('tailscale-state')).toHaveText('Needs attention');
   tailscale.hasServerTag = true;
   await card.getByRole('button', { name: 'Test the saved client' }).click();
-  // Exact, because the texts of the card run together: "To do" and "New machines" also contain "done".
-  await expect(card.getByText('Done', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('tailscale-state')).toHaveText('Working');
 
   await openPage(page, `${address}/settings/integrations`);
-  await expect(page.getByTestId('tailscale-state')).toHaveText('Working');
   await expect(page.getByText(exampleClient.clientId)).toBeVisible();
   await expect(page.getByLabel('Client secret')).toHaveValue('');
   expect(await page.content()).not.toContain(exampleClient.clientSecret);

@@ -33,7 +33,7 @@ x-environment: &environment
   FLEET_HOST_DIRECTORY: /host
   FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
   FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
-  # Where the first-run setup starts, and what a new machine gets too.
+  # Where the Getting started panel starts, and what a new machine gets too.
   FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
   FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
   # Without these two, Fleet runs but cannot set up machines.

@@ -10,7 +10,7 @@ export const mainPages = {
 
 /** In the order of the menu. A text names one as "Settings > Backups". */
 export const settingsPages = {
-  '/settings/setup': 'Setup',
+  '/settings/general': 'General',
   '/settings/updates': 'Updates',
   '/settings/backups': 'Backups',
   '/settings/integrations': 'Integrations',

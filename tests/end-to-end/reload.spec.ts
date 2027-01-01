@@ -154,6 +154,9 @@ async function expectNoChangeWhileLoading(page: Page, project: Project, address:
   }
 }
 
+/** Drawn by a script when the end of a table is below the window, and the server does not know how high the window is. */
+const withoutStickyScrollbar = '.ant-table-sticky-scroll { visibility: hidden !important; }';
+
 async function expectSameWithoutScripts(
   page: Page,
   project: Project,
@@ -162,7 +165,7 @@ async function expectSameWithoutScripts(
 ) {
   await openPage(page, address);
   await page.waitForTimeout(500);
-  const withScripts = await page.screenshot({ animations: 'disabled' });
+  const withScripts = await page.screenshot({ animations: 'disabled', style: withoutStickyScrollbar });
 
   const { baseURL, colorScheme, deviceScaleFactor, isMobile, hasTouch, userAgent } = project.use;
   const context = await page.context().browser()?.newContext({
@@ -181,7 +184,7 @@ async function expectSameWithoutScripts(
   await context.addCookies(await page.context().cookies());
   const pageWithoutScripts = await context.newPage();
   await openPage(pageWithoutScripts, address);
-  const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled' });
+  const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled', style: withoutStickyScrollbar });
   await context.close();
   expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBe(0);
 }

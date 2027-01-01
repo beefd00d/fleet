@@ -70,7 +70,7 @@ export function UptimeView({ machineId }: UptimeViewProps) {
           showIcon
           title={
             <>
-              Register the machine that Fleet runs on first, in <Link to="/settings/setup">Settings &gt; Setup</Link>
+              <Link to="/machines/fleet-host">Register the Fleet host</Link> first
             </>
           }
         />

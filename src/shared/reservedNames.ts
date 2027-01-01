@@ -1,16 +1,6 @@
 import { z } from 'zod';
 import { machineIdentifierSchema, machineNameSchema } from './formats';
 
-/** The parts of the first-run setup, in order. One is added here together with the feature that it sets up. */
-export const setupItems = ['central_machine', 'reserved_names', 'tailscale', 'porkbun', 'heartbeat'] as const;
-export const setupItemSchema = z.enum(setupItems);
-export type SetupItem = z.infer<typeof setupItemSchema>;
-
-export const setupStatuses = ['open', 'done', 'skipped'] as const;
-export type SetupStatus = (typeof setupStatuses)[number];
-
-export const skipSetupItemSchema = z.strictObject({ item: setupItemSchema });
-
 export interface ReservedName {
   name: string;
   identifier: string | null;

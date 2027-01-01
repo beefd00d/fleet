@@ -286,18 +286,23 @@ test.describe('on a device in another timezone', () => {
     const releases = page.getByTestId('schedule-fleet_release_check');
     const summary = page.getByTestId('schedule-daily_summary');
     const expectTimesIn = async (timeZone: string) => {
+      await openPage(page, `${address}/settings/schedules`);
+      await expect(page.getByText('The times below are shown in')).toContainText(describeTimezone(timeZone));
       const time = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone }).format(nextSummary);
       await expect(summary.getByText(`Daily, at ${time}`)).toBeVisible();
       await expect(summary.getByRole('listitem').first()).toContainText(textOf(nextSummary, timeZone));
       await expect(releases.getByText(textOf(startedAt, timeZone))).toBeVisible();
       await expect(releases.getByRole('listitem').first()).toContainText(textOf(nextRelease, timeZone));
       expect(rows()).toEqual(before);
+      await expectNoSidewaysScrolling(page);
+      await page.locator('main').getByRole('link', { name: 'Settings > General' }).click();
+      await expect(page).toHaveURL(`${address}/settings/general`);
+      await expect(line).toContainText(describeTimezone(timeZone));
     };
-    await openPage(page, `${address}/settings/schedules`);
     const line = page.getByTestId('timezone');
     const choice = line.getByRole('combobox', { name: 'Timezone' });
-    await expect(line).toContainText('America/Phoenix (UTC−07:00)');
     await expectTimesIn('America/Phoenix');
+    await expect(line).toContainText('America/Phoenix (UTC−07:00)');
     await expect(line.getByText('This device is in Asia/Kolkata')).toBeVisible();
     await expect(line.getByRole('button', { name: 'Save' })).toHaveCount(0);
     await expectNoSidewaysScrolling(page);
@@ -320,10 +325,15 @@ test.describe('on a device in another timezone', () => {
     await expect(entries.filter({ hasText: 'Asia/Kathmandu (UTC+05:45)' })).toBeVisible();
     await choice.fill('new york');
     await pick(page, describeTimezone('America/New_York'));
+    await expect(page.getByText('Times are shown in America/New_York now')).toBeVisible();
     await expectTimesIn('America/New_York');
-    await page.reload({ waitUntil: 'networkidle' });
-    await expect(line).toContainText(describeTimezone('America/New_York'));
-    await expectTimesIn('America/New_York');
+    // Also in a window that says where the timezone is chosen.
+    await openPage(page, `${address}/settings/schedules`);
+    await summary.getByRole('button', { name: 'Change' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('link', { name: 'Settings > General' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(`${address}/settings/general`);
     database.$client.close();
   });
 });

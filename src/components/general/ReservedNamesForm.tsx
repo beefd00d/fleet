@@ -1,6 +1,6 @@
 import { Button, Form, Input } from 'antd';
 import { useState } from 'react';
-import { replaceReservedNames } from '../../functions/setup';
+import { replaceReservedNames } from '../../functions/general';
 import { formatReservedNames, parseReservedNames } from '../../shared';
 import { useChange } from '../common/useChange';
 

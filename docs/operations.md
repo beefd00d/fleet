@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:47 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -237,7 +237,7 @@ The spec's
 
 ## Schedules and notifications
 
-- **The timezone** is at the top of **Settings > Schedules**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
+- **The timezone** of all times in Fleet is at the top of **Settings > General**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
 - **After the update to this version,** a machine that installs its updates at a set time does so at the old time until you press **Bring it to the machine** on its tab Updates.
   The machine that Fleet runs on is never changed by Fleet: for its own automatic updates, change `fleet_timezone` in that file and run `install.sh` again.
 - **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
@@ -269,7 +269,7 @@ Run `install.sh` again after a change. **A Fleet from before this feature also n
 write new settings.
 
 - **A machine without working SSH** joins with one command from its console. For that, your Tailscale policy needs an SSH rule
-  once: Settings > Setup shows it, and "The rule for Tailscale SSH" in `docs/integrations.md` explains it.
+  once: Settings > Integrations shows it, and "The rule for Tailscale SSH" in `docs/integrations.md` explains it.
 - **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
   5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
   fails because of it, open 5822 and use **Run again**.

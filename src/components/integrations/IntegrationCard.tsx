@@ -10,7 +10,7 @@ interface IntegrationCardProps {
   title: string;
   status: IntegrationStatus;
   testedAt?: string | null;
-  /** Names the card and its state for the browser tests. */
+  /** Names the card and its state for the browser tests, and the card for links to it. */
   name: string;
   children: ReactNode;
 }
@@ -30,8 +30,9 @@ export function IntegrationCard({ title, name, status, testedAt, children }: Int
           )}
         </span>
       }
+      id={`${name}-card`}
       data-testid={name}
-      className="max-w-settings"
+      className="max-w-settings scroll-mt-20"
       extra={
         <Tag color={status.color} className="me-0" data-testid={`${name}-state`}>
           {status.text}

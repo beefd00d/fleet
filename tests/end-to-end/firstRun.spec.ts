@@ -1,4 +1,6 @@
-import { reservedLabel } from '../../src/server/database/schema';
+import type { Page } from '@playwright/test';
+import { reservedLabel, setting } from '../../src/server/database/schema';
+import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -14,7 +16,13 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await openPage(page, address);
   await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
   await takeScreenshot(page, 'dashboard-empty');
-  await page.getByRole('link', { name: 'Continue' }).click();
+  const panel = page.getByTestId('getting-started');
+  const lines = panel.getByRole('list', { name: 'Not set up yet' }).getByRole('listitem');
+  await expect(lines).toHaveCount(5);
+  await expect(lines.getByText('Not set up', { exact: true })).toHaveCount(5);
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await panel.getByRole('link', { name: 'Fleet host' }).click();
 
   // What the installer knows is filled in already.
   const central = page.getByTestId('central_machine');
@@ -23,32 +31,30 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expect(central.getByTestId('identifier')).toHaveText('mgt01.nyc');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
-  await takeScreenshot(page, 'setup-open');
+  await takeScreenshot(page, 'fleet-host');
   await central.getByRole('button', { name: 'Register' }).click();
   await expect(central.getByText('Registered as atlas (mgt01.nyc)')).toBeVisible();
 
-  const machinePage = await page.context().newPage();
-  await openPage(machinePage, address);
-  await machinePage.getByRole('link', { name: 'atlas', exact: true }).locator('visible=true').click();
-  await expect(machinePage.getByText('Ubuntu 24.04.5 LTS')).toBeVisible();
-  await expect(machinePage.getByText('Not detected yet')).toHaveCount(0);
-  await machinePage.getByRole('tab', { name: 'Addresses' }).click();
-  await expect(machinePage.getByText("The provider's internal address on eth0")).toBeVisible();
-  await machinePage.close();
+  await openPage(page, address);
+  await expect(panel.getByRole('link', { name: 'Fleet host' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'atlas', exact: true }).locator('visible=true').click();
+  await expect(page.getByText('Ubuntu 24.04.5 LTS')).toBeVisible();
+  await expect(page.getByText('Not detected yet')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Addresses' }).click();
+  await expect(page.getByText("The provider's internal address on eth0")).toBeVisible();
 
+  await openPage(page, address);
+  await panel.getByRole('link', { name: 'Reserved names' }).click();
+  await expect(page).toHaveURL(/\/settings\/general#reserved-names-card$/);
   const reserved = page.getByTestId('reserved_names');
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nNot a name!');
   await expect(reserved.getByText('Line 2')).toBeVisible();
   await expect(reserved.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nmarble');
   await reserved.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip Tailscale' }).click();
-  await page.getByRole('button', { name: 'Skip Porkbun' }).click();
-  await page.getByRole('button', { name: 'Skip Heartbeat' }).click();
-  await expect(page.getByText('The first-run setup is finished')).toBeVisible();
-  await takeScreenshot(page, 'setup-finished');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Add your next machine' }).click();
+  await openPage(page, `${address}/machines/new`);
   await page.getByRole('radio', { name: /Applications/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Enter an IPv4 or IPv6 address')).toBeVisible();
@@ -148,24 +154,105 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   await takeScreenshot(page, 'add-reserved-name');
   await save.click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('app05.lon');
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/settings/general`);
   await expect(page.getByTestId('reserved_names')).not.toContainText('marble');
 });
 
-test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet();
-  await openPage(page, `${address}/settings/setup`);
-  await page.getByRole('button', { name: 'Skip This machine' }).click();
-  await page.getByRole('button', { name: 'Skip Reserved names' }).click();
-  await page.getByRole('button', { name: 'Skip Tailscale' }).click();
-  await page.getByRole('button', { name: 'Skip Porkbun' }).click();
-  await page.getByRole('button', { name: 'Skip Heartbeat' }).click();
-  await expect(page.getByText('The first-run setup is finished')).toBeVisible();
-  await openPage(page, address);
-  await expect(page.getByText('The setup is not finished')).toHaveCount(0);
+const panelOf = (page: Page) => page.getByTestId('getting-started');
 
-  // Without the installer's settings the owner types the name and chooses the place.
-  await openPage(page, `${address}/settings/setup`);
+test('each line of the panel leads to the place where it is entered', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet();
+  const places = [
+    { title: 'Fleet host', url: '/machines/fleet-host', card: 'central_machine' },
+    { title: 'Reserved names', url: '/settings/general#reserved-names-card', card: 'reserved_names' },
+    { title: 'Tailscale', url: '/settings/integrations#tailscale-card', card: 'tailscale' },
+    { title: 'Porkbun', url: '/settings/integrations#porkbun-card', card: 'porkbun' },
+    { title: 'Heartbeat', url: '/settings/integrations#heartbeat-card', card: 'heartbeat' },
+  ];
+  for (const { title, url, card } of places) {
+    await openPage(page, address);
+    await panelOf(page).getByRole('link', { name: title }).click();
+    await expect(page).toHaveURL(address + url);
+    const top = page.getByTestId(card).locator('.ant-card-head, form').first();
+    await expect(top).toBeInViewport();
+    // Not hidden below the header, which stays in place while the page scrolls.
+    const header = await page.locator('header').first().boundingBox();
+    const headerEnd = header ? header.y + header.height : 0;
+    await expect.poll(async () => (await top.boundingBox())?.y).toBeGreaterThanOrEqual(headerEnd);
+  }
+});
+
+test('a key that is entered takes its line away, and one that stops working shows why', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const porkbun = await startFakePorkbun();
+  try {
+    const { address } = await startOwnFleet({
+      environment: {
+        FLEET_PORKBUN_ADDRESS: porkbun.address,
+        FLEET_SECRET_KEY: 'a'.repeat(64),
+        FLEET_BASE_DOMAIN: 'example.dev',
+      },
+    });
+    const link = panelOf(page).getByRole('link', { name: 'Porkbun' });
+    await openPage(page, address);
+    await link.click();
+    const card = page.getByTestId('porkbun');
+    await card.getByLabel('API key', { exact: true }).fill(exampleKeys.apiKey);
+    await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
+    await card.getByRole('button', { name: 'Test and save' }).click();
+    await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
+    await openPage(page, address);
+    await expect(panelOf(page)).toBeVisible();
+    await expect(link).toHaveCount(0);
+
+    porkbun.domains = [];
+    await openPage(page, `${address}/settings/integrations`);
+    await card.getByRole('button', { name: 'Test the saved keys' }).click();
+    await expect(page.getByTestId('porkbun-state')).toHaveText('Needs attention');
+    await openPage(page, address);
+    const line = panelOf(page)
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { name: 'Porkbun' }) });
+    await expect(line.getByText('Not working')).toBeVisible();
+    await expect(line).toContainText('This key cannot see the domain example.dev');
+  } finally {
+    await porkbun.stop();
+  }
+});
+
+test('lines can be skipped and brought back, and the panel goes with the last one', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet();
+  await openPage(page, address);
+  const panel = panelOf(page);
+  const showSkipped = panel.getByRole('button', { name: 'Show skipped' });
+  const skip = (title: string) => panel.getByRole('button', { name: `Skip ${title}` }).click();
+  await expect(showSkipped).toHaveCount(0);
+  await skip('Tailscale');
+  await expect(panel.getByRole('link', { name: 'Tailscale' })).toHaveCount(0);
+  await showSkipped.click();
+  const skipped = panel.getByRole('list', { name: 'Skipped' });
+  await expect(skipped.getByRole('link', { name: 'Tailscale' })).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'getting-started');
+  await skipped.getByRole('button', { name: 'Bring back Tailscale' }).click();
+  await expect(skipped).toHaveCount(0);
+
+  for (const title of ['Fleet host', 'Reserved names', 'Tailscale', 'Porkbun']) {
+    await skip(title);
+    await expect(panel.getByRole('button', { name: `Skip ${title}` })).toHaveCount(0);
+  }
+  await skip('Heartbeat');
+  await expect(panel).toHaveCount(0);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
+  await expect(panel).toHaveCount(0);
+
+  // What was skipped can still be done. Without the installer's settings the owner types the name and chooses the place.
+  await openPage(page, `${address}/machines/new`);
+  await page.getByRole('link', { name: 'Register the Fleet host' }).click();
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('Utrecht');
@@ -175,11 +262,27 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   await expect(central.getByText('Registered as atlas (mgt01.utc)')).toBeVisible();
 });
 
+test('an installation that finished the setup of an earlier version shows no panel', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      database.insert(reservedLabel).values({ name: 'marble' }).run();
+      const value = ['tailscale', 'porkbun', 'heartbeat', 'central_machine'];
+      database.insert(setting).values({ key: 'setup_skipped_items', value }).run();
+    },
+  });
+  await openPage(page, address);
+  await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
+  await expect(panelOf(page)).toHaveCount(0);
+});
+
 test('the machine that Fleet runs on takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     prepare: (database) => database.insert(reservedLabel).values({ name: 'marble', identifier: 'mgt07.nyc' }).run(),
   });
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/machines/fleet-host`);
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('marble');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
