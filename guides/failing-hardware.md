@@ -25,6 +25,7 @@ tested_versions:
 
 - **A disk became read-only:** the system stopped writing to protect the data. Programs on the machine fail from then on. A restart often makes it writable again, but the reason is still there.
 - **A RAID array is not complete:** the data is still there. Another disk that fails can take it away, so replace the disk soon. While the array is being rebuilt, the finding stays and shows how far it is.
+- **Something is gone:** Fleet saw a disk, an array or a pool before, and it is not there now. A disk that fails completely disappears like this. When you took it out yourself, press **This is expected**.
 - **Errors on a filesystem:** the counter of ext4 goes back to zero only after `fsck`, and those of ZFS and Btrfs only when you clear them. Do that after the backup and the repair.
 - **A disk is worn or has new errors:** it still works. Plan to replace it.
 - **Restarted without Fleet:** somebody restarted it, or it lost power or crashed. Once is no reason to act.

@@ -269,7 +269,8 @@
             "failed": [],
             "work": null,
             "work_percent": null,
-            "mismatches": 128
+            "mismatches": 128,
+            "is_broken": false
           }
         ]
       },

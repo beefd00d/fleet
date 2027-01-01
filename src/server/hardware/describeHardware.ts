@@ -11,12 +11,13 @@ import type { Database, Reader } from '../database/connection';
 import { diskHealth, machine, scheduleRun, taskRequest } from '../database/schema';
 import { newAuditAdvice } from '../firewall/findRuleProblem';
 import { formatMoment } from '../formatMoment';
+import { makeId } from '../checks/observation';
 import { readMachineChecks } from '../checks/readChecks';
 import { describeWork } from '../checks/judges/hardware';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
 import { listPublicAddresses } from '../ssh/lockdownState';
-import { auditOf, readHardwareSnapshot, valueOf, type HardwareSnapshot } from './hardwareSnapshot';
+import { auditOf, readHardwareSnapshot, valueOf, type HardwareSnapshot, type Part } from './hardwareSnapshot';
 import { describeTestCommand, listTestableDisks, type HealthDisk } from './selfTests';
 
 const hardwareTasks = ['kernel_check', 'hardware_check'] as const satisfies MachineTaskKey[];
@@ -33,7 +34,7 @@ const matterOfProvider: readonly CheckKey[] = [
   'hardware_memory',
   'hardware_temperature',
 ];
-const messagesForProvider = ['disk_error', 'hardware_uncorrected', 'hardware_corrected', 'overheating'];
+const messagesForProvider = ['disk_error', 'disk_reset', 'hardware_uncorrected', 'hardware_corrected', 'overheating'];
 const filesystemsWithoutProof = ['ext2', 'ext3', 'ext4', 'xfs'];
 
 export interface Reading {
@@ -73,7 +74,7 @@ function describeSelfTest({ health }: HealthDisk): string | null {
   if (!last) return `${now}No finished self-test yet`;
   const hours =
     last.power_on_hours === null ? '' : ` after ${last.power_on_hours.toLocaleString('en-US')} hours of running`;
-  return `${now}Last self-test (${last.kind}) ${testResults[last.result]}${hours}`;
+  return `${now}Self-test (${last.kind}) ${testResults[last.result]}${hours}`;
 }
 
 function listDiskHistory(database: Reader, machineId: string, now: Date) {
@@ -128,6 +129,19 @@ function describeDisk(disk: HealthDisk, history: ReturnType<typeof listDiskHisto
   };
 }
 
+const describeMissingDisk = ({ name, detail, serial }: Part): ReturnType<typeof describeDisk> => ({
+  name,
+  kind: null,
+  size: null,
+  model: detail,
+  serial,
+  note: 'It is gone. Fleet saw it before',
+  isHealthy: null,
+  readings: [],
+  selfTest: null,
+  history: [],
+});
+
 /** Why the machine cannot see the hardware below it, or null when it can. A virtual machine can have a disk of its own, so the disks decide. */
 function describeOwner(
   { hosting, virtualization }: typeof machine.$inferSelect,
@@ -150,10 +164,24 @@ function describeOwner(
   };
 }
 
-function listUnseen(kernel: Audit, isVirtual: boolean): string[] {
+function describeUnseenDisks(health: Audit): string[] {
+  const disks = readAuditCheck(health, 'health.disks');
+  if (disks.status === 'absent') {
+    return [
+      'The health of the disks. The program for it is not installed. Install it on the machine: sudo apt install smartmontools',
+    ];
+  }
+  const all = valueOf(health, 'health.disks');
+  return all && all.length > 0 && all.every(({ state }) => state === 'unsupported')
+    ? ['The health of the disks. They say nothing about it, for example because a RAID controller hides them.']
+    : [];
+}
+
+function listUnseen({ kernel, health }: { kernel: Audit; health: Audit }, isVirtual: boolean): string[] {
   const isMemoryUnseen = !isVirtual && readAuditCheck(kernel, 'kernel.memory_errors').status === 'absent';
   const mounts = valueOf(kernel, 'kernel.mounts') ?? [];
   return [
+    ...(isVirtual ? [] : describeUnseenDisks(health)),
     ...(isMemoryUnseen
       ? ['Errors of the memory. This machine has no memory that reports them (ECC), or its system cannot read them.']
       : []),
@@ -169,7 +197,7 @@ function listUnseen(kernel: Audit, isVirtual: boolean): string[] {
 function writeProviderMessage(
   database: Reader,
   target: typeof machine.$inferSelect,
-  { findings, kernel, disks }: { findings: string[]; kernel: Audit; disks: HealthDisk[] },
+  { findings, kernel, disks, missing }: { findings: string[]; kernel: Audit; disks: HealthDisk[]; missing: Part[] },
 ): string | null {
   if (target.hosting !== 'provider' || findings.length === 0) return null;
   const addresses = listPublicAddresses(database, target).map(({ address }) => address);
@@ -181,9 +209,12 @@ function writeProviderMessage(
     '',
     `my server ${[target.providerLabel, ...addresses].filter(Boolean).join(', ') || target.name || ''} shows signs of failing hardware.`,
     ...list('What was found', findings),
-    ...list(
-      'Disks',
-      disks
+    ...list('Disks', [
+      ...missing.map(
+        ({ name, detail, serial }) =>
+          `${name}, which is gone: ${detail ?? 'unknown model'}, serial number ${serial ?? 'unknown'}`,
+      ),
+      ...disks
         .filter(({ state }) => state !== 'unsupported')
         .map(({ name, model, serial, health }) =>
           [
@@ -198,7 +229,7 @@ function writeProviderMessage(
               : []),
           ].join(', '),
         ),
-    ),
+    ]),
     ...list(
       'Messages of the system in the last 7 days',
       messages.map(
@@ -241,22 +272,28 @@ export function describeHardware(database: Reader, machineId: string, now = new 
   const history = listDiskHistory(database, machineId, now);
   const checks = readMachineChecks(database, machineId, now).checks.filter(({ area }) => area === 'hardware');
   const memory = valueOf(kernel, 'kernel.memory_errors');
+  const openIds = checks.flatMap(({ differences }) => differences.map(({ id }) => id));
+  const missing = saved.parts.filter(
+    ({ kind, reference, isMissing }) =>
+      kind === 'disk' && isMissing && openIds.includes(makeId('disk', reference, 'gone')),
+  );
   return {
     isReading: isReading(database, machineId),
     canRead: listCheckedMachines(database).some(({ id }) => id === machineId),
     kernelReadAt: saved.kernel && formatMoment(new Date(saved.kernel.seenAt)),
     healthReadAt: saved.health && formatMoment(new Date(saved.health.seenAt)),
     owner,
-    unseen: saved.kernel ? listUnseen(kernel, owner !== null) : [],
+    unseen: saved.kernel ? listUnseen({ kernel, health }, owner !== null) : [],
     checks: checks.filter(({ differences, state }) => differences.length > 0 || state !== 'ok'),
     providerMessage: writeProviderMessage(database, target, {
       kernel,
       disks,
+      missing,
       findings: checks
         .filter(({ key }) => matterOfProvider.includes(key))
         .flatMap(({ differences }) => differences.flatMap(({ actual }) => (actual ? [actual] : []))),
     }),
-    disks: disks.map((disk) => describeDisk(disk, history)),
+    disks: [...missing.map(describeMissingDisk), ...disks.map((disk) => describeDisk(disk, history))],
     arrays: (valueOf(health, 'health.arrays') ?? []).map((array) => ({
       name: array.name,
       level: array.level,

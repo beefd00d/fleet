@@ -15,6 +15,7 @@ import {
   taskRequest,
 } from '../../src/server/database/schema';
 import { describeHardware, readHardwareNow } from '../../src/server/hardware/describeHardware';
+import { writeDailySummary } from '../../src/server/notifications/dailySummary';
 import { planSelfTest } from '../../src/server/hardware/selfTests';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
@@ -189,11 +190,20 @@ describe('what a real machine with damage says', () => {
   it('ends the findings when it is repaired', async () => {
     await look();
     change('kernel.mounts', []);
-    change('kernel.filesystem_errors', []);
     change('kernel.messages', []);
-    change('health.arrays', []);
+    change('kernel.filesystem_errors', [
+      { name: 'tank', type: 'zfs', device: null, errors: 0, last_error_at: null, lost_files: 0, state: 'ONLINE' },
+    ]);
+    change('health.arrays', [{ ...entryIn('health.arrays', 'md0'), working_members: 3, work: null }]);
     await look();
-    expect(findings()).toEqual({ read_only: 'ok', disk_errors: 'ok', filesystems: 'ok', crashes: 'ok', scrubs: 'ok' });
+    expect(findings()).toEqual({
+      read_only: 'ok',
+      disk_errors: 'ok',
+      filesystems: 'ok',
+      crashes: 'ok',
+      raid: 'ok',
+      scrubs: 'ok',
+    });
   });
 
   it('keeps what is open while the machine does not answer, and says nothing new', async () => {
@@ -260,13 +270,18 @@ describe('failing hardware', () => {
       memory: ['warning: New errors of the memory, all corrected'],
       temperature: ['warning: nvme, Composite is too hot', 'warning: The processor was too hot'],
     });
-    expect(meaningOf('hardware_disks')).toContain('EXAMPLE-SATA-0001');
+    expect(meaningOf('hardware_disks')).toContain('Example Disk 4TB');
   });
 
   it('writes no serial number into events, messages and logs', async () => {
     const log = vi.spyOn(process.stdout, 'write');
     await look();
+    // After a day the critical findings are in the summary too.
+    laterBy(25 * hour);
+    database.transaction((transaction) => writeDailySummary(transaction));
     expect(everythingTold()).toContain('sda is failing');
+    expect(everythingTold()).toContain('sdb is worn');
+    expect(everythingTold()).toContain('Example Disk 4TB');
     expect(everythingTold()).not.toMatch(/EXAMPLE-/);
     expect(log.mock.calls.join('')).not.toMatch(/EXAMPLE-/);
   });
@@ -297,6 +312,146 @@ describe('failing hardware', () => {
     laterBy(8 * 24 * hour);
     await look();
     expect(findings().disks).toBe('ok');
+  });
+
+  it('reports a disk that disappeared, and shows its serial number only on the page', async () => {
+    const disks = listIn('health.disks');
+    await look();
+    change(
+      'health.disks',
+      disks.filter(({ name }) => !['sda', 'sdb', 'sdd'].includes(name)),
+    );
+    await look();
+    expect(findings().disks).toEqual(expect.arrayContaining(['critical: sda is gone', 'warning: sdb is gone']));
+    expect(findings().disks).not.toContain('critical: sdd is gone');
+    expect(everythingTold()).not.toMatch(/EXAMPLE-/);
+    const page = describeHardware(database, machineId);
+    expect(page?.disks[0]).toMatchObject({
+      name: 'sda',
+      serial: 'EXAMPLE-SATA-0001',
+      note: expect.any(String) as string,
+    });
+    expect(page?.providerMessage).toContain('sda, which is gone: Example Disk 4TB, serial number EXAMPLE-SATA-0001');
+    // It is no other disk when it has another name, or when it gives no answer.
+    const renamed = disks.map((disk) => (disk.name === 'sda' ? { ...disk, name: 'sdz' } : disk));
+    change('health.disks', renamed);
+    await look();
+    expect(findings().disks).toContain('critical: sdz is failing');
+    expect(String(findings().disks)).not.toContain('is gone');
+    change(
+      'health.disks',
+      renamed.map((disk) =>
+        disk.name === 'sdb' ? { ...disk, state: 'unreadable', serial: 'another', health: null } : disk,
+      ),
+    );
+    await look();
+    expect(String(findings().disks)).not.toContain('is gone');
+  });
+
+  it('reports an array and a pool that disappeared, and no array that only has another number', async () => {
+    const array = entryIn('health.arrays', 'md0');
+    const pool = {
+      name: 'tank',
+      type: 'zfs',
+      device: null,
+      errors: 0,
+      last_error_at: null,
+      lost_files: 0,
+      state: 'ONLINE',
+    };
+    change('kernel.filesystem_errors', [pool]);
+    change('health.arrays', [array]);
+    await look();
+    change('health.arrays', [{ ...array, name: 'md127', mismatches: 0 }]);
+    await look();
+    expect(findings().raid).toBe('ok');
+    change('health.arrays', []);
+    audit.sections.kernel = {
+      ...audit.sections.kernel,
+      filesystem_errors: { status: 'partial', value: [], problems: ['ZFS: timed out'] } as never,
+    };
+    await look();
+    expect(findings().raid).toEqual(['critical: md127 (raid1) is gone']);
+    expect(findings().filesystems).toBe('unknown');
+    change('kernel.filesystem_errors', []);
+    await look();
+    expect(findings().filesystems).toEqual(['critical: tank is gone']);
+  });
+
+  it('says when an array has lost more disks than it can', async () => {
+    const array = entryIn('health.arrays', 'md0');
+    change('health.arrays', [
+      { ...array, mismatches: 0, level: 'raid5', expected_members: 3, working_members: 1 },
+      { ...array, mismatches: 0, name: 'md1', is_running: false, is_broken: true },
+    ]);
+    await look();
+    expect(findings().raid).toEqual([
+      'critical: md0 (raid5) has lost too many disks',
+      'critical: md1 (raid1) has lost too many disks',
+    ]);
+    expect(meaningOf('hardware_raid')).not.toContain('still there');
+  });
+
+  it('judges memory and heat when the messages of the kernel cannot be read', async () => {
+    audit.sections.kernel = {
+      ...audit.sections.kernel,
+      messages: { status: 'unknown', reason: 'timed out' },
+      memory_errors: { status: 'known', value: { corrected: 0, uncorrected: 5 } },
+    };
+    await look();
+    expect(findings()).toMatchObject({
+      memory: ['critical: Errors of the memory that could not be corrected'],
+      temperature: ['warning: nvme, Composite is too hot'],
+      disk_errors: 'unknown',
+    });
+  });
+
+  it('takes the limit that counts for each sensor, and ends the finding only when it is clearly cooler', async () => {
+    const sensor = { chip: 'spd5118', label: 'temp1', degrees: 57, high: 55, critical: 85 };
+    const loose = { chip: 'nct6775', label: 'AUXTIN0', degrees: 108, high: 80, critical: null };
+    change('kernel.messages', []);
+    const isHot = async (degrees: number) => {
+      change('kernel.temperatures', [{ ...sensor, degrees }, loose]);
+      await look();
+      return findings().temperature !== 'ok';
+    };
+    expect(await isHot(57)).toBe(false);
+    expect(await isHot(84)).toBe(false);
+    expect(await isHot(85)).toBe(true);
+    expect(await isHot(81)).toBe(true);
+    expect(await isHot(79)).toBe(false);
+  });
+
+  it('reports a disk that was reset repeatedly', async () => {
+    const message = {
+      kind: 'disk_reset',
+      subject: 'ata1',
+      count: 2,
+      first_at: '2026-12-31T00:00:00Z',
+      last_at: '2026-12-31T00:00:00Z',
+      last_message: 'ata1: hard resetting link',
+    };
+    change('kernel.messages', [message]);
+    await look();
+    expect(findings().disk_errors).toBe('ok');
+    change('kernel.messages', [{ ...message, count: 3 }]);
+    await look();
+    expect(findings().disk_errors).toEqual(['warning: ata1 did not answer repeatedly']);
+  });
+
+  it('tells two disks with the same serial number apart', async () => {
+    const disk = entryIn('health.disks', 'sdc');
+    change('health.disks', [disk, { ...disk, name: 'sdx', health: { ...disk.health, reallocated: 0 } }]);
+    await look();
+    laterBy(hour);
+    await look();
+    expect(findings().disks).toBe('ok');
+  });
+
+  it('says why nothing is known about the disks of a physical machine', async () => {
+    audit.sections.health = { ...audit.sections.health, disks: { status: 'unknown', reason: 'not installed' } };
+    await look();
+    expect(describeHardware(database, machineId)?.unseen.join()).toContain('sudo apt install smartmontools');
   });
 
   it('does not wake a disk, and keeps what is known about it', async () => {
@@ -460,6 +615,9 @@ describe('self-tests', () => {
     answer();
     expect(await testDisksShort(reading())).toMatchObject({ skipped: expect.any(String) as string });
     expect(wasStarted()).toBe(false);
+    change('health.arrays', []);
+    change('health.scrubs', [{ name: 'tank', type: 'zfs', state: 'rebuilding', finished_at: null, errors: null }]);
+    expect(plan()).toMatchObject({ skipped: expect.stringContaining('pool') as string });
     audit = structuredClone(failing);
     expect(plan()).toMatchObject({ skipped: expect.stringContaining('runs already') as string });
     audit.sections.health = { ...audit.sections.health, arrays: { status: 'unknown', reason: 'timed out' } };

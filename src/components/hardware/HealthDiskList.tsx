@@ -10,7 +10,7 @@ export function HealthDiskList({ disks }: { disks: HealthDisk[] }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {disks.map((disk) => (
-        <DiskItem key={disk.name} disk={disk} />
+        <DiskItem key={`${disk.name} ${disk.serial ?? ''}`} disk={disk} />
       ))}
     </ul>
   );

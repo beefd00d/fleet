@@ -243,7 +243,8 @@
             "failed": [],
             "work": "recovery",
             "work_percent": 8.5,
-            "mismatches": 0
+            "mismatches": 0,
+            "is_broken": false
           }
         ]
       },

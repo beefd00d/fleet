@@ -90,7 +90,7 @@ test('the tab Hardware shows failing disks with a message for the provider', asy
   const message = page.getByRole('region', { name: 'Message for the provider' });
   await expect(message).toContainText('serial number EXAMPLE-SATA-0001');
   const disks = page.getByRole('region', { name: 'Disks' });
-  await expect(disks).toContainText('Last self-test (Short offline) failed after 35,010 hours of running');
+  await expect(disks).toContainText('Self-test (Short offline) failed after 35,010 hours of running');
   await expect(disks).toContainText('Fleet did not wake it');
   await disks.getByText('The last 30 days').first().click();
   await expect(disks.getByText('Replaced sectors 1,288').first()).toBeVisible();

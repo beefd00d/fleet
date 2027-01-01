@@ -1742,6 +1742,26 @@ class HealthOfTheHardware(unittest.TestCase):
         self.assertIn("No such device", disks[-1]["problem"])
         self.assertEqual(disks[-1]["serial"], "FROM-LSBLK")
 
+    def test_an_array_of_a_controller_is_no_disk(self):
+        disk = {"name": "sda", "device": "/dev/sda", "device_type": None, "model": None, "serial": None, "size_bytes": 1}
+        text = "DELL or MegaRaid controller, please try adding '-d megaraid,N'"
+        described = audit.describe_smart(disk, {"smartctl": {"messages": [{"string": text, "severity": "error"}], "exit_status": 2}})
+        self.assertEqual((described["state"], described["problem"]), ("unsupported", None))
+
+    def test_which_self_test_counts(self):
+        def choose(*tests):
+            chosen = audit.choose_test([{"kind": kind, "result": result} for kind, result in tests])
+            return chosen and (chosen["kind"], chosen["result"])
+
+        short, long = "Short offline", "Extended offline"
+        self.assertEqual(choose((short, "passed"), (long, "failed")), (long, "failed"))
+        self.assertEqual(choose((long, "stopped"), (short, "failed")), (short, "failed"))
+        self.assertEqual(choose((long, "passed"), (short, "failed")), (long, "passed"))
+        self.assertEqual(choose((short, "passed"), (short, "failed"), (long, "passed")), (short, "passed"))
+        self.assertEqual(choose(("Background long", "passed"), ("Foreground long", "failed")), ("Background long", "passed"))
+        self.assertEqual(choose((short, "stopped")), (short, "stopped"))
+        self.assertIsNone(choose())
+
     def test_which_disks_are_asked(self):
         devices = [
             {"name": name, "size": 1, "model": " Example ", "serial": None}
@@ -1780,6 +1800,9 @@ class HealthOfTheHardware(unittest.TestCase):
             audit.run_disk_command(["false"])
         self.assertEqual(caught.exception.reason, audit.COMMAND_FAILED)
         self.assertEqual(audit.run_disk_command(["false"], None), "")
+        with mock.patch.object(audit, "find_end_of_disk_commands", lambda: 0), self.assertRaises(audit.Unknown) as caught:
+            audit.run_disk_command(["true"])
+        self.assertEqual(caught.exception.reason, audit.TIMED_OUT)
 
     def test_messages_about_disks(self):
         self.assertEqual(
@@ -1794,6 +1817,16 @@ class HealthOfTheHardware(unittest.TestCase):
                 "sd 2:0:0:0: rejecting I/O to offline device", "ata1: SATA link up 6.0 Gbps",
             ),
             [("disk_error", "sda", 2), ("disk_error", "dm-0", 1), ("disk_error", "nvme0", 1), ("disk_error", "ata1", 1), ("disk_error", "unknown", 1)],
+        )
+
+    def test_messages_about_resets(self):
+        self.assertEqual(
+            self.read_messages(
+                "ata1.00: exception Emask 0x0 SAct 0x40 SErr 0x0 action 0x6 frozen", "ata1: hard resetting link",
+                "sd 0:0:1:0: [sdb] tag#12 timing out command, waited 180s", "sd 0:0:2:0: attempting task abort!scmd(0x0000000012345678)",
+                "sd 0:0:0:0: Power-on or device reset occurred", "ata1.00: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x0",
+            ),
+            [("disk_reset", "ata1", 2), ("disk_reset", "sdb", 1), ("disk_reset", "0:0:2:0", 1)],
         )
 
     def test_messages_about_filesystems(self):
@@ -1891,6 +1924,9 @@ class HealthOfTheHardware(unittest.TestCase):
         )
         self.assertEqual([scrub["state"] for scrub in audit.parse_pool_scrubs(good + "\n" + bad)], ["never", "replaced"])
         self.assertEqual(audit.parse_pool_errors(""), [])
+        scans = ["resilver in progress since Fri Jan  1 03:12:12 2027", "scrub paused since Fri Jan  1 03:12:12 2027", "scrub in progress since x"]
+        states = [audit.parse_pool_scrubs(good.replace("none requested", scan))[0]["state"] for scan in scans]
+        self.assertEqual(states, ["rebuilding", "stopped", "running"])
 
     def test_scrubs(self):
         with mock.patch.dict(os.environ, {"TZ": "America/Chicago"}):
@@ -1912,17 +1948,19 @@ class HealthOfTheHardware(unittest.TestCase):
         text = (
             "Personalities : [raid1]\nmd0 : active raid1 sdb1[2] sda1[0](F)\n      100 blocks [2/1] [U_]\n"
             "      [>....]  recovery =  0.6% (1/100) finish=13.0min speed=384K/sec\n\nmd1 : active raid1 sdb2[1] sda2[0]\n"
-            "      100 blocks [2/2] [UU]\n        resync=DELAYED\n\nunused devices: <none>\n"
+            "      100 blocks [2/2] [UU]\n        resync=DELAYED\n\n"
+            "md2 : broken raid5 sdc1[0] sdd1[1](F) sde1[2](F)\n      100 blocks [3/1] [U__]\n\nunused devices: <none>\n"
         )
         with mock.patch.multiple(
-            audit, require_own_hardware=lambda: None, is_absent=lambda path: path.endswith("md1/md/mismatch_cnt"),
+            audit, require_own_hardware=lambda: None, is_absent=lambda path: path.endswith(("md1/md/mismatch_cnt", "md2/md/mismatch_cnt")),
             read_text=lambda path: text if path == "/proc/mdstat" else "128\n",
         ):
             arrays = audit.read_arrays()
         self.assertEqual(
             [(array["name"], array["failed"], array["work"], array["work_percent"], array["mismatches"]) for array in arrays],
-            [("md0", ["/dev/sda1"], "recovery", 0.6, 128), ("md1", [], "resync", None, None)],
+            [("md0", ["/dev/sda1"], "recovery", 0.6, 128), ("md1", [], "resync", None, None), ("md2", ["/dev/sdd1", "/dev/sde1"], None, None, None)],
         )
+        self.assertEqual([array["is_broken"] for array in arrays], [False, False, True])
 
     def test_counters_of_memory_and_heat(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(audit, "require_own_hardware", lambda: None):

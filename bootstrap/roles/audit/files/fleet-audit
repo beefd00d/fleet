@@ -588,7 +588,7 @@ def parse_raid_arrays(text):
     arrays = {}
     current = None
     for line in text.splitlines():
-        start = re.match(r"^(\S+) : (active|inactive)(?: \([\w-]+\))*(?: (raid\d+|linear))?((?: \S+\[\d+\](?:\(\w\))*)*)", line)
+        start = re.match(r"^(\S+) : (active|inactive|broken)(?: \([\w-]+\))*(?: (raid\d+|linear))?((?: \S+\[\d+\](?:\(\w\))*)*)", line)
         if start:
             name, state, level, members = start.groups()
             current = arrays[name] = {
@@ -600,7 +600,7 @@ def parse_raid_arrays(text):
                 current["members"].append({
                     "path": f"/dev/{device}",
                     # All members of an array that did not start are called spares.
-                    "role": roles[0] if roles and state == "active" else "data",
+                    "role": roles[0] if roles and state != "inactive" else "data",
                     "is_working": "(F)" not in flags,
                 })
         elif current and "super external:" in line and current["level"] is None:
@@ -3635,6 +3635,8 @@ def read_proxmox_firewall():
 # One disk that answers slowly must not use up the time of all the others.
 DISK_TIMEOUT_SECONDS = 30
 ALL_DISKS_TIMEOUT_SECONDS = 90
+# For all programs that ask disks together. Fleet waits 180 seconds for the whole answer.
+DISK_COMMANDS_SECONDS = 140
 DISKS_AT_ONCE = 4
 JOURNAL_TIMEOUT_SECONDS = 40
 DAYS_OF_KERNEL_MESSAGES = 7
@@ -3654,6 +3656,11 @@ DISK_MESSAGES = [re.compile(pattern) for pattern in (
     r"nvme (?P<subject>nvme\d+): (?:I/O .{0,80}\btimeout\b|controller is down|Device not ready|Removing after probe failure)",
     r"(?P<subject>ata\d+)(?:\.\d+)?: failed command: (?:READ|WRITE|FLUSH)",
     r"sd [\d:]+: (?:\[(?P<subject>\w+)\] )?(?:rejecting I/O to offline device|Medium access timeout failure)",
+)]
+# Each can be harmless once, as when a disk is plugged in. "Power-on or device reset occurred" comes at every start and is left out.
+RESET_MESSAGES = [re.compile(pattern) for pattern in (
+    r"(?P<subject>ata\d+)(?:\.\d+)?: (?:exception Emask .{0,200}\b(?:frozen|timeout)\b|hard resetting link)",
+    r"sd (?P<address>[\d:]+): (?:\[(?P<subject>\w+)\] )?(?:tag#\d+ )?(?:timing out command|attempting task abort)",
 )]
 FILESYSTEM_MESSAGES = [re.compile(pattern) for pattern in (
     r"EXT[234]-fs error \(device (?P<subject>[^\s)]+)\)",
@@ -3686,7 +3693,7 @@ OVERHEATING_MESSAGES = [re.compile(pattern) for pattern in (
 KILLED_FOR_MEMORY = re.compile(r"(Memory cgroup out|Out) of memory(?: \([^)]*\))?: Killed process \d+ \((.*)\) total-vm")
 # Only narrows down what the journal hands over. The patterns above decide.
 KERNEL_MESSAGE_WORDS = "|".join([
-    " error, dev ", "^Buffer I/O error", "^nvme nvme", "failed command: ", "offline device", "Medium access timeout", "^EXT[234]-fs ",
+    " error, dev ", "exception Emask", "timing out command", "attempting task abort", "hard resetting link", "^Buffer I/O error", "^nvme nvme", "failed command: ", "offline device", "Medium access timeout", "^EXT[234]-fs ",
     "^Aborting journal", "^XFS ", r"^BTRFS: error", "^BTRFS (error|critical)", "^EDAC MC", "^Memory failure", r"\[Hardware Error\]",
     "^mce: ", "temperature", "Killed process",
 ])
@@ -3701,8 +3708,17 @@ WEAR_PAGE, WEAR_OFFSET = 7, 8
 SELF_TEST_RUNS = 15
 
 
+@functools.cache
+def find_end_of_disk_commands():
+    """Counts from the first program that asks a disk."""
+    return time.monotonic() + DISK_COMMANDS_SECONDS
+
+
 def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECONDS):
     """As run_command, but does not wait for a program that cannot be killed because its disk does not answer."""
+    timeout = min(timeout, find_end_of_disk_commands() - time.monotonic())
+    if timeout <= 0:
+        raise Unknown(TIMED_OUT, "other disks answered slowly")
     try:
         process = subprocess.Popen(
             arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=COMMAND_ENVIRONMENT, cwd="/",
@@ -3782,6 +3798,8 @@ def find_message_kind(message):
         device = match["subject"] or "unknown"
         operation = match.groupdict().get("operation")
         return None if OPTICAL_OR_FLOPPY.match(device) or operation in HARMLESS_DISK_OPERATIONS else ("disk_error", device)
+    if match := match_any(RESET_MESSAGES):
+        return "disk_reset", match["subject"] or match["address"]
     if match := match_any(FILESYSTEM_MESSAGES):
         return "filesystem_error", match["subject"]
     if match := STOPPED_FILESYSTEM.match(message):
@@ -3991,23 +4009,39 @@ def first_number(*values):
     return next((value for value in values if value is not None), None)
 
 
+def choose_test(tests):
+    """The test that says most, from a list with the newest first. A short test does not read the whole disk, so it proves nothing about what a long
+    one found, and one that was stopped proves nothing at all."""
+    def is_long(test):
+        return re.search("extended|long", test["kind"], re.IGNORECASE) is not None
+
+    ended = [test for test in tests if test["result"] != "stopped"]
+    for index, test in enumerate(ended):
+        if test["result"] == "failed" and not any(
+            newer["result"] == "passed" and (is_long(newer) or newer["kind"] == test["kind"]) for newer in ended[:index]
+        ):
+            return test
+    return next(iter(ended or tests), None)
+
+
 def describe_ata_test(data):
     test = data.get("ata_smart_data", {}).get("self_test", {}).get("status", {})
     log = data.get("ata_smart_self_test_log", {})
     table = (log.get("extended") or log.get("standard") or {}).get("table", [])
-    finished = next((entry for entry in table if entry["status"]["value"] >> 4 != SELF_TEST_RUNS), None)
-    last = None
-    if finished:
+    tests = []
+    for entry in table:
         # 0 is passed, 1 and 2 were stopped by someone, 3 to 8 are failures.
-        code = finished["status"]["value"] >> 4
-        last = {
-            "kind": finished["type"]["string"], "result": "passed" if code == 0 else "stopped" if code < 3 else "failed",
-            "power_on_hours": find_number(finished, "lifetime_hours"),
-        }
+        code = entry["status"]["value"] >> 4
+        if code != SELF_TEST_RUNS:
+            tests.append({
+                "kind": entry["type"]["string"], "result": "passed" if code == 0 else "stopped" if code < 3 else "failed",
+                "power_on_hours": find_number(entry, "lifetime_hours"),
+            })
     is_running = test.get("value", 0) >> 4 == SELF_TEST_RUNS
     return {
         "can_test": bool(data.get("ata_smart_data", {}).get("capabilities", {}).get("self_tests_supported")),
-        "is_running": is_running, "remaining_percent": find_number(test, "remaining_percent") if is_running else None, "last": last,
+        "is_running": is_running, "remaining_percent": find_number(test, "remaining_percent") if is_running else None,
+        "last": choose_test(tests),
     }
 
 
@@ -4017,31 +4051,31 @@ def describe_nvme_test(data):
         return {"can_test": False, "is_running": False, "remaining_percent": None, "last": None}
     is_running = bool(find_number(log, "current_self_test_operation"))
     done = find_number(log, "current_self_test_completion_percent")
-    last = None
-    if entry := next(iter(log.get("table", [])), None):
+    tests = []
+    for entry in log.get("table", []):
         code = find_number(entry, "self_test_result")
-        last = {
+        tests.append({
             "kind": entry["self_test_code"]["string"], "result": "passed" if code == 0 else "failed" if code in (5, 6, 7) else "stopped",
             "power_on_hours": find_number(entry, "power_on_hours"),
-        }
+        })
     return {
         "can_test": True, "is_running": is_running,
-        "remaining_percent": 100 - done if is_running and done is not None and done <= 100 else None, "last": last,
+        "remaining_percent": 100 - done if is_running and done is not None and done <= 100 else None, "last": choose_test(tests),
     }
 
 
 def describe_scsi_test(data):
     entries = [data[f"scsi_self_test_{number}"] for number in range(20) if f"scsi_self_test_{number}" in data]
-    finished = next((entry for entry in entries if find_number(entry, "result") != SELF_TEST_RUNS), None)
-    last = None
-    if finished:
-        code = find_number(finished, "result")
-        last = {
-            "kind": finished["code"]["string"], "result": "passed" if code == 0 else "stopped" if code in (1, 2) else "failed",
-            "power_on_hours": find_number(finished, "power_on_time", "hours"),
-        }
+    tests = []
+    for entry in entries:
+        code = find_number(entry, "result")
+        if code != SELF_TEST_RUNS:
+            tests.append({
+                "kind": entry["code"]["string"], "result": "passed" if code == 0 else "stopped" if code in (1, 2) else "failed",
+                "power_on_hours": find_number(entry, "power_on_time", "hours"),
+            })
     is_running = any(entry.get("self_test_in_progress") or find_number(entry, "result") == SELF_TEST_RUNS for entry in entries)
-    return {"can_test": True, "is_running": is_running, "remaining_percent": None, "last": last}
+    return {"can_test": True, "is_running": is_running, "remaining_percent": None, "last": choose_test(tests)}
 
 
 def read_raw_number(attribute):
@@ -4104,7 +4138,8 @@ def describe_smart(disk, data):
     state = "read"
     if re.search(r"Device is in (STANDBY|SLEEP)", messages):
         state = "asleep"
-    elif support.get("available") is False or "Unknown USB bridge" in messages:
+    elif support.get("available") is False or re.search("Unknown USB bridge|please try adding '-d", messages):
+        # The last one is the array of a RAID controller. The disks behind it are on the list of smartctl.
         state = "unsupported"
     elif not support:
         state = "unreadable"
@@ -4188,6 +4223,8 @@ def read_arrays():
         arrays.append({
             "name": name, "level": array["level"], "is_running": array["is_running"],
             "expected_members": array["expected_members"], "working_members": array["working_members"],
+            # Linux 6.12 and later say it. Before, only the number of disks tells.
+            "is_broken": re.match(r"\S+ : broken\b", part) is not None,
             "failed": [member["path"] for member in array["members"] if not member["is_working"]],
             "work": work[1] if work else waiting[1] if waiting else None,
             "work_percent": float(work[2]) if work else None,
@@ -4209,8 +4246,9 @@ def parse_pool_scrubs(output):
         finished = re.match(r"scrub repaired .* with (\d+) errors on (.+)$", line)
         # A pool remembers only the last of both, so after a rebuild nobody knows when the last scrub was.
         state = (
-            "finished" if finished else "running" if re.match(r"scrub (in progress|paused)", line)
-            else "stopped" if line.startswith("scrub canceled") else "replaced" if line.startswith("resilver") else "never"
+            "finished" if finished else "running" if line.startswith("scrub in progress")
+            else "stopped" if re.match(r"scrub (canceled|paused)", line)
+            else "rebuilding" if line.startswith("resilver in progress") else "replaced" if line.startswith("resilver") else "never"
         )
         scrubs.append({
             "name": name, "type": "zfs", "state": state,

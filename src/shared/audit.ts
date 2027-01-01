@@ -61,6 +61,7 @@ const recoveryProgram = z.object({
 
 const kernelMessageKinds = [
   'disk_error',
+  'disk_reset',
   'filesystem_error',
   'filesystem_stopped',
   'hardware_corrected',
@@ -520,6 +521,8 @@ const laterChecks = {
       expected_members: count.nullable(),
       working_members: count.nullable(),
       failed: z.array(text),
+      /** So many disks are gone that the kernel gave up. Only from Linux 6.12 on. */
+      is_broken: z.boolean(),
       /** What the kernel does with it now, such as `recovery` or `check`. */
       work: maybeText,
       work_percent: z.number().nullable(),
@@ -531,7 +534,7 @@ const laterChecks = {
       name: text,
       type: z.enum(['zfs', 'btrfs']),
       /** `replaced` when a rebuild took the place of the last scrub, so nobody knows when that was. */
-      state: z.enum(['finished', 'running', 'stopped', 'replaced', 'never']),
+      state: z.enum(['finished', 'running', 'stopped', 'rebuilding', 'replaced', 'never']),
       finished_at: moment.nullable(),
       errors: count.nullable(),
     }),

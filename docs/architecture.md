@@ -1419,12 +1419,14 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran. The first look only sets the start. A machine that may be switched off has no finding for a restart.
 3. `judges/hardware.ts` judges the ten checks from the section and that history.
 
-- **The `value` of a finding has no number that changes and no serial number.** The value is part of its identity, so a count there would report it again each time, and it goes into events and messages. Both are in `meaning`, which only the page shows.
+- **The `value` of a finding has no number that changes.** The value is part of its identity, so a count there would report it again each time. Counts are in `meaning`. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
+- **What disappears is a finding.** A disk or array that fails completely is not in the answer at all. The snapshot has every disk, array and pool that was seen (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. An array with a new number and the same level is the same one.
+- **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
 - **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "Hardware is managed by the provider", and what nobody can see there.
 - **Read-only** counts when `/etc/fstab` wants the place writable, or when the filesystem stopped itself. Findings from messages of the kernel end 7 days after the last one.
 - **The message for the provider** is made by `describeHardware`, only for a machine at a provider. It has the serial numbers on purpose. Fleet does not send it.
 
-**Self-tests** (`src/worker/hardware/testDisks.ts`): the worker reads the disks, and then starts the transient unit `fleet-disk-test` on the machine and logs out. The unit tests one disk after the other, and looks before each whether another test runs or an array is at work. `hardware_check` reads the result from the disks.
+**Self-tests** (`src/worker/hardware/testDisks.ts`): the worker reads the disks, and then starts the transient unit `fleet-disk-test` on the machine and logs out. The unit tests one disk after the other, and looks before each whether another test runs or an array or ZFS pool is at work. `hardware_check` reads the result from the disks.
 None is started on a disk that sleeps or says it is failing, on a machine that Fleet only watches, or on the central machine, whose tab has the commands instead. A restart of the machine ends the unit, and the disks that were left wait for the next time.
 
 ## Fixes

@@ -19,7 +19,7 @@ const mostProblemCharacters = 300;
 
 /**
  * Runs on the machine after Fleet has logged out, and leaves no file there. Before each disk it looks again whether a test runs or an
- * array is at work, because hours can have passed. It only ever starts a test: never one over another, and never one that stops.
+ * array is at work, because hours can have passed. A disk that sleeps by then is not woken, and so not tested. It only ever starts a test: never one over another, and never one that stops.
  * systemd replaces what follows a dollar sign, so there is none in here.
  */
 const program = `
@@ -32,7 +32,7 @@ RUNS = 15
 def ask(disk, *options):
     kind = ["--device", disk["type"]] if disk["type"] else []
     return subprocess.run(
-        ["smartctl", *options, *kind, disk["device"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        ["smartctl", "--nocheck=standby", *options, *kind, disk["device"]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         timeout=120, check=False,
     )
 
@@ -48,7 +48,13 @@ def is_testing(disk):
 def is_array_at_work():
     try:
         with open("/proc/mdstat") as file:
-            return re.search(r"(recovery|resync|reshape|check|repair) *=", file.read()) is not None
+            if re.search(r"(recovery|resync|reshape|check|repair) *=", file.read()):
+                return True
+    except FileNotFoundError:
+        pass
+    try:
+        pools = subprocess.run(["zpool", "status"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False)
+        return re.search(rb"scan: (resilver|scrub) in progress", pools.stdout) is not None
     except FileNotFoundError:
         return False
 

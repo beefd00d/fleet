@@ -1207,7 +1207,9 @@ How to read some of them:
 
 - **`health` only reads.** It never starts a self-test, a scrub or a repair, and does not wake a disk that sleeps (`--nocheck=standby`). `smartctl --scan` can create the device node of a RAID controller in `/dev`, which `smartmontools` itself does too.
   A disk that does not answer is left after a time limit, also when its process cannot be stopped.
-- `health.disks[].state` is `read`, `asleep`, `off` (SMART is switched off on it), `unsupported` (the disk of a virtual machine) or `unreadable`. What counts is the answer of the disk and not its kind. `health` has the numbers of SATA, SAS and NVMe under the same names, and null for what a disk does not say.
+- `health.disks[].state` is `read`, `asleep`, `off` (SMART is switched off on it), `unsupported` (the disk of a virtual machine, or the array of a RAID controller, whose disks have entries of their own) or `unreadable`. What counts is the answer of the disk and not its kind. `health` has the numbers of SATA, SAS and NVMe under the same names, and null for what a disk does not say.
+- `health.disks[].health.self_test.last` is not always the newest test. One that failed stays until the same kind or a long one passes, because a short test does not read the whole disk. One that was stopped counts only when there is no other.
+- All programs that ask disks have 140 seconds together, so that one broken disk does not cost the whole answer.
 - `kernel.messages` has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
 - `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
 - `kernel.memory_errors` is `not installed` without memory that reports errors (ECC), as on nearly all virtual machines.
@@ -1345,15 +1347,15 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
 | `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
 | `kernel.mounts` | List of `mount_point`, `type`, `device`, `wanted_read_only` (null without a line in `/etc/fstab`), `is_read_only`, `is_stopped` |
-| `kernel.messages` | List of `kind` (`disk_error`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
+| `kernel.messages` | List of `kind` (`disk_error`, `disk_reset`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
 | `kernel.memory_errors` | `corrected`, `uncorrected`, both since the last start |
 | `kernel.temperatures` | List of `chip`, `label`, `degrees`, `high`, `critical` |
 | `kernel.filesystem_errors` | List of `name`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |
 | `kernel.boot` | `id`, `started_at`, `stopped_in_order` |
 | `health.virtualization` | `type`, `is_container` |
 | `health.disks` | List of `name`, `device`, `device_type`, `model`, `serial`, `size_bytes`, `kind` (`hdd`, `ssd`, `nvme` or null), `state`, `problem`, and `health` with `passed`, `failing`, `warnings`, `wear_percent`, `media_errors`, `reallocated`, `pending`, `temperature`, `temperature_limit`, `power_on_hours`, `error_log_count`, `self_test` |
-| `health.arrays` | List of `name`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `work`, `work_percent`, `mismatches` |
-| `health.scrubs` | List of `name`, `type`, `state` (`finished`, `running`, `stopped`, `replaced`, `never`), `finished_at`, `errors` |
+| `health.arrays` | List of `name`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `is_broken` (only from Linux 6.12 on), `work`, `work_percent`, `mismatches` |
+| `health.scrubs` | List of `name`, `type`, `state` (`finished`, `running`, `stopped`, `rebuilding`, `replaced`, `never`), `finished_at`, `errors` |
 | `proxmox.node` | `name`, `version`, `in_cluster` |
 | `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
 | `proxmox.guests` | List of `id`, `kind`, `name`, `state`, `is_template`, `starts_at_boot`, `cores`, `memory_bytes`, `disks` (`name`, `storage`, `size_bytes`), `networks` (`name`, `bridge`, `vlan`, `hardware_address`, `addresses`, `complete_families`). An address has `address`, `family`, `prefix_length`, `scope`, and `source` (`running` or `settings`) |

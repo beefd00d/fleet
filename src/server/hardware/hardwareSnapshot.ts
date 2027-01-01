@@ -25,6 +25,24 @@ const counterSchema = z.object({
   changes: z.array(z.object({ at: moment, by: z.number() })),
 });
 const restartSchema = z.object({ bootId: z.string(), at: moment, wasInOrder: z.boolean().nullable() });
+const partKinds = ['disk', 'array', 'pool'] as const;
+type PartKind = (typeof partKinds)[number];
+const partSchema = z.object({
+  kind: z.enum(partKinds),
+  /** The same for as long as it is the same thing. */
+  reference: z.string(),
+  name: z.string(),
+  /** The level of an array or the model of a disk. */
+  detail: z.string().nullable(),
+  /** Only of a disk. */
+  serial: z.string().nullable(),
+  /** It showed a serious fault when it was seen last. */
+  wasFailing: z.boolean(),
+  isMissing: z.boolean(),
+});
+export type Part = z.infer<typeof partSchema>;
+/** A machine that was taken over must not fill the database. */
+const mostParts = 300;
 const sectionSchema = z.object({ seenAt: moment, checks: z.record(z.string(), z.unknown()) });
 const snapshotSchema = z.object({
   kernel: sectionSchema.nullable(),
@@ -36,6 +54,8 @@ const snapshotSchema = z.object({
   restarts: z.array(restartSchema),
   /** When a scrub finished last, by pool or filesystem. */
   scrubs: z.record(z.string(), moment),
+  /** Every disk, array and pool that was seen, because one that fails completely is not in the answer at all. */
+  parts: z.array(partSchema).default([]),
 });
 export type HardwareSnapshot = z.infer<typeof snapshotSchema>;
 export type Restart = z.infer<typeof restartSchema>;
@@ -46,6 +66,7 @@ export interface HardwareHistory {
   increaseOf: (counter: string) => number;
   restarts: readonly Restart[];
   scrubbedAt: (name: string) => Date | null;
+  listMissing: (kind: PartKind) => Part[];
 }
 
 const nothingYet: HardwareSnapshot = {
@@ -55,14 +76,22 @@ const nothingYet: HardwareSnapshot = {
   bootId: null,
   restarts: [],
   scrubs: {},
+  parts: [],
 };
 
 type Disk = AuditValue<'health.disks'>[number];
-/** What was counted before belongs to the same disk, also when its name changed at a start. */
-export const referenceOf = ({ serial, name }: Pick<Disk, 'serial' | 'name'>) => serial ?? name;
+type NamedDisk = Pick<Disk, 'serial' | 'name'>;
+/**
+ * What was counted before belongs to the same disk, also when its name changed at a start. Some makers give all their disks the same serial
+ * number, and then the name has to tell them apart.
+ */
+export const referenceOf = ({ serial, name }: NamedDisk, all: readonly NamedDisk[]) => {
+  if (!serial) return name;
+  return all.filter((disk) => disk.serial === serial).length > 1 ? `${serial} ${name}` : serial;
+};
 export const diskCounters = ['reallocated', 'pending', 'media_errors'] as const;
-export const diskCounter = (disk: Pick<Disk, 'serial' | 'name'>, counter: (typeof diskCounters)[number]) =>
-  `disk ${counter} ${referenceOf(disk)}`;
+export const diskCounter = (reference: string, counter: (typeof diskCounters)[number]) =>
+  `disk ${counter} ${reference}`;
 export const correctedMemoryCounter = 'memory corrected';
 
 export function readHardwareSnapshot(database: Reader, machineId: string): HardwareSnapshot {
@@ -103,6 +132,75 @@ function count(
   counters[name] = { value, seenAt: at, changes: [...(before?.changes ?? []), ...(by > 0 ? [{ at, by }] : [])] };
 }
 
+/** Compares what is there now with what was seen before. `isSame` finds a thing that has only another reference now. */
+function updateParts(
+  before: readonly Part[],
+  kind: PartKind,
+  present: readonly Omit<Part, 'kind' | 'isMissing'>[],
+  isSame: (part: Part) => 'hidden' | 'renamed' | false = () => false,
+): Part[] {
+  const absent = before
+    .filter((part) => part.kind === kind && !present.some(({ reference }) => reference === part.reference))
+    .flatMap((part) => {
+      const sameness = isSame(part);
+      return sameness === 'renamed' ? [] : [{ ...part, isMissing: !sameness }];
+    });
+  const now = present.map((part) => ({ ...part, kind, isMissing: false }));
+  return [...before.filter((part) => part.kind !== kind), ...now, ...absent].slice(0, mostParts);
+}
+
+/** Only a whole answer tells that something is gone. */
+function findParts(before: readonly Part[], audit: Audit): Part[] {
+  let parts = [...before];
+  const disks = readAuditCheck(audit, 'health.disks');
+  if (disks.status === 'known') {
+    const all = disks.value;
+    const present = all
+      .filter(({ state }) => state === 'read')
+      .map((disk) => ({
+        reference: referenceOf(disk, all),
+        name: disk.name,
+        detail: disk.model,
+        serial: disk.serial,
+        wasFailing:
+          disk.health?.passed === false ||
+          Boolean(disk.health?.failing.length) ||
+          disk.health?.self_test.last?.result === 'failed',
+      }));
+    // A disk that does not answer can have another serial number, because then lsblk says it.
+    parts = updateParts(parts, 'disk', present, ({ name }) =>
+      all.some((disk) => disk.name === name && disk.state !== 'read') ? 'hidden' : false,
+    );
+  }
+  const arrays = readAuditCheck(audit, 'health.arrays');
+  if (arrays.status === 'known') {
+    const present = arrays.value.map(({ name, level }) => ({
+      reference: name,
+      name,
+      detail: level,
+      serial: null,
+      wasFailing: true,
+    }));
+    // Linux can give an array another number at a start.
+    const added = present.filter(
+      ({ name }) => !before.some((part) => part.kind === 'array' && part.reference === name),
+    );
+    parts = updateParts(parts, 'array', present, ({ detail }) =>
+      added.some((array) => array.detail === detail) ? 'renamed' : false,
+    );
+  }
+  const filesystems = readAuditCheck(audit, 'kernel.filesystem_errors');
+  if (filesystems.status === 'known') {
+    const pools = filesystems.value.filter(({ type }) => type === 'zfs');
+    parts = updateParts(
+      parts,
+      'pool',
+      pools.map(({ name }) => ({ reference: name, name, detail: null, serial: null, wasFailing: true })),
+    );
+  }
+  return parts;
+}
+
 /** Every job on a machine can restart it. */
 const hasJobAt = (database: Reader, machineId: string, at: Date) =>
   Boolean(
@@ -141,9 +239,10 @@ function addSection(
   const memory = valueOf(audit, 'kernel.memory_errors');
   // The kernel counts from zero after each start.
   count(counters, correctedMemoryCounter, { value: memory?.corrected ?? null, now, startsAgain: hasRestarted });
-  for (const disk of valueOf(audit, 'health.disks') ?? []) {
+  const disks = valueOf(audit, 'health.disks') ?? [];
+  for (const disk of disks) {
     for (const counter of diskCounters) {
-      count(counters, diskCounter(disk, counter), { value: disk.health?.[counter] ?? null, now });
+      count(counters, diskCounter(referenceOf(disk, disks), counter), { value: disk.health?.[counter] ?? null, now });
     }
   }
   for (const { name, finished_at: finishedAt } of valueOf(audit, 'health.scrubs') ?? []) {
@@ -172,13 +271,15 @@ function addSection(
     bootId: boot?.id ?? before.bootId,
     restarts: restarts.filter(({ at }) => isWithin(at, changeMilliseconds)),
     scrubs: Object.fromEntries(Object.entries(scrubs).filter(([, at]) => isWithin(at, forgetMilliseconds))),
+    parts: findParts(before.parts, audit),
   };
 }
 
-export const describeHistory = ({ counters, restarts, scrubs }: HardwareSnapshot): HardwareHistory => ({
+export const describeHistory = ({ counters, restarts, scrubs, parts }: HardwareSnapshot): HardwareHistory => ({
   increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + by, 0),
   restarts,
   scrubbedAt: (name) => (scrubs[name] ? new Date(scrubs[name]) : null),
+  listMissing: (kind) => parts.filter((part) => part.kind === kind && part.isMissing),
 });
 
 /** In the timezone of Fleet, as `YYYY-MM-DD`. */
