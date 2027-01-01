@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Card } from 'antd';
 import { generalSettingsQuery } from '../../functions/general';
-import { ReservedNamesForm } from '../setup/ReservedNamesForm';
+import { ReservedNamesForm } from './ReservedNamesForm';
 import { TimezoneLine } from './TimezoneLine';
 import { WorkLimitsCard } from './WorkLimitsCard';
 
@@ -14,7 +14,7 @@ export function GeneralPage() {
     <div className="flex max-w-settings flex-col gap-4">
       <TimezoneLine timezone={timezone} />
       <WorkLimitsCard limits={limits} />
-      <Card title="Reserved names" data-testid="reserved_names">
+      <Card id="reserved-names-card" title="Reserved names" data-testid="reserved_names" className="scroll-mt-20">
         <ReservedNamesForm saved={reservedNames} />
       </Card>
     </div>

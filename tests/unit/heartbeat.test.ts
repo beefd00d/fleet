@@ -4,10 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
+import { describeKeys } from '../../src/server/setup/gettingStarted';
 import { event, integrationState, setting } from '../../src/server/database/schema';
 import { sendSignal } from '../../src/server/integrations/heartbeat';
 import {
-  isHeartbeatReady,
   readHeartbeatAccess,
   readHeartbeatAddress,
   removeHeartbeat,
@@ -69,7 +69,7 @@ describe('the address of the heartbeat', () => {
     expect(await save()).toEqual({ ok: true });
     expect(received).toEqual([`GET /${secretPart}`]);
     expect(readHeartbeatAddress(settings)).toEqual({ state: 'set', address });
-    expect(isHeartbeatReady(database, settings)).toBe(true);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('done');
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['heartbeat']);
     expect(statSync(join(directory, 'heartbeat')).mode & 0o777).toBe(0o600);
@@ -100,7 +100,7 @@ describe('the address of the heartbeat', () => {
     await save();
     answer = (response) => void response.writeHead(500).end();
     expect(await testHeartbeat(database, settings)).toMatchObject({ ok: false });
-    expect(isHeartbeatReady(database, settings)).toBe(false);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).not.toBe('done');
     expect(removeHeartbeat(database, settings, actor)).toEqual({ ok: true });
     expect(readHeartbeatAccess(database, settings)).toMatchObject({ state: 'missing', check: null, problem: null });
   });

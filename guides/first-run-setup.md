@@ -1,30 +1,36 @@
 ---
-title: First-run setup
+title: Getting started
 version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:33 CST
+modified: 2027-01-01 16:47 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** check one form, and enter two keys and one address. About 15 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
+**Your part:** check one form, and enter two keys and one address. About 15 minutes.
 
-In **Settings > General** you can choose in which timezone Fleet shows all times, and change the reserved names later.
+The dashboard has a panel **Getting started** at the top. It lists what is not set up yet, and each line leads to the page where you enter it. A line goes away when its part works.
 
-Dokploy is not part of Fleet yet. These come afterwards, each on a page of its own:
+- **Skip** takes a line away without doing it. **Show skipped** lists those lines again, and **Bring back** undoes it.
+- When nothing is left, the panel is gone. Everything stays on its own page, where you can enter or change it at any time.
+
+Dokploy is not part of Fleet yet. These are not in the panel, and each has a page of its own:
 
 - Messages to you: enter an address in **Settings > Notifications**. Until then Fleet sends nothing, also not about a critical finding.
 - Backups: Fleet makes one each night, on its own machine only. They are in **Settings > Backups**. Keep a copy elsewhere: [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).
 - Pulse: **Settings > Integrations** shows the command that installs it.
+- The timezone in which Fleet shows all times: **Settings > General**.
 
-## This machine
+## Fleet host
 
-1. **You:** check the name, the location and the identifier of the central machine. Under **What is it?** choose **VPS** or **Dedicated server**.
+The Fleet host is the machine that Fleet runs on. Register it, so that it is in your list like the others.
+
+1. **You:** choose **Fleet host** in the panel, and check the name, the location and the identifier. Under **What is it?** choose **VPS** or **Dedicated server**.
 2. **You:** press **Register**.
 
 ## Reserved names
 
-**You:** when you have machines with names already, enter them, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save**.
+**You:** when you have machines with names already, enter them in **Settings > General**, one name on each line. Add the identifier after it when it has one. Fleet then does not suggest these names. Press **Save**.
 
 ```text In Fleet, under Reserved names
 copper app01.nyc
@@ -34,7 +40,7 @@ When you add one of these machines to Fleet later, enter its name and tick **Yes
 
 ## Tailscale
 
-With this, Fleet adds new machines to your tailnet. Without it, a setup does not join them, and public SSH stays open.
+With this, Fleet adds new machines to your tailnet. Without it, a setup does not join them, and public SSH stays open. It is in **Settings > Integrations**, as are the next two.
 
 1. **You:** open [Access controls](https://login.tailscale.com/admin/acls/file) at Tailscale. Add the tags of Fleet. When `tagOwners` is there already, add only the two lines in the middle:
    ```json In Tailscale's Access controls
@@ -63,12 +69,12 @@ With this, Fleet adds new machines to your tailnet. Without it, a setup does not
    ```
    The other rules must let you reach `tag:fleet` and `tag:server`, and let `tag:fleet` reach `tag:server`. The policy of a new tailnet lets everything through.
 
-   When yours does not, and you want Pulse, add this to the list `grants`. Without it no machine but the central one can report to Pulse, and a setup skips that step:
+   When yours does not, and you want Pulse, add this to the list `grants`. Without it no machine but the Fleet host can report to Pulse, and a setup skips that step:
    ```json In Tailscale's Access controls
    {"src": ["tag:server"], "dst": ["tag:fleet"], "ip": ["tcp:8445"]},
    ```
    Nobody has tried this rule yet, because the tests could not change a policy.
-3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the central machine, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
+3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the Fleet host, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
 4. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
    - **Auth Keys: Write**, with the tag `tag:server`
    - **Devices, Core: Read**. Optional. With it Fleet shows which machines are online and when a key expires

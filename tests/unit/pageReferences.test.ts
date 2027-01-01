@@ -28,7 +28,7 @@ describe('splitPageReferences', () => {
       { text: ' has it. See ', reference: null },
       { text: 'Settings > Health limits', reference: { path: '/settings/health' } },
     ]);
-    expect(linksOf('Settings > Setup')).toEqual([['Settings > Setup', '/settings/setup']]);
+    expect(linksOf('Settings > General')).toEqual([['Settings > General', '/settings/general']]);
   });
 
   it('leaves a text without a page as it is', () => {

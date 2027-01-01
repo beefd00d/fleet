@@ -161,7 +161,7 @@ test('turns off the first login after a question', async ({ page, startOwnFleet 
 test('gives the command for the machine that Fleet runs on', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
   await openPage(page, address);
-  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('link', { name: 'Fleet host' }).click();
   await page.getByTestId('central_machine').getByRole('button', { name: 'Register' }).click();
   await expect(page.getByText('Registered as atlas')).toBeVisible();
   await openPage(page, address);

@@ -47,12 +47,8 @@ const keyForms = (page: Page) => [
 /** Every page of the settings, with its forms. A page without one only starts something. */
 const pages: Record<string, (page: Page) => SettingForm[]> = {
   general: (page) => [
-    textForm(page, 'Save', 'Machines at the same time', '8', '4'),
+    textForm(page.locator('#work-limits'), 'Save', 'Machines at the same time', '8', '4'),
     textForm(page.getByTestId('reserved_names'), 'Save', 'One name on each line', 'copper'),
-  ],
-  setup: (page) => [
-    textForm(page.getByTestId('reserved_names'), 'Save', 'One name on each line', 'copper'),
-    ...keyForms(page),
   ],
   updates: () => [],
   backups: () => [],
@@ -269,7 +265,7 @@ test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
   // Not Schedules, where every button to save is in a window that only scripts open, and not Diagnostics, which has none.
-  for (const name of ['general', 'setup', 'checks', 'notifications', 'health', 'benchmarks']) {
+  for (const name of ['general', 'checks', 'notifications', 'health', 'benchmarks']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
       const buttons = await page.getByRole('button', { name: 'Save', exact: true }).all();

@@ -3,11 +3,18 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { getDatabase } from '../server/database';
 import { saveFormChange } from '../server/savedSettings';
-import { listReservedNames } from '../server/setup/reservedNames';
+import { listReservedNames, saveReservedNames } from '../server/setup/reservedNames';
 import { actorOf } from '../server/signIn/actorOf';
 import { getTimezone, saveTimezone } from '../server/timezone';
 import { readWorkLimits, saveWorkLimits } from '../server/workLimits';
-import { formatReservedNames, formChangeSchema, noInputSchema, timezoneSchema, workLimitsSchema } from '../shared';
+import {
+  formatReservedNames,
+  formChangeSchema,
+  noInputSchema,
+  saveReservedNamesSchema,
+  timezoneSchema,
+  workLimitsSchema,
+} from '../shared';
 
 const fetchGeneralSettings = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
@@ -33,3 +40,7 @@ export const changeWorkLimits = createServerFn({ method: 'POST' })
       return { ok: true };
     }),
   );
+
+export const replaceReservedNames = createServerFn({ method: 'POST' })
+  .validator(saveReservedNamesSchema)
+  .handler(({ data, context }) => saveReservedNames(getDatabase(), data, actorOf(context)));

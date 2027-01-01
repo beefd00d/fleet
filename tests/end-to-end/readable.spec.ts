@@ -12,7 +12,7 @@ const paths = [
   '/updates',
   '/uptime',
   '/settings/general',
-  '/settings/setup',
+  '/machines/fleet-host',
   '/settings/updates',
   '/settings/backups',
   '/settings/integrations',

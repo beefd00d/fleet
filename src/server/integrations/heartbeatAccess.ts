@@ -51,10 +51,6 @@ const describeCheck = (problem: string | null): HeartbeatCheck => ({
   problems: problem === null ? [] : [problem],
 });
 
-/** Whether there is an address and the last test signal arrived. */
-export const isHeartbeatReady = (database: Reader, settings: SecretSettings): boolean =>
-  readHeartbeatAddress(settings).state === 'set' && readCheck(database)?.problems.length === 0;
-
 export interface HeartbeatAccess {
   state: SavedKeysState;
   check: HeartbeatCheck | null;

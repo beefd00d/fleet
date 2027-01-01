@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:33 CST |
+| Last modified | 2027-01-01 16:47 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -195,8 +195,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
-| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/` | `index.tsx` | `GettingStarted`, what is not set up yet. See "An item of Getting started". `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `gettingStarted.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/fleet-host` | `machines.fleet-host.tsx` | `machines/CentralMachineForm`: registers the machine that Fleet runs on, with what the installer knows. Afterwards it only links to the page of that machine | `fleetHost.ts`, `locations.ts`, `catalog.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -207,13 +208,12 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
-| `/settings/general` (Settings > General) | `settings/general.tsx` | `general/GeneralPage`, for settings of the whole installation that belong to no single feature: `TimezoneLine`, `WorkLimitsCard`, and `setup/ReservedNamesForm`, which the first-run setup shows too | `general.ts`, `setup.ts` |
-| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/general` (Settings > General) | `settings/general.tsx` | `general/GeneralPage`, for settings of the whole installation that belong to no single feature: `TimezoneLine`, `WorkLimitsCard`, and `ReservedNamesForm` | `general.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
 | `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, which the owner sees and edits, and the last 20 messages | `notifications.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/TailscaleForm`, `integrations/PorkbunForm`, `integrations/PulseForm` and `integrations/HeartbeatForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
@@ -259,7 +259,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
-  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
+  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. The installer does not register it: the owner does, at `/machines/fleet-host`. Without them the owner
   types the name, and specs and addresses follow when the worker can read the file.
 
 ## Names of machines in DNS
@@ -1657,7 +1657,7 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 
 ## How to add
 
-**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it. When most installations need it, add it to "Getting started" too, as below.
 
 **A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
 
@@ -1713,8 +1713,12 @@ For a text on something else, follow the label of an address:
 
 `EditableDetail` and `DetailInput` are only for machines. For a DNS record, read "DNS records" in `docs/data-model.md` first: it says which columns a reading or a job writes, and when a row goes.
 
-**A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
-and give it a form in `SetupChecklist.tsx`.
+**An item of Getting started.** Add one entry to `items` in `src/server/setup/gettingStarted.ts`: its key, title, purpose, the page with the ID of the card, and how its state is read. The panel on the dashboard shows it by itself.
+
+- **The form is on its real page and nowhere else.** The panel only links to it. A card of `IntegrationCard` has the ID `<name>-card`.
+- **Read the state from the database and local files only,** because the dashboard waits for it. Never ask an outside service there. For keys that were tested when they were saved, `describeKeys` is enough.
+- **Never change a key.** What the owner skipped is saved under it, in `setup_skipped_items`.
+- **An installation that had nothing left to do sees the panel again** when an item is added. That is right for something new to set up, and wrong for what has a good default.
 
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
 somebody has followed it: the page then says so. The mark means that a person or an agent followed the steps to the end on real or virtual
@@ -1914,7 +1918,7 @@ schema of the server. It makes the card, the form and the button:
   A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
-- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are on two pages and send their text. An empty list counts as skipped in the first-run setup, so that clearing it in Settings > General does not make the setup unfinished, and a schedule, whose form is a window.
+- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which send their text, and a schedule, whose form is a window.
 - **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
 - **The addresses for notifications** use `useSettingForm` without the card, because theirs also has a state, a test and **Remove**.
 - **A form for a key or an address that is never shown,** such as that of the heartbeat, has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.

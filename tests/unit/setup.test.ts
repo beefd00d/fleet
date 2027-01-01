@@ -3,12 +3,14 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { identifierHistory, location, machine, machineAddress } from '../../src/server/database/schema';
+import { identifierHistory, location, machine, machineAddress, setting } from '../../src/server/database/schema';
+import { releaseReservation } from '../../src/server/machines/labelRules';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { readCentralDetection, refreshCentralMachine } from '../../src/server/setup/centralFacts';
-import { readSetup, skipSetupItem } from '../../src/server/setup/readSetup';
+import { changeSkipped, describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
+import { readCentralRegistration } from '../../src/server/setup/readCentralRegistration';
 import { registerCentralMachine } from '../../src/server/setup/registerCentralMachine';
-import { saveReservedNames } from '../../src/server/setup/reservedNames';
+import { listReservedNames, saveReservedNames } from '../../src/server/setup/reservedNames';
 import { createDatabase, createTemporaryDirectory, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -59,26 +61,79 @@ describe('readCentralDetection', () => {
   });
 });
 
-describe('the first-run setup', () => {
+describe('getting started', () => {
   let database: Database;
   const dataSettings = {
     FLEET_DATA_DIRECTORY: 'does-not-exist',
     FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
+    FLEET_PORKBUN_ADDRESS: 'http://127.0.0.1:1',
   };
-  const statuses = () => readSetup(database, dataSettings).progress.map(({ status }) => status);
+  const read = () => readGettingStarted(database, dataSettings);
+  const openKeys = () => read().flatMap(({ key, isSkipped }) => (isSkipped ? [] : [key]));
+  const reserve = (text: string, seen: string) => saveReservedNames(database, { text, seen }, actor);
+  const others = ['central_machine', 'tailscale', 'porkbun', 'heartbeat'];
 
   beforeEach(async () => {
     database = await createDatabase();
     seedDatabase(database, exampleSeedDirectory);
   });
 
-  it('knows what is open, skipped and done', () => {
-    expect(statuses()).toEqual(['open', 'open', 'open', 'open', 'open']);
-    skipSetupItem(database, 'reserved_names');
-    skipSetupItem(database, 'reserved_names');
-    expect(statuses()).toEqual(['open', 'skipped', 'open', 'open', 'open']);
-    expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
-    expect(statuses()).toEqual(['open', 'done', 'open', 'open', 'open']);
+  it('lists only what is not done, and keeps what was skipped apart', () => {
+    expect(openKeys()).toEqual(['central_machine', 'reserved_names', 'tailscale', 'porkbun', 'heartbeat']);
+    expect(read().every(({ state, problem }) => state === 'missing' && problem === null)).toBe(true);
+    changeSkipped(database, 'reserved_names', true);
+    changeSkipped(database, 'reserved_names', true);
+    expect(openKeys()).toEqual(others);
+    expect(read()).toContainEqual(expect.objectContaining({ key: 'reserved_names', isSkipped: true }));
+    changeSkipped(database, 'reserved_names', false);
+    expect(openKeys()).toContain('reserved_names');
+    expect(reserve('marble', '')).toEqual({ ok: true, count: 1 });
+    expect(read().map(({ key }) => key)).toEqual(others);
+  });
+
+  it('refuses an item that is not on the list', () => {
+    expect(changeSkipped(database, 'constructor', true)).toMatchObject({ ok: false });
+    expect(database.select().from(setting).where(eq(setting.key, 'setup_skipped_items')).all()).toEqual([]);
+  });
+
+  it('keeps what was skipped next to an item of another version', () => {
+    database
+      .insert(setting)
+      .values({ key: 'setup_skipped_items', value: ['tailscale', 'unknown'] })
+      .run();
+    expect(openKeys()).not.toContain('tailscale');
+    changeSkipped(database, 'porkbun', true);
+    expect(openKeys()).toEqual(['central_machine', 'reserved_names', 'heartbeat']);
+  });
+
+  it('does not ask for reserved names again when the list is emptied or its last name comes to Fleet', () => {
+    reserve('marble', '');
+    reserve('', 'marble');
+    expect(openKeys()).toEqual(others);
+
+    changeSkipped(database, 'reserved_names', false);
+    reserve('atlas', '');
+    database.transaction((transaction) => {
+      const { id: machineId } = transaction.insert(machine).values({ name: 'atlas', kind: 'vps' }).returning().get();
+      releaseReservation(transaction, { machineId, name: 'atlas', identifier: null });
+    });
+    expect(listReservedNames(database)).toEqual([]);
+    expect(openKeys()).toEqual(others);
+  });
+
+  it.each([
+    { state: 'missing', check: null, expected: { state: 'missing', problem: null } },
+    { state: 'set', check: null, expected: { state: 'untested', problem: null } },
+    { state: 'set', check: { problems: [] }, expected: { state: 'done', problem: null } },
+    { state: 'set', check: { problems: ['First', 'Second'] }, expected: { state: 'failing', problem: 'First' } },
+  ] as const)('describes keys that are $state with the test $check', ({ state, check, expected }) => {
+    expect(describeKeys({ state, check: check && { problems: [...check.problems] } })).toEqual(expected);
+  });
+
+  it('says that keys that cannot be opened do not work', () => {
+    const { state, problem } = describeKeys({ state: 'unreadable', check: null });
+    expect(state).toBe('failing');
+    expect(problem).toContain('secret key');
   });
 
   it('never drops a reserved name that the owner did not see', () => {
@@ -91,7 +146,7 @@ describe('the first-run setup', () => {
 
   it('suggests the place of the installer only when it is sure', () => {
     const suggested = (code: string) =>
-      readSetup(database, { ...dataSettings, FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
+      readCentralRegistration(database, { ...dataSettings, FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
     expect(suggested('nyc')).toBe('New York');
     expect(suggested('dal')).toBe('Dallas');
     expect(suggested('zzz')).toBeUndefined();
@@ -105,10 +160,11 @@ describe('the first-run setup', () => {
     const input = { name: 'other', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
     const settings = { ...dataSettings, FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: true });
-    expect(readSetup(database, settings)).toMatchObject({
-      central: { name: 'atlas', identifier: 'mgt01.nyc' },
-      reservedNames: '',
+    expect(readCentralRegistration(database, settings).central).toMatchObject({
+      name: 'atlas',
+      identifier: 'mgt01.nyc',
     });
+    expect(listReservedNames(database)).toEqual([]);
     const primary = database.select().from(machineAddress).where(eq(machineAddress.isPrimary, true)).all();
     expect(primary.map(({ address }) => address).sort()).toEqual(['100.64.0.10', '192.0.2.10']);
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: false });

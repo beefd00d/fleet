@@ -43,7 +43,7 @@ const answerWithLogin: Step = ({ database, job }) => {
 
 test('a monitor is tried, saved, paused, changed and deleted', async ({ page, startOwnFleet }) => {
   const { address, dataDirectory } = await startOwnFleet({ installer: true });
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/machines/fleet-host`);
   await page.getByTestId('central_machine').getByRole('button', { name: 'Register' }).click();
   await expect(page.getByText('Registered as atlas (mgt01.nyc)')).toBeVisible();
 
@@ -181,23 +181,22 @@ test('the longest name, a certificate that ends soon and an open port fit and ca
   await takeScreenshot(page, 'uptime-long-name');
 });
 
-test('the address of the heartbeat is entered in the setup, tested and removed', async ({ page, startOwnFleet }) => {
+test('the address of the heartbeat is entered, tested and removed', async ({ page, startOwnFleet }) => {
   let isKnown = false;
   const server = createServer((_request, response) => void response.end(isKnown ? 'OK' : 'OK (not found)'));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const signalAddress = `http://127.0.0.1:${(server.address() as AddressInfo).port}/example-secret`;
   const { address } = await startOwnFleet({ installer: true, environment: { FLEET_SECRET_KEY: 'a'.repeat(64) } });
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('heartbeat');
   await card.getByLabel('Address for the signals').fill(signalAddress);
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('The outside service does not know this check')).toBeVisible();
   isKnown = true;
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByText('Done', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('heartbeat-state')).toHaveText('Working');
 
   await openPage(page, `${address}/settings/integrations`);
-  await expect(page.getByTestId('heartbeat-state')).toHaveText('Working');
   expect(await page.content()).not.toContain('example-secret');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);

@@ -4,7 +4,7 @@ import { headingId, type GuidePlace } from './readGuide';
 /** Every place in the guides that a screen opens. A test checks that each one exists. */
 export const guideLinks = {
   buying: { guide: 'choosing-what-to-buy' },
-  firstRun: { guide: 'first-run-setup' },
+  gettingStarted: { guide: 'first-run-setup' },
   tailscaleClient: { guide: 'first-run-setup', heading: 'tailscale' },
   porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
   heartbeat: { guide: 'uptime-monitoring', heading: 'the-heartbeat' },

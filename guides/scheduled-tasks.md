@@ -2,7 +2,7 @@
 title: Scheduled tasks
 version: 1.4.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 16:33 CST
+modified: 2027-01-01 16:47 CST
 tested:
 tested_versions:
 ---
@@ -131,7 +131,7 @@ The status on the dashboard, the warnings about keys and the page **Discovered**
 
 **At first:** Every 5 minutes.
 
-Related: [First-run setup](first-run-setup.md#tailscale).
+Related: [Getting started](first-run-setup.md#tailscale).
 
 ## Ask network devices and home machines without Tailscale
 

@@ -31,35 +31,30 @@ test('changes how much Fleet does at the same time', async ({ page, startOwnFlee
   await expect(machines).toHaveValue('8');
 });
 
-test('the reserved names are the same here and in the first-run setup, and an empty list leaves nothing to do', async ({
-  page,
-  startOwnFleet,
-}) => {
+test('an empty list of reserved names leaves nothing to do', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
-  const general = `${address}/settings/general`;
   const reserved = page.getByTestId('reserved_names');
   const names = reserved.getByLabel('One name on each line');
-  const save = reserved.getByRole('button', { name: 'Save', exact: true });
-  const isSaved = () => expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  const panel = page.getByTestId('getting-started');
+  const save = async (text: string) => {
+    await openPage(page, `${address}/settings/general`);
+    await names.fill(text);
+    await reserved.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  };
+  const expectNothingToDo = async () => {
+    await openPage(page, address);
+    await expect(panel.getByRole('link', { name: 'Porkbun' })).toBeVisible();
+    await expect(panel.getByRole('link', { name: 'Reserved names' })).toHaveCount(0);
+  };
 
-  await openPage(page, `${address}/settings/setup`);
-  await expect(reserved.getByText('To do')).toBeVisible();
-  await openPage(page, general);
-  await names.fill('copper app01.nyc');
-  await save.click();
-  await isSaved();
+  await openPage(page, address);
+  await expect(panel.getByRole('link', { name: 'Reserved names' })).toBeVisible();
+  await save('copper app01.nyc');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'general');
-  await openPage(page, `${address}/settings/setup`);
-  await expect(reserved.getByText('Done')).toBeVisible();
-  await expect(names).toHaveValue('copper app01.nyc');
-
-  await openPage(page, general);
-  await names.fill('');
-  await save.click();
-  await isSaved();
-  await openPage(page, `${address}/settings/setup`);
-  await expect(reserved.getByText('Skipped')).toBeVisible();
-  await expect(names).toHaveValue('');
+  await expectNothingToDo();
+  await save('');
+  await expectNothingToDo();
 });

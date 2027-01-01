@@ -45,7 +45,7 @@ export function readPorkbunKeys(settings: KeySettings): SavedKeys {
 
 const readCheck = (database: Reader) => readSavedSetting(database, checkKey, porkbunCheckSchema);
 
-export function readPorkbunAccess(database: Database, settings: PorkbunSettings) {
+export function readPorkbunAccess(database: Reader, settings: PorkbunSettings) {
   const { state } = readPorkbunKeys(settings);
   return {
     state,
@@ -53,10 +53,6 @@ export function readPorkbunAccess(database: Database, settings: PorkbunSettings)
     check: state === 'set' ? readCheck(database) : null,
   };
 }
-
-/** Whether the keys are there and the last test found nothing wrong. */
-export const isPorkbunReady = (database: Reader, settings: KeySettings): boolean =>
-  readPorkbunKeys(settings).state === 'set' && readCheck(database)?.problems.length === 0;
 
 /** Asks Porkbun whether Fleet can create the names of machines with these keys. */
 async function checkKeys(keys: PorkbunKeys, settings: PorkbunSettings): Promise<PorkbunCheck> {
