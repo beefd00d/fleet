@@ -43,5 +43,5 @@ The tab **Benchmarks** of a machine shows how fast it is, and whether it gets sl
 
 - **Traffic:** the network test uses at most 10 GB for each run, in and out together, or 1% of the traffic allowance when that is less. Change the limit in **Settings > Benchmarks**.
 - **Off:** the network test does not run at home, and when Fleet does not know the allowance. Enter the allowance on the tab **Costs and traffic**, or turn the test on for the machine.
-- **Load:** CPU and disk are busy for about 4 minutes, and 2 GB are written. Some providers limit heavy use.
+- **Load:** CPU and disk are busy for about 4 minutes. The test file has 2 GB, and up to 10 GB are written in all. Some providers limit heavy use.
 - **A change of the plan:** before and after it, press **Benchmark now** to see what it brought.

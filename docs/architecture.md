@@ -1218,7 +1218,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 The job `run_benchmark` measures CPU, disk and network of one machine. What is decided is in `src/server/benchmarks/`, what talks to the machine in `src/worker/benchmarks/`, and what runs there is one
 program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark" in `docs/bootstrap.md`.
 
-1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`). The last two only when the schedule is on.
+1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`), once and without the network. The last two only when the schedule is on.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
    **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
@@ -1227,13 +1227,13 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
 **When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
-A worker that stops ends its run through `end` of the job definition, or its next start does.
+A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
 
 - **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
 - **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
   Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
 - **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
-  A new version of the test, or of the program that measured a value, begins a new baseline for that value.
+  A new version of the test, or of the program that measured a value, begins a new baseline for that value. So does another number of threads, for all threads together.
 - **The results outlive the machine as it was:** `machine_then` has the plan, price and hardware at the time of each run, and a retired machine keeps its tab.
 - **Steal:** each run has the steal during the test. `steal_read` reads the counters of the kernel once a day, and the average between the last two readings is shown beside the run. No history is kept.
 - **No Run again** on such a job. Its run is saved as it was, and a new one comes from **Benchmark now**.

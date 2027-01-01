@@ -30,6 +30,7 @@ interface Wanted {
   /** In milliseconds since 1970, as everything in the parameters of a job. */
   until: number;
   notBefore?: number;
+  isRepetition?: boolean;
 }
 
 export function queueBenchmark(
@@ -92,7 +93,7 @@ export function queueRepetition(
 ) {
   if (!isScheduled(transaction, machineId)) return;
   const { notBefore, until } = findTimeNextDay(readSchedule(transaction, 'benchmark', machineId), machineId, now);
-  queueBenchmark(transaction, machineId, { trigger: 'schedule', notBefore, until }, settings);
+  queueBenchmark(transaction, machineId, { trigger: 'schedule', notBefore, until, isRepetition: true }, settings);
 }
 
 function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, now: Date) {
@@ -105,8 +106,9 @@ function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, 
     windowStart,
     windowEnd,
   };
-  // Half a day later at least, so that one in the evening is not repeated in the same night.
-  const at = findNextRun(daily, new Date(now.getTime() + day / 2), spreadOf('benchmark', machineId));
+  const startOfNextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  // A moment earlier, because a window can begin at midnight.
+  const at = findNextRun(daily, new Date(startOfNextDay.getTime() - 1), spreadOf('benchmark', machineId));
   const end = at && findOpenWindowEnd(daily, at);
   return at && end ? { notBefore: at.getTime(), until: end.getTime() } : withoutWindow;
 }

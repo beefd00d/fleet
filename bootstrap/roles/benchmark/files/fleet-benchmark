@@ -23,6 +23,8 @@ TEST_VERSION = "1"
 RUN_FOLDER = "/run/fleet-benchmark"
 # On the disk. /tmp can be in memory.
 DATA_FOLDER = "/var/lib"
+# Only for a filesystem that cannot make a file without a name. The service deletes it too.
+DATA_NAME = ".fleet-benchmark"
 
 LEASE_SECONDS = 90
 GIGABYTE = 1024**3
@@ -57,13 +59,15 @@ NETWORK_GRACE_SECONDS = 5
 NETWORK_POLL_SECONDS = 0.05
 # What is under way when a test is stopped still arrives.
 NETWORK_STOP_SECONDS = 0.4
+# No network test begins later than this, so that the service, which ends after 900 seconds, never cuts off what was measured.
+NETWORK_LAST_START_SECONDS = 800
 
 UPDATE_UNITS = ("fleet-updates", "apt-daily", "apt-daily-upgrade")
 PACKAGE_LOCK = "/var/lib/dpkg/lock-frontend"
 # As the kernel names them, which is at most 15 characters.
 BACKUP_PROGRAMS = {
     "restic", "borg", "borgmatic", "duplicity", "kopia", "rclone", "rsync", "pg_dump", "pg_dumpall", "pg_basebackup",
-    "mysqldump", "mariadb-dump", "mariadb-backup", "mongodump", "vzdump", "proxmox-backup-",
+    "mysqldump", "mariadb-dump", "mariadb-backup", "mongodump", "vzdump",
 }
 # With these they run all the time, and are no backup.
 LASTING_ARGUMENTS = {"--daemon", "--server-daemon", "mount", "serve", "rcd"}
@@ -131,6 +135,9 @@ def find_running_program(processes):
     for name, arguments in processes:
         if name == "fio":
             return "Another test of the disk is running on the machine"
+        # Proxmox backs up in a task that has the name of a task, and the name of its client is cut to that of its servers.
+        if ":vzdump:" in arguments[0] or os.path.basename(arguments[0]) == "proxmox-backup-client":
+            return "A backup is running on the machine (Proxmox)"
         if name in BACKUP_PROGRAMS and not LASTING_ARGUMENTS.intersection(arguments):
             return f"A backup is running on the machine ({name})"
     return None
@@ -197,8 +204,9 @@ def read_cpu_times():
 
 
 def percent_between(before, after, place):
+    """From 0 to 100, because the counters can go back after the machine was moved to another host."""
     total = after[0] - before[0]
-    return 100 * (after[place] - before[place]) / total if total > 0 else 0.0
+    return min(max(100 * (after[place] - before[place]) / total, 0.0), 100.0) if total > 0 else 0.0
 
 
 def find_load_problem():
@@ -264,12 +272,13 @@ def end_without_fleet(folder):
 
 def read_hash_speed(output):
     """In MB per second. openssl prints thousands of bytes."""
-    found = re.findall(r"^sha256\s+([\d.]+)k\s*$", output or "", re.MULTILINE | re.IGNORECASE)
+    found = re.findall(r"^(?:sha256|evp)\s+([\d.]+)k\s*$", output or "", re.MULTILINE | re.IGNORECASE)
     return round(float(found[-1]) / 1000, 1) if found else None
 
 
 def measure_cpu():
-    command = ["openssl", "speed", "-seconds", str(CPU_SECONDS), "-bytes", str(CPU_BLOCK_BYTES)]
+    # By the clock. Without -elapsed it counts only the time that it got, and CPU time that others take would not show.
+    command = ["openssl", "speed", "-elapsed", "-seconds", str(CPU_SECONDS), "-bytes", str(CPU_BLOCK_BYTES)]
     threads = os.cpu_count()
     limit = CPU_SECONDS * 4
     return {
@@ -310,11 +319,21 @@ def read_latency(job):
     return {"half": half, "most": most}
 
 
-def make_test_file():
-    """A file without a name, so that nothing is left of it when the last program that has it open ends, also after a power cut."""
-    path = os.path.join(DATA_FOLDER, f".fleet-benchmark-{os.getpid()}")
+def make_file_without_name():
+    path = os.path.join(DATA_FOLDER, DATA_NAME)
+    if os.path.lexists(path):
+        os.unlink(path)
     file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     os.unlink(path)
+    return file
+
+
+def make_test_file():
+    """A file without a name, so that nothing is left of it when the last program that has it open ends, also after a power cut."""
+    try:
+        file = os.open(DATA_FOLDER, os.O_RDWR | os.O_TMPFILE, 0o600)
+    except OSError:
+        file = make_file_without_name()
     until = time.monotonic() + WRITE_LIMIT_SECONDS
     try:
         # Random, because some disks and filesystems do not really store what they can compress.
@@ -355,6 +374,10 @@ def measure_disk(say):
     )
 
 
+class CountersLost(Exception):
+    """Nobody knows any more how much traffic was used."""
+
+
 def find_interfaces(routes, routes6):
     """Those that lead to the internet, and whether over IPv4. What programs send each other on the machine costs nothing."""
     found = {fields[0] for fields in (line.split() for line in routes.splitlines()[1:]) if fields[1:2] == ["00000000"]}
@@ -371,11 +394,15 @@ def find_interfaces(routes, routes6):
 def count_bytes(interfaces, counters):
     """Everything in and out, also of other programs. So the limit holds in every way in which a provider can count."""
     total = 0
+    missing = set(interfaces)
     for line in counters.splitlines()[2:]:
         name, _, values = line.partition(":")
         if name.strip() in interfaces:
+            missing.discard(name.strip())
             fields = values.split()
             total += int(fields[0]) + int(fields[8])
+    if missing:
+        raise CountersLost()
     return total
 
 
@@ -406,22 +433,32 @@ class LimitReached(Exception):
 
 
 class Network:
-    def __init__(self, plan, say):
+    def __init__(self, plan, say, last_start):
         self.plan = plan
         self.say = say
-        self.interfaces, self.is_ipv4 = find_interfaces(read_text("/proc/net/route"), read_text("/proc/net/ipv6_route"))
+        self.last_start = last_start
+        self.interfaces, self.is_ipv4 = self.find_interfaces()
         self.family = "-4" if self.is_ipv4 else "-6"
-        self.start = self.count()
+        self.start = self.last = self.count()
+
+    def find_interfaces(self):
+        return find_interfaces(read_text("/proc/net/route"), read_text("/proc/net/ipv6_route"))
 
     def count(self):
+        """Stops the test when the traffic takes another way or a counter begins again, because the limit would not hold."""
+        if self.find_interfaces()[0] != self.interfaces:
+            raise CountersLost()
         return count_bytes(self.interfaces, read_text("/proc/net/dev"))
 
     def used(self):
-        return self.count() - self.start
+        count = self.count()
+        if count < self.last:
+            raise CountersLost()
+        self.last = count
+        return count - self.start
 
-    def transfer(self, place, is_inward, seconds, most):
+    def transfer(self, place, port, is_inward, seconds, most):
         """One connection of iperf3, stopped when `most` bytes of the whole run are used."""
-        port = random.randint(place["firstPort"], place["lastPort"])
         command = [
             "iperf3", self.family, "--client", place["host"], "--port", str(port), "--parallel", str(NETWORK_STREAMS),
             "--time", str(seconds), "--format", "k", "--forceflush", "--connect-timeout", "3000",
@@ -435,17 +472,17 @@ class Network:
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=ENVIRONMENT,
             text=True, errors="replace",
         ) as client:
-            while client.poll() is None:
-                time.sleep(NETWORK_POLL_SECONDS)
-                now, used = time.monotonic(), self.used()
-                rate = max((used - last_used) / (now - last_time), rate * 0.8)
-                last_time, last_used = now, used
-                if used + rate * NETWORK_STOP_SECONDS >= most:
-                    was_stopped = True
-                elif now - began <= seconds + NETWORK_GRACE_SECONDS:
-                    continue
+            try:
+                while client.poll() is None:
+                    time.sleep(NETWORK_POLL_SECONDS)
+                    now, used = time.monotonic(), self.used()
+                    rate = max((used - last_used) / (now - last_time), rate * 0.8)
+                    last_time, last_used = now, used
+                    was_stopped = used + rate * NETWORK_STOP_SECONDS >= most
+                    if was_stopped or now - began > seconds + NETWORK_GRACE_SECONDS:
+                        break
+            finally:
                 client.kill()
-                break
             output = client.communicate()[0]
         found = read_network_speed(output, was_stopped)
         if was_stopped and not found:
@@ -453,32 +490,50 @@ class Network:
         return found
 
     def measure_direction(self, place, is_inward, tests_left):
-        for _ in range(NETWORK_TRIES):
+        """What was measured with its port, or None. Another port is tried when one is taken."""
+        ports = range(place["firstPort"], place["lastPort"] + 1)
+        ports = random.sample(ports, min(NETWORK_TRIES, len(ports)))
+        for attempt in range(NETWORK_TRIES):
+            port = ports[attempt % len(ports)]
             used = self.used()
             share = used + (self.plan["limitBytes"] - used) / tests_left
-            first = self.transfer(place, is_inward, 1, share)
+            first = self.transfer(place, port, is_inward, 1, share)
             time.sleep(1)
             if not first:
                 continue
             bytes_per_second = max(self.used() - used, 1)
             seconds = min(NETWORK_SECONDS, int((share - self.used()) / bytes_per_second))
-            if seconds < 1:
-                return first
-            whole = self.transfer(place, is_inward, seconds, share)
-            time.sleep(1)
-            if whole:
-                return whole
+            whole = None
+            if seconds >= 1:
+                try:
+                    whole = self.transfer(place, port, is_inward, seconds, share)
+                except LimitReached:
+                    pass
+                time.sleep(1)
+            return {**(whole or first), "port": port}
         return None
 
     def measure(self):
         if not self.interfaces:
-            return {**self.describe([]), "problem": "The machine has no route to the internet"}
+            return self.describe([], "The machine has no route to the internet")
         places = []
+        problem = None
+        try:
+            self.measure_places(places)
+        except CountersLost:
+            problem = "The way to the internet changed during the test, so Fleet could not count the traffic any more"
+            self.say(problem)
+        return self.describe(places, problem)
+
+    def measure_places(self, places):
         tests_left = 2 * len(self.plan["places"])
         for place in self.plan["places"]:
             self.say(f"Network, {place['name']}")
             found = {}
             for key, is_inward in (("out", False), ("in", True)):
+                if time.monotonic() > self.last_start:
+                    self.say("No time is left for the rest of the network test")
+                    return
                 problem = "unavailable"
                 try:
                     found[key] = self.measure_direction(place, is_inward, tests_left)
@@ -490,15 +545,15 @@ class Network:
                 tests_left -= 1
             pinged = run(["ping", self.family, "-c", "3", "-w", "6", "-q", place["host"]], 10)
             response = re.search(r"= [\d.]+/([\d.]+)/", pinged or "")
-            places.append({**place, **found, "responseMilliseconds": float(response[1]) if response else None})
-        return self.describe(places)
+            milliseconds = float(response[1]) if response else None
+            places.append({"name": place["name"], "host": place["host"], **found, "responseMilliseconds": milliseconds})
 
-    def describe(self, places):
+    def describe(self, places, problem):
         return {
             "places": places,
             "limitBytes": self.plan["limitBytes"],
-            "usedBytes": self.used(),
-            "problem": None,
+            "usedBytes": self.last - self.start,
+            "problem": problem,
             "settings": f"iperf3 {self.family} --parallel {NETWORK_STREAMS} --time {NETWORK_SECONDS}",
         }
 
@@ -509,6 +564,7 @@ def read_version(command, pattern):
 
 
 def measure(plan, report):
+    last_network_start = time.monotonic() + NETWORK_LAST_START_SECONDS
     obstacle = find_obstacle()
     if obstacle:
         raise Skip(obstacle)
@@ -523,7 +579,7 @@ def measure(plan, report):
     report.say("CPU, one thread and all threads")
     cpu = measure_cpu()
     disk, latency = measure_disk(report.say)
-    network = Network(plan["network"], report.say).measure() if plan["network"] else None
+    network = Network(plan["network"], report.say, last_network_start).measure() if plan["network"] else None
     return {
         "testVersion": TEST_VERSION,
         "toolVersions": {

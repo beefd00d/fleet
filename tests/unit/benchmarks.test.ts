@@ -136,6 +136,16 @@ describe('the comparison with the first runs', () => {
     expect(compareMetric(runs, disk).points.some(({ isNewBaseline }) => isNewBaseline)).toBe(false);
   });
 
+  it('begins again for all threads together when their number changes', () => {
+    const cpuWith = (threads: number, allThreads: number) => ({
+      cpu: { oneThread: 400, allThreads, threads, settings: 'speed' },
+    });
+    const runs = [0, 30, 60].map((at) => runOn(at, 400, cpuWith(4, 1500)));
+    const smaller = [90, 120].map((at) => runOn(at, 400, cpuWith(2, 750)));
+    expect(findSlowResults([...runs, ...smaller])).toEqual([]);
+    expect(findSlowResults([...runs, ...[90, 120].map((at) => runOn(at, 400, cpuWith(4, 750)))])).toHaveLength(1);
+  });
+
   it('takes a value that is missing neither for slow nor for fast', () => {
     const missing = { cpu: { oneThread: null, allThreads: 1500, threads: 4, settings: 'speed -seconds 5' } };
     const runs = [...normal, runOn(90, 300), runOn(100, 0, missing), runOn(110, 300)];
@@ -149,7 +159,7 @@ describe('the comparison with the first runs', () => {
           {
             name: 'London',
             host: 'speed.example.dev',
-            out: { speed, seconds: 10 },
+            out: { speed, seconds: 10, port: 5201 },
             in: null,
             responseMilliseconds: 100,
           },
@@ -192,6 +202,8 @@ describe('the settings', () => {
     expect(limitInBytes(firstBenchmarkSettings, 20)).toBe(10e9);
     expect(limitInBytes(firstBenchmarkSettings, 0.5)).toBe(5e9);
     expect(benchmarkSettingsSchema.safeParse({ ...firstBenchmarkSettings, limitGigabytes: 0 }).success).toBe(false);
+    const [place] = firstBenchmarkSettings.places;
+    expect(benchmarkSettingsSchema.safeParse({ limitGigabytes: 1, places: [place, place] }).success).toBe(false);
   });
 });
 
@@ -219,7 +231,8 @@ describe('what a machine answers', () => {
     });
     expect(readCheck('state=inactive\nTraceback')).toBeNull();
     expect(readLook('state=active\n{"lines":[],"skipped":null,"result":null}\n\n')).toMatchObject({ isRunning: true });
-    expect(readLook('state=inactive\n{"lines":5}\n')).toEqual({ isRunning: false, state: null });
+    expect(readLook('state=active\n\n')).toEqual({ isRunning: true, state: null, isDamaged: false });
+    expect(readLook('state=active\n{"lines":5}\n')).toMatchObject({ state: null, isDamaged: true });
     expect(readLook('nothing')).toBeNull();
   });
 
@@ -467,6 +480,35 @@ describe('a run', () => {
       .run();
     cleanUp(database, settings);
     expect(runs()).toMatchObject([{ status: 'failed' }]);
+
+    // Killed after the cancel was saved and before the run was ended.
+    database.update(benchmarkRun).set({ status: null }).run();
+    database.update(job).set({ status: 'cancelled' }).run();
+    database.update(jobStep).set({ status: 'failed' }).run();
+    cleanUp(database, settings);
+    expect(runs()).toMatchObject([{ status: 'failed' }]);
+  });
+
+  it('gives up at once on a result that it cannot read', async () => {
+    says({ result: { ...answer(), stealPercent: -1 } });
+    start();
+    expect(await work()).toMatchObject({ status: 'failed', error: expect.stringContaining('cannot read') as string });
+    expect(has('stopped')).toBe(true);
+  });
+
+  it('repeats once at most, on the next day and without the network', async () => {
+    saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
+    for (const speed of [400, 410, 420]) await measure(speed, 30);
+    vi.setSystemTime(new Date(2027, 5, 4, 15));
+    await measure(250, 0);
+    const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
+    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 5).toDateString());
+    vi.setSystemTime(notBefore);
+    // Another value is slow for the first time now.
+    says({ result: answer(400, { latency: { half: 9, most: 0.5, settings: '--iodepth=1' } }) });
+    await work();
+    expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('{"network":null}');
+    expect(findBenchmarkJob(database, machineId)).toBeUndefined();
   });
 
   it('gives up when the machine does not answer any more', async () => {

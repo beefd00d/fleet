@@ -555,7 +555,7 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 
 Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
 
-- **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '*fleet-benchmark*'` finds nothing, and `df` says what it said before.
+- **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '/var/lib/#*'` finds nothing, and `df` says what it said before.
 - **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
 - **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
 - **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.

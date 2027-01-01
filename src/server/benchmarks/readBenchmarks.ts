@@ -75,6 +75,7 @@ function describeMetric(runs: readonly ComparedRun[], metric: Metric) {
     unit,
     isJudged,
     baseline,
+    isHigherBetter: metric.isHigherBetter,
     points: points.map(({ at, ...point }) => ({ ...point, time: at.getTime(), at: formatMoment(at) })),
   };
 }

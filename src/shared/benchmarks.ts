@@ -49,7 +49,14 @@ export const limitGigabytesSchema = z
 export const benchmarkSettingsSchema = z.strictObject({
   /** For the network test of one run, in and out together. */
   limitGigabytes: limitGigabytesSchema,
-  places: z.array(benchmarkPlaceSchema).min(1, 'Keep at least one location').max(mostPlaces),
+  places: z
+    .array(benchmarkPlaceSchema)
+    .min(1, 'Keep at least one location')
+    .max(mostPlaces)
+    // The results are found by their server.
+    .refine((places) => new Set(places.map(({ host }) => host.toLowerCase())).size === places.length, {
+      message: 'Two locations have the same server',
+    }),
 });
 export type BenchmarkSettings = z.infer<typeof benchmarkSettingsSchema>;
 
@@ -99,7 +106,7 @@ const versionSchema = z
   .regex(/^[\w.+~-]{1,40}$/)
   .nullable();
 
-const networkSpeedSchema = z.object({ speed: amount, seconds: amount }).nullable();
+const networkSpeedSchema = z.object({ speed: amount, seconds: amount, port: portSchema }).nullable();
 const networkResultSchema = z.object({
   places: z
     .array(

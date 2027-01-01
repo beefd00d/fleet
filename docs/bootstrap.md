@@ -1474,13 +1474,13 @@ Installs `fio`, `iperf3` and `openssl`, and nothing else. It has the tag `never`
 
 | Test | How |
 |---|---|
-| CPU | `openssl speed` with SHA-256 and 16 KB blocks, 5 seconds with one thread and 5 with all |
+| CPU | `openssl speed` with SHA-256 and 16 KB blocks, 5 seconds with one thread and 5 with all, by the clock (`-elapsed`), so that CPU time that others take shows |
 | Disk | `fio` with the settings of YABS: half reads, half writes, 4k, 64k, 512k and 1m, 30 seconds each, on a file of 2 GB |
 | Response time of the disk | `fio` with one read of 4k at a time, 10 seconds |
 | Network | `iperf3` with 8 connections, at most 10 seconds out and 10 in for each location, and `ping` |
 
-- **The test file has no name.** It is made in `/var/lib`, its name is removed before the first byte is written, and `fio` gets it as an open file. Its content is random, because some disks do not store what they can compress.
-- **The traffic limit** is measured at the interfaces with a default route, every 0.05 seconds, in and out together and with the traffic of all other programs. Each test gets an equal share of what is left. One that reaches its share is stopped, and then its speed is that of a shorter time.
+- **The test file has no name.** It is made in `/var/lib` without one (`O_TMPFILE`), and `fio` gets it as an open file. Where the filesystem cannot do that, its name is removed before the first byte is written, and the service deletes that name too. Its content is random, because some disks do not store what they can compress.
+- **The traffic limit** is measured at the interfaces with a default route, every 0.05 seconds, in and out together and with the traffic of all other programs. Each test gets an equal share of what is left. One that reaches its share is stopped, and then its speed is that of a shorter time. When the default route moves or a counter begins again, the whole network test ends, because nobody knows any more what was used.
 
 ## Proxmox nodes
 

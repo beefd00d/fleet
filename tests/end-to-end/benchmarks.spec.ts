@@ -44,7 +44,7 @@ const measured = (speed: number): BenchmarkResults => ({
       {
         name: 'London',
         host: 'speed.example.dev',
-        out: { speed: 900, seconds: 10 },
+        out: { speed: 900, seconds: 10, port: 5201 },
         in: null,
         responseMilliseconds: 80,
       },

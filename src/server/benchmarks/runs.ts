@@ -6,7 +6,7 @@ import {
   type BenchmarkAnswer,
   type BenchmarkResults,
 } from '../../shared';
-import type { Reader, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { benchmarkRun, location, machine, provider } from '../database/schema';
 import type { ComparedRun } from './compareRuns';
 
@@ -74,6 +74,17 @@ export const beginRun = (transaction: Transaction, target: Machine, trigger: Ben
     })
     .returning({ id: benchmarkRun.id })
     .get().id;
+
+/**
+ * For the start of the worker, which is the only one that measures. Most runs have ended with their job. One can be left when the worker was
+ * killed between the two steps of a cancel, and would keep every other benchmark waiting for ever.
+ */
+export const endLeftRuns = (database: Database, reason: string) =>
+  database
+    .update(benchmarkRun)
+    .set({ status: 'failed', skipReason: reason, finishedAt: new Date() })
+    .where(isNull(benchmarkRun.status))
+    .run();
 
 /** A run that was given up before it began. */
 export const recordSkip = (

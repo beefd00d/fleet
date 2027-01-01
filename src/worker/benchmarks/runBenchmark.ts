@@ -50,8 +50,15 @@ const stopMilliseconds = 20_000;
 const endsByItself =
   'The test ends there by itself within 2 minutes without Fleet, and deletes its file and everything else of it';
 
+/** The network is never judged, so a repeat of it would only use traffic. */
+const networkOfRepetition: NetworkPlan = {
+  isOn: false,
+  reason: 'This run only shows whether a slow result was chance',
+  isOwnersChoice: false,
+};
+
 type Beginning =
-  | { state: 'started'; runId: string; network: NetworkPlan }
+  | { state: 'started'; runId: string; network: NetworkPlan; isRepetition: boolean }
   | { state: 'waiting'; note: string }
   | { state: 'skipped'; reason: string };
 
@@ -83,8 +90,10 @@ function begin({ database, settings, job, startedAt }: JobContext): Beginning {
       }
       if (obstacle) return { state: 'waiting', note: `Waiting for ${obstacle}` };
       const runId = beginRun(transaction, target, trigger);
-      saveJobParameters(transaction, job.id, { benchmark: { trigger, until, runId } });
-      return { state: 'started', runId, network: planNetwork(transaction, target) };
+      saveJobParameters(transaction, job.id, { benchmark: { ...benchmark, trigger, until, runId } });
+      const isRepetition = benchmark?.isRepetition ?? false;
+      const network = isRepetition ? networkOfRepetition : planNetwork(transaction, target);
+      return { state: 'started', runId, network, isRepetition };
     },
     { behavior: 'immediate' },
   );
@@ -127,6 +136,7 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<{ answer: Benc
     await wait(lookMilliseconds, undefined, { signal: context.signal });
     const output = await askMachine(context, wayIn, lookScript);
     const look = output === null ? null : readLook(output);
+    if (look?.isDamaged) throw new StepFailure('The machine gave a result that Fleet cannot read');
     if (!look) {
       if (Date.now() - lastAnswer < longestSilenceMilliseconds) continue;
       throw new StepFailure(`The machine has not answered for 2 minutes. ${endsByItself}`, 'no_answer');
@@ -152,7 +162,11 @@ async function stop(context: JobContext, wayIn: WayIn) {
   context.log(isGone(output) ? 'The test has ended, and nothing of it is left on the machine' : endsByItself);
 }
 
-function save(context: JobContext, runId: string, answer: BenchmarkAnswer, network: NetworkPlan) {
+function save(
+  context: JobContext,
+  { runId, network, isRepetition }: Extract<Beginning, { state: 'started' }>,
+  answer: BenchmarkAnswer,
+) {
   const { settings, job } = context;
   const machineId = job.machineId ?? '';
   return saveFinding(context, (transaction) => {
@@ -169,7 +183,8 @@ function save(context: JobContext, runId: string, answer: BenchmarkAnswer, netwo
       now: new Date(),
     });
     saveResults(transaction, subject, { keys: [benchmarkCheckKey] });
-    if (!needsRepetition(runs)) return;
+    // One repeat at most. With eight values, one of them is often slow by chance, and the repeats would never end.
+    if (isRepetition || !needsRepetition(runs)) return;
     context.log('Something was slower than usual for the first time. Fleet measures again the next day');
     queueRepetition(transaction, machineId, settings);
   });
@@ -195,7 +210,7 @@ const measure: Step = async (context) => {
     if (!output.includes('state=started')) throw new StepFailure(`The test could not be started. ${problems}`);
     const outcome = await follow(context, wayIn);
     if ('skipped' in outcome) return await skip(outcome.skipped);
-    await save(context, runId, outcome.answer, network);
+    await save(context, beginning, outcome.answer);
   } finally {
     await stop(context, wayIn);
   }

@@ -49,7 +49,8 @@ const ofCpu = (key: 'oneThread' | 'allThreads', title: string): Metric => ({
   tool: 'openssl',
   isJudged: true,
   read: ({ cpu }) => cpu[key],
-  readSettings: ({ cpu }) => cpu.settings.replace(/-multi \d+/, '-multi'),
+  // With another number of threads, all of them together say nothing about a slower machine.
+  readSettings: ({ cpu }) => (key === 'allThreads' ? `${cpu.settings} on ${cpu.threads}` : cpu.settings),
 });
 const ofLatency = (key: 'half' | 'most', title: string): Metric => ({
   key: `latency_${key}`,
@@ -97,7 +98,7 @@ const ofNetwork = (host: string, name: string): Metric[] =>
 
 /** Those of the last run with a network test come last. A location that the owner took away is not among them. */
 export function listMetrics(runs: readonly ComparedRun[]): Metric[] {
-  const places = runs.findLast(({ results }) => results.network)?.results.network?.places ?? [];
+  const places = runs.findLast(({ results }) => results.network?.places.length)?.results.network?.places ?? [];
   return [...fixedMetrics, ...places.flatMap(({ host, name }) => ofNetwork(host, name))];
 }
 

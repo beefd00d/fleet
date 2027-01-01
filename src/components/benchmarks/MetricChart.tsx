@@ -28,7 +28,11 @@ function splitLines(points: Point[]): Point[][] {
 }
 
 /** One value over time. Each has a chart of its own, because they have different units. */
-export function MetricChart({ metric: { title, unit, points, baseline } }: { metric: BenchmarkMetric }) {
+export function MetricChart({
+  metric: { title, unit, points, baseline, isHigherBetter },
+}: {
+  metric: BenchmarkMetric;
+}) {
   const [shownTime, setShownTime] = useState<number | null>(null);
   const [firstPoint, lastPoint] = [points[0], points.at(-1)];
   if (!firstPoint || !lastPoint) return null;
@@ -37,6 +41,7 @@ export function MetricChart({ metric: { title, unit, points, baseline } }: { met
   const placeX = ({ time }: Point) =>
     duration === 0 ? (left + width - right) / 2 : left + ((time - firstPoint.time) / duration) * (width - left - right);
   const placeY = (value: number) => top + (1 - value / highest) * (height - top - bottom);
+  const firstOfBaseline = points.findLast(({ isNewBaseline }) => isNewBaseline) ?? firstPoint;
   const shown = points.find(({ time }) => time === shownTime) ?? lastPoint;
   const showNearest = (clientX: number, chart: SVGSVGElement) => {
     const box = chart.getBoundingClientRect();
@@ -53,6 +58,7 @@ export function MetricChart({ metric: { title, unit, points, baseline } }: { met
         <div>
           {formatValue(shown.value)} {unit}
           {shown.isSlow && ' · slower than usual'}
+          {!isHigherBetter && <span className="text-text-secondary"> · less is better</span>}
         </div>
         <div className="text-text-secondary">
           {shown.at}
@@ -84,7 +90,7 @@ export function MetricChart({ metric: { title, unit, points, baseline } }: { met
         ))}
         {baseline !== null && (
           <line
-            x1={left}
+            x1={points.length === 1 ? left : placeX(firstOfBaseline)}
             x2={width - right}
             y1={placeY(baseline)}
             y2={placeY(baseline)}

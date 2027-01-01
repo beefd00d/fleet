@@ -13,6 +13,8 @@ const endOfPlan = 'END_OF_PLAN';
 const unit = 'fleet-benchmark.service';
 /** In memory, as the program expects it. */
 const folder = '/run/fleet-benchmark';
+/** Only there for a moment, on a filesystem that cannot make a file without a name. */
+const namedTestFile = '/var/lib/.fleet-benchmark';
 const longestRunSeconds = 900;
 const stopSeconds = 10;
 const mostAnswerCharacters = 200_000;
@@ -61,7 +63,7 @@ ${endOfPlan}
 touch ${folder}/seen
 systemctl reset-failed ${unit} 2> /dev/null || true
 systemd-run --quiet --collect --unit=${unit} --property=RuntimeMaxSec=${longestRunSeconds} --property=TimeoutStopSec=${stopSeconds} \\
-  "--property=ExecStopPost=/bin/rm -rf ${folder}" /usr/bin/python3 -IB ${folder}/program run
+  "--property=ExecStopPost=/bin/rm -rf ${folder} ${namedTestFile}" /usr/bin/python3 -IB ${folder}/program run
 trap - EXIT
 echo state=started
 `;
@@ -75,9 +77,19 @@ echo
 exit 0
 `;
 
-export function readLook(output: string): { isRunning: boolean; state: BenchmarkState | null } | null {
+interface Look {
+  isRunning: boolean;
+  /** Null until the program has written it. */
+  state: BenchmarkState | null;
+  /** There is an answer, and it is not one of the program. */
+  isDamaged: boolean;
+}
+
+export function readLook(output: string): Look | null {
   if (!/^state=/m.test(output)) return null;
-  return { isRunning: isActive(output), state: readLastLine(output, benchmarkStateSchema) };
+  const state = readLastLine(output, benchmarkStateSchema);
+  const isDamaged = state === null && !/(^|\n)state=.*$/.test(output.trim());
+  return { isRunning: isActive(output), state, isDamaged };
 }
 
 /** Ends everything that the benchmark started. Says so only when nothing of it is left. */

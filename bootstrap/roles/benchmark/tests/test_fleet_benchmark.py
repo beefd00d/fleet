@@ -37,6 +37,7 @@ class ReadsOutput(unittest.TestCase):
     def test_speed_of_openssl(self):
         text = "type             16384 bytes\nsha256          406812.37k\n"
         self.assertEqual(benchmark.read_hash_speed(text), 406.8)
+        self.assertEqual(benchmark.read_hash_speed("evp             400000.00k\n"), 400)
         self.assertIsNone(benchmark.read_hash_speed("sha256: unknown"))
         self.assertIsNone(benchmark.read_hash_speed(None))
 
@@ -80,6 +81,10 @@ class CountsTraffic(unittest.TestCase):
         self.assertEqual((interfaces, is_ipv4), ({"eth0"}, True))
         self.assertEqual(benchmark.count_bytes(interfaces, self.COUNTERS), 120)
 
+    def test_an_interface_that_is_gone(self):
+        with self.assertRaises(benchmark.CountersLost):
+            benchmark.count_bytes({"eth0", "eth1"}, self.COUNTERS)
+
     def test_a_machine_with_only_ipv6(self):
         zero = "0" * 32
         route = f"{zero} 00 {zero} 00 {zero} 00000400 00000001 00000000 00000003 eth0\n"
@@ -95,19 +100,24 @@ class FakeNetwork(benchmark.Network):
         self.plan = {"limitBytes": limit, "places": places}
         self.say = lambda line: None
         self.interfaces, self.is_ipv4, self.family = {"eth0"}, True, "-4"
-        self.total, self.rate, self.refusals, self.start = 0, rate, refusals, 0
-        self.tests = []
+        self.total, self.rate, self.refusals, self.start, self.last = 0, rate, refusals, 0, 0
+        self.last_start = time.monotonic() + 800
+        self.tests, self.ports = [], []
+        self.restarts_after = None
 
     def count(self):
         return self.total
 
-    def transfer(self, place, is_inward, seconds, most):
+    def transfer(self, place, port, is_inward, seconds, most):
+        self.ports.append(port)
         if self.refusals:
             self.refusals -= 1
             self.total += 1000
             return None
         self.total = min(self.total + self.rate * seconds, max(int(most), self.total))
         self.tests.append(seconds)
+        if self.restarts_after == len(self.tests):
+            self.total = 0
         return {"speed": 1.0, "seconds": seconds}
 
 
@@ -123,6 +133,42 @@ class KeepsTheLimit(unittest.TestCase):
                 found = self.measure(network)
                 self.assertLessEqual(found["usedBytes"], 5_000_000_000, (rate, refusals))
                 self.assertLessEqual(max(network.tests), 10)
+
+    def test_it_stops_when_a_counter_begins_again(self):
+        network = FakeNetwork(10_000_000_000, 125_000_000)
+        network.restarts_after = 3
+        found = self.measure(network)
+        self.assertEqual(len(network.tests), 3)
+        self.assertIn("could not count", found["problem"])
+        self.assertGreaterEqual(found["usedBytes"], 0)
+
+    def test_it_stops_when_the_traffic_takes_another_way(self):
+        routes = [({"eth0"}, True), ({"eth0"}, True), ({"eth1"}, True)]
+        with mock.patch.object(benchmark, "find_interfaces", side_effect=routes), mock.patch.object(
+            benchmark, "count_bytes", return_value=5
+        ):
+            network = benchmark.Network({"limitBytes": 1, "places": []}, print, 0)
+            with self.assertRaises(benchmark.CountersLost):
+                network.used()
+
+    def test_no_test_begins_when_the_time_is_over(self):
+        network = FakeNetwork(10_000_000_000, 1)
+        network.last_start = time.monotonic() - 1
+        self.assertEqual((self.measure(network)["places"], network.tests), ([], []))
+
+    def test_another_port_after_a_refusal_and_the_same_for_both_tests(self):
+        network = FakeNetwork(10_000_000_000, 1, refusals=1)
+        found = self.measure(network)
+        self.assertEqual(len(set(network.ports[:2])), 2)
+        self.assertEqual(network.ports[1], network.ports[2])
+        self.assertEqual(found["places"][0]["out"]["port"], network.ports[2])
+
+    def test_the_first_second_counts_when_the_rest_gives_nothing(self):
+        for rest in (None, benchmark.LimitReached()):
+            network = FakeNetwork(10_000_000_000, 1)
+            first = {"speed": 5.0, "seconds": 1}
+            with mock.patch.object(network, "transfer", side_effect=[first, rest] * 6):
+                self.assertEqual(self.measure(network)["places"][0]["out"]["speed"], 5.0)
 
     def test_a_slow_connection_gets_the_whole_time(self):
         network = FakeNetwork(10_000_000_000, 10_000_000)
@@ -150,7 +196,7 @@ class KeepsTheLimit(unittest.TestCase):
             with mock.patch.dict(benchmark.ENVIRONMENT, PATH=f"{folder}:/usr/bin:/bin"), mock.patch.dict(
                 os.environ, PATH=f"{folder}:/usr/bin:/bin"
             ), self.assertRaises(benchmark.LimitReached):
-                benchmark.Network.transfer(network, network.plan["places"][0], False, 10, 1000)
+                benchmark.Network.transfer(network, network.plan["places"][0], 5201, False, 10, 1000)
             self.assertLess(time.monotonic() - began, 5)
 
 
@@ -160,6 +206,8 @@ class SkipsForAReason(unittest.TestCase):
         self.assertIn("backup", find([("restic", ["restic", "backup", "/"])]))
         self.assertIn("backup", find([("proxmox-backup-", ["proxmox-backup-client", "backup"])]))
         self.assertIsNone(find([("rsync", ["/usr/bin/rsync", "--daemon", "--no-detach"]), ("rclone", ["rclone", "mount"])]))
+        self.assertIn("backup", find([("task UPID:node", ["task UPID:node:0001:0002:0003:vzdump:100:root@pam:"])]))
+        self.assertIsNone(find([("proxmox-backup-", ["/usr/lib/x86_64-linux-gnu/proxmox-backup/proxmox-backup-proxy"])]))
         self.assertIn("test", find([("fio", ["fio"])]))
         self.assertIsNone(find([("bash", ["bash"])]))
 
@@ -203,12 +251,19 @@ class SkipsForAReason(unittest.TestCase):
             ):
                 return benchmark.find_load_problem()
 
+        self.assertEqual(benchmark.percent_between((0, 0, 5), (1000, 0, 4), 2), 0)
         self.assertIsNone(find(QUIET, 0.2))
         self.assertIn("busy", find((1000, 900, 0), 0.2))
         self.assertIn("busy", find(QUIET, 3))
 
 
 class LeavesNothing(unittest.TestCase):
+    def test_a_filesystem_that_wants_a_name(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(benchmark, "DATA_FOLDER", folder):
+            pathlib.Path(folder, benchmark.DATA_NAME).touch()
+            os.close(benchmark.make_file_without_name())
+            self.assertEqual(os.listdir(folder), [])
+
     def test_the_test_file_has_no_name(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
             benchmark, "DATA_FOLDER", folder
