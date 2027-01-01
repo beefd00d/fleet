@@ -71,6 +71,7 @@ const workOnce = (dataDirectory: string) =>
   });
 
 test('enters the login of SFTP storage, and shows what Fleet sees there', async ({ page, startOwnFleet }) => {
+  test.slow();
   const storage = createFakeSftp(programs);
   const showKey = (letter: string) =>
     writeFileSync(join(programs, 'ssh-keyscan'), `#!/bin/sh\necho "127.0.0.1 ${keyOf(letter)}"\n`, { mode: 0o700 });
@@ -116,8 +117,11 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await expect(page.getByText('ssh-ed25519', { exact: false }).filter({ visible: true }).first()).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-login');
+  await page.getByText('Ed25519', { exact: true }).hover();
+  await expectReadableText(page);
   await page.getByText('The same key in the form RFC 4716').click();
   await expect(page.getByText('BEGIN SSH2 PUBLIC KEY')).toBeVisible();
+  await expectToFit(page);
 
   const login = page.getByRole('region', { name: 'Login', exact: true });
   await login.getByLabel('Host').fill('-oProxyCommand=id');
@@ -126,6 +130,8 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await button(page, 'Save and read the fingerprint').click();
   await expect(login.getByText('Enter a host name or an IP address')).toBeVisible();
   await expect(login.getByText('Enter the password')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'sftp-password');
   await login.getByLabel('Host').fill('127.0.0.1');
   await login.getByLabel('Port').fill(new URL(address).port);
   await login.getByRole('textbox', { name: 'Password' }).fill('correct horse');
@@ -169,6 +175,15 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await expect(page.getByText('85% or more of the storage is full')).toBeVisible();
   await expectToFit(page);
 
+  // A server that does not say its size, and a new backup.
+  storage.set({ folders: { ...folders, shop: [{ name: 'b.sql', time: now() }] } });
+  await tasks();
+  await openPage(page, `${machinePage}?tab=storage`);
+  await expect(watched.getByText('New files arrive')).toBeVisible();
+  await expect(button(page, 'Save the size')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'sftp-size');
+
   storage.set({ folders: {}, messages: ['Permission denied (password).'], endsWith: 5 });
   await tasks();
   await openPage(page, `${machinePage}?tab=storage`);
@@ -191,6 +206,9 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
 
   await page.getByText('Change or remove the login').click();
   await button(page, 'Remove the login').click();
+  await expect(page.getByText('Remove the login?')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'sftp-remove');
   await button(page, 'Remove').click();
   await expect(button(page, 'Save and read the fingerprint')).toBeVisible();
 });
