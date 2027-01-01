@@ -8,6 +8,7 @@ export const guideLinks = {
   tailscaleClient: { guide: 'first-run-setup', heading: 'tailscale' },
   porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
   dokployKeys: { guide: 'first-run-setup', heading: 'dokploy' },
+  iplocateKey: { guide: 'first-run-setup', heading: 'iplocateio' },
   heartbeat: { guide: 'uptime-monitoring', heading: 'the-heartbeat' },
   uptime: { guide: 'uptime-monitoring' },
   uptimeProblems: { guide: 'uptime-monitoring', heading: 'if-something-looks-wrong' },

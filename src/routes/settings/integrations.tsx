@@ -2,12 +2,13 @@ import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
 import { DokployCard } from '../../components/dokploy/DokployForm';
 import { HeartbeatCard } from '../../components/integrations/HeartbeatForm';
+import { IplocateCard } from '../../components/integrations/IplocateForm';
 import { PorkbunCard } from '../../components/integrations/PorkbunForm';
 import { PulseCard } from '../../components/integrations/PulseForm';
 import { TailscaleCard } from '../../components/integrations/TailscaleForm';
 import { LogServersCard } from '../../components/logServers/LogServers';
 import { dokployQuery } from '../../functions/dokploy';
-import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
+import { heartbeatQuery, iplocateQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 import { logDeliveryQuery } from '../../functions/logServers';
 import { serviceHealthQuery } from '../../functions/monitoring';
 import { pulseQuery } from '../../functions/pulse';
@@ -19,6 +20,7 @@ export const Route = createFileRoute('/settings/integrations')({
       queryClient.query({ ...porkbunQuery(), staleTime: Infinity }),
       queryClient.query({ ...dokployQuery(), staleTime: Infinity }),
       queryClient.query({ ...heartbeatQuery(), staleTime: Infinity }),
+      queryClient.query({ ...iplocateQuery(), staleTime: Infinity }),
       queryClient.query({ ...logDeliveryQuery(), staleTime: Infinity }),
       queryClient.query({ ...pulseQuery(), staleTime: Infinity }),
       queryClient.query({ ...serviceHealthQuery(), staleTime: Infinity }),
@@ -32,6 +34,7 @@ export const Route = createFileRoute('/settings/integrations')({
         <PulseCard />
         <HeartbeatCard />
         <LogServersCard />
+        <IplocateCard />
       </div>
     </PageContainer>
   ),

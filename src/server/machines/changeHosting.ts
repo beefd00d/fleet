@@ -15,6 +15,7 @@ import { dnsRecord, job, machine, machineAddress } from '../database/schema';
 import { machineNamePurpose } from '../dns/machineNames';
 import { recordEvent } from '../events/events';
 import { leaveHome } from '../home/homesWithoutGateway';
+import { nothingDetected } from './addresses';
 import { applyAssignment, describeChanges, findKindChangeProblem, findUnchanged } from './changeMachine';
 import { readMainRoleCode } from './mainRole';
 
@@ -122,7 +123,7 @@ export function changeHosting(database: Database, input: HostingChange, actor: s
       transaction
         .update(machine)
         // The lookup of an address says nothing about a home.
-        .set({ hosting, kind, isHomeGateway: false, ...(hosting === 'home' && { detectedLocation: null }) })
+        .set({ hosting, kind, isHomeGateway: false, ...(hosting === 'home' && nothingDetected) })
         .where(eq(machine.id, machineId))
         .run();
       leaveHome(transaction, target);

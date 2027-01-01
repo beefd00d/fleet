@@ -24,7 +24,7 @@ import {
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
-const origin = { actor, detectedLocation: null };
+const origin = { actor, detectedLocation: null, detectedLocationSource: null };
 const allFields = Object.keys(machineDetailFields.shape) as DetailField[];
 const hiddenFields = (kind: Parameters<typeof hasField>[1]['kind'], hosting: 'home' | 'provider') =>
   allFields.filter((field) => !hasField(field, { kind, hosting }));

@@ -30,7 +30,7 @@ import {
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
-const origin = { actor, detectedLocation: null };
+const origin = { actor, detectedLocation: null, detectedLocationSource: null };
 let database: Database;
 
 const roleId = (code: string) => database.select().from(role).where(eq(role.code, code)).get()?.id ?? '';
@@ -268,14 +268,14 @@ describe('orders', () => {
   it('become drafts with their first public address', () => {
     const id = add({ address: null });
     expect(read(id)).toMatchObject({ lifecycle: 'awaiting_ip', providerLabel: 'copper' });
-    const lookup = { actor, detectedLocation: 'New York, US' };
+    const lookup = { actor, detectedLocation: 'New York, US', detectedLocationSource: null };
     expect(addAddress(database, { machineId: id, address: '10.0.0.5', label: null }, lookup)).toMatchObject({
       ok: false,
     });
     expect(addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, lookup)).toMatchObject({
       ok: true,
     });
-    expect(read(id)).toMatchObject({ lifecycle: 'draft', detectedLocation: 'New York, US' });
+    expect(read(id)).toMatchObject({ lifecycle: 'draft', detectedLocation: 'New York, US', detectedLocationSource: null });
     expect(cancelOrder(database, id, actor)).toMatchObject({ ok: false });
   });
 

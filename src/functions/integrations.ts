@@ -9,6 +9,12 @@ import {
   testHeartbeat,
 } from '../server/integrations/heartbeatAccess';
 import {
+  readIplocateAccess,
+  removeIplocateKey,
+  saveIplocateKey,
+  testIplocateKey,
+} from '../server/integrations/iplocateAccess';
+import {
   readPorkbunAccess,
   removePorkbunKeys,
   savePorkbunKeys,
@@ -22,7 +28,13 @@ import {
 } from '../server/integrations/tailscaleAccess';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { noInputSchema, porkbunKeysSchema, saveHeartbeatSchema, tailscaleClientSchema } from '../shared';
+import {
+  iplocateKeySchema,
+  noInputSchema,
+  porkbunKeysSchema,
+  saveHeartbeatSchema,
+  tailscaleClientSchema,
+} from '../shared';
 import { refreshMilliseconds } from './monitoring';
 
 export const fetchPorkbunAccess = createServerFn({ method: 'GET' })
@@ -99,3 +111,27 @@ export const testHeartbeatAddress = createServerFn({ method: 'POST' })
 export const removeHeartbeatAddress = createServerFn({ method: 'POST' })
   .validator(noInputSchema)
   .handler(({ context }) => removeHeartbeat(getDatabase(), getWebSettings(), actorOf(context)));
+
+/** Never has the key. */
+export const fetchIplocateAccess = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => withShownMoment(readIplocateAccess(getDatabase(), getWebSettings())));
+
+export const iplocateQuery = () =>
+  queryOptions({
+    queryKey: ['integrations', 'iplocate'],
+    queryFn: () => fetchIplocateAccess(),
+    refetchInterval: refreshMilliseconds,
+  });
+
+export const saveKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(iplocateKeySchema)
+  .handler(({ data, context }) => saveIplocateKey(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const testKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(() => testIplocateKey(getDatabase(), getWebSettings()));
+
+export const removeKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => removeIplocateKey(getDatabase(), getWebSettings(), actorOf(context)));

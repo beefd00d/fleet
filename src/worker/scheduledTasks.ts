@@ -7,6 +7,7 @@ import { hasRoomForWork } from '../server/disk';
 import { oneAtATime } from '../server/dns/oneAtATime';
 import { readDomains } from '../server/dns/readDomains';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
+import { refreshAddressFacts } from '../server/locations/addressLookups';
 import { describeError, writeLog } from '../server/log';
 import { listBusyMachines } from '../server/machines/checkedMachines';
 import { findDueTasks, removeOldRuns, runScheduledTask, type DueTask } from '../server/schedules/schedules';
@@ -72,10 +73,12 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
       throw new Error(problem);
     }
   },
-  specs_refresh: async (database, { FLEET_AUDIT_DIRECTORY, NODE_ENV }, signal) => {
+  specs_refresh: async (database, settings, signal) => {
+    const { FLEET_AUDIT_DIRECTORY, NODE_ENV } = settings;
     // First, because the other part does not depend on fleet-audit and must also run when that has no answer.
     if (mayLookUpNames(NODE_ENV)) {
       await refreshReverseNames(database, lookUpReverseNames);
+      await refreshAddressFacts(database, settings, signal);
       await lookAtLockedMachines(database, signal);
     }
     refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);

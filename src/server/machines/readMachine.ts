@@ -13,6 +13,7 @@ import { readKernel } from '../detection/readKernel';
 import { readSection } from '../detection/readSection';
 import type { Database, Reader } from '../database/connection';
 import {
+  addressLookup,
   fleetKey,
   location,
   machine,
@@ -109,6 +110,7 @@ export function readMachine(database: Database, machineId: string) {
       hosting: machine.hosting,
       tailnetName: machine.tailnetName,
       detectedLocation: machine.detectedLocation,
+      detectedLocationSource: machine.detectedLocationSource,
       os: machine.os,
       arch: machine.arch,
       virtualization: machine.virtualization,
@@ -156,8 +158,10 @@ export function readMachine(database: Database, machineId: string) {
       reverseNames: machineAddress.reverseNames,
       reverseLookedUpAt: machineAddress.reverseLookedUpAt,
       lastSeenAt: machineAddress.lastSeenAt,
+      lookup: addressLookup,
     })
     .from(machineAddress)
+    .leftJoin(addressLookup, eq(addressLookup.address, machineAddress.address))
     .where(eq(machineAddress.machineId, machineId))
     .orderBy(
       asc(machineAddress.family),
@@ -173,7 +177,7 @@ export function readMachine(database: Database, machineId: string) {
     addressRows.map(({ address }) => address),
   );
   const addresses = addressRows.map(
-    ({ networkInterface, prefix, evidence, reverseLookedUpAt, lastSeenAt, ...address }) => ({
+    ({ networkInterface, prefix, evidence, reverseLookedUpAt, lastSeenAt, lookup, ...address }) => ({
       ...address,
       names: names.byAddress.get(address.address) ?? [],
       networkInterface,
@@ -185,6 +189,8 @@ export function readMachine(database: Database, machineId: string) {
           : null,
       reverseLookedUpAt: reverseLookedUpAt && formatMoment(reverseLookedUpAt),
       lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
+      // Nothing is looked up at home, so this is from before the machine was corrected.
+      lookup: lookup && row.hosting !== 'home' ? describeLookup(lookup) : null,
     }),
   );
   return {
@@ -242,4 +248,15 @@ export function readMachine(database: Database, machineId: string) {
 }
 
 export type MachinePage = NonNullable<ReturnType<typeof readMachine>>;
+/** What iplocate.io said about an address, as the page shows it. */
+function describeLookup(lookup: typeof addressLookup.$inferSelect) {
+  const { networkNumber, networkName, isHosting, hostingProvider, hostingRegion, hostingService, lookedUpAt } = lookup;
+  const hosting = [hostingProvider, hostingRegion, hostingService].filter(Boolean).join(', ');
+  return {
+    network: [networkNumber, networkName].filter(Boolean).join(' ') || null,
+    hosting: hosting || (isHosting ? 'a datacenter of an unknown provider' : null),
+    lookedUpAt: formatMoment(lookedUpAt),
+  };
+}
+
 export type AddressRow = MachinePage['addresses'][number];

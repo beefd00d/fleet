@@ -133,11 +133,20 @@ const findOldestActive = (database: Reader, { machineId, family, scope }: Addres
     .orderBy(asc(machineAddress.firstSeenAt))
     .get();
 
+/** What a lookup said about the address of a machine, kept for reference only. */
+export type DetectedLocation = Pick<typeof machine.$inferSelect, 'detectedLocation' | 'detectedLocationSource'>;
+export const nothingDetected: DetectedLocation = { detectedLocation: null, detectedLocationSource: null };
+
+/** Whether the machine is an order, whose first address is not known yet. */
+export const isWaitingForAddress = (database: Reader, machineId: string): boolean =>
+  database.select({ lifecycle: machine.lifecycle }).from(machine).where(eq(machine.id, machineId)).get()?.lifecycle ===
+  'awaiting_ip';
+
 /** Adds an address that the owner typed. An order that waited for its public address is then a draft. */
 export function addAddress(
   database: Database,
   input: NewAddress,
-  { actor, detectedLocation }: { actor: string; detectedLocation: string | null },
+  { actor, detectedLocation, detectedLocationSource }: { actor: string } & DetectedLocation,
 ): ChangeResult<AddedAddress> {
   return database.transaction(
     (transaction): ChangeResult<AddedAddress> => {
@@ -165,7 +174,7 @@ export function addAddress(
         const hasNothingToSetUp = findSetupExclusion(target.kind, readMainRoleCode(transaction, target.id)) !== null;
         transaction
           .update(machine)
-          .set({ lifecycle: hasNothingToSetUp ? 'active' : 'draft', detectedLocation })
+          .set({ lifecycle: hasNothingToSetUp ? 'active' : 'draft', detectedLocation, detectedLocationSource })
           .where(eq(machine.id, target.id))
           .run();
       }

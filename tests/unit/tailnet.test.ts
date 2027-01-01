@@ -175,7 +175,7 @@ it('starts with an address that was added after the last try, unless that one wo
   const wrong = { machineId, host: '192.0.2.10', port: 22, username: 'root' };
   const enter = (address: string) => {
     vi.advanceTimersByTime(1000);
-    return enterAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null });
+    return enterAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null, detectedLocationSource: null });
   };
   vi.useFakeTimers({ toFake: ['Date'] });
   onTestFinished(() => void vi.useRealTimers());

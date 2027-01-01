@@ -1,7 +1,6 @@
 import { Alert } from 'antd';
 import type { LocationSuggestion } from '../../shared';
-
-const lookupSourceAddress = 'https://db-ip.com';
+import { LookupSourceLink } from './LookupSourceLink';
 
 interface DetectedLocationProps {
   /** Null when the server gave no answer. */
@@ -20,10 +19,7 @@ export function DetectedLocation({ suggestion, isLoading, disagreement }: Detect
   return (
     <div className="mb-4">
       <p className="mb-2">
-        Detected from IP: <strong>{suggestion.detected}</strong>. {/* The license of the lookup's data asks for it. */}
-        <a href={lookupSourceAddress} target="_blank" rel="noreferrer">
-          IP Geolocation by DB-IP
-        </a>
+        Detected from IP: <strong>{suggestion.detected}</strong>. <LookupSourceLink source={suggestion.source} />
       </p>
       {suggestion.note && <p className="mb-4">{suggestion.note}.</p>}
       {disagreement && (

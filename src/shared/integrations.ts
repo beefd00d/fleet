@@ -22,6 +22,24 @@ export const porkbunCheckSchema = z.object({
 });
 export type PorkbunCheck = z.infer<typeof porkbunCheckSchema>;
 
+/** The API key of iplocate.io. Its documentation does not say how one looks. */
+export const iplocateKeySchema = z.strictObject({
+  key: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9._-]{8,}$/, 'Has at least 8 letters, digits, ., - and _'),
+});
+export type IplocateKey = z.infer<typeof iplocateKeySchema>;
+
+/** How the last test went, or a lookup after it. */
+export const iplocateCheckSchema = z.object({
+  checkedAt: z.iso.datetime(),
+  /** Sentences for the owner. Empty while the service answers. */
+  problems: z.array(z.string()),
+});
+export type IplocateCheck = z.infer<typeof iplocateCheckSchema>;
+
 /** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
 export type SavedKeysState = 'missing' | 'unreadable' | 'set';
 

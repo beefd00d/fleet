@@ -106,6 +106,8 @@ const newServerSchema = z.strictObject({
   alwaysOn: z.boolean(),
   primaryRoleId: idSchema,
   identifier: machineIdentifierSchema,
+  // Asked for together with the location, where a lookup can suggest it.
+  providerName: providerName.optional(),
 });
 
 const newStorageSchema = z.strictObject({

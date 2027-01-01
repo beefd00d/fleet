@@ -7,6 +7,7 @@ import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { claimJob, type Job } from '../server/jobs/claimJob';
+import { lookUpNewAddressFacts } from '../server/locations/addressLookups';
 import { describeError, writeLog } from '../server/log';
 import { saveWhenPossible } from '../server/saveWhenPossible';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
@@ -133,6 +134,7 @@ async function workUntilStopped(
 ) {
   const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
   const triedAddresses = new Set<string>();
+  const triedFacts = new Set<string>();
   let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
   let wasDiskFull = false;
   while (!isStopping()) {
@@ -165,6 +167,9 @@ async function workUntilStopped(
     if (mayLookUpNames(settings.NODE_ENV)) {
       await lookUpNewAddresses(database, triedAddresses, lookUpReverseNames).catch((error: unknown) =>
         writeLog('warning', 'The names of new addresses could not be saved', { error: describeError(error) }),
+      );
+      await lookUpNewAddressFacts(database, settings, triedFacts, stopping.signal).catch((error: unknown) =>
+        writeLog('warning', 'New addresses could not be looked up', { error: describeError(error) }),
       );
     }
     // Asked again, because a scheduled task can take long and a backup uses space.

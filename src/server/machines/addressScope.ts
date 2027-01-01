@@ -29,6 +29,22 @@ const unusable = listOf([
   ['ff00::', 8, 'ipv6'],
 ]);
 
+// Public by their form, and still never the address of a machine on the internet: documentation, tests, and old ways from IPv4 to IPv6.
+const reserved = listOf([
+  ['192.0.0.0', 24, 'ipv4'],
+  ['192.0.2.0', 24, 'ipv4'],
+  ['192.88.99.0', 24, 'ipv4'],
+  ['198.18.0.0', 15, 'ipv4'],
+  ['198.51.100.0', 24, 'ipv4'],
+  ['203.0.113.0', 24, 'ipv4'],
+  ['2001::', 23, 'ipv6'],
+  ['2001:db8::', 32, 'ipv6'],
+  ['2002::', 16, 'ipv6'],
+  ['3fff::', 20, 'ipv6'],
+]);
+/** Everything else of IPv6 is not given out yet, or is for another use. */
+const globalIpv6 = listOf([['2000::', 3, 'ipv6']]);
+
 // IPv4 written as IPv6. In a BlockList this range would also match every plain IPv4 address.
 const mappedStart = '::ffff:';
 
@@ -50,6 +66,14 @@ export function describeAddress(text: string): DescribedAddress {
   if (isIn(unusable) || address.startsWith(mappedStart)) return { address, family, scope: null };
   if (isIn(tailnet)) return { address, family, scope: 'tailnet' };
   return { address, family, scope: isIn(privateNetworks) ? 'private' : 'public' };
+}
+
+/** Whether it can be the address of a machine on the internet. Only such an address may be sent to an outside service. */
+export function isOnInternet(text: string): boolean {
+  const { address, family, scope } = describeAddress(text);
+  return (
+    scope === 'public' && !reserved.check(address, family) && (family === 'ipv4' || globalIpv6.check(address, family))
+  );
 }
 
 /** The address does not say whose private network it is in. A machine at home is in the owner's. */

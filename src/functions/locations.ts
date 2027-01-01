@@ -1,12 +1,11 @@
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
-import { locationDatabaseFileIn } from '../server/integrations/dbIpCityLite';
 import {
   findHomeLocation,
   listLocations as readLocations,
   saveLocation as storeLocation,
 } from '../server/locations/locations';
-import { suggestLocation } from '../server/locations/suggestLocation';
+import { lookUpLocation } from '../server/locations/suggestLocation';
 import { getWebSettings } from '../server/settings';
 import {
   locationSchema,
@@ -17,13 +16,12 @@ import {
   suggestLocationSchema,
 } from '../shared';
 
-/** Only a suggestion: the owner must confirm it. Shown together with a link to https://db-ip.com, as its licence asks. */
+/** Only a suggestion: the owner must confirm it. Shown together with a link to its `source`, as the licence of DB-IP asks. */
 export const suggestLocationForAddress = createServerFn({ method: 'GET' })
   .validator(suggestLocationSchema)
-  .handler(async ({ data }) => {
-    const databaseFile = locationDatabaseFileIn(getWebSettings().FLEET_DATA_DIRECTORY);
-    return locationSuggestionSchema.parse(suggestLocation(getDatabase(), databaseFile, data));
-  });
+  .handler(async ({ data }) =>
+    locationSuggestionSchema.parse(await lookUpLocation(getDatabase(), getWebSettings(), data)),
+  );
 
 /** The places that are common or in use. */
 export const listLocations = createServerFn({ method: 'GET' })

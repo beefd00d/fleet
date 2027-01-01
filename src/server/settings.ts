@@ -80,6 +80,8 @@ const sharedSettings = {
   FLEET_BASE_DOMAIN: z.hostname().toLowerCase().optional(),
   // The IPv4 host of Porkbun, because a key can be limited to the address of this machine. See docs/integrations.md.
   FLEET_PORKBUN_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api-ipv4.porkbun.com/api/json/v3'),
+  /** Only the tests change it. */
+  FLEET_IPLOCATE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://iplocate.io/api'),
   // What the installer was told, and what a new machine gets too.
   FLEET_ADMIN_USER: z
     .string()

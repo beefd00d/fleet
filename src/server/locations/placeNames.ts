@@ -7,6 +7,7 @@ export const otherNames: Record<string, string> = {
   'DE FFO': 'Frankfurt',
   'DE FRA': 'Frankfurt am Main',
   'IN BLR': 'Bengaluru',
+  'US NYC': 'New York City',
   'US WAS': 'Washington D.C.',
 };
 

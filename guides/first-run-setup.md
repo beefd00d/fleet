@@ -1,8 +1,8 @@
 ---
 title: First-run setup
-version: 1.5.0
+version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 08:51 CST
+modified: 2027-01-01 15:49 CST
 tested:
 tested_versions:
 ---
@@ -104,6 +104,19 @@ With this, an outside service tells you when Fleet itself is down. Nothing else 
 2. **You:** copy its address into Fleet and press **Test and save**. **Fleet:** sends a test signal, and then one every minute.
 
 More is in [Uptime monitoring](uptime-monitoring.md#the-heartbeat).
+
+## iplocate.io
+
+Optional, and not part of **Settings > Setup**. Without it, Fleet finds the city of a new machine with a database on its own machine. With it, Fleet also shows the network and the hosting provider of each public address, and suggests the provider when you add a machine.
+
+Fleet then sends the public addresses of your machines to iplocate.io, each when you add it and once a day. It never sends those of machines at home.
+
+1. **You:** create a free account at [iplocate.io](https://iplocate.io/signup) and confirm your email address. The free plan allows 1,000 requests a day, far more than Fleet needs.
+2. **You:** copy the API key from the dashboard there. Do not restrict it to a website, because Fleet could not use it then.
+3. **You:** paste it in **Settings > Integrations** under **iplocate.io** and press **Test and save**.
+4. **Fleet:** tests the key with the address of a public DNS server, and then looks up your machines.
+
+When the key stops working, the card says why, and Fleet goes back to its own database until it works again.
 
 ## Afterwards
 

@@ -47,6 +47,7 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
   backups: () => [],
   integrations: (page) => [
     ...keyForms(page),
+    textForm(page.getByTestId('iplocate'), 'Test and save', 'API key of iplocate.io', 'example'),
     textForm(page.getByTestId('pulse'), 'Save', 'Address for Fleet', 'http://192.0.2.1:7655'),
   ],
   checks: (page) => {

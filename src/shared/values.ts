@@ -61,6 +61,11 @@ export const valueSources = ['detected', 'entered'] as const;
 export const valueSourceSchema = z.enum(valueSources);
 export type ValueSource = z.infer<typeof valueSourceSchema>;
 
+/** Who said where an address is. */
+export const lookupSources = ['db-ip', 'iplocate'] as const;
+export const lookupSourceSchema = z.enum(lookupSources);
+export type LookupSource = z.infer<typeof lookupSourceSchema>;
+
 export const addressStatuses = ['active', 'missing'] as const;
 export const addressStatusSchema = z.enum(addressStatuses);
 export type AddressStatus = z.infer<typeof addressStatusSchema>;

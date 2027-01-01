@@ -2,30 +2,55 @@ import { eq } from 'drizzle-orm';
 import type { LocationChoice, LocationQuestion, LocationSuggestion } from '../../shared';
 import type { Database } from '../database/connection';
 import { location } from '../database/schema';
-import { lookUpAddress, type DetectedPlace } from '../integrations/dbIpCityLite';
+import { locationDatabaseFileIn, lookUpAddress, type DetectedPlace } from '../integrations/dbIpCityLite';
+import type { AddressFacts } from '../integrations/iplocate';
+import type { IplocateSettings } from '../integrations/iplocateAccess';
 import { describeError, writeLog } from '../log';
+import { findAddressFacts } from './addressLookups';
 import { listLocations } from './locations';
 import { isSamePlace, matchLocation } from './matchLocation';
 import { normalizePlaceName } from './placeNames';
 import { locationColumns } from './searchLocations';
 
-const nothingFound = { detected: null, location: null, disagreement: null };
+const nothingFound = { detected: null, source: null, location: null, disagreement: null };
+
+/** Asks iplocate.io when there is a key, and the database of DB-IP on this machine when there is none or the service does not know the city. */
+export async function lookUpLocation(
+  database: Database,
+  settings: IplocateSettings,
+  question: LocationQuestion,
+): Promise<LocationSuggestion> {
+  const facts = await findAddressFacts(database, settings, question.address);
+  return suggestLocation(database, locationDatabaseFileIn(settings.FLEET_DATA_DIRECTORY), question, facts);
+}
 
 /** Suggests where a machine is from its address. The owner decides, and a wrong or missing answer stops nothing. */
 export function suggestLocation(
   database: Database,
   databaseFile: string,
   { address, productName, chosenLocationId }: LocationQuestion,
+  facts: AddressFacts | null = null,
 ): LocationSuggestion {
+  const hostingProvider = facts?.hostingProvider ?? null;
+  const known: DetectedPlace | null =
+    facts?.country && facts.city ? { country: facts.country, region: facts.region, city: facts.city } : null;
   let place: DetectedPlace | null;
   try {
-    place = lookUpAddress(databaseFile, address);
+    place = known ?? lookUpAddress(databaseFile, address);
   } catch (error) {
     writeLog('warning', 'The location database cannot be used', { error: describeError(error) });
-    return { ...nothingFound, note: 'The lookup does not work at the moment. Choose the location yourself' };
+    return {
+      ...nothingFound,
+      hostingProvider,
+      note: 'The lookup does not work at the moment. Choose the location yourself',
+    };
   }
   if (!place) {
-    return { ...nothingFound, note: 'The lookup does not know this address. Choose the location yourself' };
+    return {
+      ...nothingFound,
+      hostingProvider,
+      note: 'The lookup does not know this address. Choose the location yourself',
+    };
   }
 
   const { location: match, isAmbiguous } = matchLocation(database, place);
@@ -36,6 +61,8 @@ export function suggestLocation(
     : undefined;
   return {
     detected,
+    source: known ? 'iplocate' : 'db-ip',
+    hostingProvider,
     location: match,
     note: match ? null : describeMissingMatch(place, detected, isAmbiguous),
     disagreement: describeDisagreement(place, detected, chosen, findNamedPlaces(database, productName)),

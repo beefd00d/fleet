@@ -1,0 +1,74 @@
+{
+  "about": "Answers of https://iplocate.io/api/lookup/<address> on 2027-01-01, without a key, for public DNS servers. Without the abuse contact. The fields region and service of `withRegion` are from the documentation, because no answer that was asked for had them.",
+  "google": {
+    "ip": "8.8.8.8",
+    "country": "United States",
+    "country_code": "US",
+    "is_eu": false,
+    "city": "Mountain View",
+    "continent": "North America",
+    "latitude": 37.38605,
+    "longitude": -122.08385,
+    "time_zone": "America/Los_Angeles",
+    "postal_code": "94035",
+    "subdivision": "California",
+    "currency_code": "USD",
+    "calling_code": "1",
+    "is_anycast": true,
+    "is_satellite": false,
+    "asn": {
+      "asn": "AS15169",
+      "route": "8.8.8.0/24",
+      "netname": "GOOGLE",
+      "name": "Google LLC",
+      "country_code": "US",
+      "domain": "google.com",
+      "type": "hosting",
+      "rir": "ARIN"
+    },
+    "privacy": {
+      "is_abuser": false,
+      "is_anonymous": false,
+      "is_bogon": false,
+      "is_hosting": true,
+      "is_icloud_relay": false,
+      "is_proxy": false,
+      "is_tor": false,
+      "is_vpn": false
+    },
+    "hosting": { "provider": "Google Cloud", "domain": "cloud.google.com", "network": "8.8.8.0/24" },
+    "company": { "name": "Google LLC", "domain": "google.com", "country_code": "US", "type": "hosting" }
+  },
+  "cloudflareIpv6": {
+    "ip": "2606:4700:4700:0000:0000:0000:0000:1111",
+    "country": "United States",
+    "country_code": "US",
+    "city": "New York City",
+    "subdivision": "New York",
+    "is_anycast": true,
+    "asn": { "asn": "AS13335", "route": "2606:4700:4700::/48", "netname": "CLOUDFLARENET", "name": "Cloudflare, Inc." },
+    "privacy": { "is_hosting": true },
+    "hosting": { "provider": "Cloudflare", "domain": "cloudflare.com", "network": "2606:4700::/32" }
+  },
+  "withoutHosting": {
+    "ip": "1.1.1.1",
+    "country": "Australia",
+    "country_code": "AU",
+    "city": "Sydney",
+    "subdivision": "New South Wales",
+    "is_anycast": true,
+    "asn": { "asn": "AS13335", "route": "1.1.1.0/24", "netname": "CLOUDFLARENET", "name": "Cloudflare, Inc." },
+    "privacy": { "is_hosting": false }
+  },
+  "withRegion": {
+    "country_code": "US",
+    "city": "New York City",
+    "subdivision": "New York",
+    "asn": { "asn": "AS64500", "name": "Example Network" },
+    "privacy": { "is_hosting": true },
+    "hosting": { "provider": "Example Cloud", "region": "us-east-1", "service": "EC2" }
+  },
+  "wrongKey": { "status": 401, "body": { "error": "Invalid API key" } },
+  "limitReached": { "status": 429, "body": { "error": "Rate limit exceeded" } },
+  "notFound": { "status": 404, "body": { "error": "Not found" } }
+}

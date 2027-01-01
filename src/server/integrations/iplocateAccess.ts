@@ -1,0 +1,118 @@
+import {
+  iplocateCheckSchema,
+  iplocateKeySchema,
+  type ChangeResult,
+  type IplocateCheck,
+  type IplocateKey,
+  type SavedKeysState,
+} from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { addressLookup } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { writeLog } from '../log';
+import { readSavedSetting, writeSavedSetting } from '../savedSettings';
+import { requestTask } from '../schedules/schedules';
+import type { WorkerSettings } from '../settings';
+import { askIplocate, IplocateError } from './iplocate';
+import { defineSealedAccess, type AccessSettings } from './sealedAccess';
+
+const checkKey = 'iplocate_check';
+/** A public DNS server of Google, so that a test says nothing about the owner. */
+const testedAddress = '8.8.8.8';
+
+export type IplocateSettings = AccessSettings & Pick<WorkerSettings, 'FLEET_IPLOCATE_ADDRESS'>;
+
+const iplocateKey = defineSealedAccess({
+  fileName: 'iplocate',
+  label: 'The API key of iplocate.io',
+  schema: iplocateKeySchema,
+});
+export const readIplocateKey = iplocateKey.read;
+
+export const readIplocateCheck = (database: Reader) => readSavedSetting(database, checkKey, iplocateCheckSchema);
+
+const describeCheck = (problem: string | null): IplocateCheck => ({
+  checkedAt: new Date().toISOString(),
+  problems: problem === null ? [] : [problem],
+});
+
+/** For the page: everything but the key. */
+export function readIplocateAccess(
+  database: Reader,
+  settings: IplocateSettings,
+): { state: SavedKeysState; check: IplocateCheck | null } {
+  const { state } = readIplocateKey(settings);
+  return { state, check: state === 'set' ? readIplocateCheck(database) : null };
+}
+
+/** Null when the service answers with this key, else why not. */
+async function tryKey({ key }: IplocateKey, settings: IplocateSettings): Promise<string | null> {
+  try {
+    const { country } = await askIplocate({ service: settings.FLEET_IPLOCATE_ADDRESS, key, address: testedAddress });
+    return country === null ? 'iplocate.io gave an answer that Fleet does not understand' : null;
+  } catch (error) {
+    if (!(error instanceof IplocateError)) throw error;
+    writeLog('warning', 'iplocate.io could not be asked', { error: error.message });
+    return error.message;
+  }
+}
+
+/** Saves the key when a test with it works. The worker then looks up the addresses of the machines. */
+export async function saveIplocateKey(
+  database: Database,
+  settings: IplocateSettings,
+  access: IplocateKey,
+  actor: string,
+): Promise<ChangeResult> {
+  // Refuses with the reason, before the key is sent anywhere.
+  if (!settings.FLEET_SECRET_KEY) return iplocateKey.save(settings, access);
+  const problem = await tryKey(access, settings);
+  if (problem !== null) return { ok: false, problem };
+  return iplocateKey.save(settings, access, () =>
+    database.transaction((transaction) => {
+      writeSavedSetting(transaction, checkKey, describeCheck(null));
+      recordKeyEvent(transaction, 'Saved', actor);
+      requestTask(transaction, { taskKey: 'specs_refresh', machineId: null, actor });
+    }),
+  );
+}
+
+/** Tests the saved key again. */
+export async function testIplocateKey(database: Database, settings: IplocateSettings): Promise<ChangeResult> {
+  const saved = readIplocateKey(settings);
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the API key of iplocate.io first' };
+  const problem = await tryKey(saved.access, settings);
+  if (isStillInUse(settings, saved.access)) writeSavedSetting(database, checkKey, describeCheck(problem));
+  return problem === null ? { ok: true } : { ok: false, problem };
+}
+
+/** Removes the key with everything that Fleet learned with it. */
+export function removeIplocateKey(database: Database, settings: IplocateSettings, actor: string): ChangeResult {
+  database.transaction((transaction) => {
+    transaction.delete(addressLookup).run();
+    recordKeyEvent(transaction, 'Removed', actor);
+  });
+  // Last, as with the other keys.
+  iplocateKey.remove(settings);
+  return { ok: true };
+}
+
+/** False when the owner replaced or removed the key while a request was on its way. */
+export function isStillInUse(settings: IplocateSettings, { key }: IplocateKey): boolean {
+  const saved = readIplocateKey(settings);
+  return saved.state === 'set' && saved.access.key === key;
+}
+
+/** Remembers how a lookup went, so that the page of the integrations shows it. */
+export function saveLookupOutcome(database: Database, problem: string | null) {
+  if (problem === null && readIplocateCheck(database)?.problems.length === 0) return;
+  writeSavedSetting(database, checkKey, describeCheck(problem));
+}
+
+const recordKeyEvent = (database: Pick<Database, 'insert'>, action: 'Saved' | 'Removed', actor: string) =>
+  recordEvent(database, {
+    machineId: null,
+    type: 'integration_changed',
+    message: `${action} the API key of iplocate.io`,
+    actor,
+  });

@@ -6,16 +6,20 @@ import { queueNamesUpdate } from '../server/jobs/changeJobs';
 import {
   addAddress,
   findAddressProblem,
+  isWaitingForAddress,
   listPrivateOwners,
+  nothingDetected,
   labelAddress,
   makeAddressPrimary,
   removeAddress,
+  type DetectedLocation,
 } from '../server/machines/addresses';
 import { addMachine, cancelOrder } from '../server/machines/addMachine';
 import { changeHosting } from '../server/machines/changeHosting';
 import { assignMachine, updateMachine } from '../server/machines/changeMachine';
 import { listMachines } from '../server/machines/listMachines';
 import { readMachine } from '../server/machines/readMachine';
+import { lookUpLocation } from '../server/locations/suggestLocation';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import {
@@ -32,7 +36,6 @@ import {
   noInputSchema,
   updateMachineSchema,
 } from '../shared';
-import { suggestLocationForAddress } from './locations';
 import { refreshMilliseconds } from './monitoring';
 
 export const fetchMachines = createServerFn({ method: 'GET' })
@@ -70,11 +73,12 @@ export const machineEventsQuery = (machineId: string) =>
   });
 
 /** For reference only. A machine can be added without it, so a lookup that fails changes nothing. */
-async function lookUpAddress(address: string): Promise<string | null> {
+async function lookUpAddress(address: string): Promise<DetectedLocation> {
   try {
-    return (await suggestLocationForAddress({ data: { address } })).detected;
+    const { detected, source } = await lookUpLocation(getDatabase(), getWebSettings(), { address });
+    return { detectedLocation: detected, detectedLocationSource: source };
   } catch {
-    return null;
+    return nothingDetected;
   }
 }
 
@@ -83,8 +87,9 @@ export const addNewMachine = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) =>
     addMachine(getDatabase(), data, {
       actor: actorOf(context),
-      detectedLocation:
-        'address' in data && data.address && data.hosting !== 'home' ? await lookUpAddress(data.address) : null,
+      ...('address' in data && data.address && data.hosting !== 'home'
+        ? await lookUpAddress(data.address)
+        : nothingDetected),
     }),
   );
 
@@ -126,7 +131,8 @@ export const addMachineAddress = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) =>
     addAddress(getDatabase(), data, {
       actor: actorOf(context),
-      detectedLocation: await lookUpAddress(data.address),
+      // Only an order gets its place from the lookup. Another machine has one, and can be at home.
+      ...(isWaitingForAddress(getDatabase(), data.machineId) ? await lookUpAddress(data.address) : nothingDetected),
     }),
   );
 

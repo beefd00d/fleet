@@ -10,6 +10,7 @@ import { CopyableAddress } from '../common/CopyableAddress';
 import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
 import { OutdatedRecords } from '../domains/OutdatedRecords';
+import { LookupSourceLink } from '../locations/LookupSourceLink';
 import { useConfirmSameAddress } from './useConfirmSameAddress';
 
 /** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
@@ -115,8 +116,19 @@ function AddressItem({ address }: { address: AddressRow }) {
 }
 
 function AddressNotes({ address }: { address: AddressRow }) {
-  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt, names } =
-    address;
+  const {
+    label,
+    place,
+    networkInterface,
+    range,
+    reverseNames,
+    reverseLookedUpAt,
+    lookup,
+    source,
+    status,
+    lastSeenAt,
+    names,
+  } = address;
   return (
     <>
       {/* The owner's label takes the place of what Fleet concludes. */}
@@ -139,6 +151,18 @@ function AddressNotes({ address }: { address: AddressRow }) {
               {reverseNames.join(', ') || 'none'}
             </TimedValue>
           )}
+        </div>
+      )}
+      {lookup?.network && (
+        <div className="wrap-anywhere">
+          Network: <TimedValue timeText={`Looked up ${lookup.lookedUpAt}`}>{lookup.network}</TimedValue> (
+          <LookupSourceLink source="iplocate" />)
+        </div>
+      )}
+      {lookup?.hosting && (
+        <div className="wrap-anywhere">
+          Hosting: <TimedValue timeText={`Looked up ${lookup.lookedUpAt}`}>{lookup.hosting}</TimedValue> (
+          <LookupSourceLink source="iplocate" />)
         </div>
       )}
       {names.length > 0 && <div className="wrap-anywhere">Names in DNS: {names.join(', ')}</div>}
