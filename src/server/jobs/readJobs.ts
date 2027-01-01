@@ -119,6 +119,9 @@ export function readServiceCheck(database: Reader, jobId: string): ServiceCheck 
   return jobParametersSchema.safeParse(row?.parameters).data?.checkResult ?? null;
 }
 
+/** A job of TrueNAS needs the temporary key once more, and the run of a benchmark is saved as it was. */
+const canStartAgain = (type: string) => !isTrueNasJob(type) && type !== 'run_benchmark';
+
 export function readJob(database: Database, jobId: string, settings: ReaderSettings): JobPage | null {
   // One moment for all of it, so that the page never sees a job that ended with a step that still runs.
   return database.transaction((transaction) => {
@@ -149,8 +152,7 @@ export function readJob(database: Database, jobId: string, settings: ReaderSetti
         key: step.key,
         title: step.key in jobStepTitles ? jobStepTitles[step.key as JobStepKey] : step.key,
         state: isLookingAgain && step.startedAt && step.status === 'pending' ? 'running' : stateOfStep(step),
-        // It cannot run again, because it needs the temporary key once more.
-        note: isTrueNasJob(row.job.type) && step.error === interruptedNote ? stoppedNote : step.error,
+        note: !canStartAgain(row.job.type) && step.error === interruptedNote ? stoppedNote : step.error,
         startedAt: step.startedAt && formatMoment(step.startedAt),
         finishedAt: step.finishedAt && formatMoment(step.finishedAt),
       })),
@@ -158,11 +160,7 @@ export function readJob(database: Database, jobId: string, settings: ReaderSetti
       isActive,
       canCancel: isWaitingOrRunning,
       canRunAgain:
-        !isActive &&
-        !isTrueNasJob(row.job.type) &&
-        // It can have a better time by now, and its run is saved as it was.
-        row.job.type !== 'run_benchmark' &&
-        !(row.job.type === 'update_machines' && status === 'succeeded'),
+        !isActive && canStartAgain(row.job.type) && !(row.job.type === 'update_machines' && status === 'succeeded'),
       updateRun: describeRun(transaction, row.job),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,

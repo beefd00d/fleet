@@ -24,7 +24,7 @@ import { readSubject } from '../../server/checks/subject';
 import type { Transaction } from '../../server/database/connection';
 import { jobStep, machine } from '../../server/database/schema';
 import { formatMoment } from '../../server/formatMoment';
-import type { Job } from '../../server/jobs/claimJob';
+import { interruptedNote, stoppedNote, type Job } from '../../server/jobs/claimJob';
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { readMainRoleCode } from '../../server/machines/mainRole';
 import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
@@ -211,7 +211,8 @@ function end(transaction: Transaction, { id, parameters }: Job) {
     .from(jobStep)
     .where(and(eq(jobStep.jobId, id), eq(jobStep.key, 'run_benchmark')))
     .get();
-  endRun(transaction, runId, { status: 'failed', skipReason: step?.error ?? null });
+  const reason = step?.error === interruptedNote ? stoppedNote : step?.error;
+  endRun(transaction, runId, { status: 'failed', skipReason: reason ?? null });
 }
 
 export const runBenchmark = { steps: { run_benchmark: measure }, end };

@@ -1,8 +1,8 @@
 ---
 title: Choosing what to buy
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-29 19:00 CST
-modified: 2026-12-30 07:22 CST
+modified: 2026-12-31 21:44 CST
 tested:
 tested_versions:
 ---
@@ -34,5 +34,14 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 3. **A web console and a reinstall button.** They are your way back in.
 4. **What happens at the traffic limit.** Some providers slow you down, others charge.
 5. **Renewal price.** Many offers cost more after the first term.
-6. **CPU limits.** "Shared" or "fair use" CPU slows down when others are busy.
+6. **CPU limits.** "Shared" or "fair use" CPU slows down when others are busy. If you already have a machine there, check its benchmark history in Fleet first.
 7. **The system.** This is not for Proxmox and TrueNAS, which bring their own. The provider's list must have Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on x86-64. ARM does not work.
+
+## What a benchmark of Fleet uses
+
+The tab **Benchmarks** of a machine shows how fast it is, and whether it gets slower. Fleet measures once a month, and when you press **Benchmark now**.
+
+- **Traffic:** the network test uses at most 10 GB for each run, in and out together, or 1% of the traffic allowance when that is less. Change the limit in **Settings > Benchmarks**.
+- **The network test is off** at home, and when Fleet does not know the allowance. Enter the allowance on the tab **Costs and traffic**, or turn the test on for the machine.
+- **Load:** CPU and disk are busy for about 4 minutes, and 2 GB are written. Some providers limit heavy use.
+- **Before and after a change of the plan,** press **Benchmark now** to see what it brought.

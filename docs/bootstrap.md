@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:05 CST |
+| Last modified | 2026-12-31 21:44 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -40,6 +40,7 @@ The role sections below are in the order in which the roles run.
 | 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. `logs` is empty |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
+| 11b | `benchmark` | Only by name | | Installs what a benchmark of Fleet uses. The setup of a machine does not need it |
 | 12 | `lockdown` | Only by name | Only by name | See "Lockdown is never part of a normal run" |
 
 **On the first run, every port that `sshd` opens is public until `firewall` has run.** UFW is not on yet, and
@@ -1458,6 +1459,28 @@ hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit
 - After a failure the old file stays. Look at `generated_at`, and treat an old one as `unknown`.
 - The service can write only to that folder (`ProtectSystem=strict`).
 - systemd refuses more than 5 starts in 10 seconds. That matters only in tests.
+
+## Role: benchmark
+
+Installs `fio`, `iperf3` and `openssl`, and nothing else. It has the tag `never`, so it runs only with `--tags benchmark`, in `machine.yml` and `proxmox.yml`. Fleet runs it at the first benchmark of a machine.
+
+- **No server of `iperf3`:** its package asks whether to start one, and the role answers no before the installation. Then it makes sure that the unit is stopped and disabled, but not when `iperf3` was there before, because the owner can have a server on purpose.
+- When all three are there the role does nothing. The programs stay installed.
+
+**`files/fleet-benchmark` is not installed.** Fleet sends it for each run, so no old copy ever runs. It is in this folder because it belongs to the role and has its tests here. By hand, as root:
+
+- `python3 -IB fleet-benchmark check` prints what is in the way, and changes nothing.
+- `run` expects `/run/fleet-benchmark/plan.json`, and a file `seen` beside it that somebody touches. It ends 90 seconds after the last touch. `startScript` in `src/worker/benchmarks/onMachine.ts` shows how to start it.
+
+| Test | How |
+|---|---|
+| CPU | `openssl speed` with SHA-256 and 16 KB blocks, 5 seconds with one thread and 5 with all |
+| Disk | `fio` with the settings of YABS: half reads, half writes, 4k, 64k, 512k and 1m, 30 seconds each, on a file of 2 GB |
+| Response time of the disk | `fio` with one read of 4k at a time, 10 seconds |
+| Network | `iperf3` with 8 connections, at most 10 seconds out and 10 in for each location, and `ping` |
+
+- **The test file has no name.** It is made in `/var/lib`, its name is removed before the first byte is written, and `fio` gets it as an open file. Its content is random, because some disks do not store what they can compress.
+- **The traffic limit** is measured at the interfaces with a default route, every 0.05 seconds, in and out together and with the traffic of all other programs. Each test gets an equal share of what is left. One that reaches its share is stopped, and then its speed is that of a shorter time.
 
 ## Proxmox nodes
 

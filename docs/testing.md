@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:17 CST |
+| Last modified | 2026-12-31 21:44 CST |
 
 ## The web app
 
@@ -201,6 +201,8 @@ The four projects share the server with the three machines, so a test that chang
 | `bootstrap/roles/fleet_app/tests/test_preflight.py` | Which listeners make `preflight.sh` refuse a machine, also while its SSH server is stopped or missing |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/unwrapNotes.test.ts` | The notes of a release with one line for each paragraph, as GitHub needs them |
+| `tests/unit/benchmarks.test.ts` | The comparison with the first runs, the rules for the network, and the whole job with a stand-in for `ssh`: skipped, waiting, cancelled, a worker that stops, a machine that is gone |
+| `tests/end-to-end/benchmarks.spec.ts` | The tab Benchmarks with charts and table, a retired machine, and Settings > Benchmarks |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -273,6 +275,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
+| `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too: add one there, and both sides are tested. Runs no `ufw` |
@@ -547,6 +550,16 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 - Run it while another program holds the locks of apt, with Docker stopped and with `dockerd` paused (`pkill -STOP dockerd`, about 50 seconds), with thousands of packages, and on a full disk.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
+
+### A benchmark on a VM
+
+Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
+
+- **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '*fleet-benchmark*'` finds nothing, and `df` says what it said before.
+- **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
+- **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
+- **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.
+- **Two machines at once:** the second waits until the first has ended.
 
 ### The audit on a schedule
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:28 CST |
+| Last modified | 2026-12-31 21:44 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -265,3 +265,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 414 | Acceptance of Phase 3, faults that nobody caused: a disk that fills in the middle of a restore of Pulse, Porkbun failing during an outage, a request to the updater for a version that is not one, and a receiver of notifications that takes the connection and never answers | How Fleet behaves then is known only from unit tests, where there are any | None needed |
 | 415 | Acceptance of Phase 3: the command that Fleet shows for joining a machine at home was not run as it is. The tester used a key of its own in it | A fault in that text would show at the first machine at home | Join the machine with `tailscale up` by hand, then press **Find it on the tailnet** |
 | 416 | The check for the key of Tailscale writes the day on which the key expires in UTC, not in the timezone of Fleet | When the key expires in the evening in America, the text names the next day. When the warning starts is not affected | Look at the exact time in the Tailscale admin console |
+| 460 | A benchmark knows backups by the names of common programs and by units with `backup` in the name that are starting | A backup made in another way is not seen, unless it loads the CPU or the disk. The benchmark slows it down and measures too little | Choose another window in Settings > Schedules |
+| 461 | With a low traffic limit or a fast connection a network test is shorter than 10 seconds, or not possible at all | The speed of a short test is a little too low. The page does not mark it, and no warning comes from the network | Raise the limit in Settings > Benchmarks |
+| 462 | The servers of the network test belong to others. They can be full, slow or gone | The result says "unavailable", or is low through no fault of the machine | Look at several runs, or enter other locations |
+| 463 | The usual speed is the middle one of the first three runs. A machine that was slow from the beginning counts as normal | No warning comes | Compare it with other machines of the same plan |
+| 464 | One benchmark takes about 5 minutes, and they run one after the other. About 30 machines fit into the window of 3 hours | The others are skipped in that month, and the reason says so | Make the window longer |
+| 465 | On a virtual machine the host can keep the test file in its memory, so large blocks show the speed of that memory. YABS has the same fault | The values for 512 KB and 1 MB change from run to run more than the disk does | Go by 4 KB and the response time |
+| 466 | A disk that needs more than 4 minutes for 2 GB is not measured | The values for the disk are empty, and no warning comes from them. The job says why | Measure it by hand |
