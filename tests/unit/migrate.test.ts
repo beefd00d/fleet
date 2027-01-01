@@ -8,6 +8,7 @@ import { openDatabase } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
 import {
   checkResult,
+  diskHealth,
   event,
   firewallState,
   integrationLink,
@@ -17,6 +18,7 @@ import {
   role,
   schedule,
   setting,
+  sftpEndpoint,
   snapshot,
   tag,
   updateState,
@@ -440,25 +442,28 @@ describe('countPendingMigrations', () => {
   });
 });
 
+const rowsIn = (connection: DatabaseDriver.Database) => (table: string, values: Record<string, unknown>) => {
+  const now = Date.now();
+  const row = { created_at: now, updated_at: now, ...values };
+  const names = Object.keys(row);
+  connection
+    .prepare(`insert into ${table} (${names.join(', ')}) values (${names.map((name) => `@${name}`).join(', ')})`)
+    .run(row);
+};
+
+/** A database as it was after the migration `lastOne`, and a way to add rows without the schema of today. */
+const prepareDatabaseAt = async (lastOne: string) => {
+  const directory = createTemporaryDirectory();
+  const database = openDatabase(join(directory, 'fleet.sqlite'));
+  onTestFinished(() => {
+    database.$client.close();
+  });
+  const backupDirectory = join(directory, 'backups');
+  await migrateDatabase(database, { migrationsDirectory: copyMigrationsUntil(lastOne, directory), backupDirectory });
+  return { directory, database, backupDirectory, insert: rowsIn(database.$client) };
+};
+
 describe('the migration that puts the deliveries on the messages', () => {
-  const setUp = async (lastOne: string) => {
-    const directory = createTemporaryDirectory();
-    const database = openDatabase(join(directory, 'fleet.sqlite'));
-    onTestFinished(() => {
-      database.$client.close();
-    });
-    const backupDirectory = join(directory, 'backups');
-    await migrateDatabase(database, { migrationsDirectory: copyMigrationsUntil(lastOne, directory), backupDirectory });
-    return { directory, database, backupDirectory, insert: rowsIn(database.$client) };
-  };
-  const rowsIn = (connection: DatabaseDriver.Database) => (table: string, values: Record<string, unknown>) => {
-    const now = Date.now();
-    const row = { created_at: now, updated_at: now, ...values };
-    const names = Object.keys(row);
-    connection
-      .prepare(`insert into ${table} (${names.join(', ')}) values (${names.map((name) => `@${name}`).join(', ')})`)
-      .run(row);
-  };
   const messageOf = (id: string, values: Record<string, unknown> = {}) => ({
     id,
     dedupe_key: id,
@@ -480,7 +485,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     connection.prepare('select key from setting').pluck().all();
 
   it('keeps every row of a database of 0.2.0, and how Fleet logs in', async () => {
-    const { database, backupDirectory, insert } = await setUp('0005_dns_outside_and_saves');
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0005_dns_outside_and_saves');
     const connection = database.$client;
     insert('machine', { id: 'atlas', name: 'atlas', kind: 'vps' });
     insert('machine', { id: 'copper', name: 'copper', kind: 'vps' });
@@ -509,7 +514,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     const loginsBefore = connection.prepare(logins).all();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(3);
+    expect(applied).toBe(4);
     expect(losses).toEqual([]);
     expect(readAll()).toEqual(before);
     expect(connection.prepare(logins).all()).toEqual(loginsBefore);
@@ -522,7 +527,7 @@ describe('the migration that puts the deliveries on the messages', () => {
   });
 
   it('sends nothing twice afterwards, and removes the setting', async () => {
-    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0007_diagnostics');
     for (const id of ['half', 'interrupted', 'new']) insert('notification', messageOf(id));
     insert('notification', messageOf('done', { sent_at: 1 }));
     const value = {
@@ -564,7 +569,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     ['has an unknown address', '{"half":{"webhook":"sent","pigeon":"sent"}}', { webhook: 'sent' }],
     ['has an unknown state', '{"half":{"webhook":"sent","ntfy":[1]},"new":{"ntfy":"lost"}}', { webhook: 'sent' }],
   ])('keeps what it can read of a setting that %s, and says so', async (_, value, half) => {
-    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0007_diagnostics');
     for (const id of ['half', 'new']) insert('notification', messageOf(id));
     insert('setting', { id: 'deliveries', key: 'notification_deliveries', value });
     const { losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
@@ -575,7 +580,7 @@ describe('the migration that puts the deliveries on the messages', () => {
   });
 
   it('is done in a moment with thousands of messages', async () => {
-    const { database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0007_diagnostics');
     const ids = Array.from({ length: 20_000 }, (_, index) => `message-${index}`);
     database.$client.transaction(() => {
       for (const [index, id] of ids.entries()) insert('notification', messageOf(id, { sent_at: index % 2 || null }));
@@ -591,7 +596,7 @@ describe('the migration that puts the deliveries on the messages', () => {
   });
 
   it('changes nothing when it does not get to its end', async () => {
-    const { directory, database, backupDirectory, insert } = await setUp('0007_diagnostics');
+    const { directory, database, backupDirectory, insert } = await prepareDatabaseAt('0007_diagnostics');
     insert('notification', messageOf('half'));
     insert('setting', { id: 'deliveries', key: 'notification_deliveries', value: '{"half":{"webhook":"sent"}}' });
     const readDatabase = () => [
@@ -608,5 +613,61 @@ describe('the migration that puts the deliveries on the messages', () => {
     expect(readDatabase()).toEqual(before);
     await migrateDatabase(database, { migrationsDirectory, backupDirectory });
     expect(readDeliveries(database.$client)).toEqual({ half: { webhook: 'sent' } });
+  });
+});
+
+describe('the migration for uptime and SFTP storage', () => {
+  it('keeps every row of the version before, and keeps the address families apart afterwards', async () => {
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0008_parked_state');
+    const connection = database.$client;
+    insert('machine', { id: 'atlas', name: 'atlas', kind: 'vps' });
+    insert('machine', { id: 'harbor', name: 'harbor', kind: 'sftp' });
+    insert('monitor', { id: 'site', name: 'Site', type: 'http', target: 'https://example.dev', reach: 'internet' });
+    insert('monitor_location', { id: 'place', monitor_id: 'site', machine_id: 'atlas' });
+    const login = { host: 'storage.example.dev', username: 'backup', auth_method: 'password', base_path: '/' };
+    insert('sftp_endpoint', { ...login, id: 'storage', machine_id: 'harbor', watched_folders: '[]', capacity_gb: 500 });
+    const day = { checked_on: '2026-12-31', checked_at: 1 };
+    insert('disk_health', { ...day, id: 'disk', machine_id: 'atlas', device: 'sda', serial: 'A1', reallocated: 8 });
+    const run = { started_at: 1, trigger: 'manual', test_version: '1', machine_then: '{"name":"atlas"}' };
+    insert('benchmark_run', { ...run, id: 'run', machine_id: 'atlas', status: 'ok' });
+    const tables = ['machine', 'monitor', 'monitor_location', 'sftp_endpoint', 'disk_health', 'benchmark_run'];
+    const readAll = () => tables.map((table) => connection.prepare(`select * from ${table} order by id`).all());
+    const before = readAll();
+
+    const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(applied).toBe(1);
+    expect(losses).toEqual([]);
+    expect(readAll()).toMatchObject(before);
+    expect(database.select().from(sftpEndpoint).get()).toMatchObject({ status: 'untested', keyType: null });
+    expect(database.select().from(diskHealth).get()).toMatchObject({ reallocated: 8, pendingSectors: null });
+
+    const counts = { ok_count: 1, failed_count: 0, unknown_count: 0 };
+    const hour = { monitor_id: 'site', from_machine_id: 'atlas', hour_start: 0, ...counts };
+    const outage = { monitor_id: 'site', started_at: 1, locations_failing: '["atlas"]' };
+    const now = { monitor_id: 'site', state: 'down', state_since: 1, locations_failing: '["atlas"]', checked_at: 1 };
+    for (const family of ['ipv4', 'ipv6']) {
+      const add = (suffix: string, table: string, values: Record<string, unknown>) =>
+        insert(table, { ...values, id: `${family}${suffix}`, address_family: family });
+      for (const [table, values] of Object.entries({
+        monitor_result_hour: hour,
+        incident: outage,
+        monitor_state: now,
+      })) {
+        add('', table, values);
+        expect(() => add(' again', table, values)).toThrow(/UNIQUE/);
+      }
+      add(' over', 'incident', { ...outage, ended_at: 2 });
+    }
+    insert('monitor_result', {
+      id: 'result',
+      monitor_id: 'site',
+      from_machine_id: 'atlas',
+      address_family: 'ipv6',
+      checked_at: 1,
+    });
+    connection.prepare(`delete from monitor where id = 'site'`).run();
+    for (const table of ['monitor_state', 'monitor_result', 'monitor_result_hour', 'incident']) {
+      expect(connection.prepare(`select id from ${table}`).all()).toEqual([]);
+    }
   });
 });

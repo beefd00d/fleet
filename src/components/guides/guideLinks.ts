@@ -86,4 +86,8 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   update_machines: null,
   look_at_truenas: null,
   set_up_truenas: guideLinks.trueNasSetupProblems,
+  try_monitor: null,
+  read_sftp_host_key: null,
+  test_sftp_login: null,
+  run_benchmark: null,
 };

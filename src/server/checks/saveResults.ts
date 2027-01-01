@@ -4,6 +4,7 @@ import {
   checkDefinitions,
   homePortsCheckKey,
   isCheckKey,
+  ownTaskCheckKeys,
   type CheckDifference,
   type CheckKey,
   type JsonValue,
@@ -35,7 +36,7 @@ type ExpectedRow = typeof expectedState.$inferSelect;
 /** Those of the machine itself. */
 export const checkKeys = Object.keys(checkDefinitions)
   .filter(isCheckKey)
-  .filter((key) => key !== homePortsCheckKey);
+  .filter((key) => !ownTaskCheckKeys.includes(key));
 export const quickCheckKeys = checkKeys.filter((key) => 'isQuick' in checkDefinitions[key]);
 
 const mostLines = 10;

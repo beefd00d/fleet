@@ -138,6 +138,8 @@ export const diskHealth = sqliteTable(
     wearPercent: real(),
     mediaErrors: integer(),
     reallocated: integer(),
+    /** Sectors that the disk could not read and has not replaced yet. */
+    pendingSectors: integer(),
     temperatureC: real(),
     powerOnHours: integer(),
     errorLogCount: integer(),

@@ -23,12 +23,19 @@ import {
   type RunTimings,
   type TaskKey,
 } from '../shared';
+import { queueBenchmark } from './benchmarks/queueBenchmark';
+import { checkHardware } from './hardware/checkHardware';
+import { checkKernel } from './hardware/checkKernel';
+import { testDisksLong, testDisksShort } from './hardware/testDisks';
 import { checkHomePorts } from './home/checkHomePorts';
 import { readNetwork } from './home/readNetwork';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
 import { sendNotifications } from './sendNotifications';
+import { checkSftpFolders } from './sftp/checkSftpFolders';
+import { checkSftpLogin } from './sftp/checkSftpLogin';
+import { checkSftpSpace } from './sftp/checkSftpSpace';
 import { quickCheck } from './tasks/quickCheck';
 import { readPulse } from './tasks/readPulse';
 import { readTailscale } from './tasks/readTailscale';
@@ -37,6 +44,8 @@ import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
 import { keptByMachine, type FleetTask, type MachineTask } from './tasks/task';
 import { readTrueNas } from './trueNas/readTrueNas';
+import { checkMonitors } from './uptime/checkMonitors';
+import { sendHeartbeat } from './uptime/sendHeartbeat';
 import { noteWait, startLook, takeWaits } from './waits';
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
@@ -79,6 +88,8 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   network_read: readNetwork,
   home_ports_check: checkHomePorts,
   truenas_read: readTrueNas,
+  monitors_check: checkMonitors,
+  heartbeat_send: sendHeartbeat,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {
@@ -86,6 +97,14 @@ const machineTasks: Record<MachineTaskKey, MachineTask> = {
   quick_check: quickCheck,
   automatic_updates: keptByMachine,
   restart_window: restartInWindow,
+  kernel_check: checkKernel,
+  hardware_check: checkHardware,
+  disk_test_short: testDisksShort,
+  disk_test_long: testDisksLong,
+  sftp_login_check: checkSftpLogin,
+  sftp_folders_check: checkSftpFolders,
+  sftp_space_check: checkSftpSpace,
+  benchmark: queueBenchmark,
 };
 
 /** They need nothing from outside, so the loop, which starts the jobs, waits for them. */

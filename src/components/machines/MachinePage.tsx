@@ -74,6 +74,10 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       // Both come from a login on the machine, and Fleet has none on TrueNAS.
       isHidden: !server || machine.isTrueNas,
     },
+    { key: 'hardware', label: 'Hardware', children: null, isHidden: true },
+    { key: 'storage', label: 'Storage', children: null, isHidden: true },
+    { key: 'uptime', label: 'Uptime', children: null, isHidden: true },
+    { key: 'benchmarks', label: 'Benchmarks', children: null, isHidden: true },
     { key: 'usage', label: 'Usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
     {

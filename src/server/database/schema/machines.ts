@@ -8,6 +8,7 @@ import {
   addressScopes,
   addressStatuses,
   discoveredItemStatuses,
+  fleetKeyTypes,
   guideStepStatuses,
   guestKinds,
   hostingKinds,
@@ -240,6 +241,11 @@ export const sftpEndpoint = sqliteTable(
     port: integer().notNull().default(22),
     username: text().notNull(),
     authMethod: text({ enum: sshMethods }).notNull(),
+    // Only with `fleet_key`. Only this one is offered, because a provider can count each key as a failed login.
+    // Neither this nor `status` is checked by the database: see "Migrations" in docs/data-model.md.
+    keyType: text({ enum: fleetKeyTypes }),
+    // With `refused` and `host_key_changed` Fleet does not log in again before the owner asks for it.
+    status: text({ enum: sshAccessStatuses }).notNull().default('untested'),
     hostKey: text(),
     basePath: text().notNull(),
     readOnly: flag(),

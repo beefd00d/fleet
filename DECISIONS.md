@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:05 CST |
+| Last modified | 2026-12-31 20:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -425,3 +425,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 504 | A machine at home without `fleet-restore-ssh` is no finding until its SSH was closed once. On a rented machine it stays one | Setup leaves SSH open at home on purpose, and the lockdown is what installs the program. A warning that only an unwanted change can clear teaches the owner to ignore warnings. On a rented machine open SSH is a fault itself, and closing it clears both |
 | 505 | The role `pulse_agent` first tries a connection for 25 seconds, and only then asks Pulse with its long waits | A policy that shuts the machine out drops packets, and four questions of 60 seconds each waited for nothing in every setup. Shorter questions would fail a Pulse whose first certificate takes long |
 | 506 | Pulse and Tailscale without an access are no alert on the dashboard. The page Discovered still says it. Once one was read and its access is removed, "Old data" stays, because that data is still on the page | Nothing is broken, and the first run already asks for Tailscale. An alert about what the owner has not chosen hides the real ones |
+| 520 | A table `monitor_state` holds how each monitor is now, for each address family. The spec does not list it | The status of a machine and the dashboard need it in every list, and how often a monitor failed in a row must survive a restart of the worker. Out of the single results it would be worked out again for each page |
+| 521 | Results, hourly sums and incidents of a monitor have an address family. The spec does not list the column | The spec wants IPv4 and IPv6 reported separately, and both can be down at the same time |
+| 522 | An incident is a time in which a monitor was `down`. `partial` is only a state | The spec says that one place that fails never raises an alert, so it is no outage. The single results show which place failed |
+| 523 | `sftp_endpoint` has a `status` and the type of the key, which the spec does not list | After a refused login Fleet must stop until the owner says so, also after a restart. Offering both keys would count as two attempts, and providers block an address after a few |
+| 524 | `disk_health` has the sectors that wait to be replaced | The spec judges them, and judges whether they increase, which needs the value of the days before |
+| 525 | The phases 3a to 3d share one migration, made before they begin, and stand-ins for all their tasks, jobs, checks and tabs | They are built at the same time. Four migrations would have to be made again at each merge |

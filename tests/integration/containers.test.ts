@@ -21,12 +21,13 @@ import { fingerprintOf } from '../../src/server/ssh/fingerprint';
 import { webSettingsSchema, workerSettingsSchema } from '../../src/server/settings';
 import {
   isDomainJob,
+  fleetTaskKeys,
   isMachineTask,
   jobStepKeys,
+  machineTaskKeys,
   taskDefinitions,
   workLimitBounds,
   type JobType,
-  type TaskKey,
 } from '../../src/shared';
 import { linkImageFiles, readContainerEnvironment, type Container } from '../containerEnvironment';
 import { startFleet, startProcess } from '../startFleet';
@@ -115,9 +116,7 @@ function makeTestVariables() {
   };
 }
 
-const requestedTasks = (Object.keys(taskDefinitions) as TaskKey[]).filter(
-  (key) => !taskDefinitions[key].isKeptByMachine,
-);
+const requestedTasks = [...fleetTaskKeys, ...machineTaskKeys].filter((key) => !taskDefinitions[key].isKeptByMachine);
 
 /** One that a service has read. Fleet has a login as root there, and every connection is refused. */
 function addMachine(database: Database, name: string) {

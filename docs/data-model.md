@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 20:55 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
-filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_result`, `monitor_result_hour`, `incident`, `sftp_endpoint`,
+filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_state`, `monitor_result`, `monitor_result_hour`, `incident`, `sftp_endpoint`,
 `guide_progress`, `provider_key`, `certificate`, `certificate_target`, `benchmark_run` and `disk_health`.
 
 ## What this file holds
@@ -95,8 +95,9 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet |
 | `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
-| `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour | `monitor`, `machine` |
-| `incident` | Outages, at most one open per monitor | `monitor` |
+| `monitor_state` | How each monitor is now, one row for each address family. Lists and the dashboard read this and not the results | `monitor` |
+| `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour. Each is of one address family | `monitor`, `machine` |
+| `incident` | Times in which a monitor was `down`, at most one open per monitor and address family. `partial` makes none | `monitor` |
 | `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo | `machine`, `machine_address`, `service` |
 | `certificate`, `certificate_target` | Certificates, and where they are delivered | `machine` |
 
@@ -134,14 +135,14 @@ run `pnpm db:generate`.
 | `machine` | `kind`, `hosting`, `lifecycle`, `manage_level`, `virtualization`, `specs_source`, `traffic_counting` |
 | `machine_address` | `family`, `scope`, `source`, `status` |
 | `ssh_access` | `method`, `status` |
-| `sftp_endpoint` | `auth_method`, `capacity_source` |
+| `sftp_endpoint` | `auth_method`, `capacity_source`. Not `status` and `key_type`: see below |
 | `integration_link`, `guest`, `discovered_item`, `guide_progress` | `match_method`; `kind`; `status`; `status` |
 | `fleet_key` | `type` |
 | `expected_state`, `check_result` | `set_by`; `status`, `severity` |
 | `system_details`, `firewall_state` | `section`; `type` |
 | `benchmark_run` | `trigger`, `status` |
 | `service` | `source`, `type` |
-| `monitor` | `type`, `address_family`, `expect`, `reach` |
+| `monitor`, `monitor_state` | `type`, `address_family`, `expect`, `reach`; `state`, `address_family` |
 | `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
 | `certificate`, `certificate_target` | `status`; `method` |
 | `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
@@ -156,6 +157,7 @@ These have no list in the database, so a new value needs no migration:
 - `integration_state.integration`
 - `expected_state.check_key`, `check_result.check_key`. The code has them in `src/shared/checks.ts`
 - `check_result.last_known_status`, `last_known_severity`. TypeScript has the lists, but the database does not check them: see "Migrations"
+- `sftp_endpoint.status`, `sftp_endpoint.key_type`, and `address_family` of `monitor_result`, `monitor_result_hour` and `incident`. TypeScript has the lists, but the database does not check them, for the same reason
 - `guest.state`, `dns_record.type`, `dns_record.purpose`, `domain.provider`
 - `machine_address.evidence`. TypeScript has a list (`addressEvidences`), but the database does not check it.
 
@@ -351,6 +353,9 @@ The database does not check these.
   (`removeOldRuns`). With the backup switched off nothing is removed.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
+- `locations_failing` of `monitor_state` and `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from.
+- `monitor.address_family` can be `both`. A result, a state and an incident are always of one family.
+- `sftp_endpoint` holds no password. `status` has the values of `ssh_access.status`.
 
 ## What is detected
 
@@ -520,7 +525,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -565,7 +570,7 @@ the code.
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-3` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

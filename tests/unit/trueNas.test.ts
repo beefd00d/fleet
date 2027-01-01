@@ -649,7 +649,9 @@ describe('jobs', () => {
       'update_machines',
       'look_at_truenas',
     ];
-    expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
+    // Nothing queues these yet. What does gets a place in `starts`, or a reason above why it needs none.
+    const notBuilt = ['try_monitor', 'read_sftp_host_key', 'test_sftp_login', 'run_benchmark'];
+    expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob, ...notBuilt]);
     expect(
       saveAutomaticUpdates(
         database,

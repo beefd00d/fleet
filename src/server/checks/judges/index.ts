@@ -1,8 +1,10 @@
 import type { CheckKey } from '../../../shared';
 import type { Judge } from '../observation';
 import { judgeLogins, judgeSudo } from './accounts';
+import { judgeBenchmarks } from './benchmarks';
 import { judgeContainers, judgeFromOutside, judgePrograms } from './exposure';
 import { judgeDockerRules, judgeFirewallDefaults, judgeFirewallOn, judgeFirewallRules } from './firewall';
+import { hardwareJudges } from './hardware';
 import { judgeHomePorts } from './home';
 import { judgeNames } from './names';
 import {
@@ -18,6 +20,7 @@ import {
   judgeTailscaleSsh,
   judgeTailscaleTag,
 } from './services';
+import { sftpJudges } from './sftp';
 import { judgePublicSsh, judgeSetupKey, judgeSshKeys, judgeSshListening, judgeSshLogins } from './ssh';
 import {
   judgeTrueNasAccess,
@@ -65,4 +68,7 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   truenas_replication: judgeTrueNasReplication,
   truenas_alerts: judgeTrueNasAlerts,
   truenas_access: judgeTrueNasAccess,
+  ...hardwareJudges,
+  ...sftpJudges,
+  benchmark_results: judgeBenchmarks,
 };

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.96.0 |
+| Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 20:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1199,6 +1199,17 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
   warning says it twice there, and a daily repeat of a critical one too. What is in no `check_result`, such as traffic, calls it for a warning as well.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has the titles and steps of all jobs. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
+- **The phases 3a to 3d** have their places already, all of them stand-ins that do nothing and that no page shows:
+
+| Phase | Files to replace | Keys and types that exist |
+|---|---|---|
+| 3a, hardware | `hardware/` in `src/worker/`, `judges/hardware.ts` | Tasks `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`; `hardwareCheckKeys`; tab `hardware` |
+| 3b, uptime | `uptime/` in `src/worker/` | Tasks `monitors_check`, `heartbeat_send`; job `try_monitor`; tab `uptime`; event `monitor_changed` |
+| 3c, SFTP storage | `sftp/` in `src/worker/`, `judges/sftp.ts` | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
+| 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
+
+  To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
+  The checks are in `ownTaskCheckKeys`, so a full check never judges them. The SFTP tasks run only on servers so far, because `listCheckedMachines` leaves SFTP storage out: 3c adds its own targets.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
 ## Pulse and traffic
@@ -1391,7 +1402,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
 - **`isQuick` works only for what `quickCheck.ts` reads:** the sections `ssh` and `firewall`, and the look from outside. A check of anything else needs its section there too.
 - **A finding that gets more severe is told only when its value changes too.** `isSame` in `compare.ts` compares the ID and the value. So put into the value what makes it worse.
 - **A check that a task of its own judges,** as `home_ports_check` does for `exposure_home_ports`:
-  1. Leave its key out of `checkKeys` in `saveResults.ts`. Otherwise every full check judges it too, without what the task knows.
+  1. Put its key into `ownTaskCheckKeys` in `src/shared/checks.ts`. Otherwise every full check judges it too, without what the task knows.
   2. Give `Subject` (`observation.ts`) a field for what the task found, which is null everywhere else, as `homeLook` is, and let `readSubject` (`subject.ts`) take it, with null as its default. The judge reads it.
   3. In one transaction of the task, make the subject with `readSubject` and call `saveResults(transaction, subject, { keys: [<the key>] })`. `saveLook` in `src/worker/home/checkHomePorts.ts` is the example.
      Judge only machines of `listCheckedMachines`, and one that left that list only while it still has a result.
@@ -1543,8 +1554,9 @@ type that the worker does not know stays queued.
 
 **A scheduled task.** It belongs to Fleet itself or runs once for each machine that Fleet checks. "Monitoring: the foundation" says how the parts work together.
 
-1. In `src/shared/schedules.ts`, add its key to `fleetTaskKeys` or `machineTaskKeys`, and its title, first schedule and shortest interval to
+1. In `src/shared/schedules.ts`, add its key to `everyFleetTaskKey` or `everyMachineTaskKey`, and its title, first schedule and shortest interval to
    `taskDefinitions`. A new key needs no migration.
+   With `isBuilt: false` the key exists and nothing else: no row, no run, no page. Use it only when the work comes later with another change.
 2. Write the work in a file of its own below `src/worker/`, as a `FleetTask` or `MachineTask` (`src/worker/tasks/task.ts`), and add it to `fleetTasks` or
    `machineTasks` in `src/worker/scheduledTasks.ts`. `pnpm typecheck` fails until both have the key. The worker adds the default row to `schedule` at its next start.
 3. Throw an `Error` when it failed. It must be safe to run twice. Return `{ skipped: 'why' }` when it could not do its work and that is no failure. A
