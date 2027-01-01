@@ -189,7 +189,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
         label="Check from"
         extra={`${choices.centralName ?? 'The machine that Fleet runs on'} always checks. Two or three places far apart are enough.`}
       >
-        <PlacePicker places={choices.places} />
+        <PlacePicker places={choices.places} machines={choices.machines} />
       </Form.Item>
       {choices.places.some(({ id, isHome }) => isHome && placeIds.includes(id)) && (
         <Alert
@@ -271,23 +271,35 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
 
 interface PlacePickerProps {
   places: PlaceChoice[];
+  /** For the name of one that was chosen and cannot check any more. */
+  machines: MonitorChoices['machines'];
   /** From `Form.Item`. */
   value?: string[];
   onChange?: (placeIds: string[]) => void;
 }
 
-function PlacePicker({ places, value = [], onChange }: PlacePickerProps) {
-  if (places.length === 0) return <div>Fleet has no login on any other machine yet.</div>;
+function PlacePicker({ places, machines, value = [], onChange }: PlacePickerProps) {
+  // From the first value, so that one stays visible after it was unticked.
+  const [chosen] = useState(value);
+  const gone = chosen.filter((id) => places.every((place) => place.id !== id));
+  if (places.length + gone.length === 0) return <div>Fleet has no login on any other machine yet.</div>;
   return (
     <Checkbox.Group
       className="flex flex-col gap-1"
       value={value}
       onChange={onChange}
-      options={places.map(({ id, name, city, isHome }) => ({
-        value: id,
-        label: `${name}${city ? `, ${city}` : ''}${isHome ? ' (at home)' : ''}`,
-        disabled: value.length >= mostExtraPlaces && !value.includes(id),
-      }))}
+      options={[
+        ...places.map(({ id, name, city, isHome }) => ({
+          value: id,
+          label: `${name}${city ? `, ${city}` : ''}${isHome ? ' (at home)' : ''}`,
+          disabled: value.length >= mostExtraPlaces && !value.includes(id),
+        })),
+        ...gone.map((id) => ({
+          value: id,
+          label: `${machines.find((machine) => machine.id === id)?.name ?? 'A machine that is not in use'} (Fleet cannot check from it any more)`,
+          disabled: !value.includes(id),
+        })),
+      ]}
     />
   );
 }

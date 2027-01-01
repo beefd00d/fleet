@@ -317,6 +317,8 @@ interface MachineCommand {
   sharedConnection?: string;
   /** Gets each line at once. The output of the result is empty then. */
   onLine?: (line: string) => void;
+  /** With `onLine`, which has no limit otherwise. */
+  mostOutputBytes?: number;
 }
 
 /** Runs one fixed command on the machine over a new connection. Values go in through `input`, never into the command. */
@@ -379,7 +381,15 @@ export async function runSsh(
   { directory, signal }: Pick<JobContext, 'directory' | 'signal'>,
   access: Access,
   files: SshFiles,
-  { command, input, loginWith, timeoutMilliseconds = commandMilliseconds, sharedConnection, onLine }: MachineCommand,
+  {
+    command,
+    input,
+    loginWith,
+    timeoutMilliseconds = commandMilliseconds,
+    sharedConnection,
+    onLine,
+    mostOutputBytes,
+  }: MachineCommand,
 ): Promise<SshResult> {
   const { route } = access;
   if (route.kind === 'blocked') {
@@ -413,6 +423,7 @@ export async function runSsh(
       timeoutMilliseconds,
       ...(input !== undefined && { input }),
       ...(onLine && { onLine }),
+      ...(mostOutputBytes !== undefined && { mostOutputBytes }),
       ...(isWithPassword && { secret: `${loginWith.password}\n` }),
     },
   );

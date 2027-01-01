@@ -4,6 +4,7 @@ import { monitor, monitorLocation, monitorState } from '../../server/database/sc
 import { groupByMachine } from '../../server/machines/groupByMachine';
 import type { WorkerSettings } from '../../server/settings';
 import { isConfirming } from '../../server/uptime/judgeMonitor';
+import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
 import { rollUp } from '../../server/uptime/rollUp';
 import { saveRound, type MonitorRound } from '../../server/uptime/saveRound';
 import type { PlaceResult } from '../../shared';
@@ -76,6 +77,9 @@ function listDue(database: Reader, now: Date): Monitor[] {
   const machines = new Set(
     monitors.flatMap(({ id, machineId }) => (confirming.has(id) && machineId !== null ? [machineId] : [])),
   );
+  // An update of several machines waits for them before it goes on.
+  const updating = findMachineOfRun(database);
+  if (updating !== null) machines.add(updating);
   return monitors.filter(({ id, intervalSeconds, machineId }) => {
     if (confirming.has(id) || (machineId !== null && machines.has(machineId))) return true;
     const checkedAt = Math.max(0, ...statesOf(id).map((state) => state.checkedAt.getTime()));

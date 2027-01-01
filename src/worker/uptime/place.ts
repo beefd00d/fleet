@@ -40,5 +40,12 @@ export interface Place {
   close: () => void;
 }
 
-/** The place cannot check anything now. The message is for the owner. */
-export class PlaceProblem extends Error {}
+/** The place cannot check anything now, or never without the owner (`isLasting`). The message is for the owner. */
+export class PlaceProblem extends Error {
+  constructor(
+    message: string,
+    readonly isLasting = false,
+  ) {
+    super(message);
+  }
+}

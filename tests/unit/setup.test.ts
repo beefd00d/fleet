@@ -73,12 +73,12 @@ describe('the first-run setup', () => {
   });
 
   it('knows what is open, skipped and done', () => {
-    expect(statuses()).toEqual(['open', 'open', 'open', 'open']);
+    expect(statuses()).toEqual(['open', 'open', 'open', 'open', 'open']);
     skipSetupItem(database, 'reserved_names');
     skipSetupItem(database, 'reserved_names');
-    expect(statuses()).toEqual(['open', 'skipped', 'open', 'open']);
+    expect(statuses()).toEqual(['open', 'skipped', 'open', 'open', 'open']);
     expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
-    expect(statuses()).toEqual(['open', 'done', 'open', 'open']);
+    expect(statuses()).toEqual(['open', 'done', 'open', 'open', 'open']);
   });
 
   it('never drops a reserved name that the owner did not see', () => {

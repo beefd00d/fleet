@@ -1,12 +1,21 @@
 import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
-import type { AlertPause, ChangeResult, MonitorCheck, MonitorSettings, MonitorTry } from '../../shared';
+import {
+  hostOf,
+  readHostKind,
+  type AlertPause,
+  type ChangeResult,
+  type MonitorCheck,
+  type MonitorSettings,
+  type MonitorTry,
+} from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { job, jobStep, machine, monitor, monitorLocation } from '../database/schema';
+import { job, jobStep, machine, monitor, monitorLocation, monitorResult, monitorResultHour } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { queueJob } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { forgetMonitor } from './announcements';
+import { findAddressProblem } from './targetAddress';
 
 const hour = 3_600_000;
 const goneProblem = 'This monitor no longer exists';
@@ -29,6 +38,12 @@ const recordMonitorEvent = (
 const findMonitor = (database: Reader, monitorId: string) =>
   database.select().from(monitor).where(eq(monitor.id, monitorId)).get();
 
+/** An address that no check would ask. What a name leads to is only known when it is checked. */
+function findTargetProblem({ type, target, reach }: Pick<MonitorCheck, 'type' | 'target' | 'reach'>): string | null {
+  const host = type === 'http' ? hostOf(new URL(target)) : target;
+  return readHostKind(host) === 'name' ? null : findAddressProblem(host, reach);
+}
+
 /** Not the central machine, which checks anyway. */
 function findPlaceProblem(database: Reader, placeIds: readonly string[], kept: readonly string[] = []): string | null {
   const usable = new Set(listCheckedMachines(database).flatMap(({ id, isCentral }) => (isCentral ? [] : [id])));
@@ -38,7 +53,7 @@ function findPlaceProblem(database: Reader, placeIds: readonly string[], kept: r
 }
 
 /** What was known about a monitor belongs to what it checked before. */
-const checkedColumns = [
+const targetColumns = [
   'type',
   'target',
   'port',
@@ -47,7 +62,6 @@ const checkedColumns = [
   'followRedirects',
   'verifyTls',
   'reach',
-  'machineId',
 ] as const;
 
 /** Adds a monitor or changes one. The results of before stay, unless it checks something else now. */
@@ -61,15 +75,19 @@ export function saveMonitor(database: Database, settings: MonitorSettings, actor
       return { ok: false, problem: 'This machine no longer exists' };
     }
     const kept = before ? listPlaceIds(transaction, before.id) : [];
-    const problem = findPlaceProblem(transaction, placeIds, kept);
+    const problem = findTargetProblem(values) ?? findPlaceProblem(transaction, placeIds, kept);
     if (problem) return { ok: false, problem };
     const id = before?.id ?? addMonitor(transaction, values);
     if (before) {
       transaction.update(monitor).set(values).where(eq(monitor.id, id)).run();
       const isOther =
-        checkedColumns.some((column) => before[column] !== values[column]) ||
+        targetColumns.some((column) => before[column] !== values[column]) ||
         before.expectedStatus?.join() !== values.expectedStatus.join();
-      if (isOther) forgetMonitor(transaction, id);
+      if (isOther || before.machineId !== machineId) forgetMonitor(transaction, id);
+      if (isOther) {
+        transaction.delete(monitorResult).where(eq(monitorResult.monitorId, id)).run();
+        transaction.delete(monitorResultHour).where(eq(monitorResultHour.monitorId, id)).run();
+      }
     }
     const isOwn = eq(monitorLocation.monitorId, id);
     transaction
@@ -153,7 +171,7 @@ export function pauseAlerts(
 /** Checks once from each place, in the worker. Nothing of it is saved as a monitor. */
 export function startMonitorTry(database: Database, check: MonitorCheck): ChangeResult<{ jobId: string }> {
   return change<{ jobId: string }>(database, (transaction) => {
-    const problem = findPlaceProblem(transaction, check.placeIds);
+    const problem = findTargetProblem(check) ?? findPlaceProblem(transaction, check.placeIds);
     if (problem) return { ok: false, problem };
     return { ok: true, jobId: queueJob(transaction, 'try_monitor', null, { monitorTry: { check, results: null } }) };
   });

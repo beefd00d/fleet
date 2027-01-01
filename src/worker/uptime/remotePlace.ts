@@ -18,6 +18,9 @@ const loginMilliseconds = 10_000;
 const extraMilliseconds = 3000;
 const lookupMilliseconds = 11_000;
 const closeMilliseconds = 2000;
+/** Of one batch, and of one name. More than any real answer, so that the machine cannot fill the memory of the worker. */
+const mostOutputBytes = 1_000_000;
+const mostAddresses = 50;
 const noAnswer = 'This machine gave no answer in time';
 
 /** In memory of the worker, and away with it. */
@@ -51,6 +54,7 @@ export function createRemotePlace(
   let running = 0;
   let nextNumber = 1;
   let login: Promise<void> | undefined;
+  let isClosed = false;
 
   const logIn = async (signal: AbortSignal) => {
     const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
@@ -93,6 +97,8 @@ export function createRemotePlace(
     try {
       login ??= logIn(signal);
       await login;
+      // Writing the keys again would leave them behind.
+      if (isClosed) throw new PlaceProblem(noAnswer);
       const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
       const { hasTimedOut, code } = await runSsh({ directory, signal }, access, files, {
         command: batchCommand,
@@ -100,12 +106,13 @@ export function createRemotePlace(
         loginWith: loginWithFleetKey,
         timeoutMilliseconds: Math.max(...batch.map(({ limit }) => limit)) + extraMilliseconds,
         sharedConnection,
+        mostOutputBytes,
         onLine: (line) => {
           const read = readAnswerLine(line);
           const settle = read && open.get(read.number);
           if (!settle) return;
           if ('address' in read) {
-            settle.addresses.push(read.address);
+            if (settle.addresses.length < mostAddresses) settle.addresses.push(read.address);
             return;
           }
           open.delete(read.number);
@@ -124,6 +131,11 @@ export function createRemotePlace(
     signal: AbortSignal,
   ) =>
     new Promise<Answer>((resolve, reject) => {
+      // A check that was given up at its time limit can still go on behind it.
+      if (isClosed) {
+        reject(new PlaceProblem(noAnswer));
+        return;
+      }
       const limit = 'probe' in question ? question.probe.timeoutMilliseconds : lookupMilliseconds;
       const settle: Settle = { addresses: [], resolve: (answer) => resolve(answer as Answer), reject };
       waiting.push({ question: { number: nextNumber, ...question }, settle, limit });
@@ -136,7 +148,9 @@ export function createRemotePlace(
     resolve: (lookup, signal) => send<SeenAddress[]>({ lookup }, signal),
     ask: (probe, signal) => send<ProbeAnswer>({ probe }, signal),
     close: () => {
+      isClosed = true;
       clearTimeout(timer);
+      waiting.splice(0).forEach(({ settle }) => settle.reject(new PlaceProblem(noAnswer)));
       rmSync(directory, { recursive: true, force: true });
     },
   };

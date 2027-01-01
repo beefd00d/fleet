@@ -16,11 +16,15 @@ export interface OpenPlaces {
   close: () => void;
 }
 
-/** A place that cannot be used now. It still counts as one, so the results say why it is silent. */
-const closedPlace = (place: Pick<Place, 'machineId' | 'name' | 'ownAddresses'>, problem: string): Place => ({
+/** A place that cannot be used now. It still counts as one, so the results say why it is silent, unless it stays so until the owner does something. */
+const closedPlace = (
+  place: Pick<Place, 'machineId' | 'name' | 'ownAddresses'>,
+  problem: string,
+  isLasting = false,
+): Place => ({
   ...place,
-  resolve: () => Promise.reject(new PlaceProblem(problem)),
-  ask: () => Promise.reject(new PlaceProblem(problem)),
+  resolve: () => Promise.reject(new PlaceProblem(problem, isLasting)),
+  ask: () => Promise.reject(new PlaceProblem(problem, isLasting)),
   close: () => undefined,
 });
 
@@ -48,10 +52,10 @@ export function openPlaces(
   const open = (target: typeof machine.$inferSelect): Place => {
     const described = describe(target);
     const access = findWayIn(database, target.id, settings.FLEET_ADMIN_USER);
-    if (!checked.has(target.id)) return closedPlace(described, 'Fleet does not check this machine any more');
+    if (!checked.has(target.id)) return closedPlace(described, 'Fleet does not check this machine any more', true);
     if (busy.has(target.id)) return closedPlace(described, 'A job is running on this machine');
     if (!access?.hostKey || !canLogInAlone(database, target.id, settings.FLEET_ADMIN_USER)) {
-      return closedPlace(described, 'Fleet has no login that works there');
+      return closedPlace(described, 'Fleet has no login that works there', access?.status !== 'unreachable');
     }
     if (access.route.kind === 'blocked') return closedPlace(described, access.route.problem);
     return createRemotePlace(described, access, settings);

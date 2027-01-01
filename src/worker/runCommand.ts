@@ -19,6 +19,8 @@ export interface CommandOptions {
   /** Comes in on file descriptor 3, so that it is in no list of processes and no environment. */
   secret?: string;
   onLine?: (line: string) => void;
+  /** With `onLine`, for a command whose output another machine decides. */
+  mostOutputBytes?: number;
   timeoutMilliseconds?: number;
 }
 
@@ -33,7 +35,7 @@ export interface CommandResult {
 
 /** Runs a program with a list of arguments, never through a shell. Throws when it cannot start or the job must stop. */
 export function runCommand(command: string, parameters: string[], options: CommandOptions): Promise<CommandResult> {
-  const { environment, signal, directory, input, secret, onLine, timeoutMilliseconds } = options;
+  const { environment, signal, directory, input, secret, onLine, mostOutputBytes, timeoutMilliseconds } = options;
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     // A process group of its own, so that everything that it started ends with it.
@@ -78,18 +80,18 @@ export function runCommand(command: string, parameters: string[], options: Comma
       if (problems.length < mostLines) problems.push(line);
     });
     let isTooLong = false;
-    const stopAtLimit = (stream: Readable) => {
+    const stopAtLimit = (stream: Readable, mostBytes = mostAnswerBytes) => {
       let bytes = 0;
       stream.on('data', (part: Buffer) => {
         bytes += part.length;
-        if (bytes <= mostAnswerBytes || stream.destroyed) return;
+        if (bytes <= mostBytes || stream.destroyed) return;
         isTooLong = true;
         stream.destroy();
         stop();
       });
     };
     // With `onLine` nothing is collected, and the output of a long setup may be longer.
-    if (!onLine) stopAtLimit(child.stdout);
+    if (!onLine || mostOutputBytes !== undefined) stopAtLimit(child.stdout, mostOutputBytes);
     stopAtLimit(child.stderr);
     // What it started can live on and hold these open.
     child.once('exit', () => {

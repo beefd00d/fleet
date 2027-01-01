@@ -8,6 +8,7 @@ import {
   jobStep,
   machine,
   monitor,
+  monitorState,
   role,
   scheduleRun,
   sshAccess,
@@ -17,6 +18,7 @@ import { cancelJob, runJobAgain, startRestart, startUpdateRun } from '../../src/
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
 import { listBusyMachines } from '../../src/server/machines/checkedMachines';
+import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { describePreview, planRun } from '../../src/server/updatesOfMachines/updateRun';
@@ -245,6 +247,39 @@ describe('updates on several machines', () => {
     await look();
     expect(statesOf(jobId)).toEqual(['atlas failed', 'cobalt not_started']);
     expect(runOf(jobId)?.machines[0]?.note).toContain('These monitors are down after the updates: Shop');
+  });
+
+  it('go on only after the monitors of a machine were checked', async () => {
+    const atlas = addManaged('atlas');
+    const { id: monitorId } = database
+      .insert(monitor)
+      .values({ name: 'Shop', machineId: atlas, type: 'ping', target: '192.0.2.10', reach: 'internet' })
+      .returning()
+      .get();
+    const state = { monitorId, addressFamily: 'ipv4', state: 'up', failuresInARow: 0 } as const;
+    database
+      .insert(monitorState)
+      .values({ ...state, locationsFailing: [], stateSince: new Date(clock), checkedAt: new Date(clock) })
+      .run();
+    addMissingSchedules(database);
+    const jobId = started([atlas]);
+    await look();
+    endChild(atlas);
+    await look();
+    addFullCheck(atlas);
+    pass(3 * minute);
+    await look();
+    expect(runOf(jobId)?.machines[0]?.note).toBe('Installed. Waiting until these monitors were checked: Shop');
+    database
+      .update(monitorState)
+      .set({ checkedAt: new Date(clock), failuresInARow: 1 })
+      .run();
+    await look();
+    expect(runOf(jobId)?.machines[0]?.note).toContain('were checked: Shop');
+    database.update(monitorState).set({ failuresInARow: 0 }).run();
+    pass(10 * minute);
+    await look();
+    expect(statesOf(jobId)).toEqual(['atlas done']);
   });
 
   it('wait for another job of the machine, and for a restart of one with the same main role, but not for ever', async () => {

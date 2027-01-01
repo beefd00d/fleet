@@ -69,7 +69,8 @@ export async function checkFrom(
   } catch (error) {
     signal.throwIfAborted();
     const problem = error instanceof PlaceProblem ? error.message : 'This machine could not check';
-    return families.map((family) => describe(family, unknown(problem)));
+    const say = error instanceof PlaceProblem && error.isLasting ? excluded : unknown;
+    return families.map((family) => describe(family, say(problem)));
   }
 }
 
@@ -89,6 +90,8 @@ async function lookUp(
   if (reach === 'internet') return place.resolve(host, signal);
   const known = await resolver.resolve(host, signal);
   if (resolver === place) return known;
+  // The machine of Fleet alone may have lost the names of the tailnet.
+  if (known.length === 0) return place.resolve(host, signal);
   // The place only says how it gets to each of them. One that is refused is never sent there.
   const seen = await Promise.all(
     known.map(async (entry) =>

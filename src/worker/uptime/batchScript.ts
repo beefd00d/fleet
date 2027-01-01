@@ -70,7 +70,9 @@ if [ -n "$settings" ]; then
     version=$(curl --version); version=\${version#curl }; version=\${version%% *}
     exit_code=0
     [ "$(printf '%s\n' 7.75 "$version" | sort -V | head -n 1)" = 7.75 ] && exit_code='%{exitcode}'
-    printf '%s' "\${settings//^EXIT^/$exit_code}" | curl -q --config - 2>&1 >/dev/null
+    # curl writes sign by sign, and the other answers come in between. The loop passes on whole lines.
+    printf '%s' "\${settings//^EXIT^/$exit_code}" | curl -q --config - 2>&1 >/dev/null |
+      while IFS= read -r line; do printf '%s\n' "$line"; done
   else
     for number in $numbers; do echo "M $number"; done
   fi

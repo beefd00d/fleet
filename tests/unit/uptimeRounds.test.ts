@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
@@ -20,15 +22,30 @@ import {
 import { machineNamePurpose } from '../../src/server/dns/machineNames';
 import { listWarnings } from '../../src/server/machines/warnings';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
-import type { WorkerSettings } from '../../src/server/settings';
-import { deleteMonitor, pauseAlerts, saveMonitor, switchMonitor } from '../../src/server/uptime/changeMonitors';
+import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import type { Access } from '../../src/server/ssh/access';
+import {
+  deleteMonitor,
+  pauseAlerts,
+  saveMonitor,
+  startMonitorTry,
+  switchMonitor,
+} from '../../src/server/uptime/changeMonitors';
 import { readMonitorChoices } from '../../src/server/uptime/readMonitorChoices';
 import { readUptime } from '../../src/server/uptime/readUptime';
 import { saveMonitorSchema, type MonitorSettings } from '../../src/shared';
 import { checkFrom } from '../../src/worker/uptime/checkFrom';
 import { checkDueMonitors, checkMonitors } from '../../src/worker/uptime/checkMonitors';
-import type { Place, Probe, ProbeAnswer, SeenAddress } from '../../src/worker/uptime/place';
-import { createDatabase, prepareMachines } from '../testDatabase';
+import { openPlaces } from '../../src/worker/uptime/openPlaces';
+import {
+  PlaceProblem,
+  type Place,
+  type Probe,
+  type ProbeAnswer,
+  type SeenAddress,
+} from '../../src/worker/uptime/place';
+import { createRemotePlace } from '../../src/worker/uptime/remotePlace';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const { signal } = new AbortController();
@@ -383,6 +400,38 @@ describe('a change of the owner', () => {
     expect(database.select().from(monitorResult).all()).toHaveLength(1);
   });
 
+  it('throws away the results of another target', async () => {
+    addMachines();
+    const { id } = addMonitor();
+    answers = { atlas: () => silent };
+    await look(130);
+    expect(database.select().from(monitorResultHour).all()).not.toEqual([]);
+    const target = 'https://store.example.dev/';
+    expect(saveMonitor(database, { ...parse({ target }), monitorId: id }, actor)).toEqual({ ok: true });
+    names['store.example.dev'] = usable(address);
+    answers = {};
+    await look();
+    const shown = readUptime(database, settings, { now: new Date(now) }).monitors[0]?.families[0]?.uptime;
+    expect(shown?.map(({ upPercent }) => upPercent)).toEqual(['100%', '100%', '100%', '100%']);
+  });
+
+  it('is refused for an address that no check would ask', () => {
+    addMachines();
+    const problem = expect.stringContaining('169.254.169.254') as string;
+    const check = { target: 'http://169.254.169.254/' };
+    expect(saveMonitor(database, parse(check), actor)).toEqual({ ok: false, problem });
+    const {
+      name: _name,
+      machineId: _machine,
+      monitorId: _id,
+      intervalSeconds: _every,
+      failuresBeforeAlert: _times,
+      ...rest
+    } = parse(check);
+    expect(startMonitorTry(database, rest)).toEqual({ ok: false, problem });
+    expect(saveMonitor(database, parse({ target: 'http://10.0.0.5/' }), actor)).toMatchObject({ ok: false });
+  });
+
   it('is refused for a place that is not there', () => {
     addMachines();
     const unknownId = '00000000-0000-4000-8000-000000000000';
@@ -427,6 +476,19 @@ describe('the time', () => {
     expect(shown?.upPercent).toBe(`${Math.floor((ok / total) * 10_000) / 100}%`);
   });
 
+  it('counts on after the clock was ahead once', async () => {
+    addMachines();
+    addMonitor();
+    now += 48 * 3600 * second;
+    await look();
+    now = start;
+    await look(130);
+    // Of the two hours since, beside the one that lies ahead.
+    expect(database.select().from(monitorResultHour).all().length).toBeGreaterThan(0);
+    const [share] = readUptime(database, settings, { now: new Date(now) }).monitors[0]?.families[0]?.uptime ?? [];
+    expect(share?.upPercent).toBe('100%');
+  });
+
   it('that nobody could check is left out of the percentage and shown', async () => {
     addMachines();
     addMonitor();
@@ -455,6 +517,77 @@ const from = (values: Partial<typeof target> = {}, own: string[] = []) => {
   return checkFrom(place, { ...target, ...values }, { signal, resolver: place, limit: AbortSignal.timeout(5000) });
 };
 const leadTo = (redirectTo: string): ProbeAnswer => ({ ...works, statusCode: 302, redirectTo });
+
+describe('a place', () => {
+  const wayIn = { host: '192.0.2.77', port: 22, username: 'root', hostKey: 'ssh-ed25519 AAAAexample' } as const;
+  const openAll = (machineIds: string[]) => {
+    const places = openPlaces(database, new Set(machineIds), workerSettings());
+    if (!places) throw new Error('There is no central machine');
+    return places;
+  };
+  const workerSettings = () =>
+    parseWorkerSettings({ FLEET_DATA_DIRECTORY: createTemporaryDirectory(), FLEET_SECRET_KEY: 'a'.repeat(64) });
+  const findProblem = (place: Place | undefined) =>
+    place?.resolve('shop.example.dev', signal).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  it('that is gone for good does not keep the others from raising the alarm', async () => {
+    const { copper, harbor, marble } = addMachines();
+    database.update(machine).set({ lifecycle: 'retired' }).where(eq(machine.id, copper.id)).run();
+    const add = (machineId: string, status: 'refused' | 'unreachable') =>
+      database
+        .insert(sshAccess)
+        .values({ ...wayIn, machineId, method: 'fleet_key', status })
+        .run();
+    add(harbor.id, 'refused');
+    add(marble.id, 'unreachable');
+    const places = openAll([copper.id, harbor.id, marble.id]);
+    expect(await findProblem(places.get(copper.id))).toMatchObject({ isLasting: true });
+    expect(await findProblem(places.get(harbor.id))).toMatchObject({ isLasting: true });
+    places.close();
+    const lasting = {
+      ...createPlace(copper.id, 'copper'),
+      resolve: () => Promise.reject(new PlaceProblem('Gone', true)),
+    };
+    const [result] = await checkFrom(lasting, target, { signal, resolver: lasting, limit: AbortSignal.timeout(5000) });
+    expect(result).toMatchObject({ ok: null, isExcluded: true });
+  });
+
+  it('leaves no keys behind when a check goes on after its round', async () => {
+    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'));
+    const access = {
+      ...wayIn,
+      id: '00000000-0000-4000-8000-000000000002',
+      method: 'fleet_key',
+      status: 'working',
+      route: { kind: 'direct' },
+    } as unknown as Access;
+    const place = createRemotePlace(
+      { machineId: '1', name: 'copper', ownAddresses: new Set() },
+      access,
+      workerSettings(),
+    );
+    const early = findProblem(place);
+    place.close();
+    expect(await early).toBeInstanceOf(PlaceProblem);
+    expect(await findProblem(place)).toBeInstanceOf(PlaceProblem);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'))).toEqual(before);
+  });
+
+  it('looks up a name of the tailnet itself when the machine of Fleet does not know it', async () => {
+    const tailnet = '100.64.0.9';
+    const resolver = createPlace('00000000-0000-4000-8000-000000000001', 'atlas');
+    const place = {
+      ...createPlace('00000000-0000-4000-8000-000000000002', 'copper'),
+      resolve: () => Promise.resolve(usable(tailnet)),
+    };
+    const check = { ...target, target: 'http://inside.example.dev/', reach: 'tailnet' as const };
+    const [result] = await checkFrom(place, check, { signal, resolver, limit: AbortSignal.timeout(5000) });
+    expect(result).toMatchObject({ ok: true });
+  });
+});
 
 describe('a check from one place', () => {
   it('reports both families for themselves, and leaves out one that the name does not have', async () => {

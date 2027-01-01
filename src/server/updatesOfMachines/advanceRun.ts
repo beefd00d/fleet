@@ -8,7 +8,7 @@ import type { UpdateRunProgress } from '../jobs/jobParameters';
 import { hasJobAhead } from '../jobs/runningJobs';
 import { readMonitoring } from '../machines/monitoring';
 import type { AccessSettings } from '../ssh/access';
-import { listDownMonitors } from '../uptime/readUptime';
+import { listDownMonitors, listUnsureMonitors } from '../uptime/readUptime';
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { findSiblingAtWork, findSiblingAway, nameOf } from './siblings';
 
@@ -141,6 +141,12 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
       const names = down.map(({ name }) => name).join(', ');
       if (age > longestReturnMilliseconds) return fail(`These monitors are down after the updates: ${names}`);
       return wait(`Installed. Waiting until these monitors are up again: ${names}`);
+    }
+    const unsure = listUnsureMonitors(transaction, machineId, new Date(since ?? 0));
+    if (unsure.length > 0) {
+      const names = [...new Set(unsure.map(({ name }) => name))].join(', ');
+      if (age > longestReturnMilliseconds) return fail(`These monitors were not checked after the updates: ${names}`);
+      return wait(`Installed. Waiting until these monitors were checked: ${names}`);
     }
     const fullCheck = transaction
       .select({ result: scheduleRun.result })

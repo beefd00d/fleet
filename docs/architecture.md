@@ -201,7 +201,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
-| `/uptime` | `uptime.tsx` | `uptime/UptimeView`: a `MonitorCard` for each monitor, and `MonitorForm` in a drawer. The tab Uptime of a machine shows its own. See "Uptime" | `uptime.ts` |
+| `/uptime` | `uptime.tsx` | `uptime/UptimeView`: a `MonitorCard` for each monitor, and `MonitorForm` in a window. The tab Uptime of a machine shows its own. See "Uptime" | `uptime.ts` |
 | `/updates` | `updates.tsx` | `machineUpdates/UpdatesPage`: the updates of all servers in use, the most urgent first. `?show=` is the filter. See "The updates of a machine" | `machineUpdates.ts` |
 | `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
@@ -1239,7 +1239,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 
 - **The central machine** (`centralPlace.ts`) asks with Node, and with `ping` of its image. It has no IPv6 inside its container, so IPv6 is checked only from other machines.
 - **Another machine** (`remotePlace.ts`) gets one fixed script (`batchScript.ts`) over one SSH connection for the round. It uses the `bash`, `curl`, `ping`, `getent` and `ip` that are there. Nothing is installed or left behind. **Targets go in through its input as checked lines,** never into the command.
-  What is missing there gives `unknown` with the reason.
+  A program that is missing there leaves the place out, with the reason on the page. So does a login that is gone for good.
 - **A machine never checks its own address,** because that says nothing about visitors. It is left out, with the reason on the page (`exclusions.ts`).
 - Machines at home are offered last and never suggested.
 
@@ -1248,7 +1248,7 @@ While alerts are paused, a job or an update runs on the machine, for 2 minutes a
 
 **Trying a monitor** before it is saved is the job `try_monitor`, because `web` asks nobody anything. It writes only into the parameters of the job.
 
-**An update of several machines** asks the monitors too (`listDownMonitors` in `advanceRun.ts`). One that was up before may take 4 minutes to come back, or the run stops.
+**An update of several machines** asks the monitors too (`listDownMonitors` in `advanceRun.ts`). Meanwhile they are checked every 30 seconds. Each must have been checked after the installation, and one that was up before may take 4 minutes to come back, or the run stops.
 
 **The page** reads hours and not single results for everything before the last full hour. Its queries use `crossJoin`, because SQLite then keeps their order: without it they go through a whole year. With 50 monitors on 3 machines and a full year the page needs a quarter of a second.
 

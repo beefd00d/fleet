@@ -272,3 +272,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 445 | Percentages count results and not time. After a failure Fleet looks more often, so a short outage weighs a little more than its minutes | 50 good and 11 failed looks for 10 minutes of an hour | None needed |
 | 446 | A name that is in `/etc/hosts` of a place with a private or loopback address is refused from there | The result is a failure with that reason, from that place only | Leave the place out |
 | 447 | The monitors of Dokploy's applications are not suggested, because Fleet does not know them yet | The owner adds them by hand | None |
+| 448 | While a chosen place cannot be reached, an outage that the only other place sees shows as `partial` and sends no message. It is on the dashboard as a warning | One place alone cannot tell its own fault from one of the target | Choose two places beside the central machine, or remove one that stays away |

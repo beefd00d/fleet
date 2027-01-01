@@ -8,7 +8,7 @@ import { describeAddress, normalizeAddress } from '../../server/machines/address
 import { commandEnvironment } from '../ssh';
 import { runCommand } from '../runCommand';
 import { readPing } from './batchScript';
-import type { Place, Probe, ProbeAnswer, SeenAddress } from './place';
+import { PlaceProblem, type Place, type Probe, type ProbeAnswer, type SeenAddress } from './place';
 
 type HttpProbe = Extract<Probe, { type: 'http' }>;
 type TcpProbe = Extract<Probe, { type: 'tcp' }>;
@@ -33,8 +33,9 @@ async function resolveHost(host: string): Promise<SeenAddress[]> {
   let found: { address: string; family: number }[];
   try {
     found = await lookup(host, { all: true });
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOTFOUND') return [];
+    throw new PlaceProblem('The name could not be looked up from here');
   }
   const canUseIpv6 = hasIpv6();
   return found.map(({ address }) => {

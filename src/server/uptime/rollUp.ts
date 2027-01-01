@@ -25,8 +25,9 @@ export const resultCounts = {
 /** Adds up every hour that is over, once, and removes what is too old. Does nothing for the rest of the hour. */
 export function rollUp(transaction: Transaction, now = new Date()) {
   const until = Math.floor(now.getTime() / hour) * hour;
-  const rolledUntil = readRolledUntil(transaction);
-  if (until <= rolledUntil) return;
+  // Later than now when the clock was ahead once. What came since would otherwise count nowhere.
+  const rolledUntil = Math.min(readRolledUntil(transaction), until);
+  if (until === readRolledUntil(transaction)) return;
   const first = transaction
     .select({ at: min(monitorResult.checkedAt) })
     .from(monitorResult)

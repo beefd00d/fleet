@@ -374,6 +374,19 @@ export const listDownMonitors = (database: Reader, machineId: string): { id: str
     .orderBy(asc(monitor.name))
     .all();
 
+/** The monitors of a machine that were not looked at since then, or whose failure is not confirmed yet. */
+export const listUnsureMonitors = (database: Reader, machineId: string, since: Date): { name: string }[] =>
+  readSchedule(database, 'monitors_check').enabled
+    ? database
+        .select({ name: monitor.name, state: monitorState })
+        .from(monitor)
+        .innerJoin(monitorState, eq(monitorState.monitorId, monitor.id))
+        .where(and(eq(monitor.enabled, true), eq(monitor.machineId, machineId)))
+        .orderBy(asc(monitor.name))
+        .all()
+        .filter(({ state }) => state.checkedAt <= since || isConfirming(state))
+    : [];
+
 /** For the status of a machine, as short sentences. */
 export const listMonitorWarnings = (database: Reader): { machineId: string; text: string }[] =>
   database
