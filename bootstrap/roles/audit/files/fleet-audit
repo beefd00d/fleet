@@ -34,7 +34,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.13.0"
+SCRIPT_VERSION = "1.13.1"
 
 COMMAND_TIMEOUT_SECONDS = 10
 SSHD_FOLDER = "/run/sshd"
@@ -2233,7 +2233,8 @@ UFW_MAIN_SETTINGS = "/etc/ufw/ufw.conf"
 UFW_SCRIPTS = ("/etc/ufw/before.init", "/etc/ufw/after.init")
 # Written by "fleet-rollback load" when nothing let SSH in afterwards.
 UFW_SCRIPTS_RECORD = "/var/lib/fleet/ufw-loaded"
-REHEARSAL_FOLDER = "/run"
+# The service that runs this program cannot write to /run, and has a folder of its own.
+REHEARSAL_FOLDER = os.environ.get("FLEET_REHEARSAL_FOLDER", "/run")
 REHEARSAL_SECONDS = 60
 STOP_SECONDS = 1
 # The kernel kills unshare when this program ends, however it ends, and with unshare all programs in its namespaces.
@@ -2441,7 +2442,7 @@ def require_all_read(way, text, family, loaded, proven):
 
 
 def leave_out_guards(text, names=(RELOAD_GUARD, LOAD_GUARD)):
-    """What keeps SSH closed during a load. One can be left from a load that was cut off. The next load takes it away."""
+    """What keeps SSH closed during a load. One can be left from a load that was cut off. The next load takes it away, and nothing else does."""
     name = f"({'|'.join(names)})"
     return re.sub(rf"^(:{name} |-A {name} |-A (PREROUTING|INPUT) -j {name}$).*\n", "", text, flags=re.MULTILINE)
 
@@ -2489,7 +2490,7 @@ def rehearse_ufw():
         proven = copy_ufw(folder)
         for family, text in loaded.items():
             require_whole(text, family)
-            write_file(f"{folder}/now.{family}", leave_out_guards(text).encode())
+            write_file(f"{folder}/now.{family}", text.encode())
         saved = "".join(path.read_text(errors="replace") for path in pathlib.Path(f"{folder}/etc/ufw").glob("*.rules"))
         # Without the program there is no list that a file could name, and then UFW cannot load it either.
         if any(USES_IPSET.search(text) for text in loaded.values()) or (USES_IPSET.search(saved) and shutil.which("ipset")):
@@ -2513,7 +2514,9 @@ def rehearse_ufw():
                 for family, text in states[name].items():
                     require_whole(text, family)
                     if name == way:
-                        states[name][family] = require_all_read(way, text, family, loaded[family], proven)
+                        text = require_all_read(way, text, family, loaded[family], proven)
+                        # After a load that was cut off, SSH can be open without them until the next one. A change of one rule leaves them there.
+                        states[name][family] = text if way == "rules" else leave_out_guards(text)
         FILES_AFTER_COMMANDS[:] = [hash_written(f"{folder}/written{number}") for number in range(len(commands))]
         return states
     except OSError as failure:

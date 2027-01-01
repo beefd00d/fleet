@@ -233,6 +233,11 @@ describe('a machine that Fleet has set up', () => {
       guard({ is_used: false });
       check();
       expect(values()).toEqual(['Another setting of apt turns the protection off']);
+      // The role leaves the setting of somebody else there.
+      expect(read('firewall_package_guard').differences.map(({ canFix }) => canFix)).toEqual([false]);
+      guard({ has_program: false, is_used: false });
+      check();
+      expect(read('firewall_package_guard').differences.map(({ canFix }) => canFix)).toEqual([true]);
     });
   });
 
