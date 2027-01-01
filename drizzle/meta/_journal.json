@@ -71,6 +71,13 @@
       "when": 1798772017922,
       "tag": "0009_uptime_and_sftp",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798792662399,
+      "tag": "0010_services_and_certificates",
+      "breakpoints": true
     }
   ]
 }

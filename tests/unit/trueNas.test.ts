@@ -647,6 +647,9 @@ describe('jobs', () => {
     'try_monitor',
   ];
 
+  /** Nothing starts these yet. The one that builds a job takes it out of here. */
+  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers', 'read_log_errors'];
+
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
     const options = { actor, settings };
@@ -684,6 +687,7 @@ describe('jobs', () => {
       // Only for the login of SFTP storage. A test in `sftp.test.ts` shows that every other machine is refused.
       'read_sftp_host_key',
       'test_sftp_login',
+      ...notBuilt,
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(

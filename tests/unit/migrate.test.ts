@@ -514,7 +514,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     const loginsBefore = connection.prepare(logins).all();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(4);
+    expect(applied).toBe(5);
     expect(losses).toEqual([]);
     expect(readAll()).toEqual(before);
     expect(connection.prepare(logins).all()).toEqual(loginsBefore);
@@ -635,7 +635,7 @@ describe('the migration for uptime and SFTP storage', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(1);
+    expect(applied).toBe(2);
     expect(losses).toEqual([]);
     expect(readAll()).toMatchObject(before);
     expect(database.select().from(sftpEndpoint).get()).toMatchObject({ status: 'untested', keyType: null });
@@ -669,5 +669,43 @@ describe('the migration for uptime and SFTP storage', () => {
     for (const table of ['monitor_state', 'monitor_result', 'monitor_result_hour', 'incident']) {
       expect(connection.prepare(`select id from ${table}`).all()).toEqual([]);
     }
+  });
+});
+
+describe('the migration for services and certificates', () => {
+  it('keeps every row of the version before, and says of none that something is known', async () => {
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0009_uptime_and_sftp');
+    const connection = database.$client;
+    insert('machine', { id: 'atlas', name: 'atlas', kind: 'vps' });
+    const shop = {
+      source: 'dokploy',
+      external_id: 'shop',
+      name: 'Shop',
+      type: 'application',
+      domains: '["shop.example.dev"]',
+    };
+    insert('service', { ...shop, id: 'shop', machine_id: 'atlas', last_seen_at: 1 });
+    insert('domain', { id: 'domain', name: 'example.dev', provider: 'porkbun' });
+    const site = { type: 'A', name: 'shop', content: '192.0.2.10', ttl: 600, owner: 'fleet' };
+    insert('dns_record', { ...site, id: 'site', domain_id: 'domain', service_id: 'shop' });
+    insert('certificate', { id: 'certificate', names: '["shop.example.dev"]', status: 'pending' });
+    insert('certificate_target', { id: 'target', certificate_id: 'certificate', machine_id: 'atlas', method: 'files' });
+    const tables = ['machine', 'service', 'domain', 'dns_record', 'certificate', 'certificate_target'];
+    const readAll = () => tables.map((table) => connection.prepare(`select * from ${table}`).all());
+    const before = readAll();
+
+    const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(applied).toBe(1);
+    expect(losses).toEqual([]);
+    const after = readAll();
+    expect(after).toMatchObject(before);
+    expect(after.flat()).toMatchObject([
+      {},
+      { app_name: null, dokploy_server_id: null, placed_at: null, domains_read_at: null },
+      {},
+      { https: null },
+      { failed_attempts: 0 },
+      { proxy: null, last_error: null },
+    ]);
   });
 });
