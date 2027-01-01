@@ -8,6 +8,7 @@ import {
   dnsAddressModes,
   dnsChangeResults,
   dnsRecordOwners,
+  httpsKeepers,
   reachKinds,
 } from '../../../shared/values';
 import { allowedValues, baseColumns, flag, isTrue, json, timestamp } from './columns';
@@ -53,6 +54,8 @@ export const dnsRecord = sqliteTable(
     runsOnMachineId: text().references(() => machine.id, { onDelete: 'set null' }),
     serviceId: text().references(() => service.id, { onDelete: 'set null' }),
     purpose: text(),
+    // Who takes care of HTTPS: a value of `httpsKeepers`. Null for a record that is no site.
+    https: text({ enum: httpsKeepers }),
     // What is at the provider, when that differs from what Fleet saved. Null when it does not. Only for `owner` fleet.
     outside: json<OutsideRecord>(),
     lastSyncedAt: timestamp(),
@@ -118,6 +121,8 @@ export const certificate = sqliteTable(
     expiresAt: timestamp(),
     renewAt: timestamp(),
     lastError: text(),
+    // Since the last one that worked. In the database, so that a restart forgets none.
+    failedAttempts: integer().notNull().default(0),
   },
   (table) => [allowedValues('certificate_status_allowed', table.status, certificateStatuses)],
 );
@@ -131,10 +136,14 @@ export const certificateTarget = sqliteTable(
       .references(() => certificate.id, { onDelete: 'cascade' }),
     machineId: machineReference(),
     method: text({ enum: certificateDeliveryMethods }).notNull(),
+    // Which one to reload, for the method `files`.
+    proxy: text(),
     externalId: text(),
     deliveredFingerprint: text(),
     deliveredAt: timestamp(),
     verifiedAt: timestamp(),
+    // Of the delivery. What went wrong with the certificate itself is in `certificate.last_error`.
+    lastError: text(),
   },
   (table) => [
     allowedValues('certificate_target_method_allowed', table.method, certificateDeliveryMethods),

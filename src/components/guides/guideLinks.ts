@@ -95,4 +95,9 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   read_sftp_host_key: null,
   test_sftp_login: null,
   run_benchmark: null,
+  register_in_dokploy: null,
+  send_logs: null,
+  deploy_log_server: null,
+  test_log_servers: null,
+  read_log_errors: null,
 };

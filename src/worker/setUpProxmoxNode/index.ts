@@ -5,7 +5,7 @@ import { listAccess, setAccessStatus } from '../../server/ssh/access';
 import { defaultSshPort, fleetSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
-import { isNotBuilt } from '../notBuilt';
+import { sendLogs } from '../logServers/sendLogs';
 import { connectToPulse } from '../pulse/installPulseAgent';
 import { defineSetup, finishSetup, publishNames } from '../setUpMachine';
 import { detectMachine } from '../setUpMachine/detectMachine';
@@ -113,7 +113,7 @@ const work: Record<JobStepKey<'set_up_proxmox_node'>, Step> = {
   proxmox_api: createApiToken,
   dns: publishNames,
   pulse: connectToPulse,
-  logs: isNotBuilt,
+  logs: sendLogs,
   facts: async (context) => {
     const result = await runsRole('audit')(context);
     await detectMachine(context, openWayIn(context));

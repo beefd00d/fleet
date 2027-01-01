@@ -30,10 +30,14 @@ import { checkKernel } from './hardware/checkKernel';
 import { testDisksLong, testDisksShort } from './hardware/testDisks';
 import { checkHomePorts } from './home/checkHomePorts';
 import { readNetwork } from './home/readNetwork';
+import { countLogErrors } from './logs/countLogErrors';
+import { findSilentMachines } from './logs/findSilentMachines';
+import { readLogSpace } from './logServers/readLogSpace';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
 import { sendNotifications } from './sendNotifications';
+import { readDokploy } from './services/readDokploy';
 import { checkSftpFolders } from './sftp/checkSftpFolders';
 import { checkSftpLogin } from './sftp/checkSftpLogin';
 import { checkSftpSpace } from './sftp/checkSftpSpace';
@@ -91,6 +95,10 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   truenas_read: readTrueNas,
   monitors_check: checkMonitors,
   heartbeat_send: sendHeartbeat,
+  dokploy_read: readDokploy,
+  log_counts: countLogErrors,
+  log_silence: findSilentMachines,
+  log_space: readLogSpace,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {

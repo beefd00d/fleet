@@ -162,6 +162,9 @@ export const dnsChangeResults = ['pending', 'succeeded', 'failed'] as const;
 export const dnsChangeResultSchema = z.enum(dnsChangeResults);
 export type DnsChangeResult = z.infer<typeof dnsChangeResultSchema>;
 
+/** Who gets and renews the certificate of a name: Fleet, or whatever the owner has set up for it. */
+export const httpsKeepers = ['fleet', 'elsewhere'] as const;
+
 export const certificateStatuses = ['pending', 'active', 'renewing', 'failed', 'retired'] as const;
 export const certificateStatusSchema = z.enum(certificateStatuses);
 export type CertificateStatus = z.infer<typeof certificateStatusSchema>;

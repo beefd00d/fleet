@@ -13,7 +13,8 @@ import { skipped, StepFailure, succeeded, succeededWith, type Step } from '../jo
 import type { JobDefinition } from '../jobDefinitions';
 import { removeSetupKey } from '../fixes/removeSetupKey';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
-import { isNotBuilt } from '../notBuilt';
+import { registerInDokploy } from '../dokploy/registerInDokploy';
+import { sendLogs } from '../logServers/sendLogs';
 import { connectToPulse } from '../pulse/installPulseAgent';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
@@ -92,8 +93,8 @@ const work: Record<SetupStepKey, Step> = {
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
-  logs: isNotBuilt,
-  dokploy: isNotBuilt,
+  logs: sendLogs,
+  dokploy: registerInDokploy,
   facts: async (context) => {
     await detectMachine(context, await runRoles(context, 'audit'));
     return succeeded;

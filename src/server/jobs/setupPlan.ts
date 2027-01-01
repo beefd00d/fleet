@@ -14,6 +14,8 @@ import { machine, machineAddress, machineRole, role } from '../database/schema';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
+import { findDokploySkip } from '../dokploy/findDokploySkip';
+import { findLogsSkip } from '../logServers/findLogsSkip';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readPulseAccess, type PulseSettings } from '../integrations/pulseAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
@@ -58,8 +60,8 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
         ? null
         : findTailnetSkip(database, settings, machineId) &&
           'Tailscale is not set up, and Pulse can only be reached over the tailnet',
-  logs: () => 'There are no log servers yet',
-  dokploy: () => 'Dokploy is not connected to Fleet yet',
+  logs: findLogsSkip,
+  dokploy: findDokploySkip,
   lockdown: (database, settings, machineId) =>
     findMachine(database, machineId)?.hosting === 'home'
       ? 'Off for a machine at home. The router already blocks the internet, and SSH at home is a way back in. You can close it later on the page of the machine'

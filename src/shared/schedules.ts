@@ -25,6 +25,10 @@ const everyFleetTaskKey = [
   'truenas_read',
   'monitors_check',
   'heartbeat_send',
+  'dokploy_read',
+  'log_counts',
+  'log_silence',
+  'log_space',
 ] as const;
 export type FleetTaskKey = (typeof everyFleetTaskKey)[number];
 
@@ -247,6 +251,36 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumReason: 'Once a minute is enough. The outside service must be set to the same time',
     integration: 'heartbeat',
     offWarning: 'Nobody notices when Fleet itself is down',
+  },
+  dokploy_read: {
+    title: 'Read Dokploy',
+    first: every(minute),
+    ...serviceMinimum,
+    isBuilt: false,
+    integration: 'dokploy',
+  },
+  log_counts: {
+    title: 'Count the errors in the logs',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'Each time a log server reads the lines of a whole day',
+    isBuilt: false,
+    integration: 'logs',
+  },
+  log_silence: {
+    title: 'Look for machines that send no logs',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'A machine is silent after 15 minutes, so more often finds nothing more',
+    isBuilt: false,
+    integration: 'log_silence',
+    offWarning: 'Fleet does not notice when the logs of a machine stop arriving',
+  },
+  log_space: {
+    title: 'Read how much space the logs use',
+    first: every(day),
+    ...dailyMinimum,
+    isBuilt: false,
   },
   kernel_check: {
     title: 'Kernel errors and read-only disks',

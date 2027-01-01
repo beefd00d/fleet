@@ -12,6 +12,11 @@ export const service = sqliteTable(
     source: text({ enum: serviceSources }).notNull(),
     externalId: text().notNull(),
     name: text().notNull(),
+    // What Dokploy calls its containers and Compose projects. `name` is only what the owner sees.
+    appName: text(),
+    // Which server of Dokploy it runs on, and when Dokploy was asked. Null is Dokploy's own, once `placed_at` is set.
+    dokployServerId: text(),
+    placedAt: timestamp(),
     type: text({ enum: serviceTypes }).notNull(),
     project: text(),
     environment: text(),
@@ -23,6 +28,7 @@ export const service = sqliteTable(
     domains: json<string[]>()
       .notNull()
       .$defaultFn(() => []),
+    domainsReadAt: timestamp(),
     dokployUrl: text(),
     lastDeployedAt: timestamp(),
     lastSeenAt: timestamp().notNull(),

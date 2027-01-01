@@ -258,6 +258,20 @@ export const checkDefinitions = {
     fix: 'run_pulse_agent_role',
     appliesFrom: 'always',
   },
+  services_vlagent: {
+    area: 'services',
+    title: 'The program that sends the logs runs',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  services_journal_upload: {
+    area: 'services',
+    title: 'The journal is passed on',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
   services_journal: {
     area: 'services',
     title: 'The journal is saved to disk',
@@ -432,6 +446,15 @@ export const checkDefinitions = {
     fix: null,
     appliesFrom: 'always',
   },
+  // Judged by a task of its own too. One difference for each log server.
+  logs_silent: {
+    area: 'services',
+    title: 'The logs arrive on every log server',
+    findingTitle: 'The logs do not arrive',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
   benchmark_results: {
     area: 'performance',
     title: 'The benchmarks are not slower than before',
@@ -471,12 +494,14 @@ export const sftpCheckKeys = [
   'sftp_space',
   'sftp_folders',
 ] as const satisfies CheckKey[];
+export const logSilenceCheckKey = 'logs_silent' satisfies CheckKey;
 export const benchmarkCheckKey = 'benchmark_results' satisfies CheckKey;
 /** The full check leaves them out, because only a task of their own knows what they are judged from. */
 export const ownTaskCheckKeys: readonly CheckKey[] = [
   homePortsCheckKey,
   ...hardwareCheckKeys,
   ...sftpCheckKeys,
+  logSilenceCheckKey,
   benchmarkCheckKey,
 ];
 /** What the look from outside answers, and the only checks of a machine that Fleet never logs in to. */

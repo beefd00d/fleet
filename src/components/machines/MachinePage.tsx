@@ -11,7 +11,9 @@ import { MachineCheckList } from '../checks/MachineCheckList';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
+import { ErrorsTab } from '../logs/ErrorsTab';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
+import { ServicesTab } from '../services/ServicesTab';
 import { StorageTab } from '../sftp/StorageTab';
 import { SystemTab } from '../system/SystemTab';
 import { ScheduleList } from '../schedules/ScheduleList';
@@ -48,6 +50,18 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
     { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
+    {
+      key: 'services',
+      label: 'Services',
+      children: <ServicesTab key={machine.id} machineId={machine.id} />,
+      isHidden: true,
+    },
+    {
+      key: 'errors',
+      label: 'Errors',
+      children: <ErrorsTab key={machine.id} machineId={machine.id} />,
+      isHidden: true,
+    },
     {
       key: 'truenas',
       label: 'TrueNAS',

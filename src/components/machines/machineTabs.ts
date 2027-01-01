@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 const machineTabs = [
   'overview',
+  'services',
+  'errors',
   'truenas',
   'checks',
   'firewall',
