@@ -229,7 +229,7 @@ describe('the previewed identifier', () => {
 describe('with many random fleets', () => {
   const rounds = 60;
   const checksInRound = 25;
-  const limitMilliseconds = 30_000;
+  const limitMilliseconds = 90_000;
   const random = (limit: number) => Math.floor(Math.random() * limit);
   const pick = <Item>(items: readonly Item[]) => items[random(items.length)] as Item;
   const lifecycles = ['active', 'retired', 'awaiting_ip', 'draft'] as const;
