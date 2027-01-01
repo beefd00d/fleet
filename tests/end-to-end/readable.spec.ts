@@ -11,6 +11,7 @@ const paths = [
   '/guides/locked-out',
   '/updates',
   '/uptime',
+  '/settings/general',
   '/settings/setup',
   '/settings/updates',
   '/settings/backups',

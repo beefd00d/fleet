@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:33 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -237,7 +237,7 @@ The spec's
 
 ## Schedules and notifications
 
-- **The timezone** is at the top of **Settings > Schedules**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
+- **The timezone** of all times in Fleet is at the top of **Settings > General**. Until one is saved there, it is `fleet_timezone` of `/etc/fleet/bootstrap.yml`. It only changes how times are shown and entered. Schedules are kept in UTC, so summer time moves their shown time by an hour.
 - **After the update to this version,** a machine that installs its updates at a set time does so at the old time until you press **Bring it to the machine** on its tab Updates.
   The machine that Fleet runs on is never changed by Fleet: for its own automatic updates, change `fleet_timezone` in that file and run `install.sh` again.
 - **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.

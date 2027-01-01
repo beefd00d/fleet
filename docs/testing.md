@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:24 CST |
+| Last modified | 2027-01-01 16:35 CST |
 
 ## The web app
 
@@ -178,7 +178,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, and filters that survive a reload |
+| `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and the reserved names, which the first-run setup then shows too. Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
 | `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |

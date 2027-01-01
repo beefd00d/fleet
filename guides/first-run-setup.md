@@ -1,13 +1,15 @@
 ---
 title: First-run setup
-version: 1.3.1
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 08:24 CST
+modified: 2027-01-01 16:33 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** check one form, and enter two keys and one address. About 15 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
+
+In **Settings > General** you can choose in which timezone Fleet shows all times, and change the reserved names later.
 
 Dokploy is not part of Fleet yet. These come afterwards, each on a page of its own:
 

@@ -27,6 +27,7 @@ import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
 import { Route as SettingsBenchmarksRouteImport } from './routes/settings/benchmarks'
 import { Route as SettingsChecksRouteImport } from './routes/settings/checks'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
+import { Route as SettingsGeneralRouteImport } from './routes/settings/general'
 import { Route as SettingsHealthRouteImport } from './routes/settings/health'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
@@ -125,6 +126,11 @@ const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
   path: '/settings/diagnostics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/settings/general',
+  path: '/settings/general',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsHealthRoute = SettingsHealthRouteImport.update({
   id: '/settings/health',
   path: '/settings/health',
@@ -178,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
@@ -233,6 +241,7 @@ export interface FileRoutesById {
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
@@ -262,6 +271,7 @@ export interface FileRouteTypes {
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
@@ -289,6 +299,7 @@ export interface FileRouteTypes {
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
@@ -316,6 +327,7 @@ export interface FileRouteTypes {
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
@@ -344,6 +356,7 @@ export interface RootRouteChildren {
   SettingsBenchmarksRoute: typeof SettingsBenchmarksRoute
   SettingsChecksRoute: typeof SettingsChecksRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsHealthRoute: typeof SettingsHealthRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
@@ -483,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDiagnosticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/settings/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/health': {
       id: '/settings/health'
       path: '/settings/health'
@@ -552,6 +572,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsBenchmarksRoute: SettingsBenchmarksRoute,
   SettingsChecksRoute: SettingsChecksRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsHealthRoute: SettingsHealthRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,

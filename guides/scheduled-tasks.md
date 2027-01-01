@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.3.0
+version: 1.4.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 16:01 CST
+modified: 2027-01-01 16:33 CST
 tested:
 tested_versions:
 ---
@@ -13,7 +13,7 @@ The times under "At first" are those of winter in the timezone that Fleet was in
 
 ## The timezone
 
-Choose at the top of **Settings > Schedules** in which timezone Fleet shows times. You also enter times in it. It is saved as soon as you choose it, and it moves nothing: no task, no restart and no billing period starts at another moment.
+Choose at the top of **Settings > General** in which timezone Fleet shows times, on all pages and in messages. You also enter times in it. It is saved as soon as you choose it, and it moves nothing: no task, no restart and no billing period starts at another moment.
 
 Fleet keeps every schedule in UTC, which has no summer time. So a schedule that you set to 08:00 in winter runs at 09:00 in summer, and its card then says 09:00. A cron expression is always in UTC.
 

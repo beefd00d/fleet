@@ -29,7 +29,12 @@ export const registerThisMachine = createServerFn({ method: 'POST' })
 
 export const replaceReservedNames = createServerFn({ method: 'POST' })
   .validator(saveReservedNamesSchema)
-  .handler(({ data, context }) => saveReservedNames(getDatabase(), data, actorOf(context)));
+  .handler(({ data, context }) => {
+    const result = saveReservedNames(getDatabase(), data, actorOf(context));
+    // An empty list says that there are none, so the first-run setup does not ask again.
+    if (result.ok && result.count === 0) skipSetupItem(getDatabase(), 'reserved_names');
+    return result;
+  });
 
 export const skipItem = createServerFn({ method: 'POST' })
   .validator(skipSetupItemSchema)
