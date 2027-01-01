@@ -345,8 +345,8 @@ function TryResult({ jobId, expected, onExpect }: TryResultProps) {
   );
 }
 
-function describeResult({ placeName, family, ok, isExcluded, statusCode, responseMs, error }: PlaceResult): string {
-  const state = isExcluded ? 'excluded' : ok === null ? 'unknown' : ok ? 'ok' : 'failed';
+function describeResult({ placeName, family, ok, excludedBy, statusCode, responseMs, error }: PlaceResult): string {
+  const state = excludedBy ? 'excluded' : ok === null ? 'unknown' : ok ? 'ok' : 'failed';
   const details = [
     error,
     ok && statusCode !== null && `answers with ${statusCode}`,

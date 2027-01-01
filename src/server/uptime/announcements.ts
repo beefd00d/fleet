@@ -151,7 +151,8 @@ const listPartial = (database: Reader, monitorIds: string[]): string[] => [
       .from(monitorState)
       .where(and(inArray(monitorState.monitorId, monitorIds), eq(monitorState.state, 'partial')))
       .all()
-      .flatMap(({ failing }) => failing),
+      .flatMap(({ failing }) => failing)
+      .map((machineId) => nameOfMachine(database, machineId)),
   ),
 ];
 

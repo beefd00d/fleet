@@ -29,7 +29,7 @@ const answerWithLogin: Step = ({ database, job }) => {
     placeName: 'atlas',
     family: 'ipv4',
     ok: false,
-    isExcluded: false,
+    excludedBy: null,
     statusCode: 401,
     responseMs: 35,
     error: 'It answered with 401',

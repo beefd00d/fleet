@@ -1,15 +1,17 @@
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Database, Reader, Transaction } from '../../server/database/connection';
 import { monitor, monitorLocation, monitorState } from '../../server/database/schema';
 import { describeError, writeLog } from '../../server/log';
 import { groupByMachine } from '../../server/machines/groupByMachine';
 import { notify } from '../../server/notifications/notify';
+import { readSavedSetting, writeSavedSetting } from '../../server/savedSettings';
 import type { WorkerSettings } from '../../server/settings';
 import { isConfirming } from '../../server/uptime/judgeMonitor';
 import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
 import { rollUp } from '../../server/uptime/rollUp';
 import { saveRound, type MonitorRound } from '../../server/uptime/saveRound';
-import type { PlaceResult } from '../../shared';
+import { idSchema, type PlaceResult } from '../../shared';
 import type { FleetTask } from '../tasks/task';
 import { checkFrom, type CheckedTarget, type CheckOptions } from './checkFrom';
 import { openPlaces, type OpenPlaces } from './openPlaces';
@@ -56,10 +58,10 @@ export async function checkDueMonitors(
   const wanted = new Set(due.flatMap(({ id }) => placeIds.get(id) ?? []));
   const places = due.length > 0 ? open(database, wanted, settings) : undefined;
   if (places === null) throw new Error(notRegistered);
-  const faults = new Map<string, string>();
-  const onFault = ({ name }: Monitor, error: unknown) => {
-    if (!faults.has(name)) logFault(error);
-    faults.set(name, describeError(error));
+  const faults: Faults = new Map();
+  const onFault = ({ id, name }: Monitor, error: unknown) => {
+    if (!faults.has(id)) logFault(error);
+    faults.set(id, { name, text: describeError(error) });
   };
   const rounds = places ? await checkAll(places, due, placeIds, { signal, onFault }).finally(places.close) : [];
   signal.throwIfAborted();
@@ -80,19 +82,37 @@ export const logFault = (error: unknown) =>
     error: error instanceof Error ? error.stack : String(error),
   });
 
-const describeFault = (faults: ReadonlyMap<string, string>) =>
-  `Fleet itself failed while it checked ${[...faults.keys()].join(', ')}: ${[...faults.values()][0]}`;
+/** By the id of the monitor. */
+type Faults = Map<string, { name: string; text: string }>;
 
-/** Once a day, because nobody hears about an outage of these monitors until Fleet is repaired. */
-function announceFault(transaction: Transaction, faults: ReadonlyMap<string, string>, now: Date) {
+const describeFault = (faults: Faults) =>
+  `Fleet itself failed while it checked ${[...faults.values()].map(({ name }) => name).join(', ')}: ${[...faults.values()][0]?.text}`;
+
+const faultSettingKey = 'uptime_faults';
+/** What the owner was told today. */
+const toldFaultsSchema = z.object({ day: z.string(), messages: z.int(), monitorIds: z.array(idSchema) });
+/** One for each monitor could be hundreds. */
+const mostFaultMessages = 5;
+
+/** Once a day for each monitor, because nobody hears about an outage of it until Fleet is repaired. */
+function announceFault(transaction: Transaction, faults: Faults, now: Date) {
+  const day = now.toISOString().slice(0, dayCharacters);
+  const saved = readSavedSetting(transaction, faultSettingKey, toldFaultsSchema);
+  const told = saved?.day === day ? saved : { day, messages: 0, monitorIds: [] };
+  const isNew = [...faults.keys()].some((id) => !told.monitorIds.includes(id));
+  if (!isNew || told.messages >= mostFaultMessages) return;
+  const messages = told.messages + 1;
+  const isLast = messages === mostFaultMessages;
   notify(transaction, {
-    dedupeKey: `monitor-fault:${now.toISOString().slice(0, dayCharacters)}`,
+    dedupeKey: `monitor-fault:${day}:${messages}`,
     kind: 'finding',
     severity: null,
     machineId: null,
     title: 'Fleet cannot check some of your monitors',
-    body: `${describeFault(faults)}. This is a fault of Fleet and not of your sites. Until it is repaired, no outage of these monitors is sure to be reported`,
+    body: `${describeFault(faults)}. This is a fault of Fleet and not of your sites. Until it is repaired, no outage of these monitors is sure to be reported${isLast ? '. This is the last message about it today, also when it reaches other monitors. The page Schedules shows all of them' : ''}`,
   });
+  const monitorIds = [...new Set([...told.monitorIds, ...faults.keys()])];
+  writeSavedSetting(transaction, faultSettingKey, { day, messages, monitorIds });
 }
 
 const groupByMonitor = (database: Reader) =>

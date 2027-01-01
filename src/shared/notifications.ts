@@ -5,11 +5,15 @@ export const notificationFormats = ['webhook', 'ntfy', 'discord'] as const;
 export const notificationFormatSchema = z.enum(notificationFormats);
 export type NotificationFormat = z.infer<typeof notificationFormatSchema>;
 
+/** The target failed on the message this often, and nobody knows yet which of the two is at fault. */
+interface FailedDelivery {
+  failures: number;
+}
 /**
  * `unknown` is for a message that may have arrived. `refused` is sent again like one that has no entry yet, but after all
  * others: the target takes messages, only not this one.
  */
-export type Delivery = 'sending' | 'sent' | 'unknown' | 'refused';
+export type Delivery = 'sending' | 'sent' | 'unknown' | 'refused' | FailedDelivery;
 export type Deliveries = Partial<Record<NotificationFormat, Delivery>>;
 
 export const notificationFormatLabels: Readonly<Record<NotificationFormat, string>> = {
