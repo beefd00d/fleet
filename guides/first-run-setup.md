@@ -2,7 +2,7 @@
 title: First-run setup
 version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
@@ -12,7 +12,7 @@ tested_versions:
 Dokploy is not part of Fleet yet. Set these up afterwards, each on its own page:
 
 - Notifications: enter an address in **Settings > Notifications**. Until then, Fleet does not send any messages, even for a critical finding.
-- Backups: Fleet makes one every night, only on the Fleet host, the Fleet host. They are in **Settings > Backups**. Keep a copy elsewhere: [Rebuilding the Fleet host](without-fleet.md#rebuilding-the-fleet-host).
+- Backups: Fleet makes one every night, only on the Fleet host, the machine that Fleet runs on. They are in **Settings > Backups**. Keep a copy elsewhere: [Rebuilding the Fleet host](without-fleet.md#rebuilding-the-fleet-host).
 - Pulse: **Settings > Integrations** shows the command that installs it.
 
 ## This machine

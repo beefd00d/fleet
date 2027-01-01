@@ -110,8 +110,8 @@ export function startUpdate(
       }
       writeSavedSetting(transaction, requestKey, request);
       const message = isGoingBack
-        ? `Requested to go back to Fleet ${version}`
-        : `Requested to update to Fleet ${version}`;
+        ? `Requested a return to Fleet ${version}`
+        : `Requested an update to Fleet ${version}`;
       recordEvent(transaction, { machineId: null, type: 'fleet_update', message, actor });
       return null;
     },

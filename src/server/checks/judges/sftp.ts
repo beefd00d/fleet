@@ -115,7 +115,7 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
             : 'There is none, or the folder is gone'
         }.${
           look.foldersWithClosedParts.includes(folder.path)
-            ? ' Fleet has no permission to open some folders inside, so new files there are not counted.'
+            ? ' Fleet could not open some folders inside, so new files there are not counted.'
             : ''
         } Check the program that creates the backup.`,
       })),

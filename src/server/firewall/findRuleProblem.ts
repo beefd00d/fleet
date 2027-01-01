@@ -96,7 +96,7 @@ function describeDifference(before: readonly UfwRule[], after: readonly UfwRule[
   }
   const advice = rule
     ? `This rule allows it, so remove that one first: ${describeRule(rule)}${rule.comment === fleetComment ? ". It has Fleet's comment, so the setup removes it: close public SSH on this machine again" : ''}`
-    : 'UFW is set to allow everything that no rule blocks, so fix that finding first';
+    : 'UFW is set to allow everything that no rule blocks, so fix the finding about that first';
   return `Public SSH is closed on this machine, and after this change port ${port} for SSH would be open to the internet again. ${advice}`;
 }
 

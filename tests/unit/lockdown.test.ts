@@ -479,7 +479,7 @@ describe('closing public SSH', () => {
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
     expect(note).toContain('could not connect to port 5822');
-    expect(note).toContain('locked down nevertheless: this was confirmed to it at 2026-12-30T08:09:00Z');
+    expect(note).toContain("locked down nevertheless: Fleet's confirmation reached it at 2026-12-30T08:09:00Z");
     expect(read('ssh.log')).not.toContain('confirm');
     expect(database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all()).toEqual([]);
   });
@@ -1331,10 +1331,8 @@ describe('closing public SSH', () => {
     set('armed', '3');
     const { state, output } = stepOf(await lockDown());
     expect(state).toBe('succeeded');
-    expect(output.indexOf('was never confirmed')).toBeLessThan(
-      output.indexOf('has been undone since 2026-12-30T08:15:00Z'),
-    );
-    expect(output.indexOf('has been undone since')).toBeLessThan(output.indexOf('Confirmed'));
+    expect(output.indexOf('was never confirmed')).toBeLessThan(output.indexOf('was undone at 2026-12-30T08:15:00Z'));
+    expect(output.indexOf('was undone at')).toBeLessThan(output.indexOf('Confirmed'));
   });
 
   it.each(['the worker stops', 'the owner cancels'])('confirms nothing when %s in the middle', async (reason) => {

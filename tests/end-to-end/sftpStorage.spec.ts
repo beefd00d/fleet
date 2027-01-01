@@ -159,7 +159,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await workOnce(dataDirectory);
   await expect(page.getByText(/^The login works, last tested/)).toBeVisible();
   // The server says its size itself, so nobody is asked for it before Fleet has read it.
-  const seen = page.getByRole('region', { name: 'What Fleet sees' });
+  const seen = page.getByRole('region', { name: 'Status' });
   await expect(seen).toContainText('Fleet has not read it yet');
   await expect(button(page, 'Save the size')).toBeHidden();
   const watched = page.getByRole('region', { name: 'Watched folders' });
@@ -176,7 +176,7 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await openPage(page, `${machinePage}?tab=storage`);
   await expect(watched.getByText('database (shop)')).toBeVisible();
   await expect(watched.getByText('No new files', { exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'What Fleet sees' })).toContainText('900 GB used of 1000 GB');
+  await expect(page.getByRole('region', { name: 'Status' })).toContainText('900 GB used of 1000 GB');
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-storage-watched');
 

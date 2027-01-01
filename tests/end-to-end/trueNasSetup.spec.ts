@@ -239,7 +239,7 @@ test('asks which connection of Pulse is this system before a key is deleted', as
   await expect(changes.getByRole('listitem').filter({ hasText: '"basalt"' })).toContainText(
     'you identified as this system',
   );
-  await expect(changes).toContainText('stops working. In Pulse this can be "marble"');
+  await expect(changes).toContainText('stops working. In Pulse, this may be "marble"');
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);

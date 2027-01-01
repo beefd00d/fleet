@@ -103,7 +103,7 @@ test('the tab Hardware shows failing disks with a message for the provider', asy
   await takeScreenshot(page, 'hardware');
 
   await attention.getByRole('button', { name: 'What to do when hardware fails' }).click();
-  await expect(page.getByRole('dialog')).toContainText('First the backup');
+  await expect(page.getByRole('dialog')).toContainText('First, the backup');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Fleet is reading the hardware')).toBeVisible();

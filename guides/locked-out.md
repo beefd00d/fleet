@@ -2,7 +2,7 @@
 title: Locked out
 version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
@@ -37,7 +37,7 @@ tested_versions:
    ```sh In the provider's console
    sudo tailscale up --reset --ssh --hostname=atlas --advertise-tags=tag:server
    ```
-   For the Fleet host, the Fleet host, use `tag:fleet` instead of `tag:server`. On a Proxmox node, use `--accept-dns=false` instead of `--ssh`. If Tailscale refuses the tag, leave out `--advertise-tags` and its value, and turn off key expiry for the machine in the admin console afterwards.
+   For the Fleet host, the machine that Fleet runs on, use `tag:fleet` instead of `tag:server`. On a Proxmox node, use `--accept-dns=false` instead of `--ssh`. If Tailscale refuses the tag, leave out `--advertise-tags` and its value, and turn off key expiry for the machine in the admin console afterwards.
 
    If Tailscale treats the machine as new, it gets a new address, and `-1` after its name. Delete the old entry in the admin console, and then give the new one the original name there.
 4. **You:** if Tailscale cannot be fixed quickly, open public SSH again. This does not need a network:

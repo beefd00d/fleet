@@ -125,7 +125,7 @@ test('shows what waits, and asks before anything is installed', async ({ page, s
   const question = page.getByRole('dialog', { name: 'Install security updates?' });
   await page.getByRole('button', { name: 'Install security updates' }).click();
   await expect(question).toContainText('1: openssl.');
-  await expect(question).toContainText('Left out, because they interrupt more: docker-ce.');
+  await expect(question).toContainText('Skipped, because they cause longer interruptions: docker-ce.');
   await takeScreenshot(page, 'machine-updates-question');
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(question).toBeHidden();

@@ -50,7 +50,7 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   await page.getByRole('button', { name: 'Set up' }).click();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Queued')).toBeVisible();
+  await expect(page.getByText('Waiting in the queue')).toBeVisible();
   await work(dataDirectory, { read_host_key: showHostKey() });
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Logging in to 192.0.2.20 as root')).toBeVisible();

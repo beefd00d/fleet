@@ -2,7 +2,7 @@
 title: When hardware fails
 version: 1.1.0
 created: 2026-12-31 21:32 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
@@ -40,12 +40,12 @@ ext4 and XFS do not verify the contents of a file. Only ZFS, Btrfs or a check of
 
 A short test runs every week and a long one every month, one disk at a time. Fleet does not start a test while another one is running or an array is being rebuilt, or on a disk that reports that it is failing. The page shows the result after the next daily check.
 
-Fleet changes nothing on the Fleet host, the Fleet host. Its page shows the commands to start the tests yourself.
+Fleet changes nothing on the Fleet host, the machine that Fleet runs on. Its page shows the commands to start the tests yourself.
 
 ## If something goes wrong
 
 - **The page says that a disk does not respond:** the disk or its cable may be broken. If it responded before, this becomes a warning after a day. Check the kernel findings on the same page.
-- **The last check was skipped on the Fleet host:** the page says why. One reason is that `fleet-audit`, the program that reads the hardware, is too old. Run the Fleet installer for it again, as described in [Updating Fleet](updating-fleet.md).
+- **The last check was skipped on the Fleet host:** the page says why. One reason is that `fleet-audit`, the program that reads the hardware, is too old. Run the installer for the Fleet host again, as described in [Updating Fleet](updating-fleet.md).
 - **A check can no longer be read:** its findings stay. Check whether `smartmontools` is still installed on the machine.
 - **Some messages of the kernel were not read:** the machine writes so many that Fleet cannot read them all, its journal deleted them first, or the journal is damaged. A disk error may be among them. Use `journalctl -k` to see what writes them, and `journalctl --verify` to see whether a file is damaged. A damaged journal can itself be caused by a failing disk.
 - **A disk is asleep:** Fleet does not wake it, and shows the earlier values. To read it, use the disk, and then press **Check now**.

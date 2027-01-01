@@ -2,12 +2,12 @@
 title: Closing public SSH and turning off the initial user
 version: 1.11.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** make sure that you can get back in, and press one button. For the Fleet host, the Fleet host, run one command on your workstation.
+**Your part:** make sure that you can get back in, and press one button. For the Fleet host, the machine that Fleet runs on, run one command on your workstation.
 
 Afterwards, SSH responds only over Tailscale. The machine undoes the change automatically unless a login confirms that access still works.
 
@@ -25,7 +25,7 @@ Afterwards, SSH responds only over Tailscale. The machine undoes the change auto
 
 ## A machine that Fleet set up
 
-The setup of a new machine does this at the end. You need this only if public SSH is still open, as it is on a machine at home. There, SSH in your home network remains available as another way to log in, on port 5822 and only over IPv4.
+The setup of a new machine does this at the end. You need this only if public SSH is still open, as it is on a machine at home. There, SSH from your home network is another way to log in. It stays open after you close public SSH, on port 5822 and only over IPv4.
 
 **If it was skipped because Tailscale was not set up:** the button is not there. Enter the OAuth client in **Settings > Integrations**, then open the last setup on the **Jobs** tab of the machine and press **Run again**. That closes public SSH too.
 

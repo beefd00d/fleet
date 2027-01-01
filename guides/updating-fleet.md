@@ -2,7 +2,7 @@
 title: Updating Fleet and going back
 version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -37,7 +37,7 @@ git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
 - On the computer that installed Fleet, write `root` and the public address, as for the installation, even if both are closed. The installer remembers your user and the Tailscale address, but only on that computer.
 - The other computer needs an SSH key that the machine accepts, and asks once whether you trust the machine.
 - It takes 3 to 6 minutes on a machine that is up to date, and up to 20 with many pending updates. It changes only what differs, and also installs the newest version of Fleet.
-- Do not run it while a job is running. If it would start a different version of Fleet, it stops at the end and says that a job is running. Wait for the job, and run it again. If nothing in Fleet changes, it does not check for jobs.
+- Do not run it while a job is running. If it would have to restart Fleet with a new version or changed settings, it stops at the end and says that a job is running. Wait for the job, and run it again. If nothing in Fleet changes, it does not check for jobs.
 
 When you are done, the note about this command disappears from **Settings > Updates**.
 

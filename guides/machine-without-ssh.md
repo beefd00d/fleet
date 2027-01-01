@@ -2,7 +2,7 @@
 title: A machine whose SSH does not work
 version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04, Debian 13 and Proxmox VE 9
 tested_limits: The machines were virtual ones on a private network, and a key was used instead of the Tailscale sign-in link. IPv6 was not tested.
@@ -17,7 +17,7 @@ Use this guide if Fleet cannot reach SSH on the public address, and for the firs
 ## Before you start
 
 - **The Tailscale OAuth client:** enter it in **Settings > Integrations**. Fleet uses it to create the key.
-- **The Tailscale SSH rule:** it must be in your Tailscale policy, and the Fleet host, the Fleet host, must have the tag `tag:fleet`. You do this once: [Tailscale](first-run-setup.md#tailscale).
+- **The Tailscale SSH rule:** it must be in your Tailscale policy, and the Fleet host, the machine that Fleet runs on, must have the tag `tag:fleet`. You do this once: [Tailscale](first-run-setup.md#tailscale).
 - **A login at the console.** At a provider, the console is often called VNC, noVNC, KVM or IPMI. At home, use a keyboard and a screen. If you do not have a password, look for a reset in the provider's panel, or reinstall the machine if it is new.
 - **Internet access:** the machine needs it, and `curl`. If `curl` is missing, install it with `apt-get install curl`.
 

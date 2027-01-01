@@ -142,10 +142,10 @@ export function findKindChangeProblem(
     target.manageLevel === 'manage' ||
     listAccess(database, target.id).some(isUsable)
   ) {
-    return `Fleet logs in to this machine, so it is a server and not a ${label}`;
+    return `Fleet logs in to this machine, so it is a server. Its type cannot be "${label}"`;
   }
   if (target.isHomeGateway) return 'This machine is the home gateway, so it is a server. Turn that off first';
-  if (isHostRole(mainRoleCode)) return `Its main role is a server operating system, so it is not a ${label}`;
+  if (isHostRole(mainRoleCode)) return `Its main role is a server operating system, so its type cannot be "${label}"`;
   return kind === 'sftp' && mainRoleCode !== storageRoleCode
     ? 'SFTP storage has the main role for storage and backups. Change the role first'
     : null;

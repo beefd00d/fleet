@@ -135,7 +135,7 @@ test('shows new names, one that is right already and one that is in the way', as
     /Unchanged.*AAAA copper\.example\.dev/,
     /New.*CNAME app01\.nyc\.example\.dev/,
   ]);
-  await expect(names(page)).toContainText('was not made by Fleet');
+  await expect(names(page)).toContainText('was not created by Fleet');
   await expectToFit(page);
   await takeScreenshot(page, 'names-new');
 

@@ -206,7 +206,7 @@ export async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Pro
       'An earlier change to the firewall or SSH is still waiting to be undone. "sudo fleet-rollback status" on the machine shows why',
     );
   }
-  log(`The earlier change has been undone${settled.lastUndoAt ? ` since ${settled.lastUndoAt}` : ''}`);
+  log(`The earlier change was undone${settled.lastUndoAt ? ` at ${settled.lastUndoAt}` : ''}`);
   return settled;
 }
 
@@ -334,7 +334,7 @@ async function followUndo(
           'The machine was locked down before and remembers that, but this check did not finish, so Fleet does not know whether SSH is closed',
       };
     }
-    const sentence = `The machine is locked down nevertheless: this was confirmed to it at ${lockdown.since}`;
+    const sentence = `The machine is locked down nevertheless: Fleet's confirmation reached it at ${lockdown.since}`;
     return { confirmed: lastUndoAt === before.lastUndoAt ? lockdown : null, sentence };
   }
   if (lastUndoAt === before.lastUndoAt) {

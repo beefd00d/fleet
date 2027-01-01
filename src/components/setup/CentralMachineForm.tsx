@@ -114,7 +114,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
             ))}
           </ul>
         ) : (
-          'Unknown so far. You can add them on the machine&apos;s page.'
+          "Unknown so far. You can add them on the machine's page."
         )}
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>

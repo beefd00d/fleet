@@ -143,7 +143,7 @@ export async function lookAtStorage(
     const subject = {
       ...readSubject(transaction, settings, {
         machine: target,
-        audit: { problem: 'This only tests the login, so Fleet reads nothing else there' },
+        audit: { problem: 'SFTP storage is only a login, so Fleet reads nothing else there' },
         outside: { answers: [], problems: [], notChecked: [] },
         now: new Date(),
       }),

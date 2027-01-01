@@ -2,7 +2,7 @@
 title: Adding a new Proxmox node
 version: 1.7.0
 created: 2026-12-30 03:35 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested: 2026-12-30
 tested_versions: Proxmox VE 9
 tested_limits: The nodes were virtual machines with made-up public addresses, and a key was used instead of the Tailscale sign-in link. IPv6 was not tested. The firewall that closes every port of a node came after this test.
@@ -13,7 +13,7 @@ tested_limits: The nodes were virtual machines with made-up public addresses, an
 ## Before you start
 
 - Enter the Tailscale OAuth client in **Settings > Integrations**. Without it, Fleet closes nothing, and passwords stay on.
-- Know how to open the provider's console. Afterwards, you can log in only there and over Tailscale.
+- Know how to open the provider's console. Afterwards, you log in over Tailscale or through this console. At home, the home network also works.
 
 ## Steps
 
@@ -54,5 +54,5 @@ This is the case when Fleet's roles were run on the node manually. The node must
 - Virtual machines and containers are under **Guests** on the node's page. Fleet checks every 5 minutes. You do not enter anything, and a deleted guest leaves the list after a week.
 - Fleet can show the addresses a virtual machine gets by DHCP only with the QEMU guest agent: install `qemu-guest-agent` in it, and turn on **QEMU Guest Agent** in its options in Proxmox.
 - In a cluster, the nodes share the SSH keys of `root`. Setting up one node gives you and Fleet access to all of them.
-- Create a cluster before the setup or over the tailnet, because the nodes can no longer reach each other's panel over the internet. A node that joins later takes over most of the first node's closed firewall. Add it to the tailnet first, and add a rule for the interface `tailscale0` under Datacenter.
+- If you want a cluster, create it before the setup or over the tailnet, because the nodes can no longer reach each other's panel over the internet. A node that joins later takes over most of the first node's closed firewall. Add it to the tailnet first, and add a rule for the interface `tailscale0` under Datacenter.
 - Guest ports are not affected. Ports that the node forwards to a guest stay open too.

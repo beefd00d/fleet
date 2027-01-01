@@ -2,7 +2,7 @@
 title: Installing Fleet
 version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: A key was used instead of the Tailscale sign-in link. IPv6 and a computer with macOS were not tested.
@@ -14,7 +14,7 @@ tested_limits: A key was used instead of the Tailscale sign-in link. IPv6 and a 
 
 1. **You:** turn on two-factor sign-in for the account you use for Tailscale. It is the only lock on Fleet.
 2. **You:** open [Tailscale's DNS page](https://login.tailscale.com/admin/dns). **MagicDNS** must be on, and so should **HTTPS Certificates**. Without the second one, Fleet's address starts with `http://`.
-3. **You:** order the VPS. This will be the Fleet host, the Fleet host. It needs at least 2 GB of RAM and 20 GB of free disk space. 2 to 4 vCPU, 4 GB of RAM and 60 GB are better, because Dokploy and all your alerts run here too.
+3. **You:** order the VPS. This will be the Fleet host, the machine that Fleet runs on. It needs at least 2 GB of RAM and 20 GB of free disk space. 2 to 4 vCPU, 4 GB of RAM and 60 GB are better, because Dokploy and all your alerts run here too.
    - **System:** Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on x86-64. ARM does not work.
    - **SSH key:** your own. Without one, you need the `root` password.
    - **Provider:** a different one than for most of your machines, with a web console.

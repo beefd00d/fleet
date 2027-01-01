@@ -2,7 +2,7 @@
 title: Fixing findings and changing the firewall
 version: 1.4.0
 created: 2026-12-31 13:32 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
@@ -20,7 +20,7 @@ Fleet does not delete users, key files or containers. It locks the user, removes
 
 For some findings, **Fix it** does not change anything itself. It opens the tab with the right button, such as **Updates**, or the window names the button to press, such as **Close public SSH**.
 
-For others, Fleet shows commands instead. It says why, for example that the machine is the Fleet host (the Fleet host), or that you or Fleet log in with the key.
+For others, Fleet shows commands instead. It says why, for example that the machine is the Fleet host (the machine that Fleet runs on), or that you or Fleet log in with the key.
 
 ## Change a firewall rule
 

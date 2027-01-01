@@ -576,7 +576,7 @@ describe('watched folders', () => {
     });
     await checkSftpFolders(reading());
     expect(findings('sftp_folders')).toEqual(['No new files in backups']);
-    expect(checkOf('sftp_folders')?.differences[0]?.meaning).toContain('has no permission to open some folders inside');
+    expect(checkOf('sftp_folders')?.differences[0]?.meaning).toContain('could not open some folders inside');
   });
 
   it('are unknown and no alert when they have more than Fleet can look at', async () => {

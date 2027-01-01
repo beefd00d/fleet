@@ -217,9 +217,7 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await expect(dialog).toBeHidden();
   await openTab(page, 'History');
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
-  await expect(
-    page.getByText('When a domain has more than 60 changes, older ones may not be shown here'),
-  ).toBeVisible();
+  await expect(page.getByText('If a domain has more than 60 changes, older ones may not be shown here')).toBeVisible();
   await expectReadableText(page);
   await page.goto(`${fleet.address}/domains/point`);
   await expect(page.getByText('Where should it be reachable?')).toBeVisible();
@@ -813,7 +811,7 @@ test('asks for the service and the protocol in the name of an SRV record, and sh
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.locator('.ant-form-item-explain')).toContainText([
     'Start with the service',
-    'This is not a valid value',
+    'This is not a valid SRV value',
   ]);
   await dialog.getByRole('textbox', { name: 'Name' }).fill('_sip._tcp');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('5 5060 sip.example.net');

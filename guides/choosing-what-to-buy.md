@@ -2,7 +2,7 @@
 title: Choosing what to buy
 version: 1.4.0
 created: 2026-12-29 19:00 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 16:38 CST
 tested:
 tested_versions:
 ---
@@ -15,7 +15,7 @@ Fleet shows a short version when you choose a role. This is the full version. Th
 | **Proxy** (`prx`) | A location near your visitors, a good network, generous traffic | RAM, disk | 1 vCPU, 1 GB RAM, 10 GB |
 | **Storage and backups** (`sto`) | Low price per TB, RAID, generous traffic | Fast disks, CPU | 1 vCPU, 2 GB RAM, twice your data |
 | **Logging** (`log`) | Disk space, traffic | CPU | 2 GB RAM, 50 GB SSD |
-| **Management** (`mgt`), only for the Fleet host, the Fleet host | Reliability, snapshots, a web console | Speed | 2 to 4 vCPU, 4 GB RAM, 60 GB |
+| **Management** (`mgt`), only for the Fleet host, the machine that Fleet runs on | Reliability, snapshots, a web console | Speed | 2 to 4 vCPU, 4 GB RAM, 60 GB |
 | **Proxmox node** (`pve`) | RAM, cores, two matching NVMe disks, ECC memory, extra IPs | Location | Dedicated, 64 GB RAM |
 | **TrueNAS** (`nas`) | Matching disks, RAM, ECC memory, a disk controller without its own RAID | CPU speed, disk speed | Dedicated, 16 GB RAM, 2 or more matching disks, and a small disk for the system |
 

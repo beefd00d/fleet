@@ -32,7 +32,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   // The machine that it probably is, is chosen already.
   await cardOf('machine-01-1').getByRole('button', { name: 'Link' }).click();
   const links = page.getByRole('list', { name: 'Linked by you' });
-  await expect(links).toContainText('machine-01-1 of Tailscale is machine-01');
+  await expect(links).toContainText('machine-01-1 in Tailscale is machine-01');
   await links.getByRole('button', { name: 'Remove link' }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(cardOf('machine-01-1')).toHaveCount(1);

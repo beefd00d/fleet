@@ -125,7 +125,7 @@ function Choice({ state }: { state: UpdateState }) {
               label: 'Installed',
               children: `${state.currentVersion}${state.isBuilt ? ', built on this machine' : ''}`,
             },
-            { key: 'newest', label: 'Latest', children: newest?.version ?? 'No newer version available' },
+            { key: 'newest', label: 'Latest', children: newest?.version ?? 'No newer version known' },
             { key: 'checked', label: 'Last check', children: state.checkedAt ?? 'Never' },
           ]}
         />
