@@ -130,7 +130,14 @@ export const jobStepKeys = {
   update_machines: ['update_machines'],
   look_at_truenas: ['look_at_truenas'],
   // The temporary key is deleted last, because everything before needs it.
-  set_up_truenas: ['truenas_check', 'truenas_tailscale', 'truenas_user', 'truenas_pulse', 'truenas_temporary_key'],
+  set_up_truenas: [
+    'truenas_check',
+    'truenas_tailscale',
+    'truenas_user',
+    'truenas_pulse',
+    'truenas_logs',
+    'truenas_temporary_key',
+  ],
   try_monitor: ['try_monitor'],
   read_sftp_host_key: ['read_sftp_host_key'],
   test_sftp_login: ['test_sftp_login'],
@@ -202,6 +209,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   truenas_tailscale: 'Install the Tailscale app',
   truenas_user: 'Create the user for Pulse',
   truenas_pulse: 'Give Pulse a key, and test it',
+  truenas_logs: 'Send logs to the log servers',
   truenas_temporary_key: 'Delete the temporary key, and prove it',
   try_monitor: 'Check it once from each place',
   read_sftp_host_key: 'Ask the storage for its fingerprint',

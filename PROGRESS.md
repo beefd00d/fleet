@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:23 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 ## Standing rules for everyone working on this
 
@@ -108,7 +108,7 @@ Open points:
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
 | Fix it and the tab Firewall | Merged. The second test by another agent is running. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Merged: `install.sh --pulse` runs Pulse on the central machine, the worker reads it, a setup and a button install its agent, and the tab Usage shows the values and the traffic of the billing period. Its backups are made with those of Fleet and restored with `fleet restore`. Not tried: a real Proxmox node in Pulse, and the policy for the Service `svc:pulse` |
-| TrueNAS | Merged: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet, and the setup with a temporary admin key (section 8 of the spec). A key in Fleet is an extra that waits for the owner's answer (`TODO.md`). The log servers of the setup come in phase 4 |
+| TrueNAS | Merged: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet, and the setup with a temporary admin key (section 8 of the spec). A key in Fleet is an extra that waits for the owner's answer (`TODO.md`). The step for the log servers is 4E |
 | Updates on several machines, the restart window | Merged: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
 | The migration at the end of the phase | Merged: `0008_parked_state` (`DECISIONS.md` 464 and 465) |
 | Documentation test by a fresh agent | Done: it planned four changes from `AGENTS.md` and `docs/` alone. The gaps and false statements that it found are fixed |
@@ -134,6 +134,7 @@ Open points:
 | 4B Dokploy in the setup | Built on the branch `p4-dokploy`. What was proved on real machines is in the report of the package |
 | 4C: log servers and the sending of logs | Built on the branch `p4-logs`. Each log server was away for 30 minutes on test machines, see `docs/testing.md`. Containers reach neither port of a log server, except Fleet's worker 9427. The 30 minutes were before the fixes of the review (`KNOWN_ISSUES.md` 530). Not yet tried by a second agent |
 | 4D, errors from the logs | Built: the count on the dashboard, the tab Errors, hiding, and the check for logs that stop. Proved with the role `logs` on three Proxmox guests and two log servers: counts on both, lines stored twice after a kill, one and both servers away, and silence on one server |
+| 4E: logs of TrueNAS | Built on the branch `p4-truenas-logs` and proved with TrueNAS 25.10.10 on a virtual machine and two log servers. 25.04 was not tried. Not yet tried by a second agent |
 
 ## Next
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.67.0 |
+| Version | 0.68.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:46 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -153,6 +153,7 @@ The setup of a TrueNAS system is the only time that Fleet changes one, and the o
 - **When the job does not get that far, Fleet does not try to delete the key,** because it could not prove it. The page says whether the key still exists, or that Fleet does not know, and how to delete it.
 - **The key that Pulse gets is never saved, shown or logged by Fleet.** It goes from the memory of the worker to Pulse. When Pulse cannot use it, Fleet deletes it again, and waits 15 seconds for a key that TrueNAS is still making. A worker that was killed or stopped right between, or a TrueNAS that is gone, can leave a key in TrueNAS that nobody has a copy of; the next setup replaces it.
 - **Every answer of TrueNAS is cleaned of all keys that the job knows, before anything is cut, saved or logged** (`createClient`), because TrueNAS could repeat them in a name or an error.
+- **The log servers that the owner entered in TrueNAS are never changed or removed.** They get the audit logs too once Fleet turns these on, and the list says so before. TrueNAS takes only a whole list, so an entry that somebody saves there in the same moment, between Fleet's reading and writing, is lost.
 - **While a job waits or runs, the role and location of the machine cannot change and its addresses cannot be removed,** because Fleet could then not take its keys back.
 - **The Tailscale key for the app works once and for 15 minutes.** TrueNAS keeps it readable in the settings of the app, where it is of no use after that.
 
@@ -289,6 +290,8 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
   Tried: each token got a refusal for what the other may do, for deleting and for the page of VictoriaLogs.
 - On 5514 everybody on the tailnet who may reach it can write lines, because syslog has no login. That is TrueNAS, and every program of a machine that is not in a container.
 - **Containers reach neither port,** on the log machine or through the Tailscale of another one. Only Fleet's worker reaches 9427. See "Containers must not use the machine's Tailscale SSH rights".
+- **What reads 5514 can be stopped** with a line that never ends: see `KNOWN_ISSUES.md` 540.
+- **The audit log of TrueNAS says who logged in, from which address, and what was changed.** It is on both log servers then, for whoever has the token for reading. TrueNAS hides secrets in it. Over the tailnet it is encrypted, but after a restart TrueNAS dials before its Tailscale app runs: see `KNOWN_ISSUES.md` 541.
 - **Every machine has the same token for sending.** Whoever takes over one machine can write lines in the name of every other, and fill the disks of the log servers up to their limit, which deletes the oldest days. It cannot read or delete a line.
 - On each machine, every local program can write to `vlagent` at `127.0.0.1:9429`, as it can to the journal. Containers cannot, unless they use the network of the host.
 - The tokens are in `/etc/fleet/log-server/auth.yml` on a log machine and in `/etc/vlagent/token` on every machine, both closed to normal users. Dokploy shows neither. `install.sh --logs` writes the one for sending to `/etc/fleet/log-write-token` on the central machine.
