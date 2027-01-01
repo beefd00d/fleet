@@ -189,6 +189,15 @@ describe('the updates in an audit', () => {
     expect(page().found?.areListsOld).toBe(true);
   });
 
+  it('keep since when a package waits while the machine has no lists of packages', () => {
+    const before = readAudit(makeAudit())?.packages;
+    expect(before?.length).toBeGreaterThan(0);
+    const later = new Date(now.getTime() + 40 * day);
+    readAudit(makeAudit({ waiting: known([]), lists: known({ refreshed_at: null }) }), later);
+    expect(readAudit(makeAudit(), later)?.packages).toEqual(before);
+    expect(readAudit(makeAudit({ waiting: known([]) }), later)?.packages).toEqual([]);
+  });
+
   it('forget since when a restart is needed once it is not needed', () => {
     const withoutDate = { restart: known({ needed: true, reasons: [], since: null }) };
     readAudit(makeAudit(withoutDate));

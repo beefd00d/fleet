@@ -12,7 +12,6 @@ import {
   machine,
   notification,
   scheduleRun,
-  snapshot,
   sshAccess,
   taskRequest,
 } from '../../src/server/database/schema';
@@ -191,7 +190,10 @@ describe('what a real machine with damage says', () => {
 
   it('ends the findings when it is repaired', async () => {
     await look();
-    change('kernel.mounts', []);
+    change(
+      'kernel.mounts',
+      listIn('kernel.mounts').map((mount) => ({ ...mount, is_read_only: false, is_stopped: false })),
+    );
     change('kernel.messages', []);
     change('kernel.filesystem_errors', [
       {
@@ -606,16 +608,68 @@ describe('what was read before and cannot be read now', () => {
     expect(describeHardware(database, machineId)?.owner).toBeNull();
   });
 
-  it('writes an event when a check with open findings does not apply any more', async () => {
+  it('keeps open findings for longer than 90 days, and forgets a check without one', async () => {
+    change('kernel.mounts', []);
     await look();
-    database
-      .update(snapshot)
-      .set({ payload: { ...(database.select().from(snapshot).get()?.payload as object), readAt: {}, parts: [] } })
-      .run();
-    withoutProgram();
+    const before = findings();
+    expect(before.read_only).toBe('ok');
+    audit.sections.kernel = { ...audit.sections.kernel, mounts: { status: 'unknown', reason: 'not installed' } };
+    audit.sections.health = {
+      ...audit.sections.health,
+      disks: { status: 'unknown', reason: 'not installed' },
+      arrays: { status: 'unknown', reason: 'not installed' },
+    };
+    for (let round = 0; round < 4; round += 1) {
+      await look();
+      laterBy(31 * 24 * hour);
+    }
     await look();
-    expect(findings().disks).toBeUndefined();
-    expect(everythingTold()).toContain('Not checked any more, No disk is failing or worn: sda is failing');
+    expect(findings()).toMatchObject({ disks: before.disks, raid: before.raid });
+    expect(findings().read_only).toBeUndefined();
+    expect(everythingTold()).not.toContain('Not checked any more');
+  });
+
+  it('takes a disk that stops saying how it is for no better than before', async () => {
+    const [sda, sdb] = disksOf('sda', 'sdb');
+    change('health.disks', [sda, sdb]);
+    await look();
+    const before = findings().disks;
+    expect(before).toEqual(['critical: sda is failing', 'warning: sdb is worn']);
+    const silent = { passed: null, failing: [], warnings: [], wear_percent: null, temperature: null };
+    change(
+      'health.disks',
+      [sda, sdb].map((disk) => ({ ...disk, health: { ...disk?.health, ...silent } })),
+    );
+    await look();
+    expect(findings().disks).toEqual(before);
+  });
+
+  it('keeps the findings about a place that is not mounted any more', async () => {
+    const place = { ...listIn('kernel.mounts')[0], mount_point: '/mnt/data', device: 'sdq1', is_stopped: true };
+    change('kernel.mounts', [place]);
+    change('kernel.messages', []);
+    change('kernel.filesystem_errors', [
+      {
+        name: '/mnt/data',
+        identifier: null,
+        type: 'ext4',
+        device: 'sdq1',
+        errors: 2,
+        last_error_at: null,
+        lost_files: 0,
+        state: null,
+      },
+    ]);
+    await look();
+    const { read_only: readOnly, filesystems } = findings();
+    expect([readOnly, filesystems]).toEqual([
+      ['critical: /mnt/data became read-only'],
+      ['critical: Errors on /mnt/data'],
+    ]);
+    change('kernel.mounts', []);
+    change('kernel.filesystem_errors', []);
+    await look();
+    expect(findings()).toMatchObject({ read_only: readOnly, filesystems });
   });
 
   it('knows a sleeping disk under another name', async () => {

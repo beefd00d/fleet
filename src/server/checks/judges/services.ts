@@ -187,7 +187,8 @@ export const judgeTailscaleKey: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const connection = evidence.read('tailscale.connection');
   const expiresAt = connection?.key_expires_at ? new Date(connection.key_expires_at) : null;
-  if (!expiresAt) return evidence.found([]);
+  // While it is not connected, Tailscale does not say when the key expires.
+  if (!expiresAt) return { ...evidence.found([]), cannotTell: () => connection?.connected === false };
   if (Number.isNaN(expiresAt.getTime())) {
     evidence.problems.push('tailscale.connection: the time at which the key expires has an unknown form');
     return evidence.found([]);

@@ -45,6 +45,8 @@ export interface Observation {
   notChecked: string | null;
   /** Nobody could look at any of it, so an empty list says nothing at all. */
   isBlind?: boolean;
+  /** As in `Actual`. */
+  isNotThere?: boolean;
   /** Whether this answer says nothing about a thing that was there before and is not in it now. */
   cannotTell?: (item: { id: string; value: string; answeredAt?: string[] | undefined }) => boolean;
 }

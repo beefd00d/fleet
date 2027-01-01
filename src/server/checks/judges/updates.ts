@@ -72,9 +72,10 @@ export const judgeRestart: Judge = (subject) => {
 export const judgeSupport: Judge = (subject) => {
   const { updates, audit, roleCode } = subject;
   if (!updates?.supportEnds) {
+    const { id, versionId } = 'sections' in audit ? identifySystem(audit) : { id: null, versionId: null };
+    const isIdentified = id !== null && versionId !== null && (!isProxmoxNode(roleCode) || id === 'proxmox');
     // Nobody has said yet when the support of some systems ends, such as the newest one.
-    const isKnownSystem = 'sections' in audit && identifySystem(audit).id !== null;
-    return isKnownSystem ? null : { notThere: 'The machine does not say which system it has' };
+    return isIdentified ? null : { notThere: 'The machine does not say which system it has' };
   }
   const evidence = new Evidence(subject);
   // Without its own answer a node looks like the Debian that it is made of, whose support ends on another day.

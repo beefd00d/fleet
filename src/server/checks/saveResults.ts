@@ -129,7 +129,7 @@ function settle(found: ReturnType<Judge>, previous: ResultRow | undefined, now: 
   const isForgotten =
     previous.unknownSince !== null && now.getTime() - previous.unknownSince.getTime() > forgetMilliseconds;
   if (!previous.differences?.length && (found.saidBy || isForgotten)) return null;
-  return { items: [], problem: found.notThere, notChecked: null };
+  return { items: [], problem: found.notThere, notChecked: null, isNotThere: true };
 }
 
 function saveExpected(
@@ -188,7 +188,13 @@ function saveResult(
     severity,
     // An answer that says nothing leaves the list that the owner may be looking at.
     actual:
-      isUnread && actual.items.length === 0 && previous ? { ...readActual(previous), problem: actual.problem } : actual,
+      isUnread && actual.items.length === 0 && previous
+        ? {
+            ...readActual(previous),
+            problem: actual.problem,
+            ...(actual.isNotThere && { isNotThere: true }),
+          }
+        : actual,
     differences,
     firstSeenAt: previous?.status === status ? previous.firstSeenAt : now,
     checkedAt: isUnread && previous ? previous.checkedAt : now,

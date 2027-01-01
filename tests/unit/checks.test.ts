@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
+import { compare } from '../../src/server/checks/compare';
+import { judges } from '../../src/server/checks/judges';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
 import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
-import type { OutsideLook } from '../../src/server/checks/observation';
+import type { OutsideLook, Subject } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { checkNow, listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
@@ -1037,16 +1039,11 @@ describe('a machine that Fleet has set up', () => {
         ...values,
       });
 
+    const breakDefaults = () =>
+      change('firewall.ufw_settings', { default_policies: { incoming: 'allow', outgoing: 'allow', routed: 'deny' } });
+
     const cases: [CheckKey, string, string[], () => void][] = [
-      [
-        'firewall_defaults',
-        'UFW',
-        ufw,
-        () =>
-          change('firewall.ufw_settings', {
-            default_policies: { incoming: 'allow', outgoing: 'allow', routed: 'deny' },
-          }),
-      ],
+      ['firewall_defaults', 'UFW', ufw, () => breakDefaults()],
       ['firewall_rules', 'UFW', ufw, () => addRule(rule('8080'))],
       ['firewall_docker_rules', 'UFW', ufw, () => dockerRules({ in_file: [], loaded: [] })],
       ['firewall_docker_rules', 'Docker', docker, () => dockerRules({ in_file: [], loaded: [] })],
@@ -1159,6 +1156,65 @@ describe('a machine that Fleet has set up', () => {
       expect(ended()).toEqual([]);
     });
 
+    it('expects nothing of what was accepted only because it was gone', () => {
+      breakDefaults();
+      check();
+      const before = structuredClone(sections);
+      takeAway(ufw);
+      check();
+      expect(accept('firewall_defaults')).toEqual({ ok: true });
+      expect(has('firewall_defaults')).toBe(false);
+      const told = messages().length;
+      check();
+      expect(messages()).toHaveLength(told);
+      sections = before;
+      check();
+      expect(read('firewall_defaults')).toMatchObject({ state: 'changed', severity: 'critical' });
+      expect(messages()).toHaveLength(told + 1);
+    });
+
+    it('still looks at the loaded rules when only the unit of UFW is gone', () => {
+      check();
+      takeAway(['firewall.ufw_settings']);
+      valueOf<{ ipv4: { policies: { input: string } } }>('firewall.ufw_loaded').ipv4.policies.input = 'ACCEPT';
+      check();
+      expect(read('firewall_defaults').differences).toMatchObject([{ actual: 'IPv4, loaded now: ACCEPT' }]);
+      expect(messages()).toHaveLength(1);
+    });
+
+    it('keeps SSH that is open over IPv6 at home when the address is hidden', () => {
+      database.update(machine).set({ hosting: 'home' }).run();
+      const address = '2001:db8::7';
+      const seen = { firstSeenAt: new Date(), lastSeenAt: new Date() };
+      database
+        .insert(machineAddress)
+        .values({ machineId, address, family: 'ipv6', scope: 'public', source: 'detected', ...seen })
+        .run();
+      set('firewall.ssh_openings', [{ family: 'ipv6', rule: '-A INPUT -j ACCEPT', source: null, ports: [5822] }]);
+      check();
+      const { differences } = read('ssh_public_ports');
+      expect(differences).toHaveLength(1);
+      database.delete(machineAddress).where(eq(machineAddress.address, address)).run();
+      check();
+      expect(read('ssh_public_ports').differences).toEqual(differences);
+      set('firewall.ssh_openings', []);
+      check();
+      expect(read('ssh_public_ports').differences).toEqual([]);
+    });
+
+    it('keeps the day on which the key for Tailscale expires while the machine is not connected', () => {
+      change('tailscale.connection', { key_expires_at: daysAgo(-3).toISOString() });
+      check();
+      const { differences } = read('tailscale_key');
+      expect(differences).toHaveLength(1);
+      change('tailscale.connection', { key_expires_at: null, connected: false });
+      check();
+      expect(read('tailscale_key').differences).toEqual(differences);
+      change('tailscale.connection', { connected: true });
+      check();
+      expect(read('tailscale_key').state).toBe('ok');
+    });
+
     it('is silent at once about Docker and UFW where nothing was open, because other checks say that they are gone', () => {
       check();
       takeAway([...ufw, ...docker]);
@@ -1196,6 +1252,7 @@ describe('a machine that Fleet has set up', () => {
         'exposure_containers',
         'firewall_docker_rules',
         'updates_security',
+        'updates_restart',
       ] as const) {
         expect(has(key)).toBe(false);
       }
@@ -1221,6 +1278,27 @@ describe('a machine that Fleet has set up', () => {
       }
       check();
       expect(read(key)).toMatchObject({ state: 'changed', differences: found.differences });
+    });
+
+    it('keeps a name that points elsewhere while nobody knows the address of the machine', () => {
+      const target = database.select().from(machine).get();
+      if (!target) throw new Error('No machine');
+      const subject = readSubject(database, settings, {
+        machine: target,
+        audit: { problem: 'no answer' },
+        outside,
+        now,
+      });
+      const judge = (address: string | null) => {
+        const record = { type: 'A', content: '192.0.2.7', outside: null } as Subject['records'][number]['record'];
+        const found = judges.dns_names({ ...subject, records: [{ record, name: 'atlas.example.dev', address }] });
+        if (!found || 'notThere' in found) throw new Error('The check does not apply');
+        return found;
+      };
+      const open = compare('dns_names', judge('192.0.2.8'), { expected: null, open: [], now }).differences;
+      expect(open).toHaveLength(1);
+      expect(compare('dns_names', judge(null), { expected: null, open, now }).differences).toEqual(open);
+      expect(compare('dns_names', judge('192.0.2.7'), { expected: null, open, now }).differences).toEqual([]);
     });
 
     it('takes a default that was loaded for right only when UFW is on again', () => {
@@ -1250,11 +1328,17 @@ describe('a machine that Fleet has set up', () => {
       check();
       const { differences } = read('updates_support');
       expect(differences).toHaveLength(1);
-      const system = valueOf('system.operating_system');
-      takeAway(['system.operating_system']);
-      saveUpdates({ supportEnds: null });
-      check();
-      expect(read('updates_support')).toMatchObject({ state: 'unknown', differences });
+      const system = valueOf<object>('system.operating_system');
+      const withoutSystem = [
+        () => takeAway(['system.operating_system']),
+        () => set('system.operating_system', { ...system, version_id: null }),
+      ];
+      for (const hide of withoutSystem) {
+        hide();
+        saveUpdates({ supportEnds: null });
+        check();
+        expect(read('updates_support')).toMatchObject({ state: 'unknown', differences });
+      }
       set('system.operating_system', system);
       check();
       expect(has('updates_support')).toBe(false);

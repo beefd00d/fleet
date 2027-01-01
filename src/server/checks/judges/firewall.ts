@@ -78,10 +78,12 @@ export const judgeFirewallDefaults: Judge = (subject) => {
     );
   }
   const settings = evidence.readIfPresent('firewall.ufw_settings');
-  if (settings === 'absent') return notThere('firewall.ufw_settings', settings, 'firewall_on');
-  if (settings === 'missing') evidence.read('firewall.ufw_settings');
+  const present = evidence.readIfPresent('firewall.ufw_loaded');
+  if (present === 'absent') return notThere('firewall.ufw_loaded', present, 'firewall_on');
+  // They are absent too when only the unit of UFW is, while its rules stay loaded.
+  if (settings === 'absent' || settings === 'missing') evidence.read('firewall.ufw_settings');
   const items: ObservedItem[] = [];
-  if (settings && settings !== 'missing') {
+  if (settings && typeof settings === 'object') {
     const { incoming, routed } = settings.default_policies;
     if (!refusing.includes(incoming ?? ''))
       items.push(lets('incoming', `Incoming: ${showText(incoming ?? 'not set')}`, 'What comes in'));
@@ -89,7 +91,7 @@ export const judgeFirewallDefaults: Judge = (subject) => {
       items.push(lets('routed', `Forwarded: ${showText(routed ?? 'not set')}`, 'What passes through to containers'));
     if (!settings.ipv6) items.push(lets('ipv6', 'IPv6 is left out', 'Everything over IPv6'));
   }
-  const loaded = evidence.read('firewall.ufw_loaded');
+  const loaded = present === 'missing' ? evidence.read('firewall.ufw_loaded') : present;
   const families = Object.entries(loaded ?? {});
   for (const [family, state] of families) {
     // While UFW is off, everything is let in, which `firewall_on` says already.

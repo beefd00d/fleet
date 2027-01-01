@@ -127,7 +127,9 @@ export const judgeTrueNasReplication = judgeWith(
 export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replications }) => {
   // One about a replication that nobody listed would be lost, because Pulse gives only the newest runs.
   const isTold = ({ kind, text }: { kind: string; text: string }) =>
-    (pools !== null && poolAlerts.includes(kind)) ||
+    // A pool that is lost can be missing in the list, and then only the alert is left.
+    (poolAlerts.includes(kind) &&
+      (pools ?? []).some(({ name, isBoot }) => text.includes(name) || (isBoot && /boot/i.test(kind)))) ||
     (replicationAlerts.includes(kind) && (replications ?? []).some(({ name }) => text.includes(`"${name}"`)));
   return (alerts ?? [])
     .filter((alert) => (criticalLevels.includes(alert.level) || isAboutFailingDisk(alert)) && !isTold(alert))

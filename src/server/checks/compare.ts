@@ -31,6 +31,8 @@ const actualSchema = z.object({
   /** What nobody could look at. */
   notChecked: z.string().nullable(),
   isReviewed: z.boolean(),
+  /** What the check is about is gone, and only what was open before is left. */
+  isNotThere: z.boolean().optional(),
 });
 export type Actual = z.infer<typeof actualSchema>;
 
@@ -76,7 +78,7 @@ export interface Comparison {
 /** Compares what is there with what is expected. `open` holds the findings of the last time. */
 export function compare(
   key: CheckKey,
-  { items, problem, notChecked, isBlind = false, cannotTell = () => false }: Observation,
+  { items, problem, notChecked, isBlind = false, isNotThere = false, cannotTell = () => false }: Observation,
   { expected, open, now }: { expected: ExpectedItem[] | null; open: CheckDifference[]; now: Date },
 ): Comparison {
   const isList = checkDefinitions[key].appliesFrom === 'reviewed';
@@ -87,6 +89,7 @@ export function compare(
     problem,
     notChecked,
     isReviewed,
+    ...(isNotThere && { isNotThere }),
   };
   if (!isReviewed) return { differences: [], expected: null, actual, hasSeenFinding: false };
 

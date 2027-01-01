@@ -10,6 +10,7 @@ import { correctedMemoryCounter, diskCounter, diskCounters, type Part } from '..
 import {
   Evidence,
   makeId,
+  notThere,
   showText,
   type Judge,
   type Observation,
@@ -61,12 +62,12 @@ const judgeFrom =
   <Name extends AuditCheckName>(
     key: CheckKey,
     name: Name,
-    judge: (value: AuditValue<Name>, evidence: Evidence, subject: Subject) => Observation | null,
+    judge: (value: AuditValue<Name>, evidence: Evidence, subject: Subject) => ReturnType<Judge>,
   ): Judge =>
   (subject) => {
     const evidence = new Evidence(subject);
-    const value = readAgain(evidence, name);
-    if (value === 'absent' || value === 'missing') return null;
+    const value = evidence.readIfPresent(name);
+    if (value === 'absent' || value === 'missing') return notThere(name, value);
     if (value === null) return subject.wasThere(key) || hasAnswered(subject) ? evidence.found([]) : null;
     return judge(value, evidence, subject);
   };
@@ -84,11 +85,11 @@ const judgeFromEither =
       names.forEach((name) => evidence.readIfPresent(name));
       return subject.wasThere(key) ? evidence.found([]) : null;
     }
-    const isAbsent = names.every((name) => {
-      const value = readAgain(evidence, name);
-      return value === 'absent' || value === 'missing';
-    });
-    return isAbsent ? null : judge(new Evidence(subject), subject);
+    const answers = names.map((name) => evidence.readIfPresent(name));
+    const isGone = answers.every((answer) => answer === 'absent' || answer === 'missing');
+    return isGone
+      ? { notThere: `${names.join(' and ')} are not on this machine` }
+      : judge(new Evidence(subject), subject);
   };
 
 const describeMissing = (
@@ -110,6 +111,7 @@ function readMessages(evidence: Evidence, ...kinds: Message['kind'][]): Message[
   return Array.isArray(messages) ? messages.filter(({ kind }) => kinds.includes(kind)) : [];
 }
 
+const readOnlyId = (place: string) => makeId('read only', place);
 const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, evidence) => {
   const boot = evidence.readIfPresent('kernel.boot');
   const startedAt = boot && typeof boot === 'object' ? new Date(boot.started_at).getTime() : 0;
@@ -117,14 +119,14 @@ const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, 
   const stopped = readMessages(evidence, 'filesystem_stopped').filter(
     ({ last_at: lastAt }) => new Date(lastAt).getTime() >= startedAt,
   );
-  return evidence.found(
+  const found = evidence.found(
     mounts.flatMap((mount): ObservedItem[] => {
       const message = stopped.find(({ subject }) => subject === mount.device);
       const isSwitched = mount.is_read_only && mount.wanted_read_only === false;
       if (!mount.is_stopped && !message && !isSwitched) return [];
       return [
         {
-          id: makeId('read only', mount.mount_point),
+          id: readOnlyId(mount.mount_point),
           value: showText(`${mount.mount_point} became read-only`),
           expected: 'Can be written to',
           severity: 'critical',
@@ -138,6 +140,9 @@ const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, 
       ];
     }),
   );
+  const present = mounts.map(({ mount_point: place }) => readOnlyId(place));
+  // A disk that died is often not mounted after a restart.
+  return { ...found, cannotTell: ({ id }) => !present.includes(id) };
 });
 
 const describeResets = (message: Message): ObservedItem => ({
@@ -174,6 +179,7 @@ const judgeDiskErrors = judgeFrom('hardware_disk_errors', 'kernel.messages', (me
   ),
 );
 
+const filesystemId = (place: string) => makeId('filesystem', place);
 const judgeFilesystems = judgeFrom(
   'hardware_filesystems',
   'kernel.filesystem_errors',
@@ -187,13 +193,13 @@ const judgeFilesystems = judgeFrom(
     const placeOf = (device: string) =>
       (Array.isArray(mounts) && mounts.find((mount) => mount.device === device)?.mount_point) || device;
     const create = (place: string, evidenceText: (string | null | false)[]): ObservedItem => ({
-      id: makeId('filesystem', place),
+      id: filesystemId(place),
       value: showText(`Errors on ${place}`),
       expected: 'None',
       severity: 'critical',
       meaning: joinSentences(backupBeforeRepair, 'Files there can be damaged.', ...evidenceText),
     });
-    return evidence.found([
+    const found = evidence.found([
       ...counted.map(({ name, type, device, errors, last_error_at: lastAt, lost_files: lostFiles, state }) => {
         const message = messages.find(({ subject }) => subject === device);
         return create(name, [
@@ -213,6 +219,12 @@ const judgeFilesystems = judgeFrom(
         describeMissing(part, part.name, 'critical', 'This ZFS pool was there before. Its data cannot be reached now.'),
       ),
     ]);
+    const present = [
+      ...filesystems.map(({ name }) => name),
+      ...(Array.isArray(mounts) ? mounts.map(({ mount_point: place }) => place) : []),
+    ].map(filesystemId);
+    const isMountPoint = (id: string) => id.startsWith(filesystemId('/')) && !id.startsWith(filesystemId('/dev/'));
+    return { ...found, cannotTell: ({ id }) => isMountPoint(id) && !present.includes(id) };
   },
 );
 
@@ -462,6 +474,16 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
 const listSpeakingDisks = (all: Disk[], hidden: Part[]) =>
   all.filter(({ state, name }) => state !== 'unsupported' || hidden.some(({ hiddenAs }) => hiddenAs === name));
 
+/** What a disk that answers does not say. Silence about it is no good news. */
+const listUnsaid = ({ health }: Disk): (typeof diskFindings)[number][] =>
+  health
+    ? [
+        ...(health.passed === null ? (['failing'] as const) : []),
+        ...(health.wear_percent === null ? (['worn'] as const) : []),
+        ...(health.temperature === null ? (['heat'] as const) : []),
+      ]
+    : [];
+
 /** What is known from before stays for a disk that gives no answer now, also when its name is another one. */
 function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]): Observation {
   const hidden = evidence.subject.hardware?.listParts('disk', 'hidden') ?? [];
@@ -469,6 +491,9 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
     ...diskFindings.map((kind) => diskId(reference, kind)),
     diskTestId(reference),
   ]);
+  const unsaidIds = disks.flatMap((disk) =>
+    listUnsaid(disk).map((kind) => diskId(referenceIn(evidence.subject.hardware, disk), kind)),
+  );
   for (const { name } of disks.filter(({ state }) => state === 'unsupported')) {
     evidence.problems.push(showText(`${name}: it says nothing about its health any more`));
   }
@@ -483,6 +508,7 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
     ...evidence.found(items, notes.join('. ') || null),
     cannotTell: ({ id, value }) =>
       hiddenIds.includes(id) ||
+      unsaidIds.includes(id) ||
       disks.some((disk) => value === showText(`${disk.name} is too hot`) && isDiskHot(disk, coolerByDegrees)),
   };
 }
@@ -490,7 +516,7 @@ function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]):
 const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, subject) => {
   const disks = listSpeakingDisks(all, subject.hardware?.listParts('disk', 'hidden') ?? []);
   const missing = subject.hardware?.listParts('disk', 'missing') ?? [];
-  if (disks.length === 0 && missing.length === 0) return null;
+  if (disks.length === 0 && missing.length === 0) return { notThere: 'No disk says anything about its health' };
   return foundOnDisks(disks, evidence, [
     ...disks.flatMap((disk) => judgeDisk(disk, subject)),
     ...missing.map((part) =>
