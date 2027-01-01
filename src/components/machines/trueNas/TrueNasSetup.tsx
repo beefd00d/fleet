@@ -10,6 +10,7 @@ import {
 import {
   connectionStateTexts,
   decideConnection,
+  findTrueNasLogsProblem,
   findUndecided,
   httpsPort,
   listCandidates,
@@ -81,8 +82,8 @@ function Setup({ machineId, addresses }: Pick<TrueNasSetupProps, 'machineId' | '
     <>
       <p className="mt-0 mb-3">
         Fleet shows every change first and makes none before you agree. It can install the Tailscale app, and give Pulse
-        a user and a key that may only look. At the end it deletes the temporary key from TrueNAS and proves that it no
-        longer works. Sending logs to the log servers is not part of this yet.{' '}
+        a user and a key that may only look, and have TrueNAS send its logs to the log servers. At the end it deletes
+        the temporary key from TrueNAS and proves that it no longer works.{' '}
         <GuideLink to={guideLinks.trueNasTemporaryKey}>How to make the key</GuideLink>
       </p>
       <Form<Place>
@@ -252,6 +253,7 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
   const plan = decideConnection(shown, replacedConnectionId);
   const { tailscale, problems, notes } = plan;
   const changes = listTrueNasChanges(plan, { withoutTailscale });
+  const logsProblem = findTrueNasLogsProblem(plan, { withoutTailscale });
   const isBlocked =
     problems.length > 0 || findUndecided(plan) !== null || (tailscale.action === 'blocked' && !withoutTailscale);
   const allNotes = [
@@ -301,6 +303,20 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
       )}
       {shown.unsure.length > 0 && shown.pulse.action !== 'none' && (
         <ConnectionChoice plan={shown} chosenId={replacedConnectionId} onChoose={setReplacedConnectionId} />
+      )}
+      {logsProblem && (
+        <Alert
+          className="mb-3"
+          type="info"
+          showIcon
+          title="Not every log server gets the logs of TrueNAS"
+          description={
+            <>
+              <p className="mt-0 mb-2 wrap-anywhere">{logsProblem}.</p>
+              <GuideLink to={guideLinks.trueNasLogs}>How to send them by hand</GuideLink>
+            </>
+          }
+        />
       )}
       <p className="mt-0 mb-2">
         {changes.length > 0 ? 'Fleet makes these changes, and no others:' : 'Everything is there already.'}

@@ -1,13 +1,15 @@
 import type { Page } from '@playwright/test';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { machine, machineAddress, role } from '../../src/server/database/schema';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
+import { logServerAccess, saveLogServer } from '../../src/server/logServers/logServers';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
 import { jobTypes } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
+import { logReadToken, startFakeLogServer, type FakeLogServer } from '../fakeLogServer';
 import { startFakePulse, type FakePulse } from '../fakePulse';
 import { exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
 import { startFakeTrueNas, type FakeTrueNas } from '../fakeTrueNas';
@@ -73,8 +75,8 @@ async function startOutside(): Promise<Outside & { stop: () => Promise<void> }> 
 }
 
 /** Gives its ID. */
-function addTrueNas(database: Database): string {
-  addManyMachines(database, 1);
+function addTrueNas(database: Database, otherMachines = 0): string {
+  addManyMachines(database, 1 + otherMachines);
   const trueNas = database.select().from(role).where(eq(role.code, 'nas')).get();
   const { id: machineId } = database
     .update(machine)
@@ -86,6 +88,18 @@ function addTrueNas(database: Database): string {
   const values = { machineId, address: loopback, family: 'ipv4', scope: 'public', source: 'entered', ...seen } as const;
   database.insert(machineAddress).values(values).run();
   return machineId;
+}
+
+/** The first two other machines are log servers then. */
+function addLogServers(database: Database, dataDirectory: string, outside: Outside, servers: FakeLogServer[]) {
+  const others = database.select().from(machine).where(ne(machine.name, 'granite')).limit(servers.length).all();
+  servers.forEach(({ address, port }, index) => {
+    const { id: machineId } = others[index] ?? { id: '' };
+    database.transaction((transaction) => saveLogServer(transaction, { machineId, address, port }));
+  });
+  logServerAccess.save(settingsOf(dataDirectory, outside), { readToken: logReadToken, writeToken: 'd'.repeat(64) });
+  outside.system.logServers = servers;
+  return others.map(({ name }) => name);
 }
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -114,31 +128,36 @@ async function showChanges(page: Page, dataDirectory: string, outside: Outside) 
 
 test('sets up TrueNAS with a temporary key after showing every change', async ({ page, startOwnFleet }) => {
   const outside = await startOutside();
+  const logServers = [await startFakeLogServer('127.0.0.2'), await startFakeLogServer('127.0.0.3')];
   let machineId = '';
   const { address, dataDirectory } = await startOwnFleet({
     environment: { FLEET_SECRET_KEY: secretKey },
     prepare: (database) => {
-      machineId = addTrueNas(database);
+      machineId = addTrueNas(database, 2);
     },
   });
   const database = openDatabase(databaseFileIn(dataDirectory));
   savePulseAccess(database, settingsOf(dataDirectory, outside), outside.pulse.access, 'owner@example.dev');
+  const logNames = addLogServers(database, dataDirectory, outside, logServers);
   database.$client.close();
 
   await openPage(page, `${address}/machines/${machineId}?tab=truenas`);
-  await expect(
-    page.getByText('Sending logs to the log servers is not part of this yet', { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByText('have TrueNAS send its logs to the log servers', { exact: false })).toBeVisible();
   await showChanges(page, dataDirectory, outside);
   const changes = page.getByRole('region', { name: 'What Fleet would change' });
-  await expect(changes.getByRole('listitem')).toHaveCount(5);
+  await expect(changes.getByRole('listitem')).toHaveCount(7);
   await expect(changes).toContainText('installs the app "Tailscale", version 1.4.38');
   await expect(changes).toContainText('creates the user "pulse" without a password');
+  await expect(changes).toContainText(`sends its logs to ${logNames[0]} (127.0.0.2:5514) and ${logNames[1]}`);
+  await expect(changes).toContainText('also sends its audit logs');
   await expect(changes).toContainText('In TrueNAS: deletes the temporary key');
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-setup-changes');
   await changes.getByLabel('Go on without the Tailscale app').check();
   await expect(changes.getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByText('only through the Tailscale app', { exact: false })).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'truenas-setup-without-logs');
   await changes.getByLabel('Go on without the Tailscale app').uncheck();
   expect(outside.system.changes).toEqual([]);
 
@@ -147,6 +166,9 @@ test('sets up TrueNAS with a temporary key after showing every change', async ({
   await work(dataDirectory, outside);
   await expect(page.getByText('The temporary key is gone')).toBeVisible();
   await expect(page.getByText('TrueNAS refused a new login with it', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText(`A line of TrueNAS arrived on ${logNames.join(' and ')}`, { exact: false }).first(),
+  ).toBeVisible();
   await expect(button(page, 'Run again')).toHaveCount(0);
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-setup-done');
@@ -158,7 +180,7 @@ test('sets up TrueNAS with a temporary key after showing every change', async ({
   await showChanges(page, dataDirectory, outside);
   await expect(page.getByText('Nothing was changed')).toBeVisible();
   await expect(page.getByText('TrueNAS refuses the API key', { exact: false })).toBeVisible();
-  await outside.stop();
+  await Promise.all([outside.stop(), ...logServers.map(({ stop }) => stop())]);
 });
 
 test('says what the owner has to do about the app and the key when a setup stops', async ({ page, startOwnFleet }) => {

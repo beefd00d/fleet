@@ -295,12 +295,19 @@ describe('the files of a log server', () => {
     expect(compose).not.toMatch(/0\.0\.0\.0|network_mode|privileged: true/);
   });
 
-  it('limit disk, days and memory, and pin both images', () => {
+  it('limit disk, days and memory, and pin every image', () => {
     expect(compose).toContain('-retentionPeriod=30d');
     expect(compose).toContain(`-retention.maxDiskSpaceUsageBytes=${70 * 1024 * mebibyte}`);
     expect(compose).toContain(`-storage.minFreeDiskSpaceBytes=${5 * 1024 * mebibyte}`);
     expect(compose).toContain(`mem_limit: ${1024 * mebibyte}`);
-    expect(compose.match(/image: \S+:v[\d.]+@sha256:[0-9a-f]{64}$/gm)).toHaveLength(2);
+    expect(compose.match(/image: \S+:v[\d.]+@sha256:[0-9a-f]{64}$/gm)).toHaveLength(3);
+  });
+
+  it('keep what reads syslog apart from the store, which a line without an end would stop', () => {
+    const [store = '', syslog = ''] = compose.split(/^ {2}(?:syslog|gateway):$/m);
+    expect(store).not.toContain('syslog.listenAddr');
+    expect(syslog).toContain('"-syslog.listenAddr.tcp=:5514"');
+    expect(syslog).toContain(`mem_limit: ${128 * mebibyte}`);
   });
 
   it('give each token only its own paths', () => {

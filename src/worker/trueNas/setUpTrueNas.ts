@@ -17,8 +17,11 @@ import { hideSecrets } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 import {
+  findTrueNasLogsProblem,
   findUndecided,
   listTrueNasChanges,
+  logSyslogPort,
+  noTrueNasLogs,
   pulseKeyName,
   pulseUsername,
   tailscaleApp,
@@ -46,6 +49,7 @@ import {
   type PulsePlan,
 } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
+import { addLogServers, findServersWithoutLine, planLogs } from './sendTrueNasLogs';
 import {
   checkTemporaryKey,
   idOfKey,
@@ -88,6 +92,7 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
     pulse: { action: 'none' },
     unsure: [],
     losingKey: [],
+    logs: noTrueNasLogs,
     problems: [],
     notes: [],
   };
@@ -434,6 +439,34 @@ const connectPulse: Step = async (context) => {
   }
 };
 
+const sendLogs: Step = async (context) => {
+  const { database, job, log } = context;
+  const { plan: approved, withoutTailscale = false } = readTrueNasJob(database, job.id);
+  const tailscale = approved?.tailscale ?? { action: 'none' as const };
+  const logs = await withTemporaryKey(context, async (client) => {
+    const now = await planLogs(client, database);
+    const isLeftOut = now.servers.length === 0 || (withoutTailscale && tailscale.action !== 'none');
+    if (isLeftOut)
+      return { ...now, servers: [], problem: findTrueNasLogsProblem({ tailscale, logs: now }, { withoutTailscale }) };
+    requireApproval(context, { logs: now });
+    await addLogServers(client, now);
+    return now;
+  });
+  const { servers, problem } = logs;
+  if (servers.length === 0) return skipped(problem ?? 'There are no log servers yet');
+  const names = servers.map(({ name }) => name).join(' and ');
+  log(`TrueNAS sends its logs to ${names}. Waiting until a line arrives`);
+  const without = await findServersWithoutLine(context, servers);
+  const left = problem ? `. ${problem}` : '';
+  if ('problem' in without) return succeededWith(`TrueNAS sends its logs to ${names}. ${without.problem}${left}`);
+  if (without.names.length === 0) return succeededWith(`A line of TrueNAS arrived on ${names}${left}`);
+  // No failure, because the temporary key would stay then, and TrueNAS goes on trying by itself.
+  return succeededWith(
+    `TrueNAS is set to send its logs to ${names}, but nothing arrived on ${without.names.join(' and ')} yet. ` +
+      `Your Tailscale policy has to let tag:server reach tag:server on port ${logSyslogPort}${left}`,
+  );
+};
+
 /**
  * Whether TrueNAS refuses a new login because of the key. An open connection goes on working after its key was deleted,
  * and an answer about anything else, such as a second factor, proves nothing.
@@ -501,9 +534,15 @@ export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up
     truenas_tailscale: installTailscale,
     truenas_user: createUser,
     truenas_pulse: connectPulse,
+    truenas_logs: sendLogs,
     truenas_temporary_key: deleteTemporaryKey,
   },
   end: (transaction, { id: jobId }) => {
+    explainCutOff(transaction, {
+      jobId,
+      key: 'truenas_logs',
+      text: 'TrueNAS can send to the log servers already. "System > Advanced Settings" there shows it under "Syslog". A new setup goes on from there\n',
+    });
     explainCutOff(transaction, {
       jobId,
       key: 'truenas_tailscale',
