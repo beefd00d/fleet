@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
 import { porkbunKeysSchema, type PorkbunKeys } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -56,7 +57,7 @@ export function PorkbunForm() {
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the keys again" />
       )}
       {check?.problems.map((problem) => (
-        <Alert key={problem} type="warning" showIcon title={problem} />
+        <Alert key={problem} type="warning" showIcon title={<LinkedText text={problem} />} />
       ))}
       {check?.seenFrom && (
         <Typography.Text type="secondary">

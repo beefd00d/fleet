@@ -8,7 +8,7 @@ import { findCountedInterfaces } from '../../src/server/traffic/countedInterface
 import { findPeriod } from '../../src/server/traffic/findPeriod';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
-const day = (text: string) => new Date(`${text}T00:00:00`);
+const day = (text: string) => new Date(`${text}T00:00:00Z`);
 
 describe('the billing period', () => {
   it.each([
@@ -22,7 +22,7 @@ describe('the billing period', () => {
     ['2027-01-05T00:00:00', 5, '2027-01-05', '2027-02-05'],
     ['2026-12-31T23:59:59', null, '2026-12-01', '2027-01-01'],
   ])('of %s with the reset day %s is %s to %s', (moment, resetDay, start, end) => {
-    expect(findPeriod(new Date(moment), resetDay)).toEqual({ start: day(start), end: day(end) });
+    expect(findPeriod(new Date(`${moment}Z`), resetDay)).toEqual({ start: day(start), end: day(end) });
   });
 });
 

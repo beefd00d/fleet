@@ -167,5 +167,5 @@ function describeOwner({
     reverseNames === null
       ? 'unknown'
       : `${reverseNames.join(', ') || 'none'}, last looked up ${reverseLookedUpAt ?? ''}`;
-  return `${machineName}: ${kind}. Reverse DNS: ${reverse}.`;
+  return `${machineName}: ${kind}. rDNS: ${reverse}.`;
 }

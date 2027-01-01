@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, Popconfirm, Space } from 'antd';
 import { useState } from 'react';
 import { iplocateQuery, removeKeyOfIplocate, saveKeyOfIplocate, testKeyOfIplocate } from '../../functions/integrations';
 import { iplocateKeySchema, type IplocateKey } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -51,7 +52,7 @@ export function IplocateForm() {
         <Alert
           type="warning"
           showIcon
-          title={problem}
+          title={<LinkedText text={problem} />}
           description="Until this works again, Fleet asks the fallback database."
         />
       )}

@@ -10,6 +10,7 @@ import {
   type DiagnosticsRun,
   type RunsRequest,
 } from '../../shared';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { describeFailure } from '../connection/connection';
 import { JobStateText } from '../jobs/jobText';
 import { formatDuration, formatOptional, formatSize, waitReasonLabels } from './diagnosticsText';
@@ -46,38 +47,40 @@ function RunList({ row, request }: Pick<RunDrawerProps, 'request'> & { row: Diag
   const { data, error } = useQuery(runsQuery({ view, period, machine, work: row.work, step: row.step, order, page }));
   if (!data) return error ? <Alert type="error" showIcon title={describeFailure(error)} /> : <Spin />;
   return (
-    <div className="flex flex-col gap-3">
-      <Segmented<RunsRequest['order']>
-        className="self-start"
-        aria-label="Order"
-        value={order}
-        onChange={(chosen) => {
-          setOrder(chosen);
-          setPage(1);
-        }}
-        options={[
-          { value: 'newest', label: 'Newest first' },
-          { value: 'slowest', label: 'Slowest first' },
-        ]}
-      />
-      {data.runs.length === 0 && <Empty description="No runs in this time" />}
-      <ul className="m-0 flex list-none flex-col divide-y divide-border p-0" aria-label="Runs">
-        {data.runs.map((run) => (
-          <li key={run.id} className="py-3">
-            <Run run={run} isStep={view === 'steps'} showsMachine={row.machine === null} />
-          </li>
-        ))}
-      </ul>
-      <Pagination
-        className="self-end"
-        current={page}
-        pageSize={runsOnPage}
-        total={data.total}
-        showSizeChanger={false}
-        hideOnSinglePage
-        onChange={setPage}
-      />
-    </div>
+    <MachineOfTexts value={row.machine?.id ?? null}>
+      <div className="flex flex-col gap-3">
+        <Segmented<RunsRequest['order']>
+          className="self-start"
+          aria-label="Order"
+          value={order}
+          onChange={(chosen) => {
+            setOrder(chosen);
+            setPage(1);
+          }}
+          options={[
+            { value: 'newest', label: 'Newest first' },
+            { value: 'slowest', label: 'Slowest first' },
+          ]}
+        />
+        {data.runs.length === 0 && <Empty description="No runs in this time" />}
+        <ul className="m-0 flex list-none flex-col divide-y divide-border p-0" aria-label="Runs">
+          {data.runs.map((run) => (
+            <li key={run.id} className="py-3">
+              <Run run={run} isStep={view === 'steps'} showsMachine={row.machine === null} />
+            </li>
+          ))}
+        </ul>
+        <Pagination
+          className="self-end"
+          current={page}
+          pageSize={runsOnPage}
+          total={data.total}
+          showSizeChanger={false}
+          hideOnSinglePage
+          onChange={setPage}
+        />
+      </div>
+    </MachineOfTexts>
   );
 }
 
@@ -94,7 +97,11 @@ function Run({ run, isStep, showsMachine }: { run: DiagnosticsRun; isStep: boole
           </Link>
         )}
       </div>
-      {run.note && <div className="text-text-secondary">{run.note}</div>}
+      {run.note && (
+        <div className="text-text-secondary">
+          <LinkedText text={run.note} />
+        </div>
+      )}
       <div>
         Took {formatOptional(run.duration)}
         {!isStep && run.waiting !== null && `, waited ${formatDuration(run.waiting)}`}

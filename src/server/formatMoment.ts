@@ -1,4 +1,4 @@
-import { getTimezone } from './settings';
+import { getTimezone } from './timezone';
 
 /** Kept, because making one takes longer than everything else that a page does with a moment. */
 const formats = new Map<string, Intl.DateTimeFormat>();

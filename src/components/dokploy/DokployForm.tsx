@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { dokployQuery, removeKeysOfDokploy, saveKeysOfDokploy, testKeysOfDokploy } from '../../functions/dokploy';
 import { jobQuery } from '../../functions/jobs';
 import { dokployKeysSchema, type DokployKeys } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -84,8 +85,9 @@ export function DokployForm() {
       {state === 'unreadable' && (
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the keys again" />
       )}
-      {!problem && check?.problems.map((text) => <Alert key={text} type="warning" showIcon title={text} />)}
-      {problem && <Alert type="error" showIcon title={problem} />}
+      {!problem &&
+        check?.problems.map((text) => <Alert key={text} type="warning" showIcon title={<LinkedText text={text} />} />)}
+      {problem && <Alert type="error" showIcon title={<LinkedText text={problem} />} />}
       {isWorking && <Alert type="success" showIcon title="Dokploy accepts both keys. They are saved" />}
       <Form
         form={form}

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.129.0 |
+| Version | 0.130.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:30 CST |
 
 ## The web app
 
@@ -27,8 +27,8 @@
   on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
-- A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
-  cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
+- A test that chooses a day on the System tab counts from the day that Fleet shows, never from `toISOString()`. The System tab
+  cuts days in the timezone of Fleet, and in the evening in America the day in UTC is already the next one.
 - A test that leaves the page of a job after its end waits for that end, not for a step that says Done. A step can say so a moment before.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
@@ -86,6 +86,7 @@ Code of the worker that reads a variable which only `web` has fails on a real ma
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines with 1000 services take under 500 ms |
 | `tests/end-to-end/services.spec.ts` | The page Services with its search and filters, a name that must not become a link, the list of apps on the dashboard, and the tab of a machine |
 | `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, no alert for services without an access, Settings > Health limits |
+| `tests/unit/pageReferences.test.ts`, `tests/end-to-end/pageLinks.spec.ts` | That a text which names a page links to it, and that no text in `src` names a page without a route. In the browser: the note of a task, an alert, a problem of a machine, a job and a message |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
@@ -161,7 +162,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
 | `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
-| `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
+| `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands, and one part for each scheduled task with its first schedule. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |

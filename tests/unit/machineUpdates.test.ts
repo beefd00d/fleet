@@ -83,7 +83,6 @@ beforeEach(async () => {
     FLEET_DATA_DIRECTORY: join(fakes, 'data'),
     FLEET_SECRET_KEY: 'a'.repeat(64),
     FLEET_ADMIN_USER: 'alex',
-    FLEET_TIMEZONE: timezone,
     FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex@example.dev"]',
   });
   await makeMissingFleetKeys(database, settings);
@@ -321,11 +320,11 @@ describe('the schedule of the automatic updates', () => {
   it('says that a machine cannot follow a weekly time', () => {
     setOwn({ cronExpression: '40 3 * * 1' });
     expect(readWantedUpdates(database, machineId)).toMatchObject({ isOn: true, time: null });
-    expect(findUnappliedReason(database, machineId, timezone)).toContain('once a day');
+    expect(findUnappliedReason(database, machineId)).toContain('once a day');
   });
 
   it('is saved, and shown as not on the machine until the role has written it', () => {
-    expect(findUnappliedReason(database, machineId, timezone)).toContain('older version');
+    expect(findUnappliedReason(database, machineId)).toContain('older version');
     const saved = saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:40' }, options());
     expect(saved).toEqual({ ok: true });
     expect(database.select().from(job).get()).toMatchObject({ type: 'apply_update_schedule', status: 'queued' });
@@ -344,13 +343,19 @@ describe('the schedule of the automatic updates', () => {
 
     // The owner changed it again while the job ran.
     const apply = (time: string) =>
-      database.transaction((transaction) => saveAppliedUpdates(transaction, machineId, { isOn: true, time, timezone }));
+      database.transaction((transaction) =>
+        saveAppliedUpdates(transaction, machineId, { isOn: true, time, timezone: 'UTC' }),
+      );
     apply('02:00');
+    expect(own()?.appliedAt).toBeNull();
+    // By an older Fleet, which wrote the time in its own timezone.
+    database.transaction((transaction) =>
+      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:40', timezone }),
+    );
     expect(own()?.appliedAt).toBeNull();
     apply('03:40');
     expect(own()?.appliedAt).toBeInstanceOf(Date);
     expect(page().automatic?.notApplied).toBeNull();
-    expect(findUnappliedReason(database, machineId, 'UTC')).toBeTruthy();
   });
 
   it('stays saved when no job can start, with the reason', () => {
@@ -472,10 +477,10 @@ describe('the schedule of automatic updates on the pages of schedules', () => {
   it('is not applied after a change that failed, also when the old time is back', () => {
     saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:00' }, options());
     database.transaction((transaction) => {
-      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:00', timezone });
+      saveAppliedUpdates(transaction, machineId, { isOn: true, time: '03:00', timezone: 'UTC' });
       saveApplyProblem(transaction, machineId, 'The connection broke');
     });
-    expect(findUnappliedReason(database, machineId, timezone)).toBe('The connection broke');
+    expect(findUnappliedReason(database, machineId)).toBe('The connection broke');
   });
 });
 
@@ -660,7 +665,7 @@ describe('the pages of schedules', () => {
     return shown.find(({ taskKey }) => taskKey === 'automatic_updates');
   };
   const saveApplied = (id: string, time: string | null) =>
-    database.transaction((transaction) => saveAppliedUpdates(transaction, id, { isOn: true, time, timezone }));
+    database.transaction((transaction) => saveAppliedUpdates(transaction, id, { isOn: true, time, timezone: 'UTC' }));
 
   it('bring a new default to each machine that follows it, and say which do not have it yet', () => {
     const own = addManaged('cobalt', '100.64.0.10');

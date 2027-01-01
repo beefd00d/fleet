@@ -7,9 +7,12 @@ import { useToast } from '../notifications/useToast';
 
 const detailsWidth = 560;
 
-/** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
-export function useChange() {
-  const toast = useToast();
+/**
+ * Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed.
+ * `onFollow` closes the dialog of the change when the owner follows a link in the reason of a refusal.
+ */
+export function useChange({ onFollow }: { onFollow?: () => void } = {}) {
+  const toast = useToast({ onFollow });
   const queryClient = useQueryClient();
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,

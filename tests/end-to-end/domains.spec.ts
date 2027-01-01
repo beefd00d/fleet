@@ -254,7 +254,7 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expect(page.getByText(/could run a site under your name/)).toHaveCount(1);
   await expect(page.getByRole('alert').filter({ hasText: '3 records point at addresses' })).toBeVisible();
   await photos.getByText('192.0.2.20').hover();
-  await expect(page.getByRole('tooltip')).toContainText('copper: Public, primary. Reverse DNS: unknown.');
+  await expect(page.getByRole('tooltip')).toContainText('copper: Public, primary. rDNS: unknown.');
   await page.mouse.move(0, 0);
   await expectToFit(page);
   await takeScreenshot(page, 'domain');

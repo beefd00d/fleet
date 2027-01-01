@@ -10,6 +10,7 @@ import {
   type ShownLogDelivery,
 } from '../../functions/logServers';
 import { Command } from '../common/Command';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -78,9 +79,21 @@ function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
             />
           )}
           {space && <span className="text-text-secondary">{space.text}</span>}
-          {testProblem && <span className="text-text-secondary">No test now: {testProblem}</span>}
+          {testProblem && (
+            <span className="text-text-secondary">
+              No test now:{' '}
+              <MachineOfTexts value={machineId}>
+                <LinkedText text={testProblem} />
+              </MachineOfTexts>
+            </span>
+          )}
           {installProblem && (
-            <span className="text-text-secondary">Cannot be installed again now: {installProblem}</span>
+            <span className="text-text-secondary">
+              Cannot be installed again now:{' '}
+              <MachineOfTexts value={machineId}>
+                <LinkedText text={installProblem} />
+              </MachineOfTexts>
+            </span>
           )}
         </li>
       ))}
@@ -103,7 +116,13 @@ function CandidateList({ candidates }: Pick<ShownLogDelivery, 'candidates'>) {
           >
             Install the log server
           </Button>
-          {problem && <span className="text-text-secondary">{problem}</span>}
+          {problem && (
+            <span className="text-text-secondary">
+              <MachineOfTexts value={id}>
+                <LinkedText text={problem} />
+              </MachineOfTexts>
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -122,16 +141,19 @@ function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
     setIsStarting(false);
     if (!result) return;
     const { started, refused } = result;
-    modal.info({
+    const dialog = modal.info({
       title: started === 1 ? 'One job has started' : `${started} jobs have started`,
       content: (
         <>
-          <p>You see them on the page Jobs.</p>
+          <p>Each machine shows its job on the tab Jobs.</p>
           {refused.length > 0 && (
             <ul>
-              {refused.map(({ name, problem }) => (
-                <li key={name}>
-                  {name}: {problem}
+              {refused.map(({ id, name, problem }) => (
+                <li key={id}>
+                  {name}:{' '}
+                  <MachineOfTexts value={id}>
+                    <LinkedText text={problem} onFollow={() => dialog.destroy()} />
+                  </MachineOfTexts>
                 </li>
               ))}
             </ul>

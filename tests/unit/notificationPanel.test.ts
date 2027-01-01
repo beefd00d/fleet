@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
 import { endChecks } from '../../src/server/checks/endChecks';
-import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { listOpenDifferences, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -41,12 +41,13 @@ beforeEach(async () => {
 interface Found {
   users?: string[];
   isFirewallOff?: boolean;
+  isGuardOverridden?: boolean;
   problem?: string;
   isSetUp?: boolean;
 }
 
 /** A check of the machine, an hour after the one before. */
-function check({ users = [], isFirewallOff = false, problem, isSetUp = false }: Found = {}) {
+function check({ users = [], isFirewallOff = false, isGuardOverridden, problem, isSetUp = false }: Found = {}) {
   vi.setSystemTime(Date.now() + hour);
   const audit = createFullAudit();
   for (const name of users) {
@@ -55,6 +56,11 @@ function check({ users = [], isFirewallOff = false, problem, isSetUp = false }: 
   }
   for (const family of Object.values(valueOf<Record<string, { active: boolean }>>(audit, 'firewall.ufw_loaded'))) {
     family.active = !isFirewallOff;
+  }
+  if (isGuardOverridden) {
+    Object.assign(valueOf<object>(audit, 'recovery.lockdown'), { locked_down: true });
+    const guard = { has_program: true, has_settings: true, is_used: false };
+    Object.assign(valueOf<object>(audit, 'firewall.package_guard'), guard);
   }
   const parsed = parseAudit(audit);
   const target = database.select().from(machine).get();
@@ -124,6 +130,14 @@ describe('an entry about findings', () => {
       expect(about).toMatchObject({ machineId, machineName: 'atlas' });
       expect(canFix).toBe(true);
     }
+  });
+
+  it('has no Fix it for a finding that Fleet cannot repair', () => {
+    check({ isGuardOverridden: true });
+    const guard = listOpenDifferences(database, new Set([machineId])).filter(
+      ({ key }) => key === 'firewall_package_guard',
+    );
+    expect(guard.map(({ canFix }) => canFix)).toEqual([false]);
   });
 
   it('cannot be dismissed while one of them is open, and can when the last one is repaired or accepted', () => {

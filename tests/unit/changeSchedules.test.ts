@@ -47,7 +47,8 @@ const addManaged = (name: string, id?: string) =>
   machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage', ...(id && { id }) }).id;
 
 beforeEach(async () => {
-  vi.stubEnv('TZ', 'America/Chicago');
+  // Nothing may follow it, and no schedule the timezone of Fleet, which is America/Chicago here.
+  vi.stubEnv('TZ', 'Asia/Tokyo');
   onTestFinished(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
@@ -112,7 +113,7 @@ describe('a change of a schedule', () => {
     setTime('2027-01-15T14:00:05Z');
     saveRun('daily_summary', new Date());
     setTime('2027-01-15T18:00:00Z');
-    save('daily_summary', cron('0 9 * * *'));
+    save('daily_summary', cron('0 15 * * *'));
     expect(dueKeys()).not.toContain('daily_summary');
     setTime('2027-01-16T14:59:59Z');
     expect(dueKeys()).not.toContain('daily_summary');
@@ -158,18 +159,12 @@ describe('the next runs', () => {
     return 'runs' in result ? result.runs.map(({ at }) => at.slice(0, 16)) : result.problem;
   };
 
-  it('stay at 08:00 when the clocks change', () => {
+  it('stay at the same moment of the day when the clocks change', () => {
     setTime('2027-03-13T00:00:00Z');
-    expect(nextOf('specs_refresh', cron('0 8 * * *'))).toEqual([
+    expect(nextOf('specs_refresh', cron('0 14 * * *'))).toEqual([
       '2027-03-13T14:00',
-      '2027-03-14T13:00',
-      '2027-03-15T13:00',
-    ]);
-    setTime('2027-11-06T20:00:00Z');
-    expect(nextOf('specs_refresh', cron('0 8 * * *'))).toEqual([
-      '2027-11-07T14:00',
-      '2027-11-08T14:00',
-      '2027-11-09T14:00',
+      '2027-03-14T14:00',
+      '2027-03-15T14:00',
     ]);
   });
 
@@ -213,8 +208,8 @@ describe('the next runs', () => {
     const machineId = addManaged('atlas', inTheMiddle[0]);
     setTime('2027-01-14T20:00:00Z');
     save('full_check', cron('0 2 * * *', [120, 300]));
-    // A moment after the window opened in Chicago.
-    setTime('2027-01-15T08:00:01Z');
+    // A moment after the window opened.
+    setTime('2027-01-15T02:00:01Z');
     const [first] = listMachineSchedules(database, machineId)[0]?.nextRuns ?? [];
     expect(first?.at.slice(0, 10)).toBe('2027-01-15');
   });
@@ -247,12 +242,17 @@ it('keeps a notice while something important is off', () => {
   save('fleet_release_check', every(86_400), { enabled: false });
   expect(listOffTasks(database)).toEqual([]);
   save('fleet_backup', cron('30 2 * * *'), { enabled: false });
-  save('full_check', every(21_600), { enabled: false, machineId });
+  save('full_check', every(7200), { machineId });
+  save('full_check', every(7200), { enabled: false, machineId });
   expect(listOffTasks(database)).toMatchObject([
     { taskKey: 'fleet_backup', machine: null, warning: taskDefinitions.fleet_backup.offWarning },
     { taskKey: 'full_check', machine: { name: 'atlas' } },
   ]);
-  expect(listMachineSchedules(database, machineId)[0]).toMatchObject({ description: 'Off', nextRuns: [] });
+  expect(listMachineSchedules(database, machineId)[0]).toMatchObject({
+    enabled: false,
+    description: 'Every 2 hours',
+    nextRuns: [],
+  });
   resetSchedule(database, { taskKey: 'full_check', machineId }, actor);
   expect(listOffTasks(database)).toHaveLength(1);
 });
@@ -266,12 +266,18 @@ describe('a schedule in words', () => {
     [cron('0 3 * * 0', [180, 300]), 'Weekly, on Sunday, between 03:00 and 05:00'],
     [cron('0 2 1 * *', [120, 300]), 'Monthly, on the 1st, between 02:00 and 05:00'],
     [cron('0 2 12 * *'), 'Monthly, on the 12th, at 02:00'],
+    [cron('0 2 L * *'), 'Monthly, on the last day, at 02:00'],
     [cron('0 2 31 * *'), 'Cron expression 0 2 31 * *'],
     [cron('99 2 * * *'), 'Cron expression 99 2 * * *'],
   ])('%j', (timing, text) => expect(describeTiming(timing)).toBe(text));
 
   it('is read back from the expression of each plain choice', () => {
-    const choices: CalendarChoice[] = [{ every: 'day' }, { every: 'week', weekday: 6 }, { every: 'month', day: 28 }];
+    const choices: CalendarChoice[] = [
+      { every: 'day' },
+      { every: 'week', weekday: 6 },
+      { every: 'month', day: 28 },
+      { every: 'month', day: 'last' },
+    ];
     for (const choice of choices) {
       expect(readCronExpression(toCronExpression(choice, 125))).toEqual({ choice, minuteOfDay: 125 });
     }
@@ -282,12 +288,12 @@ describe('a schedule that is changed soon after a run', () => {
   it('sends no second summary on that day, and none too few', () => {
     setTime('2027-01-14T14:30:00Z');
     saveRun('daily_summary', new Date('2027-01-14T14:00:00Z'));
-    save('daily_summary', cron('0 9 * * *'));
+    save('daily_summary', cron('0 15 * * *'));
     const next = () => listSchedules(database).find(({ taskKey }) => taskKey === 'daily_summary')?.nextRuns[0]?.at;
     expect(next()).toBe('2027-01-15T15:00:00.000Z');
     setTime('2027-01-14T15:00:01Z');
     expect(dueKeys()).not.toContain('daily_summary');
-    save('daily_summary', cron('0 6 * * *'));
+    save('daily_summary', cron('0 12 * * *'));
     expect(next()).toBe('2027-01-15T12:00:00.000Z');
   });
 
@@ -295,7 +301,7 @@ describe('a schedule that is changed soon after a run', () => {
     const machineId = addManaged('atlas');
     setTime('2027-01-10T12:00:00Z');
     save('full_check', cron('0 3 * * *'));
-    save('full_check', cron('0 10 * * 0'), { machineId });
+    save('full_check', cron('0 16 * * 0'), { machineId });
     saveRun('full_check', new Date('2027-01-10T16:00:00Z'), machineId);
     setTime('2027-01-13T18:00:00Z');
     const target = { taskKey: 'full_check' as const, machineId };

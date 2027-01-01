@@ -1,5 +1,6 @@
 import { Alert } from 'antd';
 import type { LocationSuggestion } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { LookupSourceLink } from './LookupSourceLink';
 
 interface DetectedLocationProps {
@@ -14,14 +15,23 @@ interface DetectedLocationProps {
 export function DetectedLocation({ suggestion, isLoading, disagreement }: DetectedLocationProps) {
   if (isLoading) return <p className="mb-4">Looking up the address...</p>;
   if (!suggestion?.detected) {
-    return <p className="mb-4">{suggestion?.note ?? 'The lookup does not work. Choose the location yourself'}.</p>;
+    const reason = suggestion?.note ?? 'The lookup does not work. Choose the location yourself';
+    return (
+      <p className="mb-4">
+        <LinkedText text={reason} />.
+      </p>
+    );
   }
   return (
     <div className="mb-4">
       <p className="mb-2">
         Detected from IP: <strong>{suggestion.detected}</strong>. <LookupSourceLink source={suggestion.source} />
       </p>
-      {suggestion.note && <p className="mb-4">{suggestion.note}.</p>}
+      {suggestion.note && (
+        <p className="mb-4">
+          <LinkedText text={suggestion.note} />.
+        </p>
+      )}
       {disagreement && (
         <Alert
           type="warning"

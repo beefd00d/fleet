@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { findDueRun, findLongestPause, findNextRun, isInWindow, spreadOf } from '../../src/server/schedules/timing';
+import {
+  findDueRun,
+  findLongestPause,
+  findNextRun,
+  isInWindow,
+  listNextRuns,
+  spreadOf,
+} from '../../src/server/schedules/timing';
 import { oldestAcceptable, taskDefinitions, toCronExpression, type Timing } from '../../src/shared';
 
 const minutes = 60_000;
@@ -30,56 +37,74 @@ function listRuns(timing: Timing, after: string, count: number, spread: number |
 }
 
 beforeEach(() => {
-  vi.stubEnv('TZ', 'America/Chicago');
+  // Nothing may follow it, and nothing the timezone of Fleet, which is America/Chicago here.
+  vi.stubEnv('TZ', 'Asia/Tokyo');
 });
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('when the clocks change', () => {
-  it('runs a time that is left out in spring once, a little later', () => {
-    // On 14 March 2027 it is 03:00 right after 01:59.
+describe('a schedule in UTC', () => {
+  it('comes at the same moment of each day, also where and when clocks change', () => {
     expect(listRuns(cron('30 2 * * *'), '2027-03-13T12:00:00Z', 3)).toEqual([
-      '2027-03-14T08:00',
-      '2027-03-15T07:30',
-      '2027-03-16T07:30',
+      '2027-03-14T02:30',
+      '2027-03-15T02:30',
+      '2027-03-16T02:30',
+    ]);
+    expect(listRuns(cron('0 2 * * *', [120, 240]), '2026-10-31T12:00:00Z', 2, 0.5)).toEqual([
+      '2026-11-01T03:00',
+      '2026-11-02T03:00',
     ]);
   });
 
-  it('runs a time that comes twice in autumn once', () => {
-    // On 1 November 2026 it is 01:00 again right after 01:59.
-    expect(listRuns(cron('30 1 * * *'), '2026-10-31T12:00:00Z', 3)).toEqual([
-      '2026-11-01T06:30',
-      '2026-11-02T07:30',
-      '2026-11-03T07:30',
+  it('comes on the last day of each month', () => {
+    expect(listRuns(cron('0 17 L * *', [1020, 1200]), '2027-01-31T20:00:00Z', 3, 0)).toEqual([
+      '2027-02-28T17:00',
+      '2027-03-31T17:00',
+      '2027-04-30T17:00',
     ]);
   });
 
+  const spreads = Array.from({ length: 19 }, (_, index) => (index + 1) / 20);
   it.each([
-    ['spring', '2027-03-13T12:00:00Z', ['2027-03-14T08:30', '2027-03-15T08:00']],
-    ['autumn', '2026-10-31T12:00:00Z', ['2026-11-01T09:00', '2026-11-02T09:00']],
-  ])('keeps the machine in its window in %s, once each day', (_, after, expected) => {
-    // From 02:00 to 04:00, in the middle. In spring the window has only one hour.
-    expect(listRuns(cron('0 2 * * *', [120, 240]), after, 2, 0.5)).toEqual(expected);
-  });
+    { days: 1, window: [120, 300] },
+    { days: 1, window: [1320, 120] },
+    { days: 1, window: [360, 1320] },
+    { days: 1, window: [0, 0] },
+    { days: 7, window: [360, 1320] },
+    { days: 2, window: [120, 300] },
+  ])(
+    'runs once each $days days in a window of $window, also after a late start',
+    ({ days, window: [from = 0, to = 0] }) => {
+      const timing = every(days * 86_400, [from, to]);
+      const length = (to - from + 1440) % 1440 || 1440;
+      for (const spread of spreads) {
+        const own = findNextRun(timing, new Date('2027-03-10T12:00:00Z'), spread)?.getTime() ?? 0;
+        const opened = Math.floor((own - from * minutes) / day) * day + from * minutes;
+        for (const start of [own, (own + opened + length * minutes) / 2]) {
+          const starts = [start];
+          while (starts.length < 6)
+            starts.push(findNextRun(timing, new Date(starts.at(-1) ?? 0), spread)?.getTime() ?? 0);
+          const windows = starts.map((moment) => Math.floor((moment - from * minutes) / day));
+          const steps = windows.slice(1).map((window, index) => window - (windows[index] ?? 0));
+          expect({ spread, steps }).toEqual({ spread, steps: Array<number>(5).fill(days) });
+          for (const moment of starts) expect(isInWindow(timing, new Date(moment), spread)).toBe(true);
+        }
+      }
+    },
+  );
 
-  it('does not stretch a window that the clocks have skipped', () => {
-    const window = cron('0 2 * * *', [120, 150]);
-    expect(isInWindow(window, new Date('2027-03-14T08:20:00Z'), 0)).toBe(true);
-    expect(isInWindow(window, new Date('2027-03-14T08:40:00Z'), 0)).toBe(false);
-  });
-
-  it('places a run of the next day in the window of that day, which can be shorter', () => {
-    // The window ends at 11:04 UTC on the day when the clocks change.
-    expect(listRuns(every(86_400, [92, 364]), '2027-03-13T09:55:00Z', 1, 0.907)[0]).toMatch(/^2027-03-14T10:/);
-  });
-
-  it('keeps an interval', () => {
-    expect(listRuns(every(6 * 3600), '2027-03-14T00:00:00Z', 3)).toEqual([
-      '2027-03-14T06:00',
-      '2027-03-14T12:00',
-      '2027-03-14T18:00',
-    ]);
+  it.each([1, 2, 7])('shows when a run each %i days that missed its window starts', (days) => {
+    const timing = every(days * 86_400, [120, 300]);
+    for (const spread of spreads) {
+      const after = findNextRun(timing, new Date('2027-03-10T12:00:00Z'), spread) ?? new Date(0);
+      const missed = findNextRun(timing, after, spread) ?? after;
+      const now = new Date(+missed + 8 * 60 * minutes);
+      const [first = now, second] = listNextRuns(timing, { after, now, spread }, 2);
+      expect(findDueRun(timing, after, first, spread)).toEqual(missed);
+      expect(findDueRun(timing, after, new Date(+first - 1000), spread)).toBeNull();
+      expect(second).toEqual(findNextRun(timing, first, spread));
+    }
   });
 });
 
@@ -101,11 +126,10 @@ describe('the spread over machines', () => {
   });
 
   it('stays inside a window over midnight', () => {
-    // From 23:00 to 01:00 in winter, which is 05:00 to 07:00 in UTC.
     const timing = every(24 * 3600, [23 * 60, 60]);
     for (const spread of [0, 0.4, 0.999]) {
       const run = findNextRun(timing, new Date('2026-12-01T12:00:00Z'), spread)?.getTime() ?? 0;
-      const sinceStart = (run - Date.parse('2026-12-01T05:00:00Z')) % day;
+      const sinceStart = (run - Date.parse('2026-12-01T23:00:00Z')) % day;
       expect(sinceStart).toBeGreaterThanOrEqual(0);
       expect(sinceStart).toBeLessThan(120 * minutes);
     }
@@ -119,16 +143,16 @@ describe('a window on Sundays', () => {
     findDueRun(sundays, new Date(after), new Date(now), 0.25) !== null;
 
   it('is open only then, however long nothing ran', () => {
-    expect(isDue('2026-12-06T03:29:59-06:00')).toBe(false);
-    expect(isDue('2026-12-06T03:30:00-06:00')).toBe(true);
-    expect(isDue('2026-12-06T04:59:59-06:00')).toBe(true);
-    expect(isDue('2026-12-06T05:00:00-06:00')).toBe(false);
-    expect(isDue('2026-12-07T04:00:00-06:00')).toBe(false);
-    expect(isDue('2026-12-09T04:00:00-06:00')).toBe(false);
+    expect(isDue('2026-12-06T03:29:59Z')).toBe(false);
+    expect(isDue('2026-12-06T03:30:00Z')).toBe(true);
+    expect(isDue('2026-12-06T04:59:59Z')).toBe(true);
+    expect(isDue('2026-12-06T05:00:00Z')).toBe(false);
+    expect(isDue('2026-12-07T04:00:00Z')).toBe(false);
+    expect(isDue('2026-12-09T04:00:00Z')).toBe(false);
   });
 
   it('runs once in it', () => {
-    expect(isDue('2026-12-06T04:30:00-06:00', '2026-12-06T03:30:01-06:00')).toBe(false);
+    expect(isDue('2026-12-06T04:30:00Z', '2026-12-06T03:30:01Z')).toBe(false);
   });
 });
 
@@ -144,9 +168,9 @@ describe('what counts as old', () => {
   });
 
   it.each([
-    ['*/30 8-17 * * *', '2026-12-01T18:30:00-06:00', 14.5],
-    ['0 * * * 1-5', '2026-12-05T12:00:00-06:00', 49],
-    ['*/15 2-5 * * *', '2026-12-01T12:00:00-06:00', 20.25],
+    ['*/30 8-17 * * *', '2026-12-01T18:30:00Z', 14.5],
+    ['0 * * * 1-5', '2026-12-05T12:00:00Z', 49],
+    ['*/15 2-5 * * *', '2026-12-01T12:00:00Z', 20.25],
   ])('sees the pause of %s also when it is not next', (expression, now, hours) => {
     expect(findLongestPause(cron(expression), new Date(now))).toBe(hours * 3600);
   });
@@ -155,6 +179,7 @@ describe('what counts as old', () => {
     expect(toCronExpression({ every: 'day' }, 8 * 60)).toBe('0 8 * * *');
     expect(toCronExpression({ every: 'week', weekday: 0 }, 185)).toBe('5 3 * * 0');
     expect(toCronExpression({ every: 'month', day: 1 }, 120)).toBe('0 2 1 * *');
+    expect(toCronExpression({ every: 'month', day: 'last' }, 120)).toBe('0 2 L * *');
   });
 
   it('has a first schedule for each task that the database accepts', () => {

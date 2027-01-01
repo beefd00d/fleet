@@ -90,11 +90,14 @@ function saveApplied(transaction: Transaction, machineId: string, applied: Appli
     .run();
 }
 
-const isSame = (wanted: AutomaticUpdates, timezone: string, applied: AppliedSettings) =>
+/** The clocks of the machines are in UTC. An older Fleet wrote the timezone of the installation into the timer. */
+export const timerTimezone = 'UTC';
+
+const isSame = (wanted: AutomaticUpdates, applied: AppliedSettings) =>
   wanted.isOn === applied.isOn &&
   wanted.time === applied.time &&
   // It decides nothing without a time.
-  (wanted.time === null || timezone === applied.timezone);
+  (wanted.time === null || applied.timezone === timerTimezone);
 
 const setOwnRow = (
   transaction: Transaction,
@@ -111,7 +114,7 @@ const setOwnRow = (
 /** After the role has run. The owner can have changed the schedule meanwhile, and then it is still not applied. */
 export function saveAppliedUpdates(transaction: Transaction, machineId: string, settings: AppliedSettings) {
   saveApplied(transaction, machineId, { settings, problem: null });
-  if (isSame(readWantedUpdates(transaction, machineId), settings.timezone, settings)) {
+  if (isSame(readWantedUpdates(transaction, machineId), settings)) {
     setOwnRow(transaction, machineId, { appliedAt: new Date(), applyProblem: null });
   }
 }
@@ -130,20 +133,20 @@ export const readAppliedAt = (database: Reader, machineId: string): Date | null 
     .get()?.savedAt ?? null;
 
 /** Why the machine does not follow its schedule yet, or null when it does. */
-export const findUnappliedReason = (database: Reader, machineId: string, timezone: string): string | null =>
-  judgeApplied(readWantedUpdates(database, machineId), readApplied(database, machineId), timezone);
+export const findUnappliedReason = (database: Reader, machineId: string): string | null =>
+  judgeApplied(readWantedUpdates(database, machineId), readApplied(database, machineId));
 
-function judgeApplied(wanted: WantedUpdates, { settings, problem }: Applied, timezone: string): string | null {
+function judgeApplied(wanted: WantedUpdates, { settings, problem }: Applied): string | null {
   if (wanted.problem) return wanted.problem;
   // Its rules can be older too, such as which packages are left out.
   if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
   // A try that failed can have changed a part of it.
   if (problem) return problem;
-  return isSame(wanted, timezone, settings) ? null : 'Fleet has not changed it on the machine yet';
+  return isSame(wanted, settings) ? null : 'Fleet has not changed it on the machine yet';
 }
 
 /** The same as `readWantedUpdates`, `readAppliedAt` and `findUnappliedReason` for many machines, with two queries for all of them. */
-export function readAutomaticStates(database: Reader, timezone: string) {
+export function readAutomaticStates(database: Reader) {
   const scheduleOf = readSchedules(database, taskKey);
   const rows = database
     .select({ machineId: snapshot.machineId, payload: snapshot.payload, savedAt: snapshot.fetchedAt })
@@ -157,7 +160,7 @@ export function readAutomaticStates(database: Reader, timezone: string) {
     return {
       isOn: wanted.isOn,
       appliedAt: row?.savedAt ?? null,
-      notApplied: judgeApplied(wanted, parseApplied(row?.payload), timezone),
+      notApplied: judgeApplied(wanted, parseApplied(row?.payload)),
     };
   };
 }
@@ -167,10 +170,10 @@ export function describeUnapplied(database: Reader, machineId: string | null): s
   const settings = getWebSettings();
   if (machineId !== null) {
     if (findUpdatesProblem(database, machineId, settings)) return null;
-    return findUnappliedReason(database, machineId, settings.FLEET_TIMEZONE);
+    return findUnappliedReason(database, machineId);
   }
   const problemOf = readUpdatesProblems(database, settings);
-  const stateOf = readAutomaticStates(database, settings.FLEET_TIMEZONE);
+  const stateOf = readAutomaticStates(database);
   // `problemOf` lets through only machines that the schedule is for.
   const count = database
     .select({ target: machine, mainRoleCode: role.code })
@@ -183,24 +186,31 @@ export function describeUnapplied(database: Reader, machineId: string | null): s
   return `${count === 1 ? '1 machine does' : `${count} machines do`} not follow its schedule yet. The tab Updates of the machine says why`;
 }
 
+interface ApplyOptions {
+  actor: string;
+  settings: AccessSettings;
+}
+
 /** Starts the job that brings a saved schedule to the machine, or a saved default to each machine that follows it. */
 export function applyKeptSchedule(
   database: Database,
   { machineId }: Pick<ScheduleTarget, 'machineId'>,
-  options: { actor: string; settings: AccessSettings & { FLEET_TIMEZONE: string } },
+  options: ApplyOptions,
 ) {
-  const ids = machineId === null ? listCheckedMachines(database).map(({ id }) => id) : [machineId];
-  for (const id of ids) {
-    if (findUpdatesProblem(database, id, options.settings)) continue;
-    if (!findUnappliedReason(database, id, options.settings.FLEET_TIMEZONE)) continue;
-    if (machineId === null && readWantedUpdates(database, id).hasOwnSchedule) continue;
-    const started = startUpdateSchedule(database, id, options);
-    if (!started.ok) {
-      database.transaction((transaction) => saveApplyProblem(transaction, id, started.problem), {
-        behavior: 'immediate',
-      });
-    }
-  }
+  const ids =
+    machineId === null
+      ? listCheckedMachines(database)
+          .map(({ id }) => id)
+          .filter((id) => !readWantedUpdates(database, id).hasOwnSchedule)
+      : [machineId];
+  ids.forEach((id) => bringToMachine(database, id, options));
+}
+
+function bringToMachine(database: Database, id: string, options: ApplyOptions) {
+  if (findUpdatesProblem(database, id, options.settings) || !findUnappliedReason(database, id)) return;
+  const started = startUpdateSchedule(database, id, options);
+  if (started.ok) return;
+  database.transaction((transaction) => saveApplyProblem(transaction, id, started.problem), { behavior: 'immediate' });
 }
 
 /**
@@ -210,7 +220,7 @@ export function applyKeptSchedule(
 export function saveAutomaticUpdates(
   database: Database,
   { machineId, isOn, time }: AutomaticUpdatesChange,
-  options: { actor: string; settings: AccessSettings & { FLEET_TIMEZONE: string } },
+  options: ApplyOptions,
 ): ChangeResult {
   const problem = findUpdatesProblem(database, machineId, options.settings);
   if (problem) return { ok: false, problem };

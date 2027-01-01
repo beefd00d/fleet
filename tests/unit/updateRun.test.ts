@@ -183,7 +183,7 @@ describe('updates on several machines', () => {
     expect(page).toMatchObject({ state: 'failed', canRunAgain: true });
     expect(page?.steps[0]?.note).toContain('did not start with the other 1');
     expect(childOf(dune)).toBeUndefined();
-    expect(listMachineUpdates(database, { ...settings, FLEET_TIMEZONE: 'UTC' }).run?.jobId).toBe(jobId);
+    expect(listMachineUpdates(database, settings).run?.jobId).toBe(jobId);
 
     const again = runJobAgain(database, { jobId, login: null, tryAnyway: false }, { actor, settings });
     expect(again).toEqual({ ok: true, jobId });

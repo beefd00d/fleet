@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { servicesQuery } from '../../functions/services';
 import { formatBytes, type OwnContainers, type ShownService } from '../../shared';
 import { CheckNowButton } from '../checks/CheckNowButton';
+import { LinkedText } from '../common/LinkedText';
 import { machineTitle, notApplicableText, unknownText } from '../machines/machineText';
 import { useSearchText } from '../machines/useSearchText';
 import {
@@ -109,7 +110,7 @@ export function ServicesView({ machineId, search, onSearch }: ServicesViewProps)
   return (
     <div className="flex flex-col gap-4">
       {notes.map((note) => (
-        <Alert key={note} type="info" showIcon title={note} />
+        <Alert key={note} type="info" showIcon title={<LinkedText text={note} />} />
       ))}
       {machineId !== null && canLook && (
         <div className="flex flex-wrap items-center gap-2">

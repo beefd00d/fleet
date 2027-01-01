@@ -4,6 +4,7 @@ import { Alert, Card, Tag, Typography } from 'antd';
 import { notificationsQuery } from '../../functions/notifications';
 import type { ShownMessage } from '../../server/notifications/outbox';
 import type { MessageState } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { TargetCard } from './TargetCard';
 
 /** Where Fleet sends messages, and what it sent. */
@@ -59,7 +60,11 @@ function MessageItem({ message: { title, at, state, problem } }: { message: Show
         </Tag>
       </div>
       <div className="text-text-secondary">{at}</div>
-      {problem && <div className="break-words">{problem}</div>}
+      {problem && (
+        <div className="break-words">
+          <LinkedText text={problem} />
+        </div>
+      )}
     </li>
   );
 }

@@ -16,7 +16,8 @@ import { describeError, writeLog } from '../log';
 import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
 import { readTaskMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
-import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
+import { readFirstSchedule } from './firstSchedules';
+import { findDueRun, findLongestPause, findNextRun, spreadOf } from './timing';
 
 const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
@@ -29,7 +30,7 @@ export function addMissingSchedules(database: Database) {
   for (const taskKey of [...fleetTaskKeys, ...machineTaskKeys].filter((key) => !existing.has(key))) {
     database
       .insert(schedule)
-      .values({ taskKey, ...taskDefinitions[taskKey].first })
+      .values({ taskKey, ...readFirstSchedule(taskKey) })
       .run();
   }
 }
@@ -339,7 +340,7 @@ export const readSchedule = (database: Reader, taskKey: TaskKey, machineId: stri
     .from(schedule)
     .where(isTarget(schedule, { taskKey, machineId: null }))
     .get() ||
-  taskDefinitions[taskKey].first;
+  readFirstSchedule(taskKey);
 
 /** What the form of a schedule is filled from. */
 export function readScheduleValues(database: Reader, { taskKey, machineId }: ScheduleTarget) {
@@ -355,7 +356,7 @@ export function readScheduleValues(database: Reader, { taskKey, machineId }: Sch
 export function readSchedules(database: Reader, taskKey: TaskKey) {
   const rows = database.select().from(schedule).where(eq(schedule.taskKey, taskKey)).all();
   const byMachine = new Map(rows.map((row) => [row.machineId, row]));
-  return (machineId: string) => byMachine.get(machineId) ?? byMachine.get(null) ?? taskDefinitions[taskKey].first;
+  return (machineId: string) => byMachine.get(machineId) ?? byMachine.get(null) ?? readFirstSchedule(taskKey);
 }
 
 /**

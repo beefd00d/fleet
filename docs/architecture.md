@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.128.0 |
+| Version | 0.129.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -22,7 +22,7 @@ They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. T
 applied every migration that the worker's own version knows.
 
 **The two containers have different variables, files and programs.** Code in `src/server/` can run in both, so it takes the settings that it needs as a parameter, or
-reads only what both have, like `getTimezone`. `getWebSettings` fails in the worker, because `FLEET_OWNER_LOGINS` is missing there.
+reads only what both have, like `readDefaultTimezone`. `getWebSettings` fails in the worker, because `FLEET_OWNER_LOGINS` is missing there.
 
 | | Only `web` | Only `worker` | Both |
 |---|---|---|---|
@@ -213,7 +213,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
-| `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, and the last 20 messages | `notifications.ts` |
+| `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, which the owner sees and edits, and the last 20 messages | `notifications.ts` |
 | `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
@@ -226,7 +226,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
-- **Show a short message only with `notifications/useToast`,** never with `message` of antd: it also writes the message into the panel. A warning or an error stays for 10 seconds or until a click.
+- **Show a short message only with `notifications/useToast`,** never with `message` of antd: it also writes the message into the panel, and makes links of the pages that a problem names (see "A text that names a page" below). A warning or an error stays for 10 seconds or until a click.
 - **When a job or one of its steps has ended, what was read before is old.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
   a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then reads again what the page shows and marks the rest,
   also an answer that was still on its way. Steps count because a move changes the records long before its job ends. No page needs code of its own for this. One that
@@ -909,7 +909,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs. Their order, and `isHidden`, which says which machine has which, are in the array `tabs` there. `machineTabs.ts` has the keys that the address may have:
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs. Their order, and `isHidden`, which says which machine has which, are in the array `tabs` there. `machineTabNames` in `src/shared/pageReferences.ts` has the keys and names that the address may have:
 
 | Tab | Component | Parts |
 |---|---|---|
@@ -936,7 +936,7 @@ The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page st
 reason is shown and there is no button.
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
-links to Disks that way. A new tab needs its key in that list too.
+links to Disks that way. A new tab needs its key and name in `machineTabNames` too.
 
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
 a whole has no list of parts. The groups are sorted for this tab from the disks up (`sortGroups` in `describeStorage.ts`), because the stored section has them in an order that only serves to compare its versions. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
@@ -1119,14 +1119,14 @@ once. The arithmetic is in `timing.ts` beside it.
 - **Which machines:** `listCheckedMachines` in `src/server/machines/checkedMachines.ts`: active, not `record`, and not of a kind that Fleet never logs in to. The central machine always.
 - **Spread:** an interval of a machine runs on a fixed grid, moved by a share of the interval that comes from a hash of the task and the machine's ID
   (`spreadOf`). So machines do not start together, also not after a restart, and an extra run in between moves nothing. With a window, the share is
-  that of the window.
+  that of the window. After a run in its window, the window and not the grid says on which day an interval of whole days comes next, and a shorter interval waits for at least half of
+  itself (`findNextRun`). Otherwise a run that started late could come twice in one night or not at all. Today only a call of the server function makes an interval with a window: the pages and the defaults use a cron expression for it.
 - **A `cron_expression` without a window is exact,** so all machines without a row of their own start then, 4 at once.
-- **A window** is from `window_start` to `window_end`, minutes after midnight in `TZ`, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
-  `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. When the clocks
-  change, the window has an hour less or more.
+- **A window** is from `window_start` to `window_end`, minutes after midnight in UTC, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
+  `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday.
 - **Every `cron_expression` counts from its last change** (`countFrom`), so switching it on catches nothing up. After a change, half of the task's minimum must have passed since its last run: a daily summary that is moved from 08:00 to 09:00 comes no second time on that day. It is `updated_at` that
   counts: any other change of the row does the same. A machine that goes back to the default has lost its row, so a run of the default that it missed starts at once, and the preview says so. An interval counts from the last run, so a shorter one can be due at once.
-- **Clocks:** a time that spring leaves out runs once, right after the gap. A time that autumn has twice runs once.
+- **Clocks:** everything here is in UTC, which has no summer time. So no run is left out or comes twice when the clocks change: see "The timezone".
 - **`requestTask`** adds a row to `task_request`. That run ignores the schedule and the window, also when the schedule is off. Asking twice before it starts gives one run. Asking
   during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
 - **After Fleet was off,** each machine is read at once and then at its own place on the grid, which can be soon after.
@@ -1218,7 +1218,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 
 ### The restart window
 
-The task `restart_window` is off until the owner turns it on, for all machines or for one. The spec has no timezone for a machine, so the window is in the timezone of Fleet, as all schedules are.
+The task `restart_window` is off until the owner turns it on, for all machines or for one. The window is in UTC, as all schedules are, and shown in the timezone of Fleet.
 
 1. When the machine's time in the window has come, `tasks/restartInWindow.ts` queues a `restart_machine` with `restartUntil`, the end of the window. A machine that needs no restart is skipped with the reason. While a job runs on the machine the task stays due until the window ends.
 2. The job looks every 30 seconds, without a place, until nothing is in the way (`findRestartRefusal`, `findRestartWait` in `automaticRestart.ts`) or the window has ended. Both are asked again in the transaction that saves `restart` in the parameters. **This mark is what other machines see**, so two with the same main role never go together. A job that only waits holds up no other job, also not on its own machine (`hasJobAhead`). The window is looked up at each look, because the owner can move it.
@@ -1407,7 +1407,7 @@ A worker that stops ends its run through `end` of the job definition, or its nex
 
 - Pulse gives counters since the start of a machine. Each poll adds the difference to the period (`addTraffic`). `traffic_counter` has the last counters.
 - **A counter that is lower than before started again,** so all of it is new. What was sent between the last poll and the restart is lost. When that gap is more than 5 minutes, the period is marked as incomplete.
-- **A period** runs from the reset day to the next one at midnight in `TZ` (`findPeriod`). Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
+- **A period** runs from the reset day to the next one at midnight in UTC (`findPeriod`), whatever timezone Fleet shows. Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
 - **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. One that was away starts again and makes the period incomplete. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
 - Nothing is counted at home. A Proxmox node has no counters in Pulse, and its page says so.
 - **When the way of counting is not confirmed,** in and out together are compared with the allowance, because that is the strictest way, and the page says "Counting method not confirmed".
@@ -1521,20 +1521,43 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 - **A look that began before a refusal saves nothing,** and a test without an answer keeps `refused` and `host_key_changed`. So nothing but a test that worked, or another login, lifts the stop.
 - After a first good login, and when the login check finds a storage again that was away, the tasks for folders and space are asked for at once.
 
+### The timezone
+
+Everything that decides when something happens is in UTC: cron expressions, windows, the time of the automatic updates on a machine, billing periods and the days of the readings of disks. The setting `timezone` only says how times are shown and entered. Changing it starts no job and moves no run. A test compares everything that is due in two weeks before and after, and another one lists the only files that read the setting.
+
+- **What is shown:** the setting that the owner saved at the top of Settings > Schedules, or else `FLEET_TIMEZONE`, which the installer wrote. `getTimezone` in `src/server/timezone.ts` gives it, and `readOffsetMinutes` how far it is ahead of UTC.
+- **Never use either of them, or `TZ`, to decide when something happens.** Also no `getHours`, `getDate` or `new Date(year, month, day)`: `compose.yaml` still sets `TZ`, which hides such a mistake on a machine, so the unit tests of schedules run with another `TZ`.
+- **A schedule is converted only in the browser and for a text** (`src/shared/shiftTiming.ts`), with the offset of now, which the server sends with the schedule. `shiftTiming` moves the time, the window and the day together: Monday at 22:00 in Chicago is `0 4 * * 2` in winter and `0 3 * * 2` in summer. The server functions take and give UTC.
+- **Days of the month:** a plain choice is the 1st to the 28th or the last day (`L` in cron), so the 1st at 02:00 in Tokyo is the last day at 17:00 in UTC. The day after the 28th and the day before the last one are not in every month, so `shiftTiming` gives null. The form then refuses it (`findDayProblem`). One that is saved already, because the timezone or the season was another, is shown in UTC and says so.
+- **Summer time** moves the shown time of a schedule by an hour, because the rule stays where it is in UTC. That is meant so. The guide says it.
+- **The first schedules** in `taskDefinitions` are times of day as they are in winter where Fleet was installed. `readFirstSchedule` converts them with the offset of winter of `FLEET_TIMEZONE`, so they are the same in every season and after every change of the setting. Always use it and never `first`.
+- **Schedules of an older Fleet** were in the timezone. `keepSchedulesInUtc` converts them and the billing periods once, at the start of `web` or the worker, whichever comes first, and marks it in the setting `schedules_in_utc`. What has no exact form is an event that asks the owner to look at it. A backup from before is converted when it is put back.
+- **It is read from the database each time,** with one prepared query, so a change works in `web` and in the messages of the worker at once. Each process says once which database: `followSavedTimezone`, in `getDatabase` and in the start of the worker. In a unit test that saves a timezone, call it yourself.
+- **A saved value that cannot be read** counts as none, with one line in the log of each process.
+- **Two things have a timezone of their own.** The automatic updates of the central machine, which Fleet never changes, are in `fleet_timezone` of `/etc/fleet/bootstrap.yml`. The System tab cuts days in the timezone that is shown, because the owner chooses a day there.
+- **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > Schedules. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
+- **The list** (`listTimezones`) has the United States from east to west, UTC, and then all others by name, each with its offset of now (`describeTimezone`).
+- **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`. `findTimezone` in `src/shared/timezones.ts` gives the new name, which also every machine knows. The server accepts only that one, with its capitals. `FLEET_TIMEZONE` is corrected instead, such as `US/Central` or `america/chicago`, and only a name that does not exist stops the start.
+
 ### The pages of schedules
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
+- **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
+- **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
+- **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
 - **A machine whose schedule equals the default has no row.** Saving the same values deletes it, so it follows later changes of the default.
-- **The minimum of a cron expression** is the shortest time between two of its runs, counted in UTC (`findShortestPause`). In a timezone, a daily task would be under a day when the clocks change.
+- **The minimum of a cron expression** is the shortest time between two of its runs (`findShortestPause`).
 - Only the plain choices can have a window. The form offers one only for tasks of machines, because one task has nothing to spread.
 - A task that the machine keeps (`isKeptByMachine`) has no **Run now** and no next runs. Saving empties `applied_at`, and the card says "Not on the machine yet" or `apply_problem` until it is filled. The server function then calls `applyKeptSchedule`, which queues the job `apply_update_schedule`.
-- The timezone is `TZ` of the process, and the pages write times in `FLEET_TIMEZONE`. On a machine both are the same. In a test, set both.
+- **The form is in the timezone that is shown, and sends UTC.** A cron expression is entered in UTC, and the form says so. Its next runs are shown in the timezone.
 
 ### Notifications
 
 `notify` → table `notification` → `sendNotifications` (worker, every 30 seconds, and within a second after a critical finding) → each address in the locked file `integrations/notifications`.
 
+- **An address is an ordinary setting on the page, and a secret everywhere else.** `TargetCard` shows the saved one and uses `useSettingForm`, and `saveTarget` refuses a change when another address was saved since. Only `fetchNotifications` gives the addresses out, through `readTargetAccess`. Do not use either for another page: see "Keys of outside services" in `docs/security.md`.
+- **Save sends nothing.** It deletes what was known about the address from before (`notification_target_*`), so the card says "Not tested" and waiting messages do not wait for the old pause. **Send a test message** goes to the saved address, so it is disabled while the field differs. A result that comes after another address was saved is not kept.
 - **What goes alone:** what is critical, or has no severity. Warnings and notices wait for `writeDailySummary` (`dailySummary.ts`), which also has every open difference of `check_result`, machines whose checks have not worked for 24 hours, and
   critical messages that may not have arrived. A critical difference whose message was sent less than a day ago is left out. The message of a difference is the first critical one of the machine since `firstSeenAt`, so **call `notify` after the moment in `firstSeenAt`**, in the same transaction. When there is nothing to say, nothing is sent.
 - **A warning is taken out of the outbox when a summary shows it.** One without room waits for the next. When a summary is given up, the next one has its warnings again: `sent_at` of a warning is the moment in the `dedupe_key` of its summary.
@@ -1588,7 +1611,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 Beyond the spec, asked for by the owner (750). `src/server/notifications/panel.ts` reads it, and `src/functions/notifications.ts` has its server functions: `fetchUnreadCount`, `fetchNotificationPanel`, `markNotificationRead`, `markNotificationsRead` and `dismissNotification`.
 
 - **From Fleet:** the newest 100 rows of `notification` that were not dismissed, whether or not an address is set up. **Every caller of `notify` is shown there,** so its `title` has to say on one line what it is about, and `body` must not be empty. `expectReadableEntries` in `tests/readableEntries.ts` checks that: call it in the test of a new caller.
-- **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100. What is unread stays beyond that. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
+- **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100, each with the machine that it is about, for the links in it. What is unread stays beyond that. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
 - **What is still open is worked out when the panel is read,** from `check_result` (`listOpenDifferences`). `notification.findings` says which findings a message told about, each with its `firstSeenAt` and a hash of its ID, because an ID can have the serial number of a disk in it. One that ended and came back is open since a later moment, and has a message of its own. One that only changed is still the same: `compare` keeps its beginning in `openSince`.
 - **An entry with an open finding cannot be dismissed.** `dismiss` asks again in its transaction. Findings of a machine that Fleet does not check any more are not open.
 - **Fix it is the `FixButton` of the page Checks,** with the same preview and the same jobs. Nothing in the panel starts a change in another way.
@@ -1784,8 +1807,19 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 **An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
-does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
+does, and add it to the navigation in `AppShell.tsx` and to `src/shared/pageReferences.ts`, which has its name. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
 `pnpm build` write the route tree. Commit it. It is signed in by itself.
+
+**A text that names a page.** Write it as the list in `src/shared/pageReferences.ts` has it, and it becomes a link where it is shown: `Settings > Integrations`, `the page Domains`, `the tab Storage`, `from Jobs`,
+`the page of the machine`. This is for texts of the server and the worker, which stay plain text in the database, in logs and in messages. In a component, write a `<Link>`.
+
+- **Show such a text with `common/LinkedText`,** never as `{problem}`. It takes nothing else in the text for a link or for markup, because a text can hold words of a machine.
+- **A tab needs the machine.** The page around the text says which one it is with `<MachineOfTexts value={id}>`. The pages of a machine, of its setup and of a job do, and so does each entry of a list of several machines. Without it, the name of a tab stays text.
+- **A text about another machine** must not name the tab in this way, or the link leads to the wrong machine. Write "on its page under Schedules".
+- **A page of an outside service** that is written as `Settings > ...` goes into `phrases` with `reference: null`, and into `elsewhere` in the test. It must not have the name of a page of Fleet.
+- **In a dialog over the page of a machine,** pass `onFollow` to close it, or it stays in front of the tab. `useChange({ onFollow })` and `useToast({ onFollow })` do that for the message of a problem.
+- `tests/unit/pageReferences.test.ts` reads all of `src` and fails when `Settings > ...`, `page ...`, `tab ...`, or a known name after `from` or `under` is not on the list, or when the page has no route or the tab is gone. It cannot see other ways to name a page, or that a screen shows a text without `LinkedText`.
+- **In a guide,** a page of Settings in bold, such as `**Settings > Integrations**`, is a link by itself. The names of other pages and of tabs stay bold text there.
 
 **A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
 Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use
@@ -1843,7 +1877,7 @@ After a change of the steps, follow them again or empty the mark. For something 
 - **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
 
 **Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
-`writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that
+`writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. The addresses for notifications are the one exception. Read the file at each use, so that
 new keys work in both processes at once.
 
 **A notification address,** such as another service that takes messages.
@@ -1894,7 +1928,9 @@ type that the worker does not know stays queued.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
    names that the test is about. Test the work itself next to its own code.
-5. Add it to `AGENTS.md`, to "Schedules" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
+5. Write its part in `guides/scheduled-tasks.md`, which the icon on its card opens: the title as the heading, at the same place as in the list of keys, what it reads or changes and through what, `**While it is off:**`, and `**At first:**` with the first schedule in the words of
+   `describeTiming`. `tests/unit/guides.test.ts` fails without it, and when the title or the first schedule differs. It cannot check the rest, so change the text too when the task does something else.
+6. Add it to `AGENTS.md`, to "Schedules" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
 | Task | First schedule | Runs |
 |---|---|---|
@@ -1938,8 +1974,7 @@ So those with an interval have no fixed time of day: it depends on when Fleet wa
 How it runs:
 
 - **Time.** `cronExpression` has five fields: minute, hour, day of the month, month, day of the week. `30 2 * * *` is 02:30
-  every night. It follows the timezone of the worker's process, `TZ`. On the machine `compose.yaml` sets that from
-  `fleet_timezone`. In `pnpm dev` it is the timezone of your computer. `FLEET_TIMEZONE` alone changes only how `web` shows times.
+  every night. It is in UTC: see "The timezone".
   An interval counts from the start of the last run. For a task of a machine see "When a machine has its turn".
 - **First run.** A new row counts from the moment it was added, so nothing runs at once.
 - **Missed runs.** A task that was missed, once or many times, runs once when the worker is back. One with a window waits for the next window.
@@ -2029,7 +2064,8 @@ schema of the server. It makes the card, the form and the button:
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
 - **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
 - **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
-- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
+- **The addresses for notifications** use `useSettingForm` without the card, because theirs also has a state, a test and **Remove**.
+- **A form for a key or an address that is never shown,** such as that of the heartbeat, has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,

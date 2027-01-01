@@ -7,13 +7,14 @@ import { listCheckedMachines } from '../machines/checkedMachines';
 export function startSendingFromAll(
   database: Database,
   options: Parameters<typeof startLogJob>[3],
-): ChangeResult<{ started: number; refused: { name: string; problem: string }[] }> {
+): ChangeResult<{ started: number; refused: { id: string; name: string; problem: string }[] }> {
   const machines = listCheckedMachines(database).filter(({ isCentral }) => !isCentral);
   const results = machines.map(({ id, name }) => ({
+    id,
     name: name ?? 'A machine without a name',
     result: startLogJob(database, 'send_logs', id, options),
   }));
-  const refused = results.flatMap(({ name, result }) => (result.ok ? [] : [{ name, problem: result.problem }]));
+  const refused = results.flatMap(({ id, name, result }) => (result.ok ? [] : [{ id, name, problem: result.problem }]));
   const started = results.length - refused.length;
   if (started === 0) {
     const [first] = refused;

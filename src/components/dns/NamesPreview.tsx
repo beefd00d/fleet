@@ -3,6 +3,7 @@ import { Alert, Button, Spin, Tag, type TagProps } from 'antd';
 import type { ReactNode } from 'react';
 import { namesPreviewQuery } from '../../functions/dns';
 import type { PreviewedRecord, RecordOutcome } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { RecordType } from '../domains/RecordType';
 
 const outcomes: Record<RecordOutcome, { text: string; color: TagProps['color'] }> = {
@@ -40,7 +41,11 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
       <Alert
         type="warning"
         showIcon
-        title={`${preview?.state === 'unknown' ? preview.problem : 'Fleet does not answer'}, so what is in DNS now is not known`}
+        title={
+          <LinkedText
+            text={`${preview?.state === 'unknown' ? preview.problem : 'Fleet does not answer'}, so what is in DNS now is not known`}
+          />
+        }
         description={explain(
           'You can go on. Fleet looks again before it changes anything, and never overwrites a record that it did not make.',
         )}
@@ -53,9 +58,15 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
       </div>
     );
   } else if (preview.state === 'none') {
-    content = <div className="text-text-secondary">{preview.reason}.</div>;
+    content = (
+      <div className="text-text-secondary">
+        <LinkedText text={preview.reason} />.
+      </div>
+    );
   } else if (preview.state === 'refused') {
-    content = <Alert type="error" showIcon title={preview.problem} description={explain(consequence)} />;
+    content = (
+      <Alert type="error" showIcon title={<LinkedText text={preview.problem} />} description={explain(consequence)} />
+    );
   } else {
     const isBlocked = preview.records.some(({ outcome }) => outcome === 'conflict');
     const hasChanges = preview.records.some(({ outcome }) => outcome !== 'stay');
@@ -77,7 +88,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
         </dl>
         {preview.notes.map((note) => (
           <div key={note} className="mt-3 text-text-secondary">
-            {note}.
+            <LinkedText text={note} />.
           </div>
         ))}
         {whenPossible && !isBlocked && hasChanges && <div className="mt-3 text-text-secondary">{whenPossible}</div>}
@@ -112,7 +123,11 @@ function RecordRow({ record: { outcome, type, name, present, wanted, explanation
             Fleet wants <span className="font-mono break-all">{wanted}</span>
           </div>
         )}
-        {explanation && <div className="text-text-secondary">{explanation}.</div>}
+        {explanation && (
+          <div className="text-text-secondary">
+            <LinkedText text={explanation} />.
+          </div>
+        )}
       </dd>
     </div>
   );

@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { fleetKey, job, jobStep, schedule, scheduleRun } from '../../src/server/database/schema';
+import { fleetKey, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
+import { saveTimezone } from '../../src/server/timezone';
 import { startFleet, startProcess } from '../startFleet';
+import { createTemporaryDirectory } from '../testDatabase';
 
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
   startProcess(
@@ -13,6 +15,21 @@ const startWorker = (dataDirectory: string, environment: Record<string, string> 
     { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: dataDirectory, FLEET_SECRET_KEY: 'a1'.repeat(32), ...environment },
     'The worker is ready',
   );
+
+it('converts the schedules of an older Fleet before the first page, once', async () => {
+  const environment = { FLEET_DATA_DIRECTORY: createTemporaryDirectory(), FLEET_TIMEZONE: 'Asia/Tokyo' };
+  const file = join(environment.FLEET_DATA_DIRECTORY, 'fleet.sqlite');
+  await (await startFleet(environment)).stop();
+  const database = openDatabase(file);
+  database.delete(setting).where(eq(setting.key, 'schedules_in_utc')).run();
+  database.insert(schedule).values({ taskKey: 'specs_refresh', cronExpression: '0 3 * * 0' }).run();
+  for (let count = 0; count < 2; count += 1) {
+    const fleet = await startFleet(environment);
+    expect(database.select().from(schedule).all()).toMatchObject([{ cronExpression: '0 18 * * 6' }]);
+    await fleet.stop();
+  }
+  database.$client.close();
+}, 40_000);
 
 describe('the worker', () => {
   it('makes its keys, takes no job it does not know, and stops cleanly', async () => {
@@ -29,6 +46,42 @@ describe('the worker', () => {
       database.$client.close();
     } finally {
       expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
+  it('runs a schedule by UTC, and neither by its own timezone nor by the one that the owner chose', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      const worker = await startWorker(fleet.dataDirectory, { TZ: 'Asia/Tokyo', FLEET_TIMEZONE: 'America/Chicago' });
+      const chosen = 'Pacific/Kiritimati';
+      saveTimezone(database, chosen, 'owner@example.dev');
+      const taskKey = 'fleet_release_check';
+      const anHourAgo = new Date(Date.now() - 3_600_000);
+      const setToAMinuteAgoIn = (timeZone: string) => {
+        const [hour, minute] = new Intl.DateTimeFormat('en-GB', { timeZone, timeStyle: 'short' })
+          .format(Date.now() - 60_000)
+          .split(':')
+          .map(Number);
+        const timing = { intervalSeconds: null, cronExpression: `${minute} ${hour} * * *` };
+        database
+          .update(schedule)
+          .set({ ...timing, createdAt: anHourAgo, updatedAt: anHourAgo })
+          .where(eq(schedule.taskKey, taskKey))
+          .run();
+      };
+      const runs = () => database.select().from(scheduleRun).where(eq(scheduleRun.taskKey, taskKey)).all();
+      for (const timeZone of [chosen, 'Asia/Tokyo', 'America/Chicago']) {
+        setToAMinuteAgoIn(timeZone);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        expect(runs()).toEqual([]);
+      }
+      setToAMinuteAgoIn('UTC');
+      await vi.waitFor(() => expect(runs()).toMatchObject([{ result: 'succeeded' }]), { timeout: 10_000 });
+      expect(await worker.stop()).toBe(0);
+      database.$client.close();
+    } finally {
+      await fleet.stop();
     }
   }, 40_000);
 

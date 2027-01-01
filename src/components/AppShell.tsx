@@ -15,36 +15,26 @@ import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
+import { mainPages, settingsPages } from '../shared';
 import { NotificationBell } from './notifications/NotificationBell';
 
-/** The menu. A page is added here together with its route, never before it exists. */
+/** The menu. A page is added here and in `src/shared/pageReferences.ts` together with its route, never before it exists. */
 const navigation = [
   // ProLayout gives every other entry its path as key.
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
-  { path: '/checks', name: 'Checks', icon: <SafetyCertificateOutlined /> },
-  { path: '/services', name: 'Services', icon: <AppstoreOutlined /> },
-  { path: '/uptime', name: 'Uptime', icon: <FieldTimeOutlined /> },
-  { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
-  { path: '/updates', name: 'Updates', icon: <CloudDownloadOutlined /> },
-  { path: '/discovered', name: 'Discovered', icon: <RadarChartOutlined /> },
-  { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
+  { path: '/checks', name: mainPages['/checks'], icon: <SafetyCertificateOutlined /> },
+  { path: '/services', name: mainPages['/services'], icon: <AppstoreOutlined /> },
+  { path: '/uptime', name: mainPages['/uptime'], icon: <FieldTimeOutlined /> },
+  { path: '/domains', name: mainPages['/domains'], icon: <GlobalOutlined /> },
+  { path: '/updates', name: mainPages['/updates'], icon: <CloudDownloadOutlined /> },
+  { path: '/discovered', name: mainPages['/discovered'], icon: <RadarChartOutlined /> },
+  { path: '/guides', name: mainPages['/guides'], icon: <ReadOutlined /> },
   {
     path: '/settings',
     name: 'Settings',
     icon: <SettingOutlined />,
-    routes: [
-      { path: '/settings/setup', name: 'Setup' },
-      { path: '/settings/updates', name: 'Updates' },
-      { path: '/settings/backups', name: 'Backups' },
-      { path: '/settings/integrations', name: 'Integrations' },
-      { path: '/settings/checks', name: 'Checks' },
-      { path: '/settings/schedules', name: 'Schedules' },
-      { path: '/settings/notifications', name: 'Notifications' },
-      { path: '/settings/health', name: 'Health limits' },
-      { path: '/settings/benchmarks', name: 'Benchmarks' },
-      { path: '/settings/diagnostics', name: 'Diagnostics' },
-    ],
+    routes: Object.entries(settingsPages).map(([path, name]) => ({ path, name })),
   },
 ];
 

@@ -7,7 +7,13 @@ import {
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { guideLinks, setupLinkOf, setupScreens, type SetupScreen } from '../../src/components/guides/guideLinks';
+import {
+  guideLinks,
+  scheduleLinkOf,
+  setupLinkOf,
+  setupScreens,
+  type SetupScreen,
+} from '../../src/components/guides/guideLinks';
 import { findGuide, guides, joinGuides, searchGuides } from '../../src/components/guides/guides';
 import { headingId, readGuideLink, type GuidePlace } from '../../src/components/guides/readGuide';
 import {
@@ -18,7 +24,16 @@ import {
   turnOnTailscaleSshCommand,
 } from '../../src/components/bootstrap/setupCommands';
 import { firstRoles } from '../../src/server/seed/roles';
-import { defaultSshPort, fleetSshPort, proxmoxPanelPort, tailscaleSshRule } from '../../src/shared';
+import {
+  defaultSshPort,
+  describeTiming,
+  fleetSshPort,
+  fleetTaskKeys,
+  machineTaskKeys,
+  proxmoxPanelPort,
+  tailscaleSshRule,
+  taskDefinitions,
+} from '../../src/shared';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const readFolder = (folder: string) =>
@@ -136,6 +151,31 @@ describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s
       .flatMap((label) => label.split(' > '))
       .filter((label) => !label.split(exampleValues).every((part) => screens.includes(part.trim())));
     expect(unknown).toEqual([]);
+  });
+});
+
+describe('the guide about the scheduled tasks', () => {
+  const taskKeys = [...fleetTaskKeys, ...machineTaskKeys];
+  const parts = (findGuide('scheduled-tasks')?.text ?? '').split(/^## /m).slice(1);
+
+  it('has one part for the timezone and one for each task, in the order of the page, and no other', () => {
+    const titles = taskKeys.map((key) => taskDefinitions[key].title);
+    expect(parts.map((part) => part.split('\n')[0])).toEqual(['The timezone', ...titles]);
+  });
+
+  it.each(taskKeys)('is opened at the part about %s, which says what its first schedule is', (key) => {
+    expect(findProblem(scheduleLinkOf(key))).toBeNull();
+    const { title, first } = taskDefinitions[key];
+    const timing = describeTiming(first);
+    const stated = parts
+      .find((part) => part.startsWith(`${title}\n`))
+      ?.split('\n')
+      .filter((line) => line.startsWith('**At first:**'));
+    expect(stated).toEqual([`**At first:** ${first.enabled ? timing : `off. Once it is on: ${timing}`}.`]);
+  });
+
+  it.each(taskKeys)('says what happens while %s is off', (key) => {
+    expect(parts.find((part) => part.startsWith(`${taskDefinitions[key].title}\n`))).toContain('**While it is off:** ');
   });
 });
 

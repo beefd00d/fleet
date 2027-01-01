@@ -3,6 +3,7 @@ import { Alert, Button, Dropdown, Empty, Tag } from 'antd';
 import { hideErrorOfLogs, logErrorsQuery, readErrorsOfMachine, showErrorOfLogs } from '../../functions/logs';
 import type { MachineErrors } from '../../server/logs/describeErrors';
 import { errorCountHours, knownGroupDays, mostErrorGroups, readingMinutes, type IgnoreScope } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 
 type Counts = NonNullable<MachineErrors['counts']>;
@@ -29,7 +30,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
           type="warning"
           showIcon
           title={counts ? 'The errors could not be counted again' : 'Fleet cannot tell how many errors there are'}
-          description={problem}
+          description={<LinkedText text={problem} />}
         />
       )}
       {counts?.isBehind && (
@@ -61,7 +62,12 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
         {readingMinutes} minutes.
       </p>
       {readProblem && !isReading && (
-        <Alert type="error" showIcon title="The errors could not be read" description={readProblem} />
+        <Alert
+          type="error"
+          showIcon
+          title="The errors could not be read"
+          description={<LinkedText text={readProblem} />}
+        />
       )}
       {reading && (reading.noLinesAfter || reading.linesSince) && (
         <Alert

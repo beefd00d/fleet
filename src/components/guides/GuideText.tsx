@@ -2,6 +2,7 @@ import { Alert } from 'antd';
 import type { ReactNode } from 'react';
 import type { Components, ExtraProps } from 'react-markdown';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { Markdown } from '../common/Markdown';
 import { testedText, type NamedGuide } from './guides';
 import { headingId, readGuideLink, type GuidePlace } from './readGuide';
@@ -33,6 +34,12 @@ export function GuideText({ guide, renderLink }: GuideTextProps) {
       if (code?.type !== 'element') return null;
       return <Command where={code.data?.meta ?? ''} text={textOf(code).trimEnd()} />;
     },
+    // Guides write the names of pages in bold.
+    strong: ({ node, children }) => (
+      <strong>
+        {node?.children.every(({ type }) => type === 'text') ? <LinkedText text={textOf(node)} /> : children}
+      </strong>
+    ),
     a: ({ href = '', children }) => {
       const place = readGuideLink(href, guide.name);
       return place ? (

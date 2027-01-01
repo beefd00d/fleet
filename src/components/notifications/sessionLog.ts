@@ -7,6 +7,8 @@ export interface SessionEntry {
   id: number;
   kind: ToastKind;
   text: string;
+  /** The one that the text is about, for the links in it. */
+  machineId: string | null;
   at: Date;
   isRead: boolean;
 }
@@ -25,9 +27,9 @@ function replaceEntries(next: readonly SessionEntry[]) {
   listeners.forEach((listener) => listener());
 }
 
-export function addToSession(kind: ToastKind, text: string) {
+export function addToSession(kind: ToastKind, text: string, machineId: string | null) {
   lastId += 1;
-  const entry = { id: lastId, kind, text, at: new Date(), isRead: !needsAttention.includes(kind) };
+  const entry = { id: lastId, kind, text, machineId, at: new Date(), isRead: !needsAttention.includes(kind) };
   replaceEntries([entry, ...entries].filter(({ isRead }, place) => place < mostEntries || !isRead));
 }
 

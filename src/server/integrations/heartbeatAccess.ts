@@ -2,7 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
-  describeTiming,
+  describeShown,
   heartbeatAddressSchema,
   heartbeatCheckSchema,
   type ChangeResult,
@@ -19,6 +19,7 @@ import type { SecretSettings } from '../secrets/queuedLogins';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn } from '../settings';
 import { sendSignal } from './heartbeat';
+import { readOffsetMinutes } from '../timezone';
 
 const checkKey = 'heartbeat_check';
 const integration = 'heartbeat';
@@ -73,7 +74,7 @@ export function readHeartbeatAccess(database: Reader, settings: SecretSettings):
   return {
     state,
     check: isSet ? readCheck(database) : null,
-    interval: schedule.enabled ? describeTiming(schedule).toLowerCase() : null,
+    interval: schedule.enabled ? describeShown(schedule, readOffsetMinutes()).toLowerCase() : null,
     lastSentAt: (isSet && poll?.lastSuccessAt) || null,
     problem: (isSet && poll?.problem) || null,
   };

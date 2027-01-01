@@ -16,6 +16,8 @@ const day = 24 * 60 * minute;
 export const longestWaitMilliseconds = 3 * 60 * minute;
 /** The machine settles after its setup, and the owner can close public SSH first. */
 const afterSetupMilliseconds = 10 * minute;
+/** Between a run and its repetition on the next night. */
+const leastPauseMilliseconds = 6 * 60 * minute;
 
 /** The job of a benchmark that waits or runs on this machine. */
 export const findBenchmarkJob = (database: Reader, machineId: string) =>
@@ -127,9 +129,8 @@ function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, 
     windowStart,
     windowEnd,
   };
-  const startOfNextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  // A moment earlier, because a window can begin at midnight.
-  const at = findNextRun(daily, new Date(startOfNextDay.getTime() - 1), spreadOf('benchmark', machineId));
+  // In a window that is open now, the next one is that of the next night. At another time it is the next one that does not begin soon.
+  const at = findNextRun(daily, new Date(now.getTime() + leastPauseMilliseconds), spreadOf('benchmark', machineId));
   const end = at && findOpenWindowEnd(daily, at);
   return at && end ? { notBefore: at.getTime(), until: end.getTime() } : withoutWindow;
 }

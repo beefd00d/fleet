@@ -12,6 +12,7 @@ import {
 } from '../../functions/monitoring';
 import type { Discovered, DiscoveredDevice } from '../../server/matching/discovered';
 import { CopyableAddress } from '../common/CopyableAddress';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 
 /** What the outside services know and Fleet does not. Nothing here becomes a machine before the owner says so. */
@@ -115,7 +116,7 @@ function ServiceNotes() {
           type={isEnabled ? 'warning' : 'info'}
           showIcon
           title={isEnabled ? `${read}${isOutdated ? '. This is old data' : ''}` : `${read}. Reading it is switched off`}
-          description={problem}
+          description={problem && <LinkedText text={problem} />}
         />
       );
     });

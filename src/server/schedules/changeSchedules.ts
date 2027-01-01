@@ -1,6 +1,7 @@
 import {
   describeInterval,
-  describeTiming,
+  describeShown,
+  describeInUtc,
   isDaily,
   isMachineTask,
   taskDefinitions,
@@ -16,6 +17,8 @@ import { recordEvent } from '../events/events';
 import { readTaskMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
+import { readOffsetMinutes } from '../timezone';
+import { readFirstSchedule } from './firstSchedules';
 import { isTarget, readSchedule, requestTask } from './schedules';
 import { findLongestPause, findShortestPause } from './timing';
 
@@ -32,7 +35,12 @@ const valuesOf = ({ enabled, intervalSeconds, cronExpression, windowStart, windo
 export const areSameValues = (first: ScheduleValues, second: ScheduleValues) =>
   JSON.stringify(valuesOf(first)) === JSON.stringify(valuesOf(second));
 
-export const describeValues = (values: ScheduleValues) => (values.enabled ? describeTiming(values) : 'Off');
+/** For a page, in the timezone that the owner chose. */
+export const showValues = (values: ScheduleValues) =>
+  values.enabled ? describeShown(values, readOffsetMinutes()) : 'Off';
+
+/** For a text that is saved. */
+const describeValues = (values: ScheduleValues) => (values.enabled ? describeInUtc(values) : 'Off');
 
 const describeMinimum = ({ minimumSeconds, minimumReason }: TaskDefinition) =>
   `At most ${describeInterval(minimumSeconds).toLowerCase()}. ${minimumReason}`;
@@ -106,7 +114,7 @@ export function resetSchedule(database: Database, target: ScheduleTarget, actor:
   const problem = findTargetProblem(database, target);
   if (problem) return refuse(problem);
   const readDefault = (reader: Reader) =>
-    target.machineId === null ? taskDefinitions[target.taskKey].first : readSchedule(reader, target.taskKey);
+    target.machineId === null ? readFirstSchedule(target.taskKey) : readSchedule(reader, target.taskKey);
   return writeValues(database, target, readDefault, actor, true);
 }
 

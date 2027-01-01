@@ -237,6 +237,11 @@ describe('a machine that Fleet has set up', () => {
       guard({ is_used: false });
       check();
       expect(values()).toEqual(['Another setting of apt turns the protection off']);
+      // The role leaves the setting of somebody else there.
+      expect(read('firewall_package_guard').differences.map(({ canFix }) => canFix)).toEqual([false]);
+      guard({ has_program: false, is_used: false });
+      check();
+      expect(read('firewall_package_guard').differences.map(({ canFix }) => canFix)).toEqual([true]);
     });
   });
 
@@ -1080,8 +1085,7 @@ describe('a machine that Fleet has set up', () => {
 
     it('says the same as the page Updates', () => {
       saveUpdates({ packages: [waitingFor('curl', 3)], lastAutoSuccessAt: null, supportEnds: '2026-01-31' });
-      const webSettings = { ...settings, FLEET_TIMEZONE: 'UTC' };
-      const [row] = listMachineUpdates(database, webSettings, now).machines;
+      const [row] = listMachineUpdates(database, settings, now).machines;
       const found = readMachineChecks(database, machineId, now)
         .checks.filter(({ key }) => key.startsWith('updates_'))
         .flatMap(({ differences }) => differences.map(({ actual }) => actual));
@@ -1804,7 +1808,7 @@ describe('the sending of logs', () => {
     set('services.log_delivery', { ...counted, clock_ahead_seconds: -259_200, clock_wrong_at: lost });
     check({ keys });
     expect(values('services_journal_upload')).toContain(
-      `The clock was 72 hours behind the log servers, last seen on ${lost}`,
+      `The clock was 72 hours behind the log servers, last seen on ${new Date(lost).toISOString()}`,
     );
     now = new Date(now.getTime() + 8 * 24 * hour);
     check({ keys });

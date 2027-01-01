@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
+import { z } from 'zod';
 import { getDatabase } from '../server/database';
 import { resetSchedule, runTaskNow, saveSchedule } from '../server/schedules/changeSchedules';
 import {
@@ -13,6 +14,7 @@ import { saveFormChange } from '../server/savedSettings';
 import { readScheduleValues } from '../server/schedules/schedules';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
+import { getTimezone, saveTimezone } from '../server/timezone';
 import { applyKeptSchedule } from '../server/updatesOfMachines/automaticUpdates';
 import {
   machineIdSchema,
@@ -21,6 +23,7 @@ import {
   saveScheduleSchema,
   scheduleTargetSchema,
   taskDefinitions,
+  timezoneSchema,
   type ChangeResult,
   type ScheduleTarget,
   type Timing,
@@ -39,7 +42,7 @@ const schedulesKey = ['schedules'];
 
 export const fetchSchedules = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
-  .handler(() => ({ schedules: listSchedules(getDatabase()), timezone: getWebSettings().FLEET_TIMEZONE }));
+  .handler(() => ({ schedules: listSchedules(getDatabase()), timezone: getTimezone() }));
 
 export const schedulesQuery = () =>
   queryOptions({
@@ -98,6 +101,11 @@ export const resetTaskSchedule = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     bringToMachines(data, resetSchedule(getDatabase(), data, actorOf(context)), actorOf(context)),
   );
+
+/** Without what was seen before: it only changes how times are shown, so the last choice counts. */
+export const changeTimezone = createServerFn({ method: 'POST' })
+  .validator(z.strictObject({ timezone: timezoneSchema }))
+  .handler(({ data, context }) => saveTimezone(getDatabase(), data.timezone, actorOf(context)));
 
 export const startTaskNow = createServerFn({ method: 'POST' })
   .validator(scheduleTargetSchema)

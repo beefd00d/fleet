@@ -53,17 +53,17 @@ const hasNoLogin = (address: string) => {
 };
 const loginProblem = 'Fleet cannot use an address with a user name or password in it';
 
-/** The messages never repeat what was entered, because each of these addresses is a secret. */
+/** The messages never repeat what was entered, because they can end up in the log, and whoever has one of these addresses can post to it. */
 export const notificationAddressSchemas: Readonly<Record<NotificationFormat, z.ZodType<string, string>>> = {
   webhook: addressText
-    .refine((address) => parseWebAddress(address) !== null, 'Starts with https:// or http://')
+    .refine((address) => parseWebAddress(address) !== null, 'Enter an address that starts with https:// or http://')
     .refine(hasNoLogin, loginProblem),
   ntfy: addressText
-    .refine((address) => readNtfyTopic(address) !== null, 'Has the form https://ntfy.sh/your-topic')
+    .refine((address) => readNtfyTopic(address) !== null, 'Enter an address like https://ntfy.sh/your-topic')
     .refine(hasNoLogin, loginProblem),
   discord: addressText.refine(
     (address) => readDiscordPath(address) !== null,
-    'Has the form https://discord.com/api/webhooks/number/token',
+    'Enter an address like https://discord.com/api/webhooks/number/token',
   ),
 };
 
@@ -73,6 +73,14 @@ export const notificationTargetSchema = z.discriminatedUnion('format', [
   z.strictObject({ format: z.literal('discord'), address: notificationAddressSchemas.discord }),
 ]);
 export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
+
+/** What the form of one address saves. */
+export const notificationTargetChangeSchema = z.strictObject({
+  /** The address that the form was filled from. Empty when there was none. */
+  seen: z.string().max(longestAddress),
+  target: notificationTargetSchema,
+});
+export type NotificationTargetChange = z.infer<typeof notificationTargetChangeSchema>;
 
 export const notificationFormatInputSchema = z.strictObject({ format: notificationFormatSchema });
 

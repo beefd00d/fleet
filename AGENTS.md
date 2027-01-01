@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:40 CST |
+| Last modified | 2027-01-01 16:30 CST |
 
 ## What Fleet is
 
@@ -36,8 +36,8 @@ to build. This file and `docs/` describe only what exists now.
 - Settings: Setup (the first steps: the central machine, reserved names, Tailscale, Porkbun, Dokploy, the heartbeat), Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale, Porkbun and Dokploy, the access to Pulse, the log servers, and the address of the heartbeat), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Benchmarks (the traffic limit and the locations of the network test), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
 - Benchmarks: the tab of that name on the page of a machine, with CPU, disk and network over time. Each month, after a setup and with **Benchmark now**, never two machines at once. A machine that is slower than usual for a week or longer gets a warning. See "Benchmarks" in `docs/architecture.md`.
-- Thirty scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
-  the open ports of each home once a day, the location database each month, the space of the logs once a day, the DNS records each 15 minutes, and the polls of Proxmox nodes, Tailscale, network devices and TrueNAS systems with a key (5 minutes), of Pulse, of the uptime monitors and of the messages to send (30 seconds), and the signal to an outside service each minute.
+- Thirty-three scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected (also at iplocate.io, with a key), the daily summary at 08:00 in winter,
+  the open ports of each home once a day, the location database DB-IP each month, GeoLite2 of MaxMind once a day when it is chosen (`geolite_refresh`), the space of the logs once a day, the DNS records each 15 minutes, and the polls of Proxmox nodes, Tailscale, network devices and TrueNAS systems with a key (5 minutes), of Pulse, of the uptime monitors and of the messages to send (30 seconds), and the signal to an outside service each minute.
   Of each machine: a full read-only check over SSH every 6 hours, a short one every hour, the automatic updates that the machine keeps itself, the restart window, the signs of the kernel every hour, the health of disks and arrays each day, and a short and a long self-test of the disks each week and month, a benchmark each month and the CPU time that others take once a day. The table is under "A scheduled task" in `docs/architecture.md`.
 - Monitoring (Phase 3) is built: the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, and all that is named here about checks, updates, schedules, Pulse and TrueNAS. Certificates are not.
 - Errors in logs: counted every 5 minutes from the log servers, with the latest on the tab Errors of a machine, messages that the owner hides, and a check for machines whose logs stop.

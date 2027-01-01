@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { Alert, Button } from 'antd';
 import { useState } from 'react';
 import { dokployOfMachineQuery, prepareForDokploy } from '../../functions/dokploy';
 import { CopyableAddress } from '../common/CopyableAddress';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 
 function PrepareButton({ machineId, isAgain, isMain }: { machineId: string; isAgain: boolean; isMain: boolean }) {
@@ -26,7 +27,7 @@ function PrepareButton({ machineId, isAgain, isMain }: { machineId: string; isAg
 /** Why the button is not there. */
 const Problem = ({ problem }: { problem: string }) => (
   <p className="m-0 text-text-secondary">
-    {problem}. {problem.includes('Integrations') && <Link to="/settings/integrations">Open Integrations</Link>}
+    <LinkedText text={problem} />.
   </p>
 );
 
@@ -42,7 +43,9 @@ export function DokployWarning({ machineId }: { machineId: string }) {
       title="The setup could not prepare this machine for Dokploy"
       description={
         <>
-          <p className="mt-0 mb-2 break-words">{data.setupProblem}.</p>
+          <p className="mt-0 mb-2 break-words">
+            <LinkedText text={data.setupProblem} />.
+          </p>
           {data.problem ? (
             <Problem problem={data.problem} />
           ) : (

@@ -13,12 +13,12 @@ export async function runRoles(context: JobContext, ...tags: string[]) {
   const wayIn = openWayIn(context);
   const variables = readVariables(context, wayIn.access);
   await runPlaybook(context, { ...wayIn, tags, variables });
-  const { fleet_automatic_updates: isOn, fleet_automatic_updates_time: time } = variables;
+  const { fleet_automatic_updates: isOn, fleet_automatic_updates_time: time, fleet_timezone: timezone } = variables;
   if (tags.some((tag) => updatesTags.includes(tag))) {
     const applied = {
       isOn: isOn === true,
       time: typeof time === 'string' && time ? time : null,
-      timezone: context.settings.FLEET_TIMEZONE,
+      timezone: typeof timezone === 'string' ? timezone : '',
     };
     await saveFinding(context, (transaction) => saveAppliedUpdates(transaction, context.job.machineId ?? '', applied));
   }

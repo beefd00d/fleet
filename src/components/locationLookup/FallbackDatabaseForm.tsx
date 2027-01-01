@@ -2,6 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Button, Form, Radio } from 'antd';
 import { chooseFallback, maxmindQuery } from '../../functions/integrations';
 import type { FallbackDatabase } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useSettingForm } from '../common/useSettingForm';
 import { LookupSourceLink } from '../locations/LookupSourceLink';
 import { LookupPart } from './LookupPart';
@@ -78,7 +79,7 @@ function FallbackState({ access }: { access: MaxmindAccess }) {
           <Alert
             type="warning"
             showIcon
-            title={downloadProblem}
+            title={<LinkedText text={downloadProblem} />}
             description="Fleet tries again every hour. Until then only iplocate.io can find a location."
           />
         )}
@@ -103,7 +104,7 @@ function FallbackState({ access }: { access: MaxmindAccess }) {
         <Alert
           type="warning"
           showIcon
-          title={problem}
+          title={<LinkedText text={problem} />}
           description={
             geoLiteFrom === null
               ? `${substitute}.`

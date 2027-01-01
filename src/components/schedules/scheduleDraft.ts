@@ -5,17 +5,21 @@ import {
   intervalChoices,
   readCronExpression,
   toCronExpression,
+  shiftTiming,
   type CalendarChoice,
+  type DayOfMonth,
   type Timing,
 } from '../../shared';
 
 /** What the form holds. Every field keeps its text while another way to repeat is chosen. */
 export interface ScheduleDraft {
   enabled: boolean;
+  /** How far the times here are ahead of UTC. 0 for a schedule that can only be written in UTC. */
+  offsetMinutes: number;
   /** The seconds of an interval, or one of the others. */
   repeat: number | CalendarChoice['every'] | 'cron';
   weekday: number;
-  dayOfMonth: number;
+  dayOfMonth: DayOfMonth;
   /** As the browser writes a time, such as 08:00. Empty while it is not complete. */
   from: string;
   /** Empty for a schedule at an exact time. */
@@ -25,13 +29,22 @@ export interface ScheduleDraft {
 
 const firstTime = '03:00';
 
-export function readDraft({ enabled, timing }: { enabled: boolean; timing: Timing }): ScheduleDraft {
-  const { intervalSeconds, cronExpression, windowStart, windowEnd } = timing;
+interface SavedSchedule {
+  enabled: boolean;
+  /** In UTC. */
+  timing: Timing;
+  offsetMinutes: number;
+}
+
+export function readDraft({ enabled, timing, offsetMinutes }: SavedSchedule): ScheduleDraft {
+  const shown = shiftTiming(timing, offsetMinutes);
+  const { intervalSeconds, cronExpression, windowStart, windowEnd } = shown ?? timing;
   const calendar = cronExpression === null ? null : readCronExpression(cronExpression);
   const choice = calendar?.choice;
   const start = windowStart ?? calendar?.minuteOfDay;
   return {
     enabled,
+    offsetMinutes: shown || !calendar ? offsetMinutes : 0,
     repeat: intervalSeconds ?? choice?.every ?? 'cron',
     weekday: choice?.every === 'week' ? choice.weekday : 0,
     dayOfMonth: choice?.every === 'month' ? choice.day : 1,
@@ -55,8 +68,8 @@ const calendarChoiceOf = ({ repeat, weekday, dayOfMonth }: ScheduleDraft): Calen
 
 export const isCalendarDraft = (draft: ScheduleDraft) => calendarChoiceOf(draft) !== null;
 
-/** Null while something is missing. */
-export function readTiming(draft: ScheduleDraft): Timing | null {
+/** As the fields say it. Null while something is missing. */
+function readEntered(draft: ScheduleDraft): Timing | null {
   const exact = { intervalSeconds: null, cronExpression: null, windowStart: null, windowEnd: null };
   if (typeof draft.repeat === 'number') return { ...exact, intervalSeconds: draft.repeat };
   const choice = calendarChoiceOf(draft);
@@ -71,10 +84,21 @@ export function readTiming(draft: ScheduleDraft): Timing | null {
   return end === null ? { ...exact, cronExpression } : { ...exact, cronExpression, windowStart: start, windowEnd: end };
 }
 
-interface SeenSchedule {
+/** In UTC, as it is saved. Null while something is missing, and for a day that cannot be written in UTC. */
+export function readTiming(draft: ScheduleDraft): Timing | null {
+  const entered = readEntered(draft);
+  // A cron expression is entered in UTC.
+  return entered && (isCalendarDraft(draft) ? shiftTiming(entered, -draft.offsetMinutes) : entered);
+}
+
+/** Why what is entered cannot be saved, or null. */
+export const findDayProblem = (draft: ScheduleDraft): string | null =>
+  draft.enabled && readEntered(draft) && !readTiming(draft)
+    ? 'Fleet keeps schedules in UTC, where this is already another day, and one that not every month has. Choose another day or another time'
+    : null;
+
+interface SeenSchedule extends SavedSchedule {
   machineId: string | null;
-  enabled: boolean;
-  timing: Timing;
   isKeptByMachine: boolean;
   /** Null while it is the default. */
   usual: string | null;

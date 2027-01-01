@@ -24,6 +24,7 @@
 - **Updates of packages no longer open SSH.** A package such as `openssh-server` can make UFW load its files, also at night. On a machine whose public SSH is closed, Fleet now looks first. When a line in the files would open SSH, the update is installed and UFW loads nothing. The output of the job and the journal of the machine name the line.
 - **`sudo fleet-rollback load` keeps SSH closed while it loads** a script of your own, and says who else is let in, such as a private network.
 - **Two new warnings in the checks:** a machine whose public SSH is closed has no protection against an update that opens it, and an installation of packages was cut off, which can stop the nightly updates without a message.
+- **Fleet can judge public SSH on its own machine again.** The checks "Public SSH is closed" and "No new program listens on a public address" were "Unknown" there, because its audit could not try the files of UFW.
 - **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
 - **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
@@ -55,11 +56,20 @@
   machine. Fleet then sends the public addresses of your machines to iplocate.io, once a day and never those of machines at home. Without a key everything works as before, and no address leaves the machine.
 - **You can choose the database that answers when iplocate.io does not.** DB-IP City Lite stays the default and needs no key. GeoLite2 of MaxMind needs a free account. Fleet renews it as its licence asks, and uses DB-IP when that fails.
 - **The first-run setup has one more part,** the location lookup. It is optional: press **Skip** in **Settings > Setup** if the dashboard says that the setup is not finished.
+- **You can choose in which timezone Fleet shows times,** at the top of **Settings > Schedules**. The list has the United States first and the offset of each timezone. It is saved as soon as you choose, and moves no run. Until you choose one, it is the one of the installation.
+- **You can see and edit the addresses for notifications** in **Settings > Notifications**. Before, they were hidden after you saved them. **Save** no longer sends a test message: press **Send a test message** afterwards.
+- **Each schedule says in its title whether it is on,** on **Settings > Schedules** and on the tab Schedules of a machine. One that is off still shows when it would run.
+- **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".
+- **Schedules are kept in UTC.** You still see and enter them in your timezone. Summer time now moves the time that a card shows by an hour: 08:00 in winter is 09:00 in summer. A cron expression is in UTC. Your schedules are converted once, and
+  an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
+- **A schedule can be on the last day of the month.**
+- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
 
 ## To do by hand
 
 - **Run `install.sh` again on the machine that Fleet runs on** before you connect Dokploy. Fleet learns from it where Dokploy is.
 - **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW.
+- **Press Bring it to the machine** on the tab Updates of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
 - **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Updates of packages cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.

@@ -8,7 +8,7 @@ import { listOpenDifferences } from '../checks/readChecks';
 import type { Database, Reader } from '../database/connection';
 import { machine, notification } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { getTimezone } from '../settings';
+import { getTimezone } from '../timezone';
 
 export const entriesShown = 100;
 const nameless = 'A machine without a name';

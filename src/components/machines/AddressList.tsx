@@ -143,7 +143,7 @@ function AddressNotes({ address }: { address: AddressRow }) {
       {range && <div>In the range {range}</div>}
       {address.scope === 'public' && (
         <div className="wrap-anywhere">
-          Reverse DNS:{' '}
+          rDNS:{' '}
           {reverseNames === null ? (
             'unknown'
           ) : (

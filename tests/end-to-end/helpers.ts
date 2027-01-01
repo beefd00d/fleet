@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { migrateDatabase } from '../../src/server/database/migrate';
+import { keepSchedulesInUtc } from '../../src/server/schedules/convertSchedules';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn } from '../../src/server/settings';
 import { writeExampleLookups } from '../locationDatabase';
@@ -137,6 +138,8 @@ export async function prepareDatabase(dataDirectory: string, prepare?: (database
     backupDirectory: backupDirectoryIn(dataDirectory),
   });
   seedDatabase(database, 'data');
+  // Before the schedules of a test, or the start of Fleet takes them for those of an older version.
+  keepSchedulesInUtc(database);
   prepare?.(database);
   database.$client.close();
 }

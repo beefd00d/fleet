@@ -7,6 +7,7 @@ import {
   type AuditValue,
   type CheckKey,
 } from '../../../shared';
+import { formatMoment } from '../../formatMoment';
 import { Evidence, makeId, notThere, showText, type Judge, type ObservedItem } from '../observation';
 
 const millisecondsPerDay = 86_400_000;
@@ -73,6 +74,9 @@ const isRecent = (moment: string | null, now: Date): moment is string =>
 /** A loss on another day is news again. */
 const dayOf = (moment: string) => moment.slice(0, 10);
 
+/** Every loss also has a `state`, so another way to write its time is no other finding. */
+const showMoment = (moment: string) => formatMoment(new Date(moment));
+
 /** `fleet-logs` looks every 5 minutes. */
 const longestTimeWithoutLook = 30 * 60_000;
 const longestWait = 60 * 60_000;
@@ -101,7 +105,9 @@ const readLogLosses: ItemsReader = (evidence) => {
   if (answer === 'absent' || (delivery && isOlderThan(longestTimeWithoutLook, delivery.answered_at, seenAt))) {
     const meaning =
       'Lines could be lost without a word. On the machine, "systemctl status fleet-log-sign.timer fleet-log-sign.service vlagent" says why.';
-    const value = delivery?.answered_at ? `Nothing known since ${delivery.answered_at}` : 'Nothing is known about it';
+    const value = delivery?.answered_at
+      ? `Nothing known since ${showMoment(delivery.answered_at)}`
+      : 'Nothing is known about it';
     items.push({ ...problemOf(makeId('look'), value, 'Looked at every 5 minutes', meaning), state: 'silent' });
   }
   if (!delivery) return items;
@@ -118,13 +124,13 @@ const readLogLosses: ItemsReader = (evidence) => {
     const { address, overflow_bytes: bytes, overflow_at: fullAt, refused_at: refusedAt, waiting_since: since } = server;
     if (since !== null && isOlderThan(longestWait, since, seenAt)) {
       const meaning = `The machine keeps them and sends them later. When more than ${formatBytes(delivery.buffer_bytes ?? 0)} wait, the oldest are thrown away.`;
-      const value = `Logs for ${showText(address)} wait since ${since}`;
+      const value = `Logs for ${showText(address)} wait since ${showMoment(since)}`;
       items.push({ ...problemOf(makeId('waiting', address), value, 'Every line arrives', meaning), state: 'waiting' });
     }
     if (isRecent(fullAt, now)) {
       const meaning =
         'The server was away for so long that the buffer on the machine was full. The oldest lines were thrown away.';
-      const value = `${formatBytes(bytes)} of logs never got to ${showText(address)}, last on ${fullAt}`;
+      const value = `${formatBytes(bytes)} of logs never got to ${showText(address)}, last on ${showMoment(fullAt)}`;
       items.push({
         ...problemOf(makeId('overflow', address), value, 'Every line arrives', meaning),
         state: dayOf(fullAt),
@@ -132,7 +138,7 @@ const readLogLosses: ItemsReader = (evidence) => {
     }
     if (isRecent(refusedAt, now)) {
       const meaning = 'Something else answered there than the log server of Fleet, so the lines were thrown away.';
-      const value = `${showText(address)} refused logs for good, last on ${refusedAt}`;
+      const value = `${showText(address)} refused logs for good, last on ${showMoment(refusedAt)}`;
       items.push({
         ...problemOf(makeId('refused', address), value, 'Every line arrives', meaning),
         state: dayOf(refusedAt),
@@ -152,21 +158,21 @@ const readJournalLosses: ItemsReader = (evidence) => {
   if (isRecent(gapAt, now)) {
     const meaning =
       'The journal deleted lines that were not sent yet, because nothing took them for too long and it keeps at most 1 GB, or it could not store them, because the disk was full.';
-    const value = `Lines were lost before they were sent, last seen on ${gapAt}`;
+    const value = `Lines were lost before they were sent, last seen on ${showMoment(gapAt)}`;
     items.push({ ...problemOf(makeId('gap'), value, 'None', meaning), state: dayOf(gapAt) });
   }
   if (isRecent(clockWrongAt, now) && aheadSeconds !== null) {
     const hours = Math.round(Math.abs(aheadSeconds) / 3600);
     const meaning =
       'Log servers throw away lines that are more than 2 days ahead or older than 30 days, and they keep the others at the wrong time. Lines from before the clock was right again stay so.';
-    const value = `The clock was ${hours} ${hours === 1 ? 'hour' : 'hours'} ${aheadSeconds > 0 ? 'ahead of' : 'behind'} the log servers, last seen on ${clockWrongAt}`;
+    const value = `The clock was ${hours} ${hours === 1 ? 'hour' : 'hours'} ${aheadSeconds > 0 ? 'ahead of' : 'behind'} the log servers, last seen on ${showMoment(clockWrongAt)}`;
     items.push({ ...problemOf(makeId('clock'), value, 'The same time', meaning), state: dayOf(clockWrongAt) });
   }
   if (isRecent(suppressedAt, now)) {
     const source = showText(delivery.suppressed_from ?? 'a service');
     const meaning =
       'It wrote so much in a short time that the journal refused the rest. Look at why it writes that much.';
-    const value = `${lines} lines refused so far, last from ${source} on ${suppressedAt}`;
+    const value = `${lines} lines refused so far, last from ${source} on ${showMoment(suppressedAt)}`;
     items.push({ ...problemOf(makeId('suppressed'), value, 'None', meaning), severity: 'notice', state: 'lost' });
   }
   return items;

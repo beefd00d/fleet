@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { App, Switch, Tag } from 'antd';
 import { saveManaged } from '../../functions/domains';
 import { needsLook, type DomainRow } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 
 interface DomainRowsProps {
@@ -62,7 +63,11 @@ function DomainItem({ domain, onReading }: { domain: DomainRow; onReading: (jobI
               : 'Not read yet'
             : 'Fleet does not read or change its records'}
         </div>
-        {problem && <div>{problem}.</div>}
+        {problem && (
+          <div>
+            <LinkedText text={problem} />.
+          </div>
+        )}
       </div>
       <label className="flex items-center gap-2">
         Managed

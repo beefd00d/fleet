@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, Popconfirm, Space } from 'antd';
 import { useState } from 'react';
 import { maxmindQuery, removeKeysOfMaxmind, saveKeysOfMaxmind, testKeysOfMaxmind } from '../../functions/integrations';
 import { maxmindKeysSchema, type MaxmindKeys } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -53,7 +54,9 @@ export function MaxmindForm() {
       )}
       {/* While GeoLite2 is chosen, the same problem is above, with what it means. */}
       {fallback.chosen === 'db-ip' &&
-        check?.problems.map((problem) => <Alert key={problem} type="warning" showIcon title={problem} />)}
+        check?.problems.map((problem) => (
+          <Alert key={problem} type="warning" showIcon title={<LinkedText text={problem} />} />
+        ))}
       <Form form={form} name="maxmind-keys" layout="vertical" onFinish={(keys) => void save(keys)}>
         <Form.Item
           name="accountId"

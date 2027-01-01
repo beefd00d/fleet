@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import {
+  describeShown,
   fleetTaskKeys,
   isMachineTask,
   machineTaskKeys,
@@ -13,16 +14,18 @@ import { integrationState, machine, role, schedule, taskRequest } from '../datab
 import { formatMoment } from '../formatMoment';
 import { readTaskMachines, type listCheckedMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
+import { getTimezone, readOffsetMinutes } from '../timezone';
 import { describeUnapplied } from '../updatesOfMachines/automaticUpdates';
 import { readUpdatesProblems } from '../updatesOfMachines/findUpdatesProblem';
 import {
   areSameValues,
   describeLimits,
-  describeValues,
   findTargetProblem,
   findTimingProblem,
+  showValues,
   type ScheduleValues,
 } from './changeSchedules';
+import { readFirstSchedule } from './firstSchedules';
 import { countFrom, findLastRun, isTarget, readLastRuns, type Schedule } from './schedules';
 import { listNextRuns, spreadOf } from './timing';
 
@@ -104,7 +107,9 @@ function describeSchedule(
 ) {
   const { taskKey, machineId } = target;
   const { title, offWarning, isKeptByMachine = false, needsWindow = false } = taskDefinitions[taskKey];
-  const { minimumSeconds, maximum, first } = taskDefinitions[taskKey];
+  const { minimumSeconds, maximum } = taskDefinitions[taskKey];
+  const first = readFirstSchedule(taskKey);
+  const offsetMinutes = readOffsetMinutes(now);
   const rows = readRows(database, taskKey);
   const byDefault = rows.get(null) ?? first;
   const values = rows.get(machineId) ?? byDefault;
@@ -124,10 +129,15 @@ function describeSchedule(
     ...target,
     title,
     enabled,
+    /** In UTC. */
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
-    description: describeValues(values),
+    /** The one that the times are shown and entered in, and how far it is ahead of UTC now. */
+    timezone: getTimezone(),
+    offsetMinutes,
+    /** Also of a task that is off: when it runs once it is on. */
+    description: describeShown(values, offsetMinutes),
     /** What Reset to default brings back. Null when the schedule is that already. One of its own can be the same, and does not follow. */
-    usual: areSameValues(values, usual) && !hasOwn ? null : describeValues(usual),
+    usual: areSameValues(values, usual) && !hasOwn ? null : showValues(usual),
     offWarning: offWarning ?? null,
     minimumSeconds,
     maximumSeconds: maximum?.seconds ?? null,

@@ -11,7 +11,7 @@ import {
   noInputSchema,
   notificationFormatInputSchema,
   notificationIdSchema,
-  notificationTargetSchema,
+  notificationTargetChangeSchema,
   readUpToSchema,
 } from '../shared';
 
@@ -20,7 +20,7 @@ const refreshMilliseconds = 30_000;
 const countMilliseconds = 60_000;
 const notificationsKey = ['notifications'];
 
-/** Never has an address. */
+/** The only answer with the addresses in it. Nothing but the page where the owner edits them may use it. */
 export const fetchNotifications = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => ({
@@ -42,7 +42,7 @@ export const notificationsQuery = () =>
   });
 
 export const saveNotificationTarget = createServerFn({ method: 'POST' })
-  .validator(notificationTargetSchema)
+  .validator(notificationTargetChangeSchema)
   .handler(({ data, context }) => saveTarget(getDatabase(), getWebSettings(), data, actorOf(context)));
 
 export const testNotificationTarget = createServerFn({ method: 'POST' })

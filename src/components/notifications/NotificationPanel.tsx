@@ -10,6 +10,7 @@ import {
 } from '../../functions/notifications';
 import type { ChangeResult, NotificationKind, OpenToldFinding, PanelEntry } from '../../shared';
 import { severityColors, severityLabels } from '../checks/checkText';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { FixButton } from '../fixes/FixButton';
 import { markSessionRead, useSessionLog, type ToastKind } from './sessionLog';
@@ -109,21 +110,30 @@ function SessionList({ timeZone, onRead }: { timeZone: string | undefined; onRea
     <section>
       <h3 className="mt-0 mb-2 text-base font-semibold">This session</h3>
       <ul aria-label="This session" className="m-0 list-none p-0">
-        {entries.slice(0, isWhole ? undefined : sessionEntriesAtFirst).map(({ id, kind, text, at, isRead }) => (
-          <Entry key={id} label={toastLabels[kind]} isRead={isRead} title={text} details={format.format(at)}>
-            {!isRead && (
-              <Button
-                size="small"
-                onClick={() => {
-                  markSessionRead(id);
-                  onRead();
-                }}
-              >
-                Mark as read
-              </Button>
-            )}
-          </Entry>
-        ))}
+        {entries
+          .slice(0, isWhole ? undefined : sessionEntriesAtFirst)
+          .map(({ id, kind, text, machineId, at, isRead }) => (
+            <Entry
+              key={id}
+              machineId={machineId}
+              label={toastLabels[kind]}
+              isRead={isRead}
+              title={text}
+              details={format.format(at)}
+            >
+              {!isRead && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    markSessionRead(id);
+                    onRead();
+                  }}
+                >
+                  Mark as read
+                </Button>
+              )}
+            </Entry>
+          ))}
       </ul>
       {!isWhole && entries.length > sessionEntriesAtFirst && (
         <Button type="link" size="small" className="px-0" onClick={() => setIsWhole(true)}>
@@ -142,13 +152,16 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
   const otherLines = body.split('\n').filter((line) => !openLines.includes(line));
   return (
     <Entry
+      machineId={machine?.id ?? null}
       label={labelOf(entry)}
       isRead={isRead}
       title={title}
       details={machine ? `${machine.name}, ${at}` : at}
       body={
         <>
-          <div className="mt-1 whitespace-pre-line">{otherLines.join('\n')}</div>
+          <div className="mt-1 whitespace-pre-line">
+            <LinkedText text={otherLines.join('\n')} />
+          </div>
           {isOpen && <OpenFindings findings={openFindings} />}
           {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any more.</div>}
         </>
@@ -188,7 +201,9 @@ function OpenFindings({ findings }: { findings: OpenToldFinding[] }) {
       <ul aria-label="Still open" className="m-0 flex list-none flex-col gap-2 p-0">
         {findings.slice(0, findingsShown).map((finding) => (
           <li key={`${finding.check.key} ${finding.mark}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0">{lineOf(finding)}</span>
+            <span className="min-w-0">
+              <LinkedText text={lineOf(finding)} />
+            </span>
             {finding.canFix && <FixButton check={finding.check} mark={finding.mark} />}
           </li>
         ))}
@@ -201,6 +216,8 @@ function OpenFindings({ findings }: { findings: OpenToldFinding[] }) {
 }
 
 interface EntryProps {
+  /** The one that the texts are about. */
+  machineId: string | null;
   label: Label;
   isRead: boolean;
   title: string;
@@ -211,23 +228,27 @@ interface EntryProps {
   children: ReactNode;
 }
 
-function Entry({ label: { color, text }, isRead, title, details, body, children }: EntryProps) {
+function Entry({ machineId, label: { color, text }, isRead, title, details, body, children }: EntryProps) {
   return (
-    <li className="border-0 border-t border-solid border-border py-3 wrap-anywhere first:border-t-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <Tag color={color} className="me-0">
-          {text}
-        </Tag>
-        {!isRead && (
-          <Tag color="blue" className="me-0">
-            Unread
+    <MachineOfTexts value={machineId}>
+      <li className="border-0 border-t border-solid border-border py-3 wrap-anywhere first:border-t-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tag color={color} className="me-0">
+            {text}
           </Tag>
-        )}
-        <strong className="min-w-0">{title}</strong>
-      </div>
-      <div className="text-text-secondary">{details}</div>
-      {body}
-      <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">{children}</div>
-    </li>
+          {!isRead && (
+            <Tag color="blue" className="me-0">
+              Unread
+            </Tag>
+          )}
+          <strong className="min-w-0">
+            <LinkedText text={title} />
+          </strong>
+        </div>
+        <div className="text-text-secondary">{details}</div>
+        {body}
+        <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">{children}</div>
+      </li>
+    </MachineOfTexts>
   );
 }

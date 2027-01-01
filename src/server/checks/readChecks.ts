@@ -9,6 +9,7 @@ import {
   taskDefinitions,
   titleOfFinding,
   type ChangeResult,
+  type CheckDifference,
   type CheckHistoryEntry,
   type ChecksPage,
   type CheckSeverity,
@@ -32,6 +33,7 @@ import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual, type Actual } from './compare';
+import { overriddenGuardId } from './judges/firewall';
 import { listGatewaysWithHomePorts, listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
@@ -78,10 +80,18 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
     });
 }
 
+/** Fleet can undo what somebody set over the package guard only together with the package, so it leaves that alone. */
+const isFixable = ({ id }: CheckDifference) => id !== overriddenGuardId;
+
 /** What is open now on these machines, with the moment as it is saved. */
 export const listOpenDifferences = (database: Reader, machineIds: ReadonlySet<string>) =>
   listResults(database, (id) => machineIds.has(id)).flatMap(({ row, ...check }) =>
-    (row.differences ?? []).map((difference) => ({ ...check, machineId: row.machineId, difference })),
+    (row.differences ?? []).map((difference) => ({
+      ...check,
+      canFix: check.canFix && isFixable(difference),
+      machineId: row.machineId,
+      difference,
+    })),
   );
 
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
@@ -110,6 +120,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
           ...difference,
           firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
           mark: markOfDifference(difference),
+          canFix: isFixable(difference),
         })),
         note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
         unknownSince: row.unknownSince && formatMoment(row.unknownSince),

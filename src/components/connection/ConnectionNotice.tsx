@@ -21,7 +21,7 @@ export function ConnectionNotice() {
     if (!wasReloadedForUpdate()) return;
     const title = 'Fleet runs another version now';
     const description = 'This page was loaded again. If you had just pressed a button, look whether it worked.';
-    addToSession('info', `${title}. ${description}`);
+    addToSession('info', `${title}. ${description}`, null);
     notification.info({ title, description });
   }, [notification]);
 

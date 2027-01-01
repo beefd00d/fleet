@@ -33,6 +33,7 @@ export type EventType =
   | 'public_ssh_closed'
   | 'reserved_names_changed'
   | 'schedule_changed'
+  | 'timezone_changed'
   | 'sftp_changed'
   | 'updates_installed';
 

@@ -8,7 +8,7 @@ import { readOptionalStepProblem } from '../jobs/jobParameters';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
-import { getTimezone } from '../settings';
+import { formatDay } from '../updatesOfMachines/formatDay';
 import { findCountedInterfaces } from '../traffic/countedInterfaces';
 import { isOnTailnet } from './tailnet';
 import { countTraffic, toTerabytes } from './traffic';
@@ -84,8 +84,6 @@ function readConnectionProblem(database: Reader, machineId: string, reportedAt: 
   return hasReportedSince ? null : (last?.problem ?? null);
 }
 
-const formatDay = (moment: Date) =>
-  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: getTimezone() }).format(moment);
 const formatIso = (text: string | null) => text && formatMoment(new Date(text));
 
 /** How busy a machine is and what it has sent and received. Only from the database, so it also works without Pulse. */
@@ -114,8 +112,8 @@ export function readPulseUsage(database: Reader, machineId: string, settings: Pu
       const countedTb = toTerabytes(countTraffic({ bytesIn, bytesOut }, counting));
       return {
         id,
-        start: formatDay(periodStart),
-        end: formatDay(periodEnd),
+        start: formatDay(periodStart.toISOString()),
+        end: formatDay(periodEnd.toISOString()),
         isRunning: periodStart <= now && now < periodEnd,
         inTb: toTerabytes(bytesIn),
         outTb: toTerabytes(bytesOut),

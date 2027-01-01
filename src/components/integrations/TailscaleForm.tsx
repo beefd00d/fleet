@@ -8,6 +8,7 @@ import {
   testClientOfTailscale,
 } from '../../functions/integrations';
 import { tailscaleClientSchema, type TailscaleClient } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
@@ -77,10 +78,10 @@ export function TailscaleForm() {
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the client again" />
       )}
       {check?.problems.map((problem) => (
-        <Alert key={problem} type="warning" showIcon title={problem} />
+        <Alert key={problem} type="warning" showIcon title={<LinkedText text={problem} />} />
       ))}
       {check?.notes.map((note) => (
-        <Alert key={note} type="info" showIcon title={note} />
+        <Alert key={note} type="info" showIcon title={<LinkedText text={note} />} />
       ))}
       <Form form={form} name="tailscale-client" layout="vertical" onFinish={(client) => void save(client)}>
         <Form.Item

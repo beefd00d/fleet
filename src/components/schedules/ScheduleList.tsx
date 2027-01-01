@@ -3,7 +3,10 @@ import { Button, Card, Popconfirm, Tag } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { resetTaskSchedule, startTaskNow } from '../../functions/schedules';
 import type { ShownSchedule } from '../../server/schedules/listSchedules';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { scheduleLinkOf } from '../guides/guideLinks';
 import { RunList, ScheduleForm } from './ScheduleForm';
 
 /** One card for each schedule. They fit on a phone as they are. */
@@ -14,13 +17,25 @@ export function ScheduleList({ schedules }: { schedules: ShownSchedule[] }) {
     <>
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Schedules">
         {schedules.map((schedule) => (
-          <li key={schedule.taskKey}>
+          <li key={schedule.taskKey} aria-label={`${schedule.title}, ${stateOf(schedule)}`}>
             <ScheduleCard schedule={schedule} onChange={() => setOpenKey(schedule.taskKey)} />
           </li>
         ))}
       </ul>
       {open && <ScheduleForm schedule={open} onClose={() => setOpenKey(null)} />}
     </>
+  );
+}
+
+const stateOf = ({ enabled }: ShownSchedule) => (enabled ? 'On' : 'Off');
+
+/** Of the schedule that the card is about: the default, or that of the machine. */
+function StateTag({ schedule }: { schedule: ShownSchedule }) {
+  const colorWhenOff = schedule.offWarning === null ? 'default' : 'warning';
+  return (
+    <Tag className="me-0 shrink-0" color={schedule.enabled ? 'success' : colorWhenOff}>
+      {stateOf(schedule)}
+    </Tag>
   );
 }
 
@@ -33,12 +48,18 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
     <Card
       size="small"
       data-testid={`schedule-${taskKey}`}
-      title={<span className="whitespace-normal">{title}</span>}
+      title={
+        <div className="flex items-center gap-2 whitespace-normal">
+          <span>{title}</span>
+          <StateTag schedule={schedule} />
+          <GuideLink to={scheduleLinkOf(taskKey)} iconLabel={`About ${title}`} />
+        </div>
+      }
       extra={usual !== null && <Tag className="me-0">{machineId === null ? 'Changed' : 'Own schedule'}</Tag>}
     >
       <div className="grid gap-3 md:grid-cols-3">
-        <Part label={isForAll ? 'Schedule of machines without their own' : 'Schedule'}>
-          <div className={enabled ? undefined : 'font-semibold'}>{description}</div>
+        <Part label={isForAll ? 'Default for machines' : 'Schedule'}>
+          <div className={enabled ? undefined : 'text-text-secondary'}>{description}</div>
           {ownMachines.length > 0 && (
             <div>
               Own schedule:{' '}
@@ -52,7 +73,11 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
               ))}
             </div>
           )}
-          {applyProblem && <div className="text-error">{applyProblem}</div>}
+          {applyProblem && (
+            <div className="text-error">
+              <LinkedText text={applyProblem} />
+            </div>
+          )}
         </Part>
         {!isKeptByMachine && (
           <>
@@ -60,7 +85,9 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
               {lastRun ? (
                 <>
                   <div>{lastRun.at}</div>
-                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>{lastRun.result}</div>
+                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>
+                    <LinkedText text={lastRun.result} />
+                  </div>
                 </>
               ) : (
                 'Never'
