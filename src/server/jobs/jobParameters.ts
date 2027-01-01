@@ -8,6 +8,7 @@ import {
   fixedFindingSchema,
   idSchema,
   machineChangeSchema,
+  monitorTrySchema,
   serviceCheckSchema,
   trueNasJobSchema,
   updateScopeSchema,
@@ -85,6 +86,8 @@ export const jobParametersSchema = z.object({
   /** The service to look for before its name points at a machine, and what was found. */
   check: checkRequestSchema.optional(),
   checkResult: serviceCheckSchema.optional(),
+  /** A monitor that is not saved yet, and what each place found. */
+  monitorTry: monitorTrySchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */

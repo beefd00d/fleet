@@ -613,7 +613,14 @@ describe('jobs', () => {
   };
 
   /** These touch only DNS, and not the machine. */
-  const withoutMachine = ['update_names', 'read_domains', 'check_service', 'change_records', 'point_name'];
+  const withoutMachine = [
+    'update_names',
+    'read_domains',
+    'check_service',
+    'change_records',
+    'point_name',
+    'try_monitor',
+  ];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
@@ -651,8 +658,6 @@ describe('jobs', () => {
     ];
     // Nothing queues these yet. What does gets a place in `starts`, or a reason above why it needs none.
     const notBuilt = [
-      // Uptime
-      'try_monitor',
       // SFTP storage
       'read_sftp_host_key',
       'test_sftp_login',

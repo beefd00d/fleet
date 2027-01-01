@@ -238,6 +238,12 @@ export const placeResultSchema = z.object({
 });
 export type PlaceResult = z.infer<typeof placeResultSchema>;
 
+/** In the job. The check was settled when it was queued. */
+export const monitorTrySchema = z.object({
+  check: z.object(monitorCheckFields),
+  results: z.array(placeResultSchema).nullable(),
+});
+
 export interface MonitorTry {
   isFinished: boolean;
   /** Why it did not work at all, or null. */

@@ -236,7 +236,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
       seconds: 30,
       reason: 'Each monitor has an interval of its own, and this is how often Fleet looks at them',
     },
-    isBuilt: false,
     integration: 'uptime',
     offWarning: 'Fleet does not notice when a site or a port stops answering',
   },
