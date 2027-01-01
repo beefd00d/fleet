@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:37 CST |
+| Last modified | 2027-01-01 03:48 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -242,7 +242,7 @@ The spec's
 - **Benchmark** runs on the 1st of each month between 02:00 and 05:00, one machine after the other. It loads the CPU and the disk for about 4 minutes, and the network test uses at most 10 GB for each machine (**Settings > Benchmarks**). A machine that is busy, or whose turn did not come, is skipped, with the reason on its tab Benchmarks. When its turn did not come, Fleet tries again the next night.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
-- **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed: the tab says why.
+- **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
 - **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. Its grace time at the outside service must be longer than an update of Fleet takes, so 5 minutes.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:37 CST |
+| Last modified | 2027-01-01 03:48 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -289,7 +289,7 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
 
 **What Fleet does with lines of logs:**
 
-- **They can hold passwords.** Fleet reads them only when the owner asks, keeps at most 50 samples of 500 characters for each machine, and deletes them after an hour. The tab Errors says so. A backup of the database that is made in that hour has them too.
+- **They can hold passwords.** Fleet reads them only when the owner asks, keeps at most 50 samples of 500 characters for each machine, and deletes them after an hour, whatever the schedules say. The tab Errors says so. A backup of the database that is made in that hour has them too.
 - No text of a line is in an event, a message, the output of a job or the log of Fleet.
 - **They are the text of strangers.** Patterns over them run in VictoriaLogs only. Texts go into a question only as a quoted text. Signs that turn or hide a text are taken out, and the page shows the rest as plain text.
 - **A machine is believed about itself only as far as its token goes.** Every machine has the same token for writing, so one that somebody has broken into can write lines in the name of another.

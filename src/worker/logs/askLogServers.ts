@@ -1,7 +1,13 @@
-import { queryFirstLogs, queryLogs, VictoriaLogsError, type LogRow } from '../../server/integrations/victoriaLogs';
+import {
+  queryFirstLogs,
+  queryLogs,
+  VictoriaLogsError,
+  type LogAnswer,
+  type LogRow,
+} from '../../server/integrations/victoriaLogs';
 import type { Reader } from '../../server/database/connection';
 import { logServerAccess, readLogServers } from '../../server/logServers/logServers';
-import { lastLinesQuery } from '../../server/logs/errorQuery';
+import { lineTimesQuery } from '../../server/logs/errorQuery';
 import type { WorkerSettings } from '../../server/settings';
 import type { TaskSkip } from '../../server/schedules/schedules';
 import { errorCountHours, silentMinutes, type LogServer } from '../../shared';
@@ -36,16 +42,28 @@ interface Range {
   signal: AbortSignal;
 }
 
-/** What a log server says with a line missing is no answer: a count or a group could be the one. */
-function checkWhole<Answer extends { rows: LogRow[]; droppedRows: number }>(answer: Answer): Answer {
-  if (answer.droppedRows > 0) throw new VictoriaLogsError('The log server gave an answer that is too long to read');
-  return answer;
+/** What a log server says with a line missing is no answer: a count, a group or a machine could be the one. */
+function checkWhole({ droppedRows, isCut }: LogAnswer) {
+  if (droppedRows > 0 || isCut) throw new VictoriaLogsError('The log server gave an answer that is too long to read');
 }
 
-export const askFirst = async ({ servers, readToken }: LogServers, range: Range) =>
-  checkWhole(await queryFirstLogs(servers, readToken, { ...range, mostBytes }));
-export const askOne = async (server: LogServer, readToken: string, range: Range) =>
-  checkWhole(await queryLogs(server, readToken, { ...range, mostBytes }));
+/** The next server is asked when one fails, also when `read` cannot make anything of its answer. */
+export async function askFirst<Value>(
+  { servers, readToken }: LogServers,
+  range: Range,
+  read: (rows: LogRow[]) => Value,
+): Promise<{ value: Value; server: LogServer }> {
+  const { rows, server } = await queryFirstLogs(servers, readToken, { ...range, mostBytes }, (answer) => {
+    checkWhole(answer);
+    read(answer.rows);
+  });
+  return { value: read(rows), server };
+}
+export async function askOne(server: LogServer, readToken: string, range: Range): Promise<LogRow[]> {
+  const answer = await queryLogs(server, readToken, { ...range, mostBytes });
+  checkWhole(answer);
+  return answer.rows;
+}
 
 /** VictoriaLogs writes nanoseconds. */
 export function readMoment(text: string | undefined): string {
@@ -63,24 +81,32 @@ export function readCount(text: string | undefined): number {
   return count;
 }
 
-/** When a server got the last line of each machine in the last day, by journal ID. A problem when it did not answer. */
-export type LastLines = { server: LogServer } & ({ lines: ReadonlyMap<string, string> } | { problem: string });
+/** The times of the first and the last line of a machine in the last day. */
+export interface LineTimes {
+  first: string;
+  last: string;
+}
+/** What a server has of each machine, by journal ID. A problem when it did not answer. */
+export type ServerLines = { server: LogServer } & ({ lines: ReadonlyMap<string, LineTimes> } | { problem: string });
 
-export const readLastLines = (
+export const readServerLines = (
   { servers, readToken }: LogServers,
   { journalIds, now, signal }: { journalIds: readonly string[]; now: Date; signal: AbortSignal },
-): Promise<LastLines[]> =>
+): Promise<ServerLines[]> =>
   Promise.all(
-    servers.map(async (server): Promise<LastLines> => {
+    servers.map(async (server): Promise<ServerLines> => {
       try {
-        const { rows } = await askOne(server, readToken, {
-          query: lastLinesQuery(journalIds),
+        const rows = await askOne(server, readToken, {
+          query: lineTimesQuery(journalIds),
           from: new Date(now.getTime() - errorCountHours * hour),
           until: now,
           mostRows: journalIds.length + 1,
           signal,
         });
-        const lines = rows.flatMap((row) => (row.journal_id ? [[row.journal_id, readMoment(row.last)] as const] : []));
+        const lines = rows.map(({ journal_id: id = '', first, last }) => {
+          const times = { first: readMoment(first), last: readMoment(last) };
+          return [id, times] as const;
+        });
         return { server, lines: new Map(lines) };
       } catch (error) {
         if (!(error instanceof VictoriaLogsError)) throw error;
@@ -89,14 +115,26 @@ export const readLastLines = (
     }),
   );
 
-export const isSilent = (lastLineAt: string | undefined, now: Date) =>
-  lastLineAt === undefined || now.getTime() - new Date(lastLineAt).getTime() > silentMinutes * 60_000;
+const silentMilliseconds = silentMinutes * 60_000;
+export const isSilent = (lastLineAt: string, now: Date) => now.getTime() - Date.parse(lastLineAt) > silentMilliseconds;
 
 /**
- * The servers to ask about one machine. One that gets nothing from it any more would answer with too few errors, so it comes after one that
- * does. One that did not answer just now comes last.
+ * The servers that have lines of one machine, in the order to ask them. One that gets nothing from it any more would answer with too few
+ * errors, and so would one that was set up again and has only the newest lines. Each comes after one that has more.
  */
-export function orderServers(found: readonly LastLines[], journalId: string, now: Date): LogServer[] {
-  const rankOf = (one: LastLines) => ('problem' in one ? 2 : isSilent(one.lines.get(journalId), now) ? 1 : 0);
-  return [...found].sort((first, second) => rankOf(first) - rankOf(second)).map(({ server }) => server);
+export function orderServers(found: readonly ServerLines[], journalId: string, now: Date) {
+  const having = found.flatMap((one) => {
+    const times = 'lines' in one && one.lines.get(journalId);
+    return times ? [{ server: one.server, times }] : [];
+  });
+  const earliest = Math.min(...having.map(({ times }) => Date.parse(times.first)));
+  const rankOf = ({ times }: (typeof having)[number]) =>
+    (isSilent(times.last, now) ? 2 : 0) + (Date.parse(times.first) - earliest > silentMilliseconds ? 1 : 0);
+  return having.sort((first, second) => rankOf(first) - rankOf(second));
 }
+
+/** Why no server has lines of the machine. */
+export const describeNoLines = (found: readonly ServerLines[]) =>
+  found.some((one) => 'problem' in one)
+    ? 'The log server that answered has no line of this machine, and another did not answer'
+    : `No line of this machine has arrived in the last ${errorCountHours} hours`;

@@ -87,7 +87,7 @@ it('starts a task that was missed for days once', async () => {
       signal,
     );
   }
-  expect(runs).toBe(14);
+  expect(runs).toBe(16);
   expect(findDue(database)).toEqual([]);
   expect(dueKeys(database, new Date(Date.now() + 25 * hours)).sort()).toEqual([
     'daily_summary',

@@ -3,23 +3,18 @@ import { VictoriaLogsError } from '../../server/integrations/victoriaLogs';
 import { countQuery } from '../../server/logs/errorQuery';
 import { listIgnoreRules } from '../../server/logs/ignoreRules';
 import { readJournalIds } from '../../server/logs/journalIds';
-import {
-  forgetOldLogErrors,
-  hasMachine,
-  readAllLogCounts,
-  saveLogCounts,
-  type LogCounts,
-} from '../../server/logs/logSnapshots';
+import { hasMachine, readAllLogCounts, saveLogCounts, type LogCounts } from '../../server/logs/logSnapshots';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { errorCountHours } from '../../shared';
 import type { FleetTask } from '../tasks/task';
 import {
   askFirst,
+  describeNoLines,
   openLogServers,
   orderServers,
   readCount,
-  readLastLines,
-  type LastLines,
+  readServerLines,
+  type ServerLines,
   type LogServers,
 } from './askLogServers';
 
@@ -30,43 +25,47 @@ const questionsAtOnce = 4;
 interface Round {
   database: Database;
   access: LogServers;
-  found: LastLines[];
+  found: ServerLines[];
   now: Date;
   signal: AbortSignal;
 }
 
-async function countOne(
-  { database, access, found, now, signal }: Round,
-  machineId: string,
-  journalId: string,
-): Promise<NonNullable<LogCounts['counts']> | null> {
-  const servers = orderServers(found, journalId, now);
-  const range = { from: new Date(now.getTime() - errorCountHours * hour), until: now, mostRows: 2, signal };
-  const { rows, server } = await askFirst(
-    { ...access, servers },
-    { ...range, query: countQuery(journalId, listIgnoreRules(database, machineId)) },
+/** Null when every server answered and none has a line of the machine. */
+async function countOne({ database, access, found, now, signal }: Round, machineId: string, journalId: string) {
+  const places = orderServers(found, journalId, now);
+  if (places.length === 0) {
+    if (found.every((one) => 'lines' in one)) return null;
+    throw new VictoriaLogsError(describeNoLines(found));
+  }
+  const { value, server } = await askFirst(
+    { ...access, servers: places.map((place) => place.server) },
+    {
+      query: countQuery(journalId, listIgnoreRules(database, machineId)),
+      from: new Date(now.getTime() - errorCountHours * hour),
+      until: now,
+      mostRows: 2,
+      signal,
+    },
+    ([row]) => {
+      const hidden = row?.hidden === undefined ? 0 : readCount(row.hidden);
+      const errors = readCount(row?.found) - hidden;
+      if (errors < 0) throw new VictoriaLogsError('The log server hid more errors than there are');
+      return { errors, hidden, unclassified: readCount(row?.unclassified) };
+    },
   );
-  const look = found.find((one) => one.server === server);
-  const lastLineAt = look && 'lines' in look ? look.lines.get(journalId) : undefined;
-  // Zero errors in no lines at all says nothing.
-  if (!lastLineAt) return null;
-  const [row] = rows;
-  const hidden = row?.hidden === undefined ? 0 : readCount(row.hidden);
+  const times = places.find((place) => place.server === server)?.times;
+  if (!times) throw new Error('A log server answered that was not asked');
   return {
-    errors: readCount(row?.found) - hidden,
-    hidden,
-    unclassified: readCount(row?.unclassified),
+    ...value,
     serverId: server.machineId,
-    lastLineAt,
+    firstLineAt: times.first,
+    lastLineAt: times.last,
     countedAt: now.toISOString(),
   };
 }
 
-const noLinesProblem = `No line of this machine has arrived in the last ${errorCountHours} hours`;
-
 /** Counts for each machine the errors of the last day. What cannot be counted keeps its last counts, with their age and the reason. */
 export const countLogErrors: FleetTask = async (database, settings, signal) => {
-  forgetOldLogErrors(database);
   const access = openLogServers(database, settings);
   if ('skipped' in access) return access;
   const machineIds = listCheckedMachines(database).map(({ id }) => id);
@@ -86,7 +85,7 @@ export const countLogErrors: FleetTask = async (database, settings, signal) => {
   if (known.length === 0) return { skipped: 'Fleet does not know yet which machines send logs' };
 
   const now = new Date();
-  const found = await readLastLines(access, { journalIds: known.map(({ journalId }) => journalId), now, signal });
+  const found = await readServerLines(access, { journalIds: known.map(({ journalId }) => journalId), now, signal });
   const [first] = found;
   if (first && 'problem' in first && found.every((one) => 'problem' in one)) {
     throw new VictoriaLogsError(`No log server answered. The first: ${first.problem}`);
@@ -97,7 +96,8 @@ export const countLogErrors: FleetTask = async (database, settings, signal) => {
       const { machineId, journalId } = next;
       try {
         const counts = await countOne({ database, access, found, now, signal }, machineId, journalId);
-        save(machineId, { counts, problem: counts ? null : noLinesProblem });
+        // Zero errors in no lines at all would say nothing.
+        save(machineId, { counts, problem: counts ? null : describeNoLines(found) });
       } catch (error) {
         if (!(error instanceof VictoriaLogsError)) throw error;
         save(machineId, { problem: error.message });

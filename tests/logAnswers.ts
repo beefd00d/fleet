@@ -9,12 +9,12 @@ export const exampleGroup = { service: 'shop-web-1', pattern: 'order <N> failed 
 const exampleLimit = 51;
 
 /** The questions whose answers are recorded. */
-export const listQuestions = ({ countQuery, groupQuery, knownGroupsQuery, lastLinesQuery }: typeof ErrorQuery) => ({
+export const listQuestions = ({ countQuery, groupQuery, knownGroupsQuery, lineTimesQuery }: typeof ErrorQuery) => ({
   count: countQuery(exampleJournalId, []),
   countWithRule: countQuery(exampleJournalId, [exampleRule]),
   groups: groupQuery(exampleJournalId, [exampleRule], exampleLimit),
   known: knownGroupsQuery(exampleJournalId, [exampleGroup]),
-  lastLines: lastLinesQuery([exampleJournalId]),
+  lineTimes: lineTimesQuery([exampleJournalId]),
 });
 type Name = keyof ReturnType<typeof listQuestions>;
 

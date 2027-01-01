@@ -3,7 +3,10 @@ import { formatMoment } from '../../formatMoment';
 import { makeId, showText, type Judge, type LogLook, type ObservedItem } from '../observation';
 
 const isOlder = (moment: string, now: Date) => now.getTime() - new Date(moment).getTime() > silentMinutes * 60_000;
-const idOf = (serverId: string) => makeId('logs_silent', serverId);
+const silenceKind = 'logs_silent';
+const idOf = (serverId: string) => makeId(silenceKind, serverId);
+/** Of a difference about the lines of the machine itself, and not about the log server on it. */
+export const isSilenceId = (id: string) => id.startsWith(`${silenceKind}|`);
 const ownServerId = 'log_server';
 
 function findSilent({ servers, notChecked }: LogLook, now: Date): ObservedItem[] {

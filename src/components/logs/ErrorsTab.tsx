@@ -32,6 +32,14 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
           description={problem}
         />
       )}
+      {counts?.isBehind && (
+        <Alert
+          type="warning"
+          showIcon
+          title="New lines have stopped arriving"
+          description={`The last one is from ${counts.lastLineAt}. Errors after that are missing here.`}
+        />
+      )}
       {counts && <CountList counts={counts} />}
       {!counts && !problem && <p className="m-0">Fleet has not counted the errors of this machine yet.</p>}
       <div className="flex flex-wrap items-center gap-3">
@@ -80,8 +88,9 @@ function CountList({ counts }: { counts: Counts }) {
       </dl>
       <p className="m-0 text-text-secondary">
         Counted {counts.countedAt} on {counts.serverName}
-        {counts.isOld && ', which is old'}. The last line of any kind is from {counts.lastLineAt}. Fleet cannot tell
-        whether a line without a level is an error, so it never counts as one.
+        {counts.isOld && ', which is old'}.{counts.linesSince && ` It has lines only since ${counts.linesSince}.`} The
+        last line of any kind is from {counts.lastLineAt}. Fleet cannot tell whether a line without a level is an error,
+        so it never counts as one.
       </p>
     </section>
   );
@@ -127,7 +136,7 @@ function GroupItem({ group, machineId }: { group: Group; machineId: string }) {
       <div className="flex flex-wrap items-center gap-2">
         {isNew && <Tag color="red">New</Tag>}
         {isNew === null && <Tag>Cannot tell if new</Tag>}
-        <span className="text-text-secondary wrap-anywhere">{nameOfService(service)}</span>
+        <bdi className="text-text-secondary wrap-anywhere">{nameOfService(service)}</bdi>
         <span>{count === 1 ? 'Once' : `${format(count)} times`}</span>
       </div>
       <bdi className="mt-1 block font-semibold wrap-anywhere whitespace-pre-wrap">{textOfPattern(pattern)}</bdi>

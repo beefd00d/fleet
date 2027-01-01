@@ -1,6 +1,6 @@
 import { hasMachine, saveLogErrors, type ErrorGroup, type LogErrors } from '../../server/logs/logSnapshots';
-import { VictoriaLogsError } from '../../server/integrations/victoriaLogs';
-import { groupQuery, knownGroupsQuery, lastLinesQuery, type IgnoreRule } from '../../server/logs/errorQuery';
+import { VictoriaLogsError, type LogRow } from '../../server/integrations/victoriaLogs';
+import { groupQuery, knownGroupsQuery, lineTimesQuery, type IgnoreRule } from '../../server/logs/errorQuery';
 import { listIgnoreRules } from '../../server/logs/ignoreRules';
 import { readJournalIds } from '../../server/logs/journalIds';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
@@ -10,10 +10,11 @@ import { StepFailure, succeeded, type Step } from '../jobContext';
 import {
   askFirst,
   askOne,
+  describeNoLines,
   openLogServers,
   orderServers,
   readCount,
-  readLastLines,
+  readServerLines,
   readMoment,
   type LogServers,
 } from './askLogServers';
@@ -28,7 +29,7 @@ const withoutMisleadingSigns = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Z
 
 /**
  * Tells which groups were not there in the 7 days before `until`. Each day is a question of its own, because a week of lines can take longer
- * than an answer may. Null for a group when a day gave no answer, and when the server has nothing from before.
+ * than an answer may. Null for a group when a day gave no answer, and when the lines of the server do not go back that far.
  */
 async function findNew(
   {
@@ -41,31 +42,39 @@ async function findNew(
   until: Date,
 ): Promise<(group: FoundGroup) => boolean | null> {
   const known = new Set<string>();
-  const ask = (query: string, from: number, end: number) =>
+  const ask = (query: string, end: number) =>
     askOne(server, readToken, {
       query,
-      from: new Date(from),
+      from: new Date(end - day),
       until: new Date(end),
       mostRows: groups.length + 1,
       signal,
     });
-  let canTell = false;
   const days = Array.from({ length: knownGroupDays }, (_, daysBefore) => until.getTime() - daysBefore * day);
+  const oldestDay = until.getTime() - (knownGroupDays - 1) * day;
+  let canTell = false;
   try {
-    const { rows } = await ask(lastLinesQuery([journalId]), until.getTime() - knownGroupDays * day, until.getTime());
-    canTell = rows.length > 0;
-    for (const end of canTell ? days : []) {
+    for (const end of days) {
       const unknown = groups.filter((group) => !known.has(keyOf(group)));
       if (unknown.length === 0) break;
-      const answer = await ask(knownGroupsQuery(journalId, unknown), end - day, end);
-      for (const { service = '', group_text: pattern = '' } of answer.rows) known.add(keyOf({ service, pattern }));
+      const rows = await ask(knownGroupsQuery(journalId, unknown), end);
+      for (const { service = '', group_text: pattern = '' } of rows) known.add(keyOf({ service, pattern }));
     }
+    canTell = (await ask(lineTimesQuery([journalId]), oldestDay)).length > 0;
   } catch (error) {
     if (!(error instanceof VictoriaLogsError)) throw error;
-    canTell = false;
   }
   return (group) => (known.has(keyOf(group)) ? false : canTell ? true : null);
 }
+
+const readGroup = (row: LogRow): FoundGroup => ({
+  service: row.service ?? '',
+  pattern: row.group_text ?? '',
+  count: readCount(row.entries),
+  firstAt: readMoment(row.first),
+  lastAt: readMoment(row.last),
+  sample: withoutMisleadingSigns(row.sample ?? ''),
+});
 
 async function readGroups(
   access: LogServers,
@@ -73,9 +82,11 @@ async function readGroups(
   now: Date,
 ): Promise<LogErrors> {
   const from = new Date(now.getTime() - errorCountHours * hour);
-  const looks = await readLastLines(access, { journalIds: [journalId], now, signal });
-  const { rows, server } = await askFirst(
-    { ...access, servers: orderServers(looks, journalId, now) },
+  const found = await readServerLines(access, { journalIds: [journalId], now, signal });
+  const servers = orderServers(found, journalId, now).map(({ server }) => server);
+  if (servers.length === 0) throw new VictoriaLogsError(describeNoLines(found));
+  const { value, server } = await askFirst(
+    { ...access, servers },
     {
       query: groupQuery(journalId, rules, mostErrorGroups + 1),
       from,
@@ -83,19 +94,13 @@ async function readGroups(
       mostRows: mostErrorGroups + 2,
       signal,
     },
+    (rows) => rows.map(readGroup),
   );
-  const groups = rows.slice(0, mostErrorGroups).map((row): FoundGroup => ({
-    service: row.service ?? '',
-    pattern: row.group_text ?? '',
-    count: readCount(row.entries),
-    firstAt: readMoment(row.first),
-    lastAt: readMoment(row.last),
-    sample: withoutMisleadingSigns(row.sample ?? ''),
-  }));
+  const groups = value.slice(0, mostErrorGroups);
   const isNew = await findNew({ server, readToken: access.readToken, journalId, signal }, groups, from);
   return {
     groups: groups.map((group) => ({ ...group, isNew: isNew(group) })),
-    isMore: rows.length > mostErrorGroups,
+    isMore: value.length > mostErrorGroups,
     serverId: server.machineId,
   };
 }

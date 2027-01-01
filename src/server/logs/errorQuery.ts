@@ -15,7 +15,8 @@ export const longestGroupText = 500;
 /** More than is shown, because numbers and IDs get shorter when they become placeholders. */
 const longestReadText = 1000;
 
-const longestProgram = 100;
+/** A container or a program can have any name that somebody gives it. */
+const longestService = 200;
 /** In front of the program of a system line. No name of a container can have a slash, so the two are never the same. */
 export const systemServiceStart = 'system/';
 
@@ -170,11 +171,10 @@ const findGroup = [
   // Dokploy runs apps in Swarm, where each start gives the container another end of its name.
   `copy CONTAINER_NAME as service`,
   `replace_regexp if (${isContainer}) (${quote(String.raw`\.\d+\.[a-z0-9]{25}$`)}, "") at service`,
-  // Any user of the machine can choose this one.
   `coalesce(SYSLOG_IDENTIFIER, _COMM) default "unknown" as program`,
-  `replace_regexp if (CONTAINER_ID:"") (${quote(misleadingSigns)}, " ") at program`,
-  `extract_regexp if (CONTAINER_ID:"") ${quote(`^(?P<program>.{0,${longestProgram}})`)} from program`,
   `format if (CONTAINER_ID:"") ${quote(`${systemServiceStart}<program>`)} as service`,
+  `replace_regexp if (${isError}) (${quote(misleadingSigns)}, " ") at service`,
+  `extract_regexp if (${isError}) ${quote(`^(?P<service>(?s:.{0,${longestService}}))`)} from service`,
   `coalesce(${withStart(fromJson, messageKeys)}, ${withStart(fromPairs, messageKeys)}) as app_message`,
   `coalesce(${withStart(fromJson, causeKeys)}, ${withStart(fromPairs, causeKeys)}) as app_cause`,
   'format if (app_message:"") "<_msg>" as app_message',
@@ -242,6 +242,10 @@ export const knownGroupsQuery = (journalId: string, groups: readonly { service: 
   );
 
 const streamsOf = (journalIds: readonly string[]) => `{_MACHINE_ID in (${listOf(journalIds)})}`;
-/** One row for each of these machines of which there is a line, with its `journal_id` and the time of the `last` one. */
-export const lastLinesQuery = (journalIds: readonly string[]) =>
-  join(streamsOf(journalIds), 'stats by (_MACHINE_ID) max(_time) as last', 'rename _MACHINE_ID as journal_id');
+/** One row for each of these machines of which there is a line, with its `journal_id` and the times of the `first` and the `last`. */
+export const lineTimesQuery = (journalIds: readonly string[]) =>
+  join(
+    streamsOf(journalIds),
+    'stats by (_MACHINE_ID) min(_time) as first, max(_time) as last',
+    'rename _MACHINE_ID as journal_id',
+  );

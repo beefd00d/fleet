@@ -11,6 +11,7 @@ import {
   jobStep,
   logIgnoreRule,
   notification,
+  schedule,
   setting,
   snapshot,
   taskRequest,
@@ -22,7 +23,7 @@ import { logServerAccess, logServersKey } from '../../src/server/logServers/logS
 import { describeErrors, startErrorReading } from '../../src/server/logs/describeErrors';
 import * as errorQuery from '../../src/server/logs/errorQuery';
 import { hideError, showError } from '../../src/server/logs/ignoreRules';
-import { saveLogServerState } from '../../src/server/logs/logSnapshots';
+import { forgetOldLogErrors, saveLogServerState } from '../../src/server/logs/logSnapshots';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { logSilenceCheckKey, type HideError } from '../../src/shared';
@@ -90,7 +91,8 @@ async function startLogServer(answers: Partial<Record<Question, Answer>> = {}) {
       asked.push({ question, query, start: Date.parse(start), end: Date.parse(end) });
       const answer = answers[question] ?? [];
       if (typeof answer === 'function') return answer(response, query);
-      return response.end(answer.map((row) => `${JSON.stringify(row)}\n`).join(''));
+      const fitting = answer.filter(({ journal_id: id }) => !id || query.includes(id));
+      return response.end(fitting.map((row) => `${JSON.stringify(row)}\n`).join(''));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -111,8 +113,9 @@ function setServers(...servers: { machineId: string; port: number }[]) {
     .run();
 }
 
-const lastLine = (ago = 0, journalId = exampleJournalId): LogRow => ({
+const lastLine = (ago = 0, journalId = exampleJournalId, firstAgo = 24 * hour - minute): LogRow => ({
   journal_id: journalId,
+  first: new Date(Date.now() - Math.max(ago, firstAgo)).toISOString(),
   last: new Date(Date.now() - ago).toISOString(),
 });
 const counted = (found: number, unclassified = 0, hidden?: number): LogRow[] => [
@@ -167,7 +170,7 @@ describe('counting', () => {
 
   it('reads the recorded answers', async () => {
     const atlas = addMachine('atlas', exampleJournalId);
-    const server = await startLogServer({ count: recorded.count.rows, lastLines: recorded.lastLines.rows });
+    const server = await startLogServer({ count: recorded.count.rows, lastLines: recorded.lineTimes.rows });
     setServers({ machineId: atlas, port: server.port });
     await count();
     expect(describeOf(atlas).counts).toMatchObject({ errors: 1003, hidden: 0, unclassified: 1 });
@@ -196,6 +199,63 @@ describe('counting', () => {
     await count();
     expect(describeOf(atlas).counts).toMatchObject({ errors: 40, serverName: 'basalt' });
   });
+
+  it('asks a server that was set up again after the one that has the whole day', async () => {
+    const atlas = addMachine('atlas', exampleJournalId);
+    const basalt = addMachine('basalt', null);
+    const young = await startLogServer({ count: counted(0), lastLines: [lastLine(0, exampleJournalId, hour)] });
+    const whole = await startLogServer({ count: counted(40), lastLines: [lastLine()] });
+    setServers({ machineId: atlas, port: young.port }, { machineId: basalt, port: whole.port });
+    await count();
+    expect(describeOf(atlas).counts).toMatchObject({ errors: 40, serverName: 'basalt', linesSince: null });
+    setServers({ machineId: atlas, port: young.port });
+    await count();
+    expect(describeOf(atlas).counts).toMatchObject({ errors: 0, linesSince: expect.any(String) as string });
+  });
+
+  it('shows no plain 0 when the lines stopped hours ago', async () => {
+    const atlas = addMachine('atlas', exampleJournalId);
+    const server = await startLogServer({ count: counted(0), lastLines: [lastLine(20 * hour)] });
+    setServers({ machineId: atlas, port: server.port });
+    await count();
+    expect(shownOnDashboard(atlas)).toEqual({ count: 0, isOld: true });
+    expect(describeOf(atlas).counts?.isBehind).toBe(true);
+  });
+
+  it('keeps the counts when the server with the lines fails and the other has none', async () => {
+    const atlas = addMachine('atlas', exampleJournalId);
+    const basalt = addMachine('basalt', null);
+    let isBroken = false;
+    const full = await startLogServer({
+      lastLines: [lastLine()],
+      count: (response) => {
+        if (isBroken) response.writeHead(503);
+        response.end(JSON.stringify(counted(40)[0]));
+      },
+    });
+    const empty = await startLogServer({ count: counted(0) });
+    setServers({ machineId: atlas, port: full.port }, { machineId: basalt, port: empty.port });
+    await count();
+    isBroken = true;
+    await count();
+    expect(describeOf(atlas)).toMatchObject({
+      counts: { errors: 40 },
+      problem: expect.stringContaining('503') as string,
+    });
+  });
+
+  it.each([[[{ error: 'broken' }]], [[{ found: '1', unclassified: 'x'.repeat(70_000) }]]])(
+    'asks the second server after an answer of the first that is of no use',
+    async (useless: LogRow[]) => {
+      const atlas = addMachine('atlas', exampleJournalId);
+      const basalt = addMachine('basalt', null);
+      const first = await startLogServer({ count: useless, lastLines: [lastLine()] });
+      const second = await startLogServer({ count: counted(5), lastLines: [lastLine()] });
+      setServers({ machineId: atlas, port: first.port }, { machineId: basalt, port: second.port });
+      await count();
+      expect(describeOf(atlas)).toMatchObject({ counts: { errors: 5, serverName: 'basalt' }, problem: null });
+    },
+  );
 
   it('never says 0 for a machine of which nothing arrived, nor for one without an ID', async () => {
     const atlas = addMachine('atlas', exampleJournalId);
@@ -344,13 +404,15 @@ describe('reading the latest errors', () => {
     await read(atlas);
     expect(describeOf(atlas).reading?.groups.map(({ isNew }) => isNew)).toEqual([null, null, null]);
 
-    const startOfDay = Date.now() - 24 * hour;
-    const young = await startLogServer({ groups: recorded.groups.rows, known: [] });
+    let asked = 0;
+    const young = await startLogServer({
+      groups: recorded.groups.rows,
+      known: [],
+      // Only the question about today has an answer.
+      lastLines: (response) => response.end((asked += 1) === 1 ? JSON.stringify(lastLine()) : ''),
+    });
     setServers({ machineId: atlas, port: young.port });
     await read(atlas);
-    expect(young.asked.filter(({ end }) => end < startOfDay + minute).map(({ question }) => question)).toEqual([
-      'lastLines',
-    ]);
     expect(describeOf(atlas).reading?.groups.map(({ isNew }) => isNew)).toEqual([null, null, null]);
   });
 
@@ -381,7 +443,7 @@ describe('reading the latest errors', () => {
       .set({ fetchedAt: new Date(Date.now() - 61 * minute) })
       .where(eq(snapshot.integration, 'log_errors'))
       .run();
-    await count();
+    forgetOldLogErrors(database);
     expect(JSON.stringify(database.select().from(snapshot).all())).not.toContain(sample);
   });
 
@@ -399,7 +461,10 @@ describe('hiding a message', () => {
   const prepare = async () => {
     const atlas = addMachine('atlas', exampleJournalId);
     const basalt = addMachine('basalt', otherJournalId);
-    const server = await startLogServer({ lastLines: [lastLine()], groups: recorded.groups.rows });
+    const server = await startLogServer({
+      lastLines: [lastLine(), lastLine(0, otherJournalId)],
+      groups: recorded.groups.rows,
+    });
     setServers({ machineId: atlas, port: server.port });
     await read(atlas);
     await read(basalt);
@@ -560,6 +625,63 @@ describe('machines whose logs stop', () => {
     database.delete(snapshot).where(eq(snapshot.integration, 'tailscale')).run();
     addTailscaleReading(database, atlas, false);
     await look();
+    expect(resultOf(atlas)?.status).not.toBe('changed');
+  });
+
+  it('finds it also when it looks only once an hour', async () => {
+    const { atlas, servers } = await prepare(3 * hour);
+    database.insert(schedule).values({ taskKey: 'log_silence', enabled: true, intervalSeconds: 3600 }).run();
+    database
+      .update(snapshot)
+      .set({ fetchedAt: new Date(Date.now() - hour) })
+      .where(eq(snapshot.integration, 'log_server'))
+      .run();
+    expect(servers).toHaveLength(1);
+    await look();
+    expect(resultOf(atlas)?.status).toBe('changed');
+  });
+
+  it('keeps the finding when the program is turned off, the lines are a day old and no server answers', async () => {
+    const { atlas, servers } = await prepare(16 * minute);
+    const [server] = servers;
+    if (!server) throw new Error('There is one');
+    await look();
+    const sections = { system: { machine_id: { status: 'known', value: exampleJournalId } } };
+    database.transaction((transaction) => saveAudit(transaction, atlas, { schema_version: 1, sections }, new Date()));
+    setServers({ machineId: server.machineId, ...nowhere });
+    await expect(look()).rejects.toThrow();
+    expect(resultOf(atlas)?.status).toBe('changed');
+    setServers({ machineId: server.machineId, port: (await startLogServer()).port });
+    setServerState(server.machineId, null);
+    await look();
+    expect(resultOf(atlas)?.status).toBe('changed');
+    // The log server itself sends nothing, and its own result does not make it a machine that should.
+    expect(resultOf(server.machineId)?.status).toBe('ok');
+  });
+
+  it('does not call a server away after the first try when Fleet was off', async () => {
+    const { servers } = await prepare(minute);
+    const machineId = servers[0]?.machineId ?? '';
+    setServerState(machineId, 5 * hour);
+    const longAgo = new Date(Date.now() - 5 * hour);
+    database.update(snapshot).set({ fetchedAt: longAgo }).where(eq(snapshot.integration, 'log_server')).run();
+    setServers({ machineId, ...nowhere });
+    await expect(look()).rejects.toThrow();
+    expect(resultOf(machineId)?.status).not.toBe('changed');
+  });
+
+  it('takes an answer that was cut off for none', async () => {
+    const { atlas, servers } = await prepare(minute);
+    const rows = Array.from({ length: 10 }, (_, index) => lastLine(0, String(index).repeat(32)));
+    setServers({
+      machineId: servers[0]?.machineId ?? '',
+      port: (
+        await startLogServer({
+          lastLines: (response) => response.end(rows.map((row) => JSON.stringify(row)).join('\n')),
+        })
+      ).port,
+    });
+    await expect(look()).rejects.toThrow();
     expect(resultOf(atlas)?.status).not.toBe('changed');
   });
 

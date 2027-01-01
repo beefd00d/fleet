@@ -1,4 +1,4 @@
-import { asc, eq, isNull, or } from 'drizzle-orm';
+import { asc, count, eq, isNull, or } from 'drizzle-orm';
 import type { ChangeResult, HideError } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { logIgnoreRule } from '../database/schema';
@@ -7,7 +7,7 @@ import { requestTask } from '../schedules/schedules';
 import type { IgnoreRule } from './errorQuery';
 import { readLogErrors } from './logSnapshots';
 
-/** Each makes the question to the log server longer. */
+/** Of all machines together. Each makes the question to the log server longer. */
 const mostRules = 200;
 
 /** Those that count for this machine: its own, and those for every machine. */
@@ -49,7 +49,8 @@ export function hideError(
         (rule) => rule.pattern === pattern && rule.service === wanted.service && rule.machineId === wanted.machineId,
       );
       if (isThere) return { ok: true };
-      if (rules.length >= mostRules) {
+      const all = transaction.select({ total: count() }).from(logIgnoreRule).get()?.total ?? 0;
+      if (all >= mostRules) {
         return { ok: false, problem: `There are ${mostRules} hidden messages already. Show one again first` };
       }
       transaction.insert(logIgnoreRule).values(wanted).run();

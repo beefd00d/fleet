@@ -44,7 +44,15 @@ function prepare(database: Database) {
   const servers = [{ machineId: ids.cobalt, address: '100.64.0.2', port: 9427 }];
   database.insert(setting).values({ key: logServersKey, value: servers }).run();
   const now = new Date().toISOString();
-  const counts = { errors: 1003, hidden: 12, unclassified: 190, serverId: ids.cobalt, lastLineAt: now, countedAt: now };
+  const counts = {
+    errors: 1003,
+    hidden: 12,
+    unclassified: 190,
+    serverId: ids.cobalt,
+    firstLineAt: now,
+    lastLineAt: now,
+    countedAt: now,
+  };
   saveLogCounts(database, ids.atlas, { counts, problem: null });
   saveLogCounts(database, ids.cobalt, { counts: null, problem: 'No line of this machine has arrived' });
 }

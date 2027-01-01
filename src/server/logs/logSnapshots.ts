@@ -1,7 +1,7 @@
 import { and, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { readingMinutes } from '../../shared';
-import type { Reader, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, snapshot } from '../database/schema';
 
 const countsKey = 'log_counts';
@@ -21,7 +21,8 @@ const countsSchema = z.object({
       unclassified: count,
       /** The machine whose log server answered. */
       serverId: z.string(),
-      /** Of any line. */
+      /** Of any line in the last day on that server. */
+      firstLineAt: moment,
       lastLineAt: moment,
       countedAt: moment,
     })
@@ -117,13 +118,16 @@ export function readLogErrors(database: Reader, machineId: string, now = new Dat
 export const saveLogErrors = (transaction: Pick<Transaction, 'insert'>, machineId: string, errors: LogErrors) =>
   save(transaction, machineId, errorsKey, errors);
 /** Lines of logs do not stay in the database of Fleet. */
-export const forgetOldLogErrors = (transaction: Pick<Transaction, 'delete'>, now = new Date()) =>
-  transaction
-    .delete(snapshot)
-    .where(and(eq(snapshot.integration, errorsKey), lt(snapshot.fetchedAt, oldestReading(now))))
-    .run();
+export function forgetOldLogErrors(database: Pick<Database, 'select' | 'delete'>, now = new Date()) {
+  const isOld = and(eq(snapshot.integration, errorsKey), lt(snapshot.fetchedAt, oldestReading(now)));
+  // Asked first, because the worker calls it each second, and a deletion holds up every other writer.
+  if (database.select({ id: snapshot.id }).from(snapshot).where(isOld).limit(1).get()) {
+    database.delete(snapshot).where(isOld).run();
+  }
+}
 
-export const readLogServerState = (database: Reader, machineId: string): LogServerState | null =>
+/** `savedAt` is when Fleet last asked it. */
+export const readLogServerState = (database: Reader, machineId: string): (LogServerState & { savedAt: Date }) | null =>
   read(database, machineId, serverKey);
 export const saveLogServerState = (
   transaction: Pick<Transaction, 'insert'>,

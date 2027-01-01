@@ -1,5 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { endChecks } from '../../server/checks/endChecks';
+import { isSilenceId } from '../../server/checks/judges/logs';
 import type { LogLook } from '../../server/checks/observation';
 import { saveResults } from '../../server/checks/saveResults';
 import { readSubject } from '../../server/checks/subject';
@@ -15,39 +16,39 @@ import {
 } from '../../server/logs/logSnapshots';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { readMonitoring } from '../../server/machines/monitoring';
+import { readOldestAcceptable } from '../../server/schedules/schedules';
 import type { WorkerSettings } from '../../server/settings';
 import { logSilenceCheckKey, readAuditCheck, silentMinutes } from '../../shared';
 import type { FleetTask } from '../tasks/task';
-import { openLogServers, readLastLines, type LastLines } from './askLogServers';
+import { openLogServers, readServerLines, type ServerLines } from './askLogServers';
 
 const silentMilliseconds = silentMinutes * 60_000;
 
-const listWithResult = (database: Reader) =>
+const listResults = (database: Reader) =>
   database
-    .select({ machineId: checkResult.machineId })
+    .select({ machineId: checkResult.machineId, differences: checkResult.differences })
     .from(checkResult)
     .where(eq(checkResult.checkKey, logSilenceCheckKey))
-    .all()
-    .map(({ machineId }) => machineId);
+    .all();
 
-/** Whether the program that sends logs is set up on the machine. Null when nobody can tell. */
-function isSetToSend(database: Reader, machineId: string): boolean | null {
+/** Whether the program that sends logs is set up on the machine, as far as Fleet knows. */
+function isSetToSend(database: Reader, machineId: string): boolean {
   const audit = readSavedAudit(database, machineId)?.audit;
   const answer = audit && readAuditCheck(audit, 'services.vlagent');
-  if (answer?.status === 'known') return answer.value.running || answer.value.starts_at_boot;
-  return answer?.status === 'absent' ? false : null;
+  return answer?.status === 'known' && (answer.value.running || answer.value.starts_at_boot);
 }
 
 interface FoundServer {
-  look: LastLines;
+  look: ServerLines;
   name: string;
   state: LogServerState;
 }
 
 /** Saves for each server whether it answered. */
-const noteAnswers = (database: Database, looks: readonly LastLines[], now: Date): FoundServer[] =>
+const noteAnswers = (database: Database, looks: readonly ServerLines[], now: Date): FoundServer[] =>
   database.transaction(
     (transaction) => {
+      const longestPause = Math.max(silentMilliseconds, readOldestAcceptable(transaction, 'log_silence') ?? 0);
       const names = new Map(
         transaction
           .select({ id: machine.id, name: machine.name })
@@ -66,10 +67,10 @@ const noteAnswers = (database: Database, looks: readonly LastLines[], now: Date)
         const before = readLogServerState(transaction, machineId);
         const at = now.toISOString();
         // Nobody knows how it answered while Fleet did not ask, as when Fleet was off or the server was not in the list.
-        const isAskedOften = before && now.getTime() - Date.parse(before.lastAnswerAt) < silentMilliseconds;
+        const isAskedOften = before && now.getTime() - before.savedAt.getTime() <= longestPause;
         const state =
           'problem' in look
-            ? { lastAnswerAt: before?.lastAnswerAt ?? at, answersSince: null }
+            ? { lastAnswerAt: isAskedOften ? before.lastAnswerAt : at, answersSince: null }
             : { lastAnswerAt: at, answersSince: (isAskedOften && before.answersSince) || at };
         // The owner can have deleted the machine and left its server in the list.
         if (hasMachine(transaction, machineId)) saveLogServerState(transaction, machineId, state);
@@ -82,7 +83,8 @@ const noteAnswers = (database: Database, looks: readonly LastLines[], now: Date)
 interface Round {
   servers: readonly FoundServer[];
   ids: ReadonlyMap<string, JournalId>;
-  withResult: ReadonlySet<string>;
+  /** Those with an open finding about their own lines. */
+  silentBefore: ReadonlySet<string>;
   now: Date;
 }
 
@@ -98,7 +100,7 @@ function findExcuse(database: Reader, machineId: string, { ids, now }: Round): s
 
 /** Null when the machine neither sends logs nor is a log server. */
 function lookAt(database: Reader, machineId: string, round: Round): LogLook | null {
-  const { servers, ids, withResult, now } = round;
+  const { servers, ids, silentBefore, now } = round;
   const id = ids.get(machineId);
   const journalId = id && 'id' in id ? id.id : undefined;
   const places = servers.map(({ look, name, state }) => {
@@ -107,7 +109,7 @@ function lookAt(database: Reader, machineId: string, round: Round): LogLook | nu
     return {
       machineId: look.server.machineId,
       name,
-      lastLineAt: ('lines' in look && journalId && look.lines.get(journalId)) || null,
+      lastLineAt: ('lines' in look && journalId && look.lines.get(journalId)?.last) || null,
       notChecked:
         'problem' in look
           ? `The log server ${name} does not answer`
@@ -120,8 +122,9 @@ function lookAt(database: Reader, machineId: string, round: Round): LogLook | nu
   const ownServer = own ? { silentSince: own.answersSince === null ? own.lastAnswerAt : null } : null;
   const isSending =
     places.some(({ lastLineAt }) => lastLineAt !== null) ||
-    // One that sent before and is silent for a day still has its finding.
-    (isSetToSend(database, machineId) ?? withResult.has(machineId));
+    isSetToSend(database, machineId) ||
+    // Also when the program is turned off: a finding ends with a line, or when the owner says that it is expected.
+    silentBefore.has(machineId);
   if (!isSending) return ownServer && { servers: [], notChecked: null, ownServer };
   return { servers: places, notChecked: findExcuse(database, machineId, round), ownServer };
 }
@@ -144,12 +147,13 @@ const judge = (database: Database, settings: WorkerSettings, machineId: string, 
     { behavior: 'immediate' },
   );
 
-/** Finds the machines whose lines stopped to arrive, on each log server by itself, and the log servers that do not answer. */
+/** Finds the machines whose lines stopped arriving, on each log server by itself, and the log servers that do not answer. */
 export const findSilentMachines: FleetTask = async (database, settings, signal) => {
   const access = openLogServers(database, settings);
   if ('skipped' in access) {
     database.transaction(
-      (transaction) => listWithResult(transaction).forEach((id) => endChecks(transaction, id, [logSilenceCheckKey])),
+      (transaction) =>
+        listResults(transaction).forEach(({ machineId: id }) => endChecks(transaction, id, [logSilenceCheckKey])),
       { behavior: 'immediate' },
     );
     return access;
@@ -158,8 +162,13 @@ export const findSilentMachines: FleetTask = async (database, settings, signal) 
   const ids = readJournalIds(database, machineIds);
   const journalIds = [...ids.values()].flatMap((id) => ('id' in id ? [id.id] : []));
   const now = new Date();
-  const looks = await readLastLines(access, { journalIds, now, signal });
-  const round = { servers: noteAnswers(database, looks, now), ids, withResult: new Set(listWithResult(database)), now };
+  const looks = await readServerLines(access, { journalIds, now, signal });
+  const silentBefore = new Set(
+    listResults(database)
+      .filter(({ differences }) => differences?.some(({ id }) => isSilenceId(id)))
+      .map(({ machineId }) => machineId),
+  );
+  const round = { servers: noteAnswers(database, looks, now), ids, silentBefore, now };
   for (const machineId of machineIds) judge(database, settings, machineId, round);
   const [first] = looks;
   if (first && 'problem' in first && looks.every((one) => 'problem' in one)) throw new Error(first.problem);
