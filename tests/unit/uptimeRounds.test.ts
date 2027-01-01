@@ -641,7 +641,6 @@ describe('a place', () => {
   });
 
   it('leaves no keys behind when a check goes on after its round', async () => {
-    const before = readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'));
     const access = {
       ...wayIn,
       id: '00000000-0000-4000-8000-000000000002',
@@ -657,7 +656,7 @@ describe('a place', () => {
     place.close();
     expect(await early).toBeInstanceOf(PlaceProblem);
     expect(await findProblem(place)).toBeInstanceOf(PlaceProblem);
-    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'))).toEqual(before);
+    expect(readdirSync(tmpdir()).filter((name) => name.startsWith('fleet-uptime-keys-'))).toEqual([]);
   });
 
   it('looks up a name of the tailnet itself when the machine of Fleet does not know it', async () => {

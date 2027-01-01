@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:40 CST |
+| Last modified | 2027-01-01 08:08 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -359,6 +359,10 @@ What does not work:
 | The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
+| `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
+| "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards. Run it again after each change of the script |
+| "is not a plain setting of UFW" | The line is in `/etc/default/ufw` or `/etc/ufw/ufw.conf`, which a shell reads. Write it as `NAME=value` or `NAME="value"`, or take it out |
+| "The undo ran, and SSH is open to the internet" | A file of UFW had a line that lets SSH in, already before the change. `sudo fleet-audit --ssh-now` names it. Take it out of its file, run `sudo ufw reload`, then close public SSH again |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
@@ -633,6 +637,7 @@ If `ufw reload` was cut off, a guard keeps the machine closed: no new connection
 lockdown. The tailnet still works. Log in over it and load the rules again:
 
 ```
+sudo fleet-audit --ssh-after-load   # only go on when this says "closed"
 sudo ufw --force enable && sudo ufw reload
 ```
 

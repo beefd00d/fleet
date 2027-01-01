@@ -9,8 +9,8 @@ export const Route = createFileRoute('/settings/diagnostics')({
   loaderDeps: ({ search }) => search,
   loader: ({ context: { queryClient }, deps }) =>
     Promise.all([
-      queryClient.query({ ...diagnosticsSetupQuery(), staleTime: 'static' }),
-      queryClient.query({ ...diagnosticsQuery(toRequest(deps)), staleTime: 'static' }),
+      queryClient.query({ ...diagnosticsSetupQuery(), staleTime: Infinity }),
+      queryClient.query({ ...diagnosticsQuery(toRequest(deps)), staleTime: Infinity }),
     ]),
   component: Diagnostics,
 });

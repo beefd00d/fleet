@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { job, jobStep } from '../../src/server/database/schema';
 import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
+import { readJobProgress } from '../../src/server/jobs/readJobProgress';
 import { isJobRunning } from '../../src/server/jobs/runningJobs';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
@@ -115,5 +116,46 @@ describe('endInterruptedJobs', () => {
     expect(statusOf(id)).toBe('cancelled');
     expect(isJobRunning(database)).toBe(false);
     expect(claimJob(database, knownTypes)?.id).toBe(waiting.id);
+  });
+});
+
+describe('readJobProgress', () => {
+  const lastEnd = () => readJobProgress(database).lastEnd;
+  const end = (id: string, finishedAt: Date | null) =>
+    database
+      .update(job)
+      .set({ status: finishedAt ? 'succeeded' : 'queued', finishedAt })
+      .where(eq(job.id, id))
+      .run();
+
+  it('says whether a job waits or runs', () => {
+    expect(readJobProgress(database).hasUnfinished).toBe(false);
+    const { id } = queue();
+    expect(readJobProgress(database).hasUnfinished).toBe(true);
+    claimJob(database, knownTypes);
+    expect(readJobProgress(database).hasUnfinished).toBe(true);
+    end(id, new Date());
+    expect(readJobProgress(database).hasUnfinished).toBe(false);
+  });
+
+  it('differs after every end of a step or a job, and not before', () => {
+    const at = new Date();
+    const [first, second] = [queue(), queue()];
+    const seen = [lastEnd()];
+    const step = database.insert(jobStep).values({ jobId: first.id, order: 0, key: 'example' }).returning().get();
+    claimJob(database, knownTypes);
+    expect(lastEnd()).toBe(seen[0]);
+    // The job goes on, such as while it waits for DNS.
+    database.update(jobStep).set({ status: 'succeeded', finishedAt: at }).where(eq(jobStep.id, step.id)).run();
+    seen.push(lastEnd());
+    end(first.id, at);
+    seen.push(lastEnd());
+    // In the same millisecond.
+    end(second.id, at);
+    seen.push(lastEnd());
+    end(first.id, null);
+    end(first.id, new Date(at.getTime() + 1));
+    seen.push(lastEnd());
+    expect(new Set(seen).size).toBe(seen.length);
   });
 });

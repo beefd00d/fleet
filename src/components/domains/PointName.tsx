@@ -71,6 +71,8 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
   useHeldPage(review !== null);
 
   const entry = edited?.entry ?? null;
+  // The list is read again while the form keeps what it was filled from, and Fleet compares that with what is there now.
+  const [filledFrom] = useState(entry);
   const suggestedDomain = domains.length === 1 ? domains[0] : domains.find(({ name }) => name === suggested.domain);
   const chosenDomainId = Form.useWatch<string | undefined>('domainId', form) ?? suggestedDomain?.id;
   const domainId = edited?.domainId ?? chosenDomainId;
@@ -113,7 +115,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
       addressesOf(reached, values.reach, family).length > 0 ? (values[family] ?? 'primary') : null;
     const pointing: Pointing = {
       domainId,
-      seen: entry?.records.map(seenRecordOf) ?? [],
+      seen: filledFrom?.records.map(seenRecordOf) ?? [],
       name: withoutDomain(entry?.name ?? values.name ?? '', domainName),
       machineId: reached.id,
       runsOnMachineId: reached.id === runsOn.id ? null : runsOn.id,

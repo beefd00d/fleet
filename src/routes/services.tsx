@@ -7,7 +7,7 @@ import { servicesQuery } from '../functions/services';
 export const Route = createFileRoute('/services')({
   validateSearch: serviceSearchSchema,
   loader: ({ context: { queryClient } }) =>
-    queryClient.query({ ...servicesQuery(), staleTime: 'static' }).then(() => undefined),
+    queryClient.query({ ...servicesQuery(), staleTime: Infinity }).then(() => undefined),
   component: Services,
 });
 

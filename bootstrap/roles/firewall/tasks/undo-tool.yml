@@ -8,6 +8,15 @@
     group: root
     mode: "0755"
 
+# The undo says with it whether SSH is closed afterwards.
+- name: Install what looks at the loaded rules
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../audit/files/fleet-audit"
+    dest: /usr/local/sbin/fleet-audit
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Set how long the undo waits, and the ports that it opens when nothing else works
   ansible.builtin.copy:
     content: |

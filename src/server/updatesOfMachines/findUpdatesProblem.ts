@@ -2,6 +2,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { findSetupExclusion, isProxmoxNode, isServer } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, role } from '../database/schema';
+import { findStartProblem } from '../firewall/findRuleProblem';
 import { canLogInAlone, listMachinesWithLogin, type AccessSettings } from '../ssh/access';
 import { findSiblingAway, findSiblings, hasRestarted, nameOf } from './siblings';
 
@@ -47,8 +48,11 @@ export function readUpdatesProblems(
   return (judged) => judgeUpdatesProblem(judged, () => withLogin.has(judged.target.id));
 }
 
-/** Two machines that can stand in for each other must not be away at the same time. */
+/** A start must not open SSH, and two machines that can stand in for each other must not be away at the same time. */
 export function findRestartProblem(database: Reader, machineId: string, now = new Date()): string | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const startProblem = target && findStartProblem(database, target);
+  if (startProblem) return startProblem;
   const isSibling = findSiblings(database, machineId);
   if (!isSibling) return null;
   const restarting = database

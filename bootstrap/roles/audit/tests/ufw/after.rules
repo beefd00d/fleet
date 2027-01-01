@@ -1,0 +1,7 @@
+*filter
+:ufw-after-input - [0:0]
+:ufw-after-output - [0:0]
+:ufw-after-forward - [0:0]
+
+-A ufw-after-input -p udp --dport 137 -j DROP
+COMMIT

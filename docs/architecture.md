@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.117.0 |
+| Version | 0.118.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 08:08 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -225,9 +225,22 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
-- **When a job has ended, what was read before it is thrown away** (`JobPage`), so that the next page waits for new data. Marking it as old is not enough: a loader
-  with `staleTime: 'static'` still gives it, the page shows it first, and a form is filled from it and never again. The page of a machine loads itself again when
-  one of its jobs ends while it is open. Other pages do not notice the end of a job that was started elsewhere.
+- **When a job or one of its steps has ended, what was read before is old.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
+  a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then reads again what the page shows and marks the rest,
+  also an answer that was still on its way. Steps count because a move changes the records long before its job ends. No page needs code of its own for this. One that
+  follows a job itself calls `useNoticedJob`, so that the follower does not wait for its turn.
+- **The loaders of the routes use `staleTime: Infinity`**, so a page that opens takes what was read before, except what is marked: that is read again first. `'static'` would
+  give it too, and a form is filled from it and never again. A unit test looks for it. Nothing is removed, because a part of the open page that opens later, such as a field
+  to edit, would leave the page empty until its data is there.
+- **While a job waits or runs, a page that opens asks the follower once more first** (`noticeEnds`, called in `router.tsx`), for at most one second, because a step may have
+  ended just now. A job that only waits makes nothing old. `defaultStaleReloadMode: 'blocking'` keeps the page before on the screen until the new one has its data.
+- **A refusal reads everything again too**, so that the next form is filled from what is there now.
+- **A form for a name or a record stays when that goes away**, with what was entered in it, and says that it cannot be saved. The dialog for a record is therefore in `OtherRecords` and not in the row. It does not stay
+  when **Managed** is switched off for the last domain that the page shows.
+- **When Fleet refuses a request that only reads** with 401 or 403, `connection/ConnectionNotice` says that the owner is not signed in any more, and `fetchFromFleet` sends no other for a minute.
+  Fleet writes each refused request into its log, and a page can ask several times a second.
+- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open, and an answer that
+  was on its way when a step ended can still fill a form. Only the values from the beginning let the server see that something has changed since. See `filledFrom` in `PointName`, and the record that `OtherRecords` gives to `RecordDialog`.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
@@ -1354,7 +1367,7 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
    **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
-   What is in the way is not looked for again after that. Each answer has the boot ID of the machine, so a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
+   What is in the way is not looked for again after that. Each answer has the boot ID of the machine and says whether it is shutting down, because systemd ends the test while SSH still answers. So a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
 **When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
@@ -1679,7 +1692,7 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
    **What is loaded can differ from the files.** The UFW of Ubuntu 24.04 and 26.04 writes the file of the address family that changes, and then loads the files of both, with every delete and with every rule that goes in front. Others only take the line of the rule away. So `findProblemOfDeleting` wants both to do no harm. For every delete, also of a rule that is not about SSH, it compares the files afterwards with what is loaded now, also after each single delete when the rule is there for IPv4 and IPv6. And for a rule about SSH it judges the loaded lines of UFW's own chain without those of the rule (`readLoadedWays`). Of two lines that are the same the first goes, as with iptables, whichever rule made it (`leaveOut`). Where a line says more than a rule can, or jumps to a chain that UFW does not make, Fleet takes the worse answer: for whether SSH opens it lets in everybody that it could, and for the owner's way in it lets in nobody. A rule about SSH that refuses can go only when these lines leave SSH closed, and when `ssh_openings` names nothing that is no rule of UFW.
    To take away the line of a rule that lets in opens nothing. So that part refuses it only while the rule for the tailnet is not loaded, with the command that loads that one, or while the home network would lose its loaded way in and `sudo ufw reload` can give it back. When the files must not be loaded, often because of this same rule, it can go, and the tailnet is the way in until the files are right.
    To add one in front, to insert one and `ufw reload` load the files, so nothing in them may open SSH (`findProblemOfLoading`), and for a reload no finding about another file of UFW may be open. UFW does not put a rule in front when there is one for the same with another action, so that is refused too (`findProblemOfReplacing`). `writeInsertCommand` names the address family, because `ufw` otherwise makes a rule for both.
-   **A line in these files can be no rule of UFW**, and then only `ssh_openings` names it. `findFileOpening` refuses every change while such a line would open SSH, except the removal of the rule that made it. `fleet-firewall-rules` does the same on the other machines (`refuse_loading`), with what `fleet-audit` says there just before. The commands for an edit add first, so Fleet also judges the files with both rules in them (`findProblemBeforeDeleting`). Both judgements are tested with `bootstrap/roles/firewall_rules/tests/loading.json`.
+   **A line in these files can be no rule of UFW**, and then only `ssh_openings` names it. `findFileOpening` refuses every change while such a line would open SSH, except the removal of the rule that made it. An entry with `widens` counts in any case: the machine itself has found that somebody gets in by it who cannot now. `fleet-firewall-rules` goes by `widens` alone, because `fleet-audit` has tried its commands there just before. `findStartProblem` refuses **Restart** in the same cases, because UFW loads its files when a machine starts. When the machine cannot judge a file, such as one with a script in it, no command is shown, and the text has the reason with the line (`readReason`). The commands for an edit add first, so Fleet also judges the files with both rules in them (`findProblemBeforeDeleting`). All three judgements are tested with `bootstrap/roles/firewall_rules/tests/loading.json`. Add a case there first when you find a spelling that opens SSH.
    Commands for the central machine are shown only for an audit of the last 10 minutes (`findOldAnswer`). The commands that load the files again or put rules in another order on another machine have no such limit: the page shows them by its last check, however old, and nothing judges them again. Press **Check now** first.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
    **At home a missing `fleet-restore-ssh` is no finding before SSH was closed once** (`judgeRestoreProgram`), because the setup leaves SSH open there on purpose. SSH that answers from the internet is found by `ssh_public_ports` and `exposure_home_ports` all the same.

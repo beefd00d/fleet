@@ -5,11 +5,13 @@
   changed_when: false
   check_mode: false
 
+# It fails after IPv6 was turned on again in the settings of UFW and not loaded. The state then differs from what Fleet wants, and is set.
 - name: Read the state of UFW
   ansible.builtin.command: ufw status verbose
   register: firewall_status
   changed_when: false
   check_mode: false
+  failed_when: firewall_status.rc != 0 and 'problem running ip6tables' not in firewall_status.stderr
 
 - name: Read whether UFW starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl is-enabled ufw.service
@@ -85,18 +87,12 @@
 # A rule that goes away can uncover one behind it, which somebody else made.
 - name: Look what counts for SSH without the rules that go away
   ansible.builtin.script:
-    cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules judge {{ firewall_judged | to_json | b64encode }}"
+    cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules plan {{ firewall_request | to_json | b64encode }}"
     executable: /usr/bin/python3 -I
   register: firewall_judgement
   changed_when: false
   check_mode: false
   when: firewall_stale | length > 0
-  vars:
-    firewall_judged:
-      ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
-      is_locked: "{{ fleet_is_locked_down | bool }}"
-      rules: "{{ firewall_rules }}"
-      home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
 
 - name: Stop when that opens SSH to the internet or closes it to the tailnet
   ansible.builtin.fail:

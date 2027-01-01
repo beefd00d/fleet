@@ -384,6 +384,28 @@ describe('what Fleet changes on which machine', () => {
     expect(database.select().from(job).all()).toEqual([]);
   });
 
+  it('is no restart that would open SSH on a machine whose public SSH is closed', () => {
+    const audit = makeAudit();
+    const rule = '-A ufw-user-input -j mine (in /etc/ufw/user.rules, line 9, loaded at the next start)';
+    const problem = '/etc/default/ufw, line 7, is not a plain setting of UFW';
+    const setOpenings = (isLocked: boolean, widens: boolean, problems: string[] = []) => {
+      const value = [{ family: 'ipv4', rule, source: null, ports: [5822], widens }];
+      audit.sections.firewall = {
+        ssh_openings: problems.length > 0 ? { status: 'partial', value, problems } : { status: 'known', value },
+      };
+      audit.sections.recovery = {
+        lockdown: { status: 'known', value: { locked_down: isLocked, confirmed_at: null, restore_goes_back_to: null } },
+      };
+      readAudit(audit);
+      return findRestartProblem(database, machineId, now);
+    };
+    expect(setOpenings(true, true)).toContain('/etc/ufw/user.rules, line 9');
+    expect(setOpenings(true, false)).toBeNull();
+    expect(setOpenings(false, true)).toBeNull();
+    expect(setOpenings(true, false, [problem])).toContain(problem);
+    expect(startRestart(database, machineId, options())).toMatchObject({ ok: false });
+  });
+
   it('is no restart of two machines with the same main role at once', () => {
     const second = addManaged('cobalt', '100.64.0.10');
     expect(startRestart(database, machineId, options())).toMatchObject({ ok: true });

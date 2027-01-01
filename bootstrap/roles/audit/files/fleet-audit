@@ -17,18 +17,21 @@ import http.client
 import ipaddress
 import json
 import os
+import pathlib
 import re
 import select
 import shlex
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.10.0"
+SCRIPT_VERSION = "1.12.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -134,6 +137,8 @@ KNOWN_RULES = {
     "raw": re.compile(r"^-A PREROUTING -d \S+ ! -i \S+ (-p \S+ -m \S+ --dport \d+ )?-j DROP$"),
     "mangle": re.compile(r"^-A (PREROUTING|OUTPUT) .*-j CONNMARK --(save|restore)-mark --nfmask 0xff0000 --ctmask 0xff0000$"),
 }
+# While IPv6 is off in UFW, it drops all of it except what the machine sends to itself. These stay when IPv6 is turned on again.
+RULES_OF_UFW_WITHOUT_IPV6 = ("-A INPUT -i lo -j ACCEPT", "-A OUTPUT -o lo -j ACCEPT")
 UFW_POLICIES = {"DROP": "deny", "ACCEPT": "allow", "REJECT": "reject"}
 UFW_RULE_FILES = [
     "before.init", "before.rules", "before6.rules", "after.init", "after.rules", "after6.rules",
@@ -1666,11 +1671,10 @@ def greets_as_ssh(address, port):
 def is_let_in(port):
     """Whether the firewall lets anybody reach the port, now or after the next start. Yes when that cannot be read."""
     try:
-        return any(
-            find_ssh_openings(policies, rules["filter"], [port]) or read_saved_openings(family, rules["filter"], [port])
-            for family in ("ipv4", "ipv6")
-            for policies, rules in [read_loaded_rules(family)]
-        )
+        loaded = {family: read_loaded_text(family) for family in ("ipv4", "ipv6")}
+        found = [find_ssh_openings(policies, rules["filter"], [port]) for policies, rules in map(parse_iptables_save, loaded.values())]
+        saved = read_saved_openings(loaded, [port])
+        return any(found) or bool(saved) or isinstance(saved, Partial)
     except Unknown:
         return True
 
@@ -1960,13 +1964,17 @@ def parse_iptables_save(output):
 
 
 @functools.cache
-def read_loaded_rules(family):
+def read_loaded_text(family):
     # iptables-save only reads. "ufw status" writes to UFW's lock file and waits for it.
     output = run_command(["iptables-save" if family == "ipv4" else "ip6tables-save"])
     # It leaves out a table with rules that only nft can show, and still ends without an error.
     if re.search(r"^# Table `filter' is incompatible", output, re.MULTILINE):
         raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the filter table has rules that only nft can show")
-    return parse_iptables_save(output)
+    return output
+
+
+def read_loaded_rules(family):
+    return parse_iptables_save(read_loaded_text(family))
 
 
 def describe_loaded_ufw(family, policies, rules_by_table):
@@ -2156,13 +2164,15 @@ def find_ways_through(policies, rules, port):
     return walk("INPUT", [Way()])
 
 
-def find_ssh_openings(policies, rules, ports):
+def find_ssh_openings(policies, rules, ports, keeps_path=False):
     """Rules with which the firewall can accept a connection to SSH that does not come over the tailnet, whoever wrote them.
     Rules of other nftables tables are not looked at: they can refuse what these accept, and never the other way round."""
     openings = {}
 
-    def add(rule, source, port, closed_interfaces=()):
+    def add(rule, source, port, closed_interfaces=(), path=()):
         opening = openings.setdefault((rule, source, closed_interfaces), {"rule": hide_secrets(rule), "source": source, "ports": []})
+        if keeps_path:
+            opening["path"] = list(path)
         if closed_interfaces:
             opening["closed_interfaces"] = sorted(closed_interfaces)
         if port not in opening["ports"]:
@@ -2179,8 +2189,9 @@ def find_ssh_openings(policies, rules, ports):
             target = options.get("-j", options.get("-g", ("", False)))[0]
             address, is_not_address = options.get("-s", (None, False))
             rule_source = address if address and not is_not_address else source
-            # A plain jump to a chain says nothing about what is let in.
-            rule_path = path if len(words) == 4 and target not in ("ACCEPT", "NFQUEUE") else [*path, rule]
+            # The jumps that UFW and Proxmox always make say nothing. Any other one can be what opens SSH.
+            is_usual = UFW_JUMP.fullmatch(rule) or PROXMOX_CHAIN in policies and len(words) == 4 and target not in ("ACCEPT", "NFQUEUE")
+            rule_path = path if is_usual else [*path, rule]
             if not target:
                 # A list of addresses that were seen, as "ufw limit" makes one, only takes notes.
                 if options.keys() & RECENT_ACTIONS:
@@ -2189,7 +2200,7 @@ def find_ssh_openings(policies, rules, ports):
                 raise Unknown(UNEXPECTED_OUTPUT, f"a rule without a target, which can be one that only nft can show: {hide_secrets(rule)}")
             # A program decides about what is in a queue.
             if target in ("ACCEPT", "NFQUEUE"):
-                add(", then ".join(rule_path), rule_source, port)
+                add(", then ".join(rule_path), rule_source, port, path=rule_path)
             elif target in policies and target not in BUILT_IN_CHAINS:
                 follow(target, port, rule_path, rule_source)
 
@@ -2203,135 +2214,865 @@ def find_ssh_openings(policies, rules, ports):
     return list(openings.values())
 
 
-def parse_saved_rules(text):
-    """A file for iptables-restore, which also knows other spellings of -A than iptables-save writes."""
-    text = re.sub(r"^\s*(?:\[\d+:\d+\]\s*)?(-A|--append|-I|--insert)\s+(\S+)(\s+\d+(?=\s))?", r"-A \2", text, flags=re.MULTILINE)
-    return parse_iptables_save(text)
+# --- What a load of UFW's files would open
 
+UFW_INIT = "/usr/lib/ufw/ufw-init"
+UFW_DEFAULTS = "/etc/default/ufw"
+UFW_MAIN_SETTINGS = "/etc/ufw/ufw.conf"
+UFW_SCRIPTS = ("/etc/ufw/before.init", "/etc/ufw/after.init")
+# Written by "fleet-rollback load" when nothing let SSH in afterwards.
+UFW_SCRIPTS_RECORD = "/var/lib/fleet/ufw-loaded"
+REHEARSAL_FOLDER = "/run"
+REHEARSAL_SECONDS = 60
+STOP_SECONDS = 1
+# The kernel kills unshare when this program ends, however it ends, and with unshare all programs in its namespaces.
+REHEARSAL_NAMESPACE = ["setpriv", "--pdeathsig", "KILL", "unshare", "--net", "--pid", "--fork", "--kill-child", "--"]
+# Longer than any trial. Only a program that was killed leaves its folder.
+OLD_FOLDER_SECONDS = 3600
+RULE_FILES = {"ipv4": ("before.rules", "after.rules", "user.rules"), "ipv6": ("before6.rules", "after6.rules", "user6.rules")}
+RELOAD_GUARD = "fleet-reload"
+# From --ufw-ipv6 and --ufw-commands: what a role is about to do. It asks before that what would then be loaded.
+PLANNED_UFW_CHANGE = {"ipv6": False, "commands": []}
 
-# What UFW writes into its two files of rules, and the other spellings that read_rule_options knows.
-RULE_FILE_OPTIONS = {
-    *SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--dport", "--dports", "--sport", "--sports", "--ctstate", "--state", "--comment", "--reject-with",
-    "--limit", "--limit-burst", "--log-prefix", "--log-level", "--seconds", "--hitcount", "--name", "--mask",
+# A shell reads both files, so each line has to be one that can only set a value.
+SHELL_SETTING = re.compile(r"""[ \t]*(?:\#.*)?|[ \t]*(?P<name>\w+)=(?P<value>"[^"$`\\]*"|'[^']*'|[\w./:,+-]*)(?:[ \t]+\#.*|[ \t]*)""", re.ASCII)
+UFW_DEFAULT_NAMES = {
+    "IPV6", "DEFAULT_INPUT_POLICY", "DEFAULT_OUTPUT_POLICY", "DEFAULT_FORWARD_POLICY", "DEFAULT_APPLICATION_POLICY", "MANAGE_BUILTINS",
+    "IPT_SYSCTL", "IPT_MODULES",
 }
-RULE_FILE_WORD = r"""(?:"[^"\\]*"|'[ds]app_[^\s'"\\]*'|[^\s'"\\!-][^\s'"\\]*)"""
-RULE_FILE_LINE = re.compile(
-    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ -(?:\s.*)?|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s+\d+)?"
-    rf"(?:\s+(?:!\s+)?(?:(?:{'|'.join(sorted(RULE_FILE_OPTIONS, key=len, reverse=True))})\s+{RULE_FILE_WORD}|--set|--update|--rsource))*\s*)?",
-    re.ASCII,
-)
-# iptables also takes other spellings, such as 0x6 for TCP and 026 for port 22, which mean something else to this program.
-RULE_FILE_PROTOCOL = re.compile(r"tcp|udp|all|ah|esp|gre|ipv6|igmp|vrrp|icmp|icmpv6|ipv6-icmp")
-RULE_FILE_PORTS = re.compile(r"[1-9]\d*(?:[:,][1-9]\d*)*|[a-z][a-z0-9-]*", re.ASCII)
-KNOWN_TARGETS = {"ACCEPT", "DROP", "REJECT", "LOG", "RETURN", "NFQUEUE"}
+UFW_MAIN_NAMES = {"ENABLED", "LOGLEVEL"}
+# The scripts of Fleet's role firewall, of every version, without their comments. They load nothing that lets anything in.
+FLEET_UFW_SCRIPTS = {
+    "before.init": {
+        "c1286068fa63add22eb63be1969f62e5b05f579b67812e78b7bf72efaf012af0",
+        "03066d481363a78bbc1ac78559732a1c078aa2a5741634169673bf928d0a278e",
+    },
+    "after.init": {
+        "fcc5bd2af2b48e37ed7caa5dce90c6f29340a61136510a0411c5013d92ceaf8e",
+        "51589e86aa61424735df08aca1d2fba38c8250c52c34b76d825dc92b75876674",
+        "43aba4ccacd680a69f928b8e2dda99eea8926abe84e5e3f6fce0b2b1e56b7418",
+    },
+}
+
+# Runs in a network namespace of its own, which has no connection and ends with the script. So the kernel reads the files, in every spelling
+# that it takes, and the firewall of the machine is not touched. $1: a folder with a copy of the files. $2: what to do there.
+REHEARSAL = r"""
+set -u
+folder=$1
+: > "$folder/begun"
+export XTABLES_LOCKFILE=$folder/lock
+for program in iptables ip6tables; do
+  "$program" -L INPUT -n > /dev/null || exit 5
+done
+ufw-init() { "$UFW_INIT" --datadir "$folder" "$1" >&2; }
+save() { iptables-save > "$folder/$1.ipv4" && ip6tables-save > "$folder/$1.ipv6"; }
+load() { ufw-init force-stop && ufw-init start; }
+[ "$2" = lines ] || [ ! -s "$folder/ipsets" ] || ipset restore < "$folder/ipsets" || exit 3
+if [ "$2" != start ] && [ "$2" != lines ]; then
+  iptables-restore < "$folder/now.ipv4" && ip6tables-restore < "$folder/now.ipv6" || exit 3
+fi
+case $2 in
+  start) ufw-init start && save start ;;
+  load) load && save load ;;
+  # What a change of one rule does.
+  rules)
+    for program in iptables ip6tables; do
+      chains=ufw suffix=""
+      [ "$program" = iptables ] || chains=ufw6 suffix=6
+      "$program" -S "$chains-user-input" > /dev/null 2>&1 || continue
+      for chain in input output forward logging-input logging-output logging-forward limit limit-accept; do "$program" -F "$chains-user-$chain" || exit 1; done
+      "$program-restore" -n < "$folder/etc/ufw/user$suffix.rules" || { echo "Problem running '/etc/ufw/user$suffix.rules'" >&2; exit 1; }
+    done
+    save rules ;;
+  commands)
+    number=0
+    while IFS= read -r command; do
+      mapfile -d '' -t words < <(printf %s "$command" | base64 -d)
+      ufw --rootdir=/ "--datadir=$folder" "${words[@]}" >&2 || exit 4
+      save "command$number" || exit 1
+      number=$((number + 1))
+    done < "$folder/commands"
+    load && save commands ;;
+  # Which line of a file makes which rule.
+  lines)
+    for file in "$folder"/line.*; do iptables=iptables
+      [ "$3" = ipv4 ] || iptables=ip6tables
+      "$iptables-restore" < "$file" 2> /dev/null && "$iptables-save" > "$folder/made.${file##*/line.}"
+    done
+    true ;;
+esac
+"""
+CANNOT_START = 3
+COMMAND_REFUSED = 4
+PROGRAM_FAILED = 5
 
 
-def require_plain_rule_file(path, text):
-    """iptables-restore takes more than this program reads, and a line that nobody understands must not count as harmless."""
-    chains = set(re.findall(r"^:(\S+)", text, re.MULTILINE))
-    for line in text.split("\n"):
-        is_plain = line.replace("\t", " ").isprintable() and RULE_FILE_LINE.fullmatch(line)
-        if is_plain and line.lstrip().startswith(("-", "[")):
-            options = read_rule_options(line)
-            target = options.get("-j", options.get("-g", ("", False)))[0]
-            is_plain = (
-                (not target or target in KNOWN_TARGETS or target in chains)
-                and RULE_FILE_PROTOCOL.fullmatch(options.get("-p", ("all", False))[0])
-                and all(RULE_FILE_PORTS.fullmatch(options[name][0]) for name in ("--dport", "--dports", "--sport", "--sports") if name in options)
-            )
-        if not is_plain:
-            raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
+def require_plain_settings(path, text, names):
+    for number, line in enumerate(text.split("\n"), 1):
+        match = SHELL_SETTING.fullmatch(line)
+        value = (match["value"] or "").strip("\"'") if match else ""
+        is_policy = bool(match and match["name"] and re.fullmatch(r"DEFAULT_(INPUT|OUTPUT|FORWARD)_POLICY", match["name"]))
+        if not match or (match["name"] and match["name"] not in names) or (is_policy and value not in UFW_POLICIES):
+            raise Unknown(UNEXPECTED_OUTPUT, f"{path}, line {number}, is not a plain setting of UFW, so Fleet cannot say what it does: {line}")
 
 
-def compose_ufw(family, files, default_settings):
-    """What UFW loads when the machine starts: its own chains and jumps, and the rules of its files. Gives the policies, the
-    rules, and the file of each rule."""
-    prefix = "ufw" if family == "ipv4" else "ufw6"
-    if family == "ipv6" and default_settings.get("IPV6", "").lower() != "yes":
-        return {"INPUT": "DROP"}, [], {}  # Then UFW lets in nothing over IPv6 except from the machine itself.
-    policies = {"INPUT": "ACCEPT" if default_settings.get("DEFAULT_INPUT_POLICY") == "ACCEPT" else "DROP"}
-    chains = [f"{prefix}-{name}-input" for name in ("before-logging", "before", "after", "after-logging", "reject", "track")]
-    policies |= {chain: "-" for chain in [*chains, f"{prefix}-user-input"]}
-    rules = [*(f"-A INPUT -j {chain}" for chain in chains), f"-A {prefix}-before-input -j {prefix}-user-input"]
-    places = {}
-    for path, text in files.items():
-        file_policies, file_rules = parse_saved_rules(text)
-        policies |= {chain: policy for chain, policy in file_policies.items() if chain not in BUILT_IN_CHAINS}
-        rules += file_rules["filter"]
-        places |= {rule: path for rule in file_rules["filter"]}
-    return policies, rules, places
+def strip_script(text):
+    """Without what does nothing, and without the port that the owner can choose."""
+    first, *rest = text.split("\n")
+    text = "\n".join([first, *(line for line in rest if line.strip() and not line.lstrip().startswith("#"))])
+    return re.sub(r"(--dports 22),\d+ ", r"\1,PORT ", text)
 
 
-def simplify_rule(rule):
-    """The same for the text in a file and for the way in which iptables prints it."""
-    options = {name: value for name, value in read_rule_options(rule).items() if name not in ("-m", "--comment")}
-    for name in ("-s", "-d"):
-        if name in options:
-            options[name] = (re.sub(r"/(32|128)$", "", options[name][0]), options[name][1])
-    for name in ("--dport", "--dports", "--sport", "--sports"):
-        # iptables prints the number of a service. One that is not known here is another rule at worst.
-        with contextlib.suppress(Unknown):
-            if name in options:
-                parts = re.split(r"([,:])", options[name][0])
-                options[name] = ("".join(part if part in ("", ",", ":") else str(find_port_number(part)) for part in parts), options[name][1])
-    return frozenset(options.items())
-
-
-def find_saved_openings(composed, loaded_rules, ports):
-    """Openings that the next start brings, and that are not loaded now."""
-    policies, rules, places = composed
-    known = {simplify_rule(rule) for rule in loaded_rules}
-    new_rules = {rule for rule in rules if simplify_rule(rule) not in known}
-    openings = []
-    for opening in find_ssh_openings(policies, rules, ports):
-        parts = [rule for rule in new_rules if hide_secrets(rule) in opening["rule"]]
-        if not parts and opening["rule"] != "-P INPUT ACCEPT":
+def require_known_scripts():
+    """UFW runs these with each load. What a script does cannot be read from it."""
+    recorded = "" if is_absent(UFW_SCRIPTS_RECORD) else read_text(UFW_SCRIPTS_RECORD)
+    for path in UFW_SCRIPTS:
+        if is_absent(path) or not os.stat(path).st_mode & 0o111:
             continue
-        files = " and ".join(sorted({places[rule] for rule in parts if rule in places})) or "/etc/default/ufw"
-        openings.append({**opening, "rule": f"{opening['rule']} (in {files}, loaded at the next start)"})
+        content = read_file(path)
+        known = FLEET_UFW_SCRIPTS[os.path.basename(path)]
+        if hashlib.sha256(strip_script(content.decode("utf-8", "replace")).encode()).hexdigest() in known:
+            continue
+        if f"{hashlib.sha256(content).hexdigest()}  {path}" not in recorded.splitlines():
+            raise Unknown(
+                UNEXPECTED_OUTPUT,
+                f"UFW runs the script {path} with each load, and Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load",
+            )
+
+
+def copy_ufw(folder):
+    """The files as UFW would read them, without what would reach beyond the namespace: kernel modules, sysctl and the two scripts."""
+    for path, names in ((UFW_DEFAULTS, UFW_DEFAULT_NAMES), (UFW_MAIN_SETTINGS, UFW_MAIN_NAMES)):
+        text = read_text(path)
+        require_plain_settings(path, text, names)
+        if path == UFW_DEFAULTS:
+            text += "\nIPT_SYSCTL=\nIPT_MODULES=\n" + ("IPV6=yes\n" if PLANNED_UFW_CHANGE["ipv6"] else "")
+            uses_ipv6 = parse_shell_settings(text).get("IPV6") in ("yes", "YES")
+        else:
+            # While UFW is off this says what turning it on would load.
+            text += "\nENABLED=yes\n"
+        os.makedirs(os.path.dirname(folder + path), exist_ok=True)
+        write_file(folder + path, text.encode())
+    proven = []
+    for family, names in RULE_FILES.items():
+        for name in names:
+            if is_absent(f"/etc/ufw/{name}"):
+                continue
+            content = read_file(f"/etc/ufw/{name}")
+            # UFW loads nothing when a file is empty, so an empty one has to stay empty.
+            if content:
+                content += f"\n*filter\n:{name_proof(name)} - [0:0]\nCOMMIT\n".encode()
+                proven += [name] if family == "ipv4" or uses_ipv6 else []
+            write_file(f"{folder}/etc/ufw/{name}", content)
+    os.makedirs(f"{folder}/etc/ufw/applications.d")
+    for path in glob.glob("/etc/ufw/applications.d/*"):
+        if os.path.isfile(path):
+            write_file(folder + path, read_file(path))
+    os.makedirs(f"{folder}/lib/ufw")
+    os.makedirs(f"{folder}/usr/lib/ufw")
+    return proven
+
+
+def name_proof(name):
+    """An empty chain at the end of the copy of a file. Without it in the kernel afterwards, UFW has left the file out, as it does without a word
+    with those for IPv6 when ip6tables fails."""
+    return f"fleet-read-{name.removesuffix('.rules')}"
+
+
+def require_whole(text, family):
+    """iptables-save ends without an error when only nft can show a table, and when the disk is full. Nothing at all is no rules."""
+    if match := re.search(r"^# Table `(\w+)' is incompatible", text, re.MULTILINE):
+        raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the table {match[1]} has rules that only nft can show, so nobody can tell what UFW would change")
+    begins, commits, ends = (len(re.findall(pattern, text, re.MULTILINE)) for pattern in (r"^\*", r"^COMMIT$", "^# Completed "))
+    if text and not 0 < begins == commits == ends:
+        raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the list of the loaded rules was cut off")
+
+
+def require_all_read(way, text, family, loaded, proven):
+    """`text` without the proofs that UFW has read the files."""
+    # A change of one rule loads only those of the owner, and only when UFW is on. After a command of ufw they are new, without the proof.
+    names = RULE_FILES[family] if way in ("load", "start") else [name for name in RULE_FILES[family] if name.startswith("user") == (way == "rules")]
+    if way == "rules" and f":{'ufw' if family == 'ipv4' else 'ufw6'}-user-input " not in loaded:
+        names = []
+    for name in names:
+        if name in proven and f"\n:{name_proof(name)} " not in text:
+            raise Unknown(COMMAND_FAILED, f"UFW has left out /etc/ufw/{name} when that was tried, so nobody knows what it lets in")
+    return re.sub(r"^:fleet-read-\w+ .*\n", "", text, flags=re.MULTILINE)
+
+
+def leave_out_guard(text):
+    """The guard of Fleet's before.init can be left from a load that was cut off. The next load takes it away."""
+    return re.sub(rf"^(:{RELOAD_GUARD} |-A {RELOAD_GUARD} |-A PREROUTING -j {RELOAD_GUARD}$).*\n", "", text, flags=re.MULTILINE)
+
+
+def write_file(path, content):
+    with open(path, "wb") as file:
+        file.write(content)
+
+
+def run_rehearsal(folder, *arguments):
+    """The code, and the first line that says what is wrong."""
+    begun = f"{folder}/begun"
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(begun)
+    try:
+        result = subprocess.run(
+            [*REHEARSAL_NAMESPACE, "/bin/bash", "-c", REHEARSAL, "rehearsal", folder, *arguments], stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=REHEARSAL_SECONDS, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
+        )
+    except FileNotFoundError:
+        raise Unknown(NOT_INSTALLED, f"{REHEARSAL_NAMESPACE[0]} not found") from None
+    except subprocess.TimeoutExpired:
+        raise Unknown(TIMED_OUT, f"to try what UFW would load took over {REHEARSAL_SECONDS} seconds") from None
+    lines = [line.replace(folder, "") for line in result.stderr.decode("utf-8", "replace").splitlines()]
+    telling = [line for line in lines if re.search(r"rror|ailed|roblem|ouldn't|ould not|annot", line) and "Try `" not in line]
+    problem = re.sub(r"//+", "/", ". ".join(dict.fromkeys(telling[:3] or lines[:1]))) or f"code {result.returncode}"
+    if not os.path.exists(begun):
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because this machine gives no network namespace: {problem}")
+    if result.returncode == PROGRAM_FAILED:
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because iptables or ip6tables does not work in a network namespace: {problem}")
+    return result.returncode, problem
+
+
+@functools.cache
+def rehearse_ufw():
+    """What the kernel would hold after each way in which UFW loads its files: when one rule changes, when it loads all of them, also for an
+    undo, when the machine starts, and after each command of a planned change."""
+    loaded = {family: read_loaded_text(family) for family in ("ipv4", "ipv6")}
+    for old in pathlib.Path(REHEARSAL_FOLDER).glob("fleet-rehearsal.*"):
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - old.stat().st_mtime > OLD_FOLDER_SECONDS:
+                shutil.rmtree(old, ignore_errors=True)
+    folder = tempfile.mkdtemp(prefix="fleet-rehearsal.", dir=REHEARSAL_FOLDER)
+    try:
+        proven = copy_ufw(folder)
+        for family, text in loaded.items():
+            require_whole(text, family)
+            write_file(f"{folder}/now.{family}", leave_out_guard(text).encode())
+        if any("--match-set" in text for text in loaded.values()):
+            write_file(f"{folder}/ipsets", run_command(["ipset", "save"]).encode())
+        states = {}
+        commands = PLANNED_UFW_CHANGE["commands"]
+        words = [base64.b64encode("\0".join(command).encode()).decode() for command in commands]
+        write_file(f"{folder}/commands", "".join(f"{word}\n" for word in words).encode())
+        # The commands change the copy, so they come last.
+        for way in ("rules", "load", "start", *(["commands"] if commands else [])):
+            code, problem = run_rehearsal(folder, way)
+            if code == CANNOT_START:
+                raise Unknown(COMMAND_FAILED, f"what is loaded now could not be copied to try what UFW would load: {problem}")
+            if code == COMMAND_REFUSED:
+                raise Unknown(COMMAND_FAILED, f"UFW does not accept this change: {problem}")
+            if code != 0:
+                raise Unknown(COMMAND_FAILED, f"UFW cannot load its files as they are now: {problem}")
+            names = [way] if way != "commands" else [*(f"command{number}" for number in range(len(commands))), way]
+            for name in names:
+                states[name] = {family: read_text(f"{folder}/{name}.{family}") for family in loaded}
+                for family, text in states[name].items():
+                    require_whole(text, family)
+                    if name == way:
+                        states[name][family] = require_all_read(way, text, family, loaded[family], proven)
+        return states
+    except OSError as failure:
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried: {failure.strerror}") from None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def find_lines(rules, family, chains):
+    """For each of these rules the file and the number of the line that makes it."""
+    suffix = "" if family == "ipv4" else "6"
+    candidates, policies = [], []
+    for name in ("user", "before", "after"):
+        path, table = f"/etc/ufw/{name}{suffix}.rules", None
+        for number, line in enumerate([] if is_absent(path) else read_text(path).split("\n"), 1):
+            if line.lstrip().startswith("*"):
+                table = line.strip()[1:].strip()
+            elif INPUT_POLICY_LINE.match(line):
+                policies.append(f"{path}, line {number}")
+            elif table and line.strip() and not re.match(r"\s*(#|:|COMMIT)", line):
+                candidates.append((f"{path}, line {number}", table, line))
+    places = {line.strip(): place for place, _, line in reversed(candidates) if line.strip() in rules}
+    if OPEN_POLICY in rules:
+        places[OPEN_POLICY] = policies[0] if policies and read_ufw_settings()["default_policies"]["incoming"] != "allow" else UFW_DEFAULTS
+    if all(rule in places for rule in rules):
+        return places
+    folder = tempfile.mkdtemp(prefix="fleet-rehearsal.", dir=REHEARSAL_FOLDER)
+    try:
+        declared = {table: "".join(f":{chain} - [0:0]\n" for one, chain in sorted(chains) if one == table) for table, _ in chains}
+        for number, (_, table, line) in enumerate(candidates):
+            write_file(f"{folder}/line.{number}", f"*{table}\n{declared.get(table, '')}{line}\nCOMMIT\n".encode())
+        run_rehearsal(folder, "lines", family)
+        for number, (place, table, _) in enumerate(candidates):
+            made = f"{folder}/made.{number}"
+            for rule in [] if is_absent(made) else parse_iptables_save(read_text(made))[1].get(table, []):
+                if rule in rules:
+                    places.setdefault(rule, place)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return places
+
+
+# What iptables does with the first packet of a TCP connection. Every other condition of a rule can be true or false.
+CONTINUING_TARGETS = {
+    "", "LOG", "NFLOG", "ULOG", "MARK", "CONNMARK", "TCPMSS", "CT", "NOTRACK", "SET", "TRACE", "CLASSIFY", "DSCP", "TOS", "TTL", "HL", "CHECKSUM",
+    "SECMARK", "CONNSECMARK", "TEE", "AUDIT", "TCPOPTSTRIP",
+}
+# What rules can ask for, and the targets that change it. A rule asks the same before and after, but the answer can be another one.
+WRITING_TARGETS = {
+    "mark": {"MARK", "CONNMARK", "CONNSECMARK", "SECMARK"}, "connmark": {"MARK", "CONNMARK"}, "set": {"SET"}, "recent": set(),
+    "conntrack": {"CT", "NOTRACK"}, "state": {"CT", "NOTRACK"}, "helper": {"CT"}, "ttl": {"TTL"}, "hl": {"HL"}, "dscp": {"DSCP", "TOS"},
+    "tos": {"DSCP", "TOS"}, "tcpmss": {"TCPMSS"},
+}
+RECENT_NOTES = re.compile(r" --(set|update|remove)( |$)")
+# Counts from the start again with each load.
+COUNTED_ONCE = "quota"
+MODULES_WITH_OPTIONS = {
+    "tcp", "comment", "multiport", "conntrack", "state", "addrtype", "limit", "recent", "set", "mark", "iprange", "hashlimit", "connlimit", "mac",
+    "pkttype", "tcpmss", "geoip", "physdev", "string", "time", "statistic", "connmark", "length", "ttl", "dscp", "owner",
+}
+TEXT_OPTIONS = {"--comment", "--log-prefix", "--nflog-prefix"}
+# A source, network card or port that a rule names stands for a kind of connection, and these for all that no rule names.
+OTHER_INTERFACE = ""
+OTHER_PORT = 1
+LARGEST_PORT = 65535
+MAXIMUM_CASES = 20_000
+# 192.0.2.5:22, [2001:db8::5]:22, 2001:db8::5 or :22
+DNAT_TARGET = re.compile(r"(?:\[(?P<in_brackets>[^\]]+)\]|(?P<address>[\d.]*|[0-9a-f]*:[0-9a-f:.]*:[0-9a-f:.]*))(?::(?P<ports>\d+(?:-\d+)?))?", re.ASCII)
+DNAT_RANGE = re.compile(r"\[?([\d.]+|[0-9a-f:.]+)-([\d.]+|[0-9a-f:.]+?)(?:\]|:\d|$)", re.ASCII)
+OWN_INTERFACE = re.compile(rf"lo|{TAILNET_INTERFACE}|{DOCKER_NETWORK}")
+
+
+class Undecided(Exception):
+    """A condition about which nothing is known yet."""
+
+    def __init__(self, condition):
+        super().__init__()
+        self.condition = condition
+
+
+class Packet:
+    def __init__(self, source, destination, interface, from_port, port, is_redirected=False):
+        self.is_redirected = is_redirected
+        self.source = source
+        self.destination = destination
+        self.interface = interface
+        self.from_port = from_port
+        self.port = port
+
+
+def split_options(rule):
+    """Each option with whether a "!" is before it, and its values."""
+    options, is_negated, words = [], False, shlex.split(rule)
+    while words:
+        word = words.pop(0)
+        if word == "!":
+            is_negated = True
+            continue
+        values = [words.pop(0)] if word in TEXT_OPTIONS and words else []
+        while word not in TEXT_OPTIONS and words and words[0] != "!" and not words[0].startswith("-"):
+            values.append(words.pop(0))
+        options.append((is_negated, word, values))
+        is_negated = False
+    return options
+
+
+def split_port_ranges(text, separator=":"):
+    parts = [part.partition(separator) for part in text.split(",")]
+    return [(int(first or 0), int(last or (LARGEST_PORT if colon else first))) for first, colon, last in parts]
+
+
+def fits_interface(name, interface):
+    return interface.startswith(name[:-1]) if name.endswith("+") else interface == name
+
+
+class LoadedRule:
+    """One line of iptables-save."""
+
+    def __init__(self, text, has_untracked):
+        self.text = text
+        self.target, self.is_goto, self.target_options = "", False, {}
+        self.source = self.destination = None
+        self.interfaces, self.ranges, self.from_ranges = [], [], []
+        self.conditions, self.states = [], []
+        self.is_possible = True
+        modules, named = [], False
+        for is_negated, name, values in split_options(text):
+            value = values[0] if values else ""
+            if name in ("-j", "-g"):
+                self.target, self.is_goto, named = value, name == "-g", True
+            elif named:
+                self.target_options[name] = value
+            elif name == "-A":
+                self.chain = value
+            elif name == "-m":
+                modules.append(value)
+            elif name == "--comment":
+                continue
+            elif name == "-p":
+                self.is_possible &= (PROTOCOL_NUMBERS.get(value, value.lower()) in ("tcp", "all")) != is_negated
+            elif name in ("-s", "-d"):
+                self.read_address(name, value, is_negated)
+            elif name == "-i":
+                self.interfaces.append((value, is_negated))
+            elif name == "-o":
+                self.is_possible &= is_negated
+            elif name in ("--dport", "--dports") and is_port_list(value):
+                self.ranges.append((split_port_ranges(value), is_negated))
+            elif name in ("--sport", "--sports") and is_port_list(value):
+                self.from_ranges.append((split_port_ranges(value), is_negated))
+            elif name in ("--ctstate", "--state") and not has_untracked and not {"UNTRACKED", "SNAT"} & set(value.split(",")):
+                self.states.append((set(value.split(",")), is_negated))
+            elif name == "--tcp-flags" and len(values) == 2 and "SYN" in values[0].split(","):
+                flags = set(values[1].split(","))
+                if flags == {"SYN"}:
+                    self.is_possible &= not is_negated
+                elif "SYN" not in flags or flags & {"ACK", "RST", "FIN"}:
+                    self.is_possible &= is_negated
+                else:  # Linux also takes a first packet with PSH, URG or ECE.
+                    self.conditions.append((("tcp", name, *values), is_negated))
+            elif name == "--dst-type" and value in ("LOCAL", "MULTICAST", "BROADCAST", "ANYCAST"):
+                self.is_possible &= (value == "LOCAL") != is_negated
+            else:
+                self.conditions.append(((modules[-1] if modules else "", name, *values), is_negated))
+        self.conditions += [((module,), False) for module in modules if module not in MODULES_WITH_OPTIONS]
+        # A refusal for who tries too often is over soon, so it closes nothing.
+        self.is_pause = "--hitcount" in text and self.target in ("DROP", "REJECT", "ufw-user-limit", "ufw6-user-limit")
+
+    def writes(self, kind):
+        """Whether this changes what rules with a condition of this kind ask for."""
+        return self.target in WRITING_TARGETS.get(kind, ()) or (kind == "recent" and bool(RECENT_NOTES.search(self.text)))
+
+    def read_address(self, name, value, is_negated):
+        try:
+            network = ipaddress.ip_network(value)
+        except ValueError:  # A mask with holes.
+            self.conditions.append(((name, value), is_negated))
+            return
+        if name == "-s":
+            self.source = (network, is_negated)
+        else:
+            self.destination = (network, is_negated)
+
+    def matches(self, packet, truth):
+        for place, asked in ((self.source, packet.source), (self.destination, packet.destination)):
+            # The smaller networks that rules name are kinds of their own, so here all of it is inside or nothing.
+            if place and asked.subnet_of(place[0]) == place[1]:
+                return False
+        if any(fits_interface(name, packet.interface) == is_negated for name, is_negated in self.interfaces):
+            return False
+        for named, port in ((self.ranges, packet.port), (self.from_ranges, packet.from_port)):
+            if any(any(first <= port <= last for first, last in ranges) == is_negated for ranges, is_negated in named):
+                return False
+        for states, is_negated in self.states:
+            if bool(states & ({"NEW", "DNAT"} if packet.is_redirected else {"NEW"})) == is_negated:
+                return False
+        for condition, is_negated in self.conditions:
+            if condition not in truth:
+                raise Undecided(condition)
+            if truth[condition] == is_negated:
+                return False
+        return True
+
+
+def is_port_list(text):
+    return bool(re.fullmatch(r"[\d,:]+", text, re.ASCII))
+
+
+class Ruleset:
+    """What is loaded for one address family, and what becomes of a new connection to this machine."""
+
+    def __init__(self, text, own_addresses):
+        self.own_addresses = own_addresses
+        self.policies, self.chains, self.sources, self.writers = {}, {}, {}, set()
+        # Without tracking a connection has another state than NEW.
+        has_untracked = bool(re.search(r"^-A .* -j (CT .*--notrack|NOTRACK)", text, re.MULTILINE))
+        table = None
+        for line in text.splitlines():
+            if line.startswith("*"):
+                table = line[1:].strip()
+            elif line.startswith(":"):
+                chain, policy = line[1:].split()[:2]
+                self.policies[table, chain] = policy
+                self.chains.setdefault((table, chain), [])
+            elif line.startswith("-A "):
+                rule = LoadedRule(line.strip(), has_untracked)
+                self.writers |= {(kind, table) for kind in WRITING_TARGETS if rule.writes(kind)}
+                # A chain can have the name of a target, and then it is meant.
+                if rule.is_possible and not (rule.target in CONTINUING_TARGETS and (table, rule.target) not in self.chains):
+                    self.chains.setdefault((table, rule.chain), []).append(rule)
+        self.mark_conditions(text)
+        named = [rule.destination[0] for rule in self.list_rules(("mangle", "filter")) if rule.destination]
+        self.named_addresses = {address for address in own_addresses if any(ipaddress.ip_address(address) in network for network in named)}
+        # So that a long list of single addresses does not take minutes.
+        for place, rules in self.chains.items():
+            by_source, others = {}, []
+            for number, rule in enumerate(rules):
+                if rule.source and not rule.source[1]:
+                    by_source.setdefault(rule.source[0], []).append(number)
+                else:
+                    others.append(number)
+            self.sources[place] = by_source, sorted({network.prefixlen for network in by_source}), others
+
+    def mark_conditions(self, text):
+        """Gives a condition another name when what decides about it is not the same as in another ruleset, so that the answers can differ."""
+        tables = {part.partition("\n")[0]: part for part in re.split(r"^\*", clean_saved(text), flags=re.MULTILINE)}
+        marks = {}
+        for kind, table in sorted(self.writers):
+            marks[kind] = (*marks.get(kind, ()), table, hashlib.sha256(tables[table].encode()).hexdigest())
+        for rule in self.list_rules():
+            rule.conditions = [
+                ((*condition, marks[condition[0]]) if condition[0] in marks and not rule.is_pause
+                 else (*condition, id(self)) if condition[0] == COUNTED_ONCE else condition, is_negated)
+                for condition, is_negated in rule.conditions
+            ]
+
+    def list_rules(self, tables=("raw", "mangle", "nat", "filter")):
+        return [rule for (table, _), rules in self.chains.items() if table in tables for rule in rules]
+
+    def list_candidates(self, place, source):
+        by_source, lengths, others = self.sources[place]
+        numbers = list(others)
+        for length in lengths:
+            if length <= source.prefixlen:
+                numbers += by_source.get(source.supernet(new_prefix=length), [])
+        return [self.chains[place][number] for number in sorted(numbers)]
+
+    def walk(self, table, chain, packet, truth, path):
+        """Gives the verdict and the rules on the way to it, or None when the chain has an end without one."""
+        for rule in self.list_candidates((table, chain), packet.source):
+            if not rule.matches(packet, truth):
+                continue
+            target = rule.target
+            if target in ("ACCEPT", "DROP", "REJECT"):
+                return target, [*path, rule]
+            if target == "RETURN":
+                return None
+            if target in ("REDIRECT", "DNAT"):
+                return self.redirect(rule, packet, truth), [*path, rule]
+            if (table, target) in self.chains:
+                result = self.walk(table, target, packet, truth, [*path, rule])
+                if result or rule.is_goto:
+                    return result
+                continue
+            if table != "filter":  # Such as NETMAP or TPROXY, which change where the connection goes.
+                raise Unknown(UNEXPECTED_OUTPUT, f"it is not known what this rule does with a connection to SSH: {hide_secrets(rule.text)}")
+            # A program decides, or something that this does not know.
+            condition = ("target", rule.text)
+            if condition not in truth:
+                raise Undecided(condition)
+            if truth[condition]:
+                return "ACCEPT", [*path, rule]
+            if target == "NFQUEUE":
+                return "DROP", [*path, rule]
+        return None
+
+    def read_target(self, rule):
+        """The first and the last port to which a REDIRECT or DNAT leads, None for the same port, and the address, None for one of this machine."""
+        to = rule.target_options.get("--to-ports", rule.target_options.get("--to-destination", ""))
+        address = None
+        if rule.target == "DNAT":
+            between = DNAT_RANGE.match(to)
+            if between and not any(self.is_between(address, *between.groups()) for address in self.own_addresses):
+                to = between[1]
+            match = DNAT_TARGET.fullmatch(to)
+            if not match:
+                raise Unknown(UNEXPECTED_OUTPUT, f"it is not known where this rule leads: {hide_secrets(rule.text)}")
+            address, to = match["in_brackets"] or match["address"] or None, match["ports"] or ""
+        return split_port_ranges(to, "-")[0] if to else None, address
+
+    @staticmethod
+    def is_between(address, first, last):
+        address, first, last = map(ipaddress.ip_address, (address, first, last))
+        return address.version == first.version and first <= address <= last
+
+    def is_own(self, address):
+        return address in self.own_addresses or ipaddress.ip_address(address).is_loopback
+
+    def redirect(self, rule, packet, truth):
+        """The ports and the address to which the connection goes, or DROP when that is another machine."""
+        ports, address = self.read_target(rule)
+        if address and not self.is_own(address):
+            return "DROP"
+        destination = ipaddress.ip_network(address) if address else packet.destination
+        if rule.target == "REDIRECT":
+            # To the address of the network card. Only one that a rule names makes a difference.
+            for own in sorted(self.named_addresses):
+                if ("redirected to", own) not in truth:
+                    raise Undecided(("redirected to", own))
+                if truth["redirected to", own]:
+                    destination = ipaddress.ip_network(own)
+                    break
+        return ports or (packet.port, packet.port), destination
+
+    def decide(self, packet, truth, ssh_ports):
+        """The rules by which this connection gets in to SSH, or None."""
+        before = []
+        for table, chain in (("raw", "PREROUTING"), ("mangle", "PREROUTING"), ("nat", "PREROUTING"), ("mangle", "INPUT"), ("filter", "INPUT")):
+            if (table, chain) not in self.chains:
+                continue
+            result = self.walk(table, chain, packet, truth, [])
+            verdict, path = result or (self.policies[table, chain], None)
+            if isinstance(verdict, tuple):
+                (first, last), destination = verdict
+                # Of a range, the port that matters.
+                port = next((port for port in ssh_ports if first <= port <= last), None)
+                if port is None:
+                    return None
+                packet = Packet(packet.source, destination, packet.interface, packet.from_port, port, is_redirected=True)
+                before = path
+            elif verdict in ("DROP", "REJECT") or (table == "filter" and packet.port not in ssh_ports):
+                return None
+            elif table == "filter":
+                return [*before, *path] if path else before
+        # Without the table nothing is refused.
+        return before if packet.port in ssh_ports else None
+
+
+def list_kinds(now, later, family, port, ssh_ports):
+    """One connection to this port for each kind that the rules tell apart."""
+    rules = [
+        rule for ruleset in (now, later) for rule in ruleset.list_rules()
+        # After a redirect the connection has a port of SSH.
+        if any(
+            all(any(first <= one <= last for first, last in ranges) != is_negated for ranges, is_negated in rule.ranges)
+            for one in (port, *ssh_ports)
+        )
+    ]
+    whole = ipaddress.ip_network("0.0.0.0/0" if family == "ipv4" else "::/0")
+    sources = {whole, *(rule.source[0] for rule in rules if rule.source)}
+    # Docker refuses what comes from outside for the address of each container, which is no connection to this machine. Another address that
+    # only later rules let in can be one that the machine gets later.
+    own = [address for address in map(ipaddress.ip_address, later.own_addresses) if not address.is_loopback]
+    let_in = {rule.destination[0] for rule in later.list_rules() if rule.destination and rule.target not in ("DROP", "REJECT")}
+    destinations = {whole, *(
+        network for network in (rule.destination[0] for rule in rules if rule.destination)
+        if network in let_in or any(address in network for address in own)
+    )}
+    interfaces = {OTHER_INTERFACE, *(re.sub(r"\+$", "\0", name) for rule in rules for name, _ in rule.interfaces)}
+    from_ports = {OTHER_PORT}
+    for first, last in (pair for rule in rules for ranges, _ in rule.from_ranges for pair in ranges):
+        from_ports |= {port for port in (first, last + 1) if 1 <= port <= LARGEST_PORT}
+    # The widest first, because that is what the owner should read.
+    for source in sorted(sources, key=lambda network: (network.prefixlen, network)):
+        for destination in sorted(destinations):
+            for interface in sorted(interfaces):
+                if not OWN_INTERFACE.fullmatch(interface):
+                    yield from (Packet(source, destination, interface, from_port, port) for from_port in sorted(from_ports))
+
+
+def leads_to(ruleset, rule, ssh_ports):
+    if rule.target in ("REDIRECT", "DNAT"):
+        ports, address = ruleset.read_target(rule)
+        first, last = ports or (1, LARGEST_PORT)
+        return (address is None or ruleset.is_own(address)) and any(first <= port <= last for port in ssh_ports)
+    return rule.target not in ("ACCEPT", "DROP", "REJECT", "RETURN", "MASQUERADE", "SNAT") and ("nat", rule.target) not in ruleset.chains
+
+
+def list_entry_ports(now, later, ssh_ports):
+    """The ports of SSH. When a rule can lead another port there, also one of each range of ports that the rules treat alike."""
+    if not any(leads_to(later, rule, ssh_ports) for rule in later.list_rules(("nat",))):
+        return sorted(ssh_ports)
+    starts = {OTHER_PORT}
+    for rule in (*now.list_rules(("raw", "mangle", "nat")), *later.list_rules(("raw", "mangle", "nat"))):
+        starts |= {port for ranges, _ in rule.ranges for first, last in ranges for port in (first, last + 1)}
+    return sorted({*ssh_ports, *(port for port in starts if 1 <= port <= LARGEST_PORT)})
+
+
+def find_new_way(now, later, packet, ssh_ports):
+    """How this connection gets in later although it does not now, or None. Tries both answers for what is not known."""
+    cases, count = [{}], 0
+
+    def count_case():
+        nonlocal count
+        count += 1
+        if count > MAXIMUM_CASES:
+            raise Unknown(UNEXPECTED_OUTPUT, "the rules of the firewall have too many conditions to compare them")
+
+    def split(truth, condition):
+        return [{**truth, condition: False}, {**truth, condition: True}]
+
+    while cases:
+        truth = cases.pop()
+        count_case()
+        try:
+            path = later.decide(packet, truth, ssh_ports)
+        except Undecided as undecided:
+            cases += split(truth, undecided.condition)
+            continue
+        if path is None:
+            continue
+        open_cases = [truth]
+        while open_cases:
+            truth = open_cases.pop()
+            count_case()
+            try:
+                if now.decide(packet, truth, ssh_ports) is None:
+                    return path
+            except Undecided as undecided:
+                open_cases += split(truth, undecided.condition)
+    return None
+
+
+def find_new_ways(now, later, family, ssh_ports):
+    """Each way in which SSH would be reached from outside by somebody who cannot reach it now: the rules on it, and from where."""
+    ways = {}
+    for port in list_entry_ports(now, later, ssh_ports):
+        for packet in list_kinds(now, later, family, port, ssh_ports):
+            path = find_new_way(now, later, packet, ssh_ports)
+            if path is None:
+                continue
+            text = show_path([rule.text for rule in path])
+            # The rule itself can name a wider network than the kind of connection that showed it.
+            named = next((rule.source[0] for rule in reversed(path) if rule.source and not rule.source[1]), None)
+            source = named if named is not None else packet.source
+            way = ways.setdefault((text, str(source) if source.prefixlen else None), {"ports": set(), "rules": [rule.text for rule in path]})
+            way["ports"] |= {port} if port in ssh_ports else set(ssh_ports)
+    return ways
+
+
+# The jumps that UFW always makes say nothing.
+UFW_JUMP = re.compile(r"-A (INPUT|ufw6?-before-input) -j ufw6?-(before-logging|before|after|after-logging|reject|track|user)-input")
+OPEN_POLICY = "-P INPUT ACCEPT"
+INPUT_POLICY_LINE = re.compile(r"\s*(:|-P\s*|--policy[\s=]+)INPUT\s+ACCEPT\b")
+# For a rule that is in no file yet.
+PLANNED_CHANGE = "this change"
+
+
+def show_path(rules):
+    shown = [rule for rule in rules if not UFW_JUMP.fullmatch(rule)]
+    return hide_secrets(", then ".join(shown or rules)) if rules else OPEN_POLICY
+
+
+def describe_places(path, known, places):
+    """Where what is new on a way comes from."""
+    new = [rule for rule in path if rule not in known] or path[-1:]
+    # UFW makes some rules itself, by its settings.
+    unnamed = PLANNED_CHANGE if PLANNED_UFW_CHANGE["commands"] else UFW_DEFAULTS
+    return " and ".join(dict.fromkeys(places.get(rule, unnamed) for rule in new))
+
+
+def find_openings_of_files(family, loaded, states, ports, own_addresses):
+    """What the files of UFW would open, and whether somebody gets in by it who cannot now ("widens")."""
+    found = {}
+    now, seen = Ruleset(loaded, own_addresses), {clean_saved(loaded)}
+    policies, loaded_by_table = parse_iptables_save(loaded)
+    present = {opening["rule"] for opening in find_ssh_openings(policies, loaded_by_table["filter"], ports)}
+    chains = set()
+    for text in states:
+        if clean_saved(text) in seen:
+            continue
+        seen.add(clean_saved(text))
+        policies, rules_by_table = parse_iptables_save(text)
+        later = Ruleset(text, own_addresses)
+        chains |= {(table, chain) for table, chain in later.policies if chain not in BUILT_IN_CHAINS}
+        for opening in find_ssh_openings(policies, rules_by_table["filter"], ports, keeps_path=True):
+            path = opening.pop("path")
+            if opening["rule"] not in present:
+                found.setdefault((opening["rule"], opening["source"]), ({**opening, "widens": False}, path))
+        for (rule, source), way in find_new_ways(now, later, family, ports).items():
+            opening, path = found.pop((rule, source), ({"rule": rule, "source": source, "ports": []}, way["rules"]))
+            opening["ports"] = sorted({*opening["ports"], *way["ports"]})
+            found[rule, source] = {**opening, "widens": True}, path
+    for _, path in found.values():
+        path[:] = path or [OPEN_POLICY]
+    known = {rule for rules in loaded_by_table.values() for rule in rules}
+    wanted = {rule for _, path in found.values() for rule in path if rule not in known or rule == path[-1]}
+    places = find_lines(wanted, family, chains) if wanted else {}
+    openings = []
+    for opening, path in sorted(found.values(), key=lambda entry: not entry[0]["widens"]):
+        place = describe_places(path, known, places)
+        # What UFW adds itself for a default that lets in says nothing more than the default.
+        if opening["widens"] or place != UFW_DEFAULTS or path == [OPEN_POLICY]:
+            openings.append({"family": family, **opening, "rule": f"{opening['rule']} (in {place}, loaded at the next start)"})
     return openings
 
 
-# From --ufw-on and --ufw-ipv6: roles that turn these on, or whose undo does, ask before that what would then be loaded.
-ASSUMED_UFW_SETTINGS = {}
+def clean_saved(text):
+    """Without the time and the counters."""
+    return re.sub(r" \[\d+:\d+\]$|^#.*\n", "", text, flags=re.MULTILINE)
 
 
-def read_saved_openings(family, loaded_rules, ports):
-    if is_absent("/etc/ufw/ufw.conf"):
+KNOWN_NETWORKS = [*PRIVATE_NETWORKS, TAILNET_IPV4]
+
+
+def is_known_source(source):
+    """One public address that the owner lets in is not the internet."""
+    network = None if source is None else ipaddress.ip_network(source, strict=False)
+    return network is not None and (
+        network.num_addresses == 1 or any(network.version == one.version and network.subnet_of(one) for one in KNOWN_NETWORKS)
+    )
+
+
+def describe_ssh_after_load():
+    """What a load of the files would change, in the form of describe_ssh_now. The scripts are left out: the owner vouches for them."""
+    try:
+        openings = try_files({family: read_loaded_text(family) for family in ("ipv4", "ipv6")}, read_ssh_ports())
+    except Unknown as failure:
+        return f"unknown {failure.detail or failure.reason}"
+    return next((f"open {opening['rule']}" for opening in openings if opening["widens"] and not is_known_source(opening["source"])), "closed")
+
+
+def describe_ssh_now():
+    """For the undo tool, in one line: closed, "open <rule>" or "unknown <why>". Only what is loaded counts."""
+    try:
+        for family in ("ipv4", "ipv6"):
+            policies, rules = parse_iptables_save(read_loaded_text(family))
+            for opening in find_ssh_openings(policies, rules["filter"], read_ssh_ports()):
+                if not is_known_source(opening["source"]):
+                    return f"open {opening['rule']}"
+    except Unknown as failure:
+        return f"unknown {failure.detail or failure.reason}"
+    return "closed"
+
+
+def read_saved_openings(loaded, ports):
+    """Those that are not loaded now."""
+    if is_absent(UFW_MAIN_SETTINGS):
         # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
         if is_absent("/usr/bin/pveversion") or read_unit("pve-firewall.service")["starts_at_boot"] or not ports:
             return []
         rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
-        return [{"rule": rule, "source": None, "ports": ports}]
+        return [{"family": family, "rule": rule, "source": None, "ports": ports} for family in loaded]
     openings = []
-    if not read_ufw_settings()["starts_at_boot"]:
+    if ports and not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
-        openings = [{"rule": rule, "source": None, "ports": ports}] if ports else []
-        # While it is turned on in its own settings, a change of a rule still loads its files.
-        if {**parse_shell_settings(read_text("/etc/ufw/ufw.conf")), **ASSUMED_UFW_SETTINGS}.get("ENABLED", "").lower() != "yes":
-            return openings
-    suffix = "" if family == "ipv4" else "6"
-    paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
-    files = {path: read_text(path) for path in paths if not is_absent(path)}
-    default_settings = {**parse_shell_settings(read_text("/etc/default/ufw")), **ASSUMED_UFW_SETTINGS}
-    rule_file = f"/etc/ufw/user{suffix}.rules"
-    if rule_file in files and (family == "ipv4" or default_settings.get("IPV6", "").lower() == "yes"):
-        require_plain_rule_file(rule_file, files[rule_file])
-    return openings + find_saved_openings(compose_ufw(family, files, default_settings), loaded_rules, ports)
+        openings = [{"family": family, "rule": rule, "source": None, "ports": ports} for family in loaded]
+    problems = []
+    # The files are tried without the scripts all the same, so that the owner sees everything at once.
+    for part in (require_known_scripts, lambda: openings.extend(try_files(loaded, ports))):
+        try:
+            part()
+        except Unknown as failure:
+            problems.append(failure.detail or failure.reason)
+    return Partial(openings, problems) if problems else openings
+
+
+def try_files(loaded, ports):
+    states = rehearse_ufw()
+    own_addresses = {entry["address"] for entry in read_all_addresses()}
+    return [
+        opening for family, text in loaded.items()
+        for opening in find_openings_of_files(family, text, [state[family] for state in states.values()], ports, own_addresses)
+    ]
+
+
+def read_ssh_ports():
+    ports = {entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"}
+    return sorted(ports.union(*(unit["ports"] for unit in read_ssh_at_next_start())))
 
 
 def read_ssh_openings():
     """Of the rules that are loaded, and of those in the files that the next start loads."""
-    ports = {entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"}
-    ports = sorted(ports.union(*(unit["ports"] for unit in read_ssh_at_next_start())))
-    openings = []
+    ports = read_ssh_ports()
+    openings, loaded = [], {}
     if uses_proxmox_nftables():
         raise Unknown(UNEXPECTED_OUTPUT, "the node uses the nftables version of Proxmox's firewall, whose rules iptables does not show")
     for family in ("ipv4", "ipv6"):
         policies, rules = read_loaded_rules(family)
-        found = find_ssh_openings(policies, rules["filter"], ports)
-        openings += [{"family": family, **opening} for opening in [*found, *read_saved_openings(family, rules["filter"], ports)]]
-    return openings
+        openings += [{"family": family, **opening} for opening in find_ssh_openings(policies, rules["filter"], ports)]
+        loaded[family] = read_loaded_text(family)
+    saved = read_saved_openings(loaded, ports)
+    return Partial([*openings, *saved.value], saved.problems) if isinstance(saved, Partial) else [*openings, *saved]
 
 
 def parse_shell_settings(text):
@@ -2510,7 +3251,10 @@ def read_other_firewalls():
         problems.append(f"legacy iptables tables: {failure.detail}")
     for family in ("ipv4", "ipv6"):
         try:
-            result["rules"][family] = select_foreign_rules(read_loaded_rules(family)[1])
+            result["rules"][family] = [
+                entry for entry in select_foreign_rules(read_loaded_rules(family)[1])
+                if family == "ipv4" or entry["rule"] not in RULES_OF_UFW_WITHOUT_IPV6
+            ]
         except Unknown as failure:
             problems.append(f"{family} rules: {failure.detail}")
     return Partial(result, problems) if problems else result
@@ -3822,6 +4566,15 @@ def find_end_of_disk_commands():
     return time.monotonic() + DISK_COMMANDS_SECONDS
 
 
+def stop(process):
+    """Without a wait for one that cannot be killed, because its disk does not answer."""
+    process.kill()
+    process.stdout.close()
+    process.stderr.close()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(STOP_SECONDS)
+
+
 def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECONDS):
     """As run_command, but does not wait for a program that cannot be killed because its disk does not answer."""
     timeout = min(timeout, find_end_of_disk_commands() - time.monotonic())
@@ -3836,7 +4589,7 @@ def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECOND
     try:
         output, problem = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        process.kill()
+        stop(process)
         raise Unknown(TIMED_OUT, f"{arguments[0]} took over {round(timeout)} seconds") from None
     if accepted_codes is not None and process.returncode not in accepted_codes:
         message = " ".join(problem.decode("utf-8", "replace").split())
@@ -4037,9 +4790,7 @@ def read_journal(look, start, end, skipped=None, entries=KERNEL_ENTRIES):
     except subprocess.TimeoutExpired:
         return TIMED_OUT
     finally:
-        process.kill()
-        process.stdout.close()
-        process.stderr.close()
+        stop(process)
     text = " ".join(problem.decode("utf-8", "replace").split())
     look.complaint = look.complaint or text
     if skipped:
@@ -4751,8 +5502,10 @@ def main():
     )
     parser.add_argument("--section", choices=SECTIONS, help="report only this section")
     parser.add_argument("--skip", choices=SECTIONS, action="append", default=[], help="leave out this section, can be repeated")
-    parser.add_argument("--ufw-on", action="store_true", help="look at the files of UFW as if it were turned on")
     parser.add_argument("--ufw-ipv6", action="store_true", help="look at the files of UFW as if IPv6 were turned on in it")
+    parser.add_argument("--ufw-commands", metavar="BASE64", help="look also at what these commands of ufw would load, a JSON list of lists of arguments")
+    parser.add_argument("--ssh-now", action="store_true", help="say only whether the loaded rules let the internet in to SSH")
+    parser.add_argument("--ssh-after-load", action="store_true", help="say only whether a load of UFW's files would let more of it in")
     parser.add_argument("--pretty", action="store_true", help="indent the output")
     parser.add_argument("--kernel-after", metavar="CURSOR", help="read only the messages of the kernel after this cursor of the journal")
     parser.add_argument("--go-on-from", metavar="FILE", help="read only those that are not in this earlier output, and repeat its own")
@@ -4766,9 +5519,15 @@ def main():
     if os.geteuid() != 0:
         parser.error("must run as root, because most settings are hidden from other users")
     if options.ufw_ipv6:
-        ASSUMED_UFW_SETTINGS["IPV6"] = "yes"
-    if options.ufw_on:
-        ASSUMED_UFW_SETTINGS["ENABLED"] = "yes"
+        PLANNED_UFW_CHANGE["ipv6"] = True
+    if options.ufw_commands:
+        PLANNED_UFW_CHANGE["commands"] = json.loads(base64.b64decode(options.ufw_commands, validate=True))
+    if options.ssh_now:
+        print(describe_ssh_now())
+        return
+    if options.ssh_after_load:
+        print(describe_ssh_after_load())
+        return
     report = run_audit([options.section] if options.section else [name for name in SECTIONS if name not in options.skip])
     print(json.dumps(report, indent=2 if options.pretty else None))
 

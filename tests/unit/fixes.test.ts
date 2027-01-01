@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -60,7 +60,7 @@ undone=null; if [ -e "$here/undone" ]; then undone=$(cat "$here/undone"); fi
 case "$command" in
   *'fleet-remove-access status'*) echo "{\\"armed\\":$armed,\\"seconds_left\\":252,\\"last_undone\\":$undone}" ;;
   *'fleet-rollback status'*)
-    if [ "$undone" != null ]; then undone="{\\"finished_at\\":$undone,\\"result\\":\\"restored\\"}"; fi
+    if [ "$undone" != null ]; then undone="{\\"finished_at\\":$undone,$(cat "$here/undo-result" 2> /dev/null || echo '"result":"restored"')}"; fi
     echo "{\\"armed\\":$armed,\\"seconds_left\\":252,\\"last_run\\":$undone}" ;;
   *'fleet-rollback arm'*) touch "$here/armed" ;;
   *confirm*) if [ ! -e "$here/armed" ]; then exit 3; fi; rm "$here/armed"; echo '{"confirmed":true,"notes":["All of it is done"]}' ;;
@@ -727,6 +727,28 @@ describe('the tab Firewall', () => {
     expect(groupRules(parts)).toHaveLength(1);
   });
 
+  it('says what the undo says about SSH', async () => {
+    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    check();
+    const isBack = 'The settings from before the change are back';
+    const answers = [
+      ['"result":"open","ssh":"open to the internet"', 'The undo ran, and SSH is open to the internet'],
+      ['"result":"restored","ssh":"not known"', 'could not read whether SSH is closed now'],
+      ['"result":"restored","ssh":"as before"', isBack],
+    ] as const;
+    for (const [answer, expected] of answers) {
+      for (const name of ['cut', 'changed', 'undone', 'armed']) rmSync(join(fakes, name), { force: true });
+      set('preview', say(['Adds a rule']));
+      set('undo-result', answer);
+      const id = await preview(startFirewallChange(database, { machineId, add: rule, remove: null }, options()));
+      applyPreview(database, id, options());
+      set('cut');
+      const { error } = await runNext();
+      expect(error).toContain(expected);
+      expect(error.includes(isBack)).toBe(expected === isBack);
+    }
+  });
+
   it('shows no command for the central machine that would lock the owner out or open SSH', () => {
     database.update(machine).set({ isCentral: true }).run();
     const start = (values: Partial<OwnerRule>) =>
@@ -875,6 +897,16 @@ describe('the tab Firewall', () => {
       setUnknown('firewall', 'ufw_rules');
       check();
       expect(remove(other)).toMatchObject(refuses('does not know all of the rules of the firewall'));
+    });
+
+    it('names the line of a file that the machine could not judge', () => {
+      setRules(other);
+      const problem = '/etc/default/ufw, line 7, is not a plain setting of UFW';
+      const firewall = audit.sections.firewall ?? {};
+      const { value } = firewall.ssh_openings as { value: unknown };
+      firewall.ssh_openings = { status: 'partial', value, problems: [problem] };
+      check();
+      expect(remove(other)).toMatchObject(refuses(problem));
     });
 
     it('gives no command that loads a line of a file that opens SSH and is no rule', () => {

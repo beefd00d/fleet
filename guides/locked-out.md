@@ -68,6 +68,12 @@ The first line opens the panel and SSH to the internet again. The second one all
 This happens when a reload of the firewall was cut off. Log in over Tailscale and run this before the next restart. Otherwise the machine can start with every port open:
 
 ```sh On the machine
+sudo fleet-audit --ssh-after-load
+```
+
+Only when it says `closed`, load the firewall again. Otherwise it names the line of a file to take out first:
+
+```sh On the machine
 sudo ufw --force enable && sudo ufw reload
 ```
 

@@ -2,7 +2,9 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanst
 import { AppShell } from '../components/AppShell';
 import { ConnectionNotice } from '../components/connection/ConnectionNotice';
 import { DiskNotice } from '../components/disk/DiskNotice';
+import { JobFollower } from '../components/jobs/JobFollower';
 import { diskStateQuery } from '../functions/disk';
+import { jobProgressQuery } from '../functions/jobProgress';
 import type { RouterContext } from '../router';
 import { colorSchemeScript, readColorScheme, useColorScheme } from '../theme/colorScheme';
 import stylesheet from '../theme/styles.css?url';
@@ -10,7 +12,12 @@ import { themeClassName } from '../theme/theme';
 import { ThemeProvider } from '../theme/ThemeProvider';
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  beforeLoad: () => ({ colorScheme: readColorScheme() }),
+  beforeLoad: async ({ context: { queryClient, waitForEnds }, preload }) => {
+    // Before any loader, or a job that ends in between would go unnoticed. A page can be shown without it.
+    await queryClient.query({ ...jobProgressQuery(queryClient), staleTime: 'static' }).catch(() => undefined);
+    if (!preload) await waitForEnds();
+    return { colorScheme: readColorScheme() };
+  },
   loader: ({ context: { queryClient } }) => queryClient.query({ ...diskStateQuery(), staleTime: 'static' }),
   head: () => ({
     meta: [
@@ -36,6 +43,7 @@ function Root() {
       <body>
         <ThemeProvider colorScheme={colorScheme}>
           <ConnectionNotice />
+          <JobFollower />
           <AppShell>
             <DiskNotice />
             <Outlet />

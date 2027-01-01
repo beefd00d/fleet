@@ -321,6 +321,12 @@ async function followUndo(
       else saveUnfinishedCheck(transaction, machineId, failure, look);
     });
     if (problem) return { confirmed: null, sentence: openedInstead ? `${openedInstead}. ${problem}` : problem };
+    if (state.sshAfterUndo === 'open' && lastUndoAt !== before.lastUndoAt) {
+      return {
+        confirmed: null,
+        sentence: `The undo ran at ${lastUndoAt}, and SSH is open to the internet. The finding about public SSH names the rule. Take that out, then run this again`,
+      };
+    }
     if (lockdown.since === before.lockdown.since) {
       return {
         confirmed: null,

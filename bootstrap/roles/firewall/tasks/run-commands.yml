@@ -1,0 +1,34 @@
+---
+# For another role that has one rule of its own on the central machine. firewall_commands is a list of lists, each with the name of the program.
+# The role firewall does not know such a rule, and leaves it alone because of its comment.
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall
+  changed_when: true
+
+# It tries on a closed machine what UFW would load with this, and runs nothing when that opens SSH.
+- name: Change the rules of UFW
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules apply {{ firewall_run_request | to_json | b64encode }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_ran
+  changed_when: true
+  vars:
+    firewall_run_request: "{{ firewall_request | combine({'commands': firewall_commands}) }}"
+
+- name: Stop when that was refused
+  when: firewall_ran_answer.refusal is not none
+  vars:
+    firewall_ran_answer: "{{ firewall_ran.stdout_lines | select('match', '^{') | first | from_json }}"
+  block:
+    - name: Take the change back, or only disarm the undo when nothing was changed
+      ansible.builtin.command: fleet-rollback {{ 'run' if firewall_ran_answer.has_run_ufw else 'confirm firewall' }}
+      register: firewall_ran_undone
+      changed_when: true
+      failed_when: false
+
+    - name: Say why
+      ansible.builtin.fail:
+        msg: "{{ firewall_ran_answer.refusal }}. {{ firewall_ran_undone.stderr_lines | default([]) | last | default('Everything is as it was before', true) }}"
+
+- name: Prove that a new connection works, then keep the change
+  ansible.builtin.include_tasks: confirm-local.yml

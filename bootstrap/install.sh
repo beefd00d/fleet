@@ -64,6 +64,7 @@ readonly RESTART_MINUTES=5
 # lockdown_apply_minutes of the role lockdown
 readonly LONGEST_UNDO_MINUTES=15
 readonly PROOF_ATTEMPTS=3
+readonly WEB_APP_SECONDS=60 WEB_APP_ADDRESS=http://127.0.0.1:8700/healthz
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
@@ -909,17 +910,23 @@ say_whether_ssh_is_closed() {
   answer=$(remote_root "fleet-audit --section firewall 2> /dev/null | python3 -c '
 import ipaddress, json, sys
 found = json.load(sys.stdin)[\"sections\"][\"firewall\"][\"ssh_openings\"]
-print(\"audit:\" + found[\"status\"])
+print(\"audit:\" + found[\"status\"] + \" \" + \". \".join(found.get(\"problems\") or []))
 for opening in found.get(\"value\") or []:
     if not opening[\"source\"] or not ipaddress.ip_network(opening[\"source\"], strict=False).is_private:
         print(\"  \" + opening[\"family\"] + \": \" + opening[\"rule\"])
 ' 2> /dev/null" < /dev/null) || answer=""
   # The shell of the user can print a greeting first.
   answer=$(printf '%s\n' "$answer" | sed -n '/^audit:/,$p')
-  if [ "${answer%%$'\n'*}" != "audit:known" ]; then
-    say "Public SSH is marked as closed. This run could not check it."
-    return
-  fi
+  case "${answer%%$'\n'*}" in
+    "audit:known "*) ;;
+    "audit:partial "*)
+      answer=${answer%%$'\n'*}
+      say "Public SSH is marked as closed. This run could not check all of it: ${answer#audit:partial }"
+      return ;;
+    *)
+      say "Public SSH is marked as closed. This run could not check it."
+      return ;;
+  esac
   openings=$(printf '%s\n' "$answer" | tail -n +2)
   if [ -z "$openings" ]; then
     say "Public SSH is marked as closed, and no rule of the firewall lets it in from the internet. This run did not try it from outside."
@@ -929,6 +936,27 @@ for opening in found.get(\"value\") or []:
   say "$openings"
   say "Remove them on the machine. Then this closes and checks it again:"
   say "  $0 --lockdown$connection_arguments $name"
+}
+
+# Through the address that the owner opens. Tailscale gets its certificate at the first request, which can take long.
+check_web_app() {
+  local address answer=""
+  address=$(read_remote "sudo -n tailscale serve status 2> /dev/null | grep -o '^https*://[^ ]*:$fleet_port' || echo")
+  [ -n "$address" ] || die "the setup finished, but Tailscale does not publish the web app. Run this again"
+  answer=$(read_remote "for try in 1 2 3; do
+      curl -fsS -o /dev/null --max-time $WEB_APP_SECONDS '$address/healthz' 2> /dev/null && { echo works; exit; }
+      sleep $RECONNECT_PAUSE_SECONDS
+    done
+    if ! curl -fs -o /dev/null --max-time 10 $WEB_APP_ADDRESS; then echo stopped
+    elif sudo -n journalctl -q -u tailscaled --since '-1 hour' 2> /dev/null | grep -qiE 'rateLimited|too many certificates'; then echo limited
+    else echo unreachable; fi")
+  case "$answer" in
+    works) say "The web app answers at $address" ;;
+    stopped) die "the setup finished, but the web app does not run. This shows why: sudo fleet status" ;;
+    limited)
+      die "the setup finished and the web app runs, but it has no certificate, so $address does not answer. Let's Encrypt gives at most 5 certificates in 7 days for the same name, and this name has had them. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run this again" ;;
+    *) die "the setup finished and the web app runs, but $address does not answer. This shows what Tailscale says about its certificate: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
+  esac
 }
 
 say_what_is_next() {
@@ -988,6 +1016,10 @@ lockdown_failed() {
   fi
   case "$(read_last_undo)" in
     "$last_undo") ;;
+    *'"result":"open"'*)
+      die "lockdown did not happen. The reason is above. The undo ran, and SSH is open to the internet. This names the rule: sudo fleet-audit --ssh-now" ;;
+    *'"ssh":"not known"'*)
+      die "lockdown did not happen. The reason is above. The undo ran, but nobody knows whether SSH is open to the internet. This says why: sudo fleet-audit --ssh-now" ;;
     *'"ssh":"not open"'*)
       die "lockdown did not happen. The reason is above. The settings saved before it were damaged, and SSH could not be opened. Use the provider's console: sudo fleet-restore-ssh" ;;
     *'"saved_state":"damaged"'*)
@@ -1355,6 +1387,7 @@ main() {
   fi
   follow_run
   finish
+  [ "$playbook" != central ] || check_web_app
   step "Done"
   say_what_is_next
 }

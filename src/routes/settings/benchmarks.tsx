@@ -4,7 +4,7 @@ import { BenchmarkSettingsForm } from '../../components/benchmarks/BenchmarkSett
 import { benchmarkSettingsQuery } from '../../functions/benchmarks';
 
 export const Route = createFileRoute('/settings/benchmarks')({
-  loader: ({ context }) => context.queryClient.query({ ...benchmarkSettingsQuery(), staleTime: 'static' }),
+  loader: ({ context }) => context.queryClient.query({ ...benchmarkSettingsQuery(), staleTime: Infinity }),
   component: () => (
     <PageContainer
       title="Benchmarks"

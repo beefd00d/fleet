@@ -7,7 +7,7 @@ import { runPlaybook, type Variables } from '../ansible';
 import { StepFailure, succeeded, succeededWith, type JobContext, type Step } from '../jobContext';
 import { describeWait, endSentence, waitForEarlierUndo, waitUntilSettled } from '../lockdown/closePublicSsh';
 import { explainCutOff } from '../lockdown/explainCutOff';
-import { askFromAnywhere, readUndoState } from '../lockdown/undoState';
+import { askFromAnywhere, readUndoState, type UndoState } from '../lockdown/undoState';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { runRoles } from '../setUpMachine/runRoles';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
@@ -30,7 +30,14 @@ interface Undo {
   lastUndoAt: string | null;
   /** Why an undo that is due does not work yet, or what the last one could not put back. */
   undoProblem?: string | null;
+  sshAfterUndo?: UndoState['sshAfterUndo'];
 }
+
+const undoneSentences = {
+  open: 'The undo ran, and SSH is open to the internet. Look at the finding about public SSH now: it names the rule. Take that out, then close public SSH again',
+  not_known:
+    'The undo ran, but the machine could not read whether SSH is closed now. Press "Check now" and look at the finding about public SSH',
+} as const;
 
 /** A change that the machine undoes by itself unless Fleet confirms it. */
 interface GuardedChange {
@@ -188,7 +195,9 @@ async function followUndo(
   if (state.lastUndoAt !== before.lastUndoAt) {
     context.log('The machine has undone the change');
     return {
-      sentence: 'The settings from before the change are back',
+      sentence: state.sshAfterUndo
+        ? undoneSentences[state.sshAfterUndo]
+        : 'The settings from before the change are back',
       isKept: false,
     };
   }
