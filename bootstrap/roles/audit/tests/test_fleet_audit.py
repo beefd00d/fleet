@@ -14,6 +14,8 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -2580,11 +2582,13 @@ class Rehearsal(unittest.TestCase):
     def test_a_namespace_that_cannot_be_made_is_a_problem(self):
         self.assertIn("gives no network namespace: unshare: unshare failed: Operation not permitted", self.with_programs(
             unshare='echo "unshare: unshare failed: Operation not permitted" >&2; exit 1'))
-        namespace = ["timeout", "--signal=KILL", "60", "no-such-unshare"]
-        with self.machine(self.stock, self.now), mock.patch.object(audit, "REHEARSAL_NAMESPACE", namespace), self.assertRaises(audit.Unknown) as caught:
-            audit.rehearse_ufw()
-        self.assertIn("gives no network namespace", caught.exception.detail)
-        with self.machine(self.stock, self.now), mock.patch.object(audit, "REHEARSAL_NAMESPACE", ["no-such-timeout"]), self.assertRaises(audit.Unknown) as caught:
+        # Also when only the first ones could be made.
+        real = shutil.which("unshare", path=audit.COMMAND_ENVIRONMENT["PATH"])
+        for way in ("rules", "load"):
+            with self.subTest(way):
+                self.assertIn("gives no network namespace", self.with_programs(
+                    unshare=f'for last; do :; done; if [ "$last" != {way} ]; then exec {real} "$@"; fi; echo "unshare: cannot" >&2; exit 1'))
+        with self.machine(self.stock, self.now), mock.patch.object(audit, "REHEARSAL_NAMESPACE", ["no-such-program"]), self.assertRaises(audit.Unknown) as caught:
             audit.rehearse_ufw()
         self.assertEqual(caught.exception.reason, audit.NOT_INSTALLED)
 
@@ -2623,28 +2627,120 @@ class Rehearsal(unittest.TestCase):
             self.assertIn("UFW cannot load its files as they are now: problem running", self.find_problem(UFW_INIT=f"{folder}/init"))
 
     def test_rules_that_cannot_be_copied_are_a_problem(self):
-        self.assertIn("could not be copied", self.find_problem(loaded={**self.now, "ipv6": "*filter\n-A nowhere -j ACCEPT\nCOMMIT\n"}))
+        self.assertIn("could not be copied", self.find_problem(loaded={**self.now, "ipv6": "*filter\n-A nowhere -j ACCEPT\nCOMMIT\n# Completed on a day\n"}))
         self.assertIn("the table nat has rules that only nft can show", self.find_problem(
             loaded={**self.now, "ipv4": f"# Table `nat' is incompatible, use 'nft' tool.\n{self.now['ipv4']}"}))
 
     def test_ipv6_that_ufw_does_not_use_is_no_problem(self):
-        settings = self.SETTINGS["/etc/default/ufw"].replace("IPV6=yes", "IPV6=no")
-        with self.machine({**self.stock, "/etc/default/ufw": settings}, self.now):
+        settings = {"/etc/default/ufw": self.SETTINGS["/etc/default/ufw"].replace("IPV6=yes", "IPV6=no")}
+        with self.machine({**self.stock, **settings}, self.now):
             self.assertEqual(audit.read_saved_openings(self.now, [22, 5822]), [])
+        # The role firewall is about to turn it on.
+        without_ipv6 = f'sed -i s/^IPV6=yes/IPV6=no/ "$2/etc/default/ufw"; exec {UFW_INIT} "$@"'
+        with self.programs(init=without_ipv6) as folder, mock.patch.dict(audit.PLANNED_UFW_CHANGE, {"ipv6": True}):
+            self.assertIn("UFW has left out /etc/ufw/before6.rules", self.find_problem(files=settings, UFW_INIT=f"{folder}/init"))
+
+    def test_every_way_of_loading_has_to_read_the_files(self):
+        leave_out = f'echo "*filter\nCOMMIT" > "$2/etc/ufw/before.rules"; exec {UFW_INIT} "$@"'
+        # The load of all files stops UFW first, and the start of the machine does not.
+        only_start = f'case "$3" in force-stop) : > "$2/stopped" ;; start) if [ -e "$2/stopped" ]; then rm "$2/stopped"; else {leave_out}; fi ;; esac; exec {UFW_INIT} "$@"'
+# With the file put back, because the start of the machine comes after it.
+        only_load = (
+            f'if [ "$3" = force-stop ]; then : > "$2/stopped"; exec {UFW_INIT} "$@"; fi; [ -e "$2/stopped" ] || exec {UFW_INIT} "$@"; rm "$2/stopped"\n'
+            f'file="$2/etc/ufw/before.rules"; cp "$file" "$file.kept"; echo "*filter\nCOMMIT" > "$file"; {UFW_INIT} "$@"; code=$?; mv "$file.kept" "$file"; exit "$code"'
+        )
+        only_commands = f'if [ "$3" = start ] && [ -e "$2/command0.ipv6" ]; then {leave_out}; fi; exec {UFW_INIT} "$@"'
+        for way, script, commands in (("load", only_load, []), ("start", only_start, []), ("commands", only_commands, [["logging", "low"]])):
+            # With an opening the answer would be one, so that only the proof tells.
+            with self.subTest(way), self.programs(init=script) as folder, mock.patch.dict(audit.PLANNED_UFW_CHANGE, {"commands": commands}), \
+                    self.machine(self.stock, self.now), mock.patch.object(audit, "UFW_INIT", f"{folder}/init"), self.assertRaises(audit.Unknown) as caught:
+                audit.rehearse_ufw()
+            self.assertIn("UFW has left out /etc/ufw/before.rules", caught.exception.detail)
+        real = shutil.which("ip6tables-restore", path=audit.COMMAND_ENVIRONMENT["PATH"])
+        # Only a change of one rule runs this program without the script of UFW.
+        with self.subTest("rules"):
+            self.assertIn("UFW has left out /etc/ufw/user6.rules", self.with_programs(
+                **{"ip6tables-restore": f'if [ "$1" = -n ]; then cat > /dev/null; exit 0; fi; exec {real} "$@"'}))
+
+    def test_the_proofs_are_not_in_the_result(self):
+        for way, families in self.rehearse(self.stock, self.now).items():
+            for family, text in families.items():
+                with self.subTest(way, family=family):
+                    self.assertNotIn("fleet-read", text)
+
+    def test_an_empty_file_is_a_problem(self):
+        for name in ("before", "after", "user", "before6", "after6", "user6"):
+            with self.subTest(name):
+                self.assertIn("UFW cannot load its files as they are now", self.find_problem(files={f"/etc/ufw/{name}.rules": ""}))
+
+    def test_a_list_that_was_cut_off_is_a_problem(self):
+        """iptables-save ends with code 0 when the disk is full. The chains come first, so the proofs are there."""
+        for program in ("iptables-save", "ip6tables-save"):
+            real = shutil.which(program, path=audit.COMMAND_ENVIRONMENT["PATH"])
+            for cut in ("sed '/^-A/,$d'", "sed '/^COMMIT/d'", "sed '/^# Completed/d'"):
+                with self.subTest(program, cut=cut):
+                    self.assertIn("was cut off", self.with_programs(**{program: f"{real} | {cut}"}))
+        self.assertIn("was cut off", self.find_problem(loaded={**self.now, "ipv6": self.now["ipv6"][:900]}))
+
+    def test_a_full_disk_is_a_problem(self):
+        with self.machine(self.stock, self.now), mock.patch.object(audit, "write_file", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaises(audit.Unknown) as caught:
+            audit.rehearse_ufw()
+        self.assertIn("No space left on device", caught.exception.detail)
 
     def test_a_rehearsal_that_takes_too_long_leaves_nothing_behind(self):
         mark = f"31{os.getpid()}"
-        # One that does not end when it is asked to, below a shell.
-        with self.programs(init=f"trap '' TERM; (trap '' TERM; sleep {mark}) & wait") as folder, mock.patch.object(
-            audit, "REHEARSAL_NAMESPACE", ["timeout", "--signal=KILL", "1", *audit.REHEARSAL_NAMESPACE[3:]],
-        ):
-            namespace = [*audit.REHEARSAL_NAMESPACE[:-1], *AS_ROOT, "--"]
-            self.assertIn("took over", self.find_problem(UFW_INIT=f"{folder}/init", REHEARSAL_NAMESPACE=namespace))
-        for _ in range(20):
-            if subprocess.run(["pgrep", "-f", f"sleep {mark}"], capture_output=True, check=False).returncode == 1:
-                return
+        with self.programs(init=self.STUBBORN.format(mark)) as folder:
+            self.assertIn("took over", self.find_problem(UFW_INIT=f"{folder}/init", REHEARSAL_SECONDS=2))
+        self.assertTrue(self.has_ended(mark))
+
+    # Does not end when it is asked to, below a shell and in a session of its own.
+    STUBBORN = "trap '' TERM INT; (trap '' TERM INT; setsid sleep {}) & wait"
+
+    def has_ended(self, mark):
+        for _ in range(30):
+            if not self.is_running(mark):
+                return True
             time.sleep(0.1)
-        self.fail("a program of the rehearsal still runs")
+        return False
+
+    def is_running(self, mark):
+        return subprocess.run(["pgrep", "-f", f"^sleep {mark}"], capture_output=True, check=False).returncode == 0
+
+    def test_nothing_runs_on_when_the_audit_ends_in_the_middle(self):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+            mark = f"32{os.getpid()}{number:02}"
+            with self.subTest(number), self.programs(init=self.STUBBORN.format(mark)) as folder:
+                namespace = [*audit.REHEARSAL_NAMESPACE[:-1], *AS_ROOT, "--"]
+                program = (
+                    "import importlib.machinery, importlib.util, signal, sys; sys.dont_write_bytecode = True\n"
+                    # A shell lets what it starts in the background ignore this one.
+                    "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                    f"loader = importlib.machinery.SourceFileLoader('audit', {audit.__file__!r})\n"
+                    "audit = importlib.util.module_from_spec(importlib.util.spec_from_loader('audit', loader)); loader.exec_module(audit)\n"
+                    f"audit.UFW_INIT, audit.REHEARSAL_NAMESPACE = {folder + '/init'!r}, {namespace!r}\n"
+                    f"audit.run_rehearsal({folder!r}, 'start')\n"
+                )
+                process = subprocess.Popen([sys.executable, "-c", program], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                for _ in range(100):
+                    if self.is_running(mark):
+                        break
+                    time.sleep(0.1)
+                else:
+                    self.fail("the rehearsal did not begin")
+                process.send_signal(number)
+                process.wait(10)
+                self.assertTrue(self.has_ended(mark))
+
+    def test_removes_the_folder_of_an_audit_that_was_killed(self):
+        with self.machine(self.stock, self.now):
+            old, new = (pathlib.Path(audit.REHEARSAL_FOLDER, f"fleet-rehearsal.{name}") for name in ("old", "new"))
+            old.mkdir()
+            new.mkdir()
+            os.utime(old, (0, 0))
+            audit.rehearse_ufw()
+            self.assertEqual([old.exists(), new.exists()], [False, True])
+            new.rmdir()
 
     def test_every_spelling(self):
         cases = json.loads((TESTS.parents[1] / "firewall_rules" / "tests" / "loading.json").read_text())

@@ -17,11 +17,11 @@ import http.client
 import ipaddress
 import json
 import os
+import pathlib
 import re
 import select
 import shlex
 import shutil
-import signal
 import socket
 import stat
 import subprocess
@@ -2225,8 +2225,10 @@ UFW_SCRIPTS_RECORD = "/var/lib/fleet/ufw-loaded"
 REHEARSAL_FOLDER = "/run"
 REHEARSAL_SECONDS = 60
 STOP_SECONDS = 1
-# Kills all programs of the rehearsal when it takes too long, also when this program is killed first. The namespace ends with them.
-REHEARSAL_NAMESPACE = ["timeout", "--signal=KILL", str(REHEARSAL_SECONDS), "unshare", "--net", "--"]
+# The kernel kills unshare when this program ends, however it ends, and with unshare all programs in its namespaces.
+REHEARSAL_NAMESPACE = ["setpriv", "--pdeathsig", "KILL", "unshare", "--net", "--pid", "--fork", "--kill-child", "--"]
+# Longer than any trial. Only a program that was killed leaves its folder.
+OLD_FOLDER_SECONDS = 3600
 RULE_FILES = {"ipv4": ("before.rules", "after.rules", "user.rules"), "ipv6": ("before6.rules", "after6.rules", "user6.rules")}
 RELOAD_GUARD = "fleet-reload"
 # From --ufw-ipv6 and --ufw-commands: what a role is about to do. It asks before that what would then be loaded.
@@ -2351,17 +2353,24 @@ def copy_ufw(folder):
             text += "\nENABLED=yes\n"
         os.makedirs(os.path.dirname(folder + path), exist_ok=True)
         write_file(folder + path, text.encode())
-    for names in RULE_FILES.values():
+    proven = []
+    for family, names in RULE_FILES.items():
         for name in names:
-            if not is_absent(f"/etc/ufw/{name}"):
-                write_file(f"{folder}/etc/ufw/{name}", read_file(f"/etc/ufw/{name}") + f"\n*filter\n:{name_proof(name)} - [0:0]\nCOMMIT\n".encode())
+            if is_absent(f"/etc/ufw/{name}"):
+                continue
+            content = read_file(f"/etc/ufw/{name}")
+            # UFW loads nothing when a file is empty, so an empty one has to stay empty.
+            if content:
+                content += f"\n*filter\n:{name_proof(name)} - [0:0]\nCOMMIT\n".encode()
+                proven += [name] if family == "ipv4" or uses_ipv6 else []
+            write_file(f"{folder}/etc/ufw/{name}", content)
     os.makedirs(f"{folder}/etc/ufw/applications.d")
     for path in glob.glob("/etc/ufw/applications.d/*"):
         if os.path.isfile(path):
             write_file(folder + path, read_file(path))
     os.makedirs(f"{folder}/lib/ufw")
     os.makedirs(f"{folder}/usr/lib/ufw")
-    return ["ipv4", "ipv6"] if uses_ipv6 else ["ipv4"]
+    return proven
 
 
 def name_proof(name):
@@ -2370,19 +2379,23 @@ def name_proof(name):
     return f"fleet-read-{name.removesuffix('.rules')}"
 
 
-def require_every_table(text, family):
+def require_whole(text, family):
+    """iptables-save ends without an error when only nft can show a table, and when the disk is full. Nothing at all is no rules."""
     if match := re.search(r"^# Table `(\w+)' is incompatible", text, re.MULTILINE):
         raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the table {match[1]} has rules that only nft can show, so nobody can tell what UFW would change")
+    begins, commits, ends = (len(re.findall(pattern, text, re.MULTILINE)) for pattern in (r"^\*", r"^COMMIT$", "^# Completed "))
+    if text and not 0 < begins == commits == ends:
+        raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the list of the loaded rules was cut off")
 
 
-def require_all_read(way, text, family, loaded):
+def require_all_read(way, text, family, loaded, proven):
     """`text` without the proofs that UFW has read the files."""
     # A change of one rule loads only those of the owner, and only when UFW is on. After a command of ufw they are new, without the proof.
     names = RULE_FILES[family] if way in ("load", "start") else [name for name in RULE_FILES[family] if name.startswith("user") == (way == "rules")]
     if way == "rules" and f":{'ufw' if family == 'ipv4' else 'ufw6'}-user-input " not in loaded:
         names = []
     for name in names:
-        if f"\n:{name_proof(name)} " not in text:
+        if name in proven and f"\n:{name_proof(name)} " not in text:
             raise Unknown(COMMAND_FAILED, f"UFW has left out /etc/ufw/{name} when that was tried, so nobody knows what it lets in")
     return re.sub(r"^:fleet-read-\w+ .*\n", "", text, flags=re.MULTILINE)
 
@@ -2399,19 +2412,22 @@ def write_file(path, content):
 
 def run_rehearsal(folder, *arguments):
     """The code, and the first line that says what is wrong."""
+    begun = f"{folder}/begun"
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(begun)
     try:
         result = subprocess.run(
             [*REHEARSAL_NAMESPACE, "/bin/bash", "-c", REHEARSAL, "rehearsal", folder, *arguments], stdin=subprocess.DEVNULL,
-            capture_output=True, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
+            capture_output=True, timeout=REHEARSAL_SECONDS, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
         )
     except FileNotFoundError:
         raise Unknown(NOT_INSTALLED, f"{REHEARSAL_NAMESPACE[0]} not found") from None
-    if result.returncode == -signal.SIGKILL:
-        raise Unknown(TIMED_OUT, f"to try what UFW would load took over {REHEARSAL_SECONDS} seconds")
+    except subprocess.TimeoutExpired:
+        raise Unknown(TIMED_OUT, f"to try what UFW would load took over {REHEARSAL_SECONDS} seconds") from None
     lines = [line.replace(folder, "") for line in result.stderr.decode("utf-8", "replace").splitlines()]
     telling = [line for line in lines if re.search(r"rror|ailed|roblem|ouldn't|ould not|annot", line) and "Try `" not in line]
     problem = re.sub(r"//+", "/", ". ".join(dict.fromkeys(telling[:3] or lines[:1]))) or f"code {result.returncode}"
-    if not os.path.exists(f"{folder}/begun"):
+    if not os.path.exists(begun):
         raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because this machine gives no network namespace: {problem}")
     if result.returncode == PROGRAM_FAILED:
         raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because iptables or ip6tables does not work in a network namespace: {problem}")
@@ -2423,11 +2439,15 @@ def rehearse_ufw():
     """What the kernel would hold after each way in which UFW loads its files: when one rule changes, when it loads all of them, also for an
     undo, when the machine starts, and after each command of a planned change."""
     loaded = {family: read_loaded_text(family) for family in ("ipv4", "ipv6")}
+    for old in pathlib.Path(REHEARSAL_FOLDER).glob("fleet-rehearsal.*"):
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - old.stat().st_mtime > OLD_FOLDER_SECONDS:
+                shutil.rmtree(old, ignore_errors=True)
     folder = tempfile.mkdtemp(prefix="fleet-rehearsal.", dir=REHEARSAL_FOLDER)
     try:
-        used_families = copy_ufw(folder)
+        proven = copy_ufw(folder)
         for family, text in loaded.items():
-            require_every_table(text, family)
+            require_whole(text, family)
             write_file(f"{folder}/now.{family}", leave_out_guard(text).encode())
         if any("--match-set" in text for text in loaded.values()):
             write_file(f"{folder}/ipsets", run_command(["ipset", "save"]).encode())
@@ -2448,10 +2468,12 @@ def rehearse_ufw():
             for name in names:
                 states[name] = {family: read_text(f"{folder}/{name}.{family}") for family in loaded}
                 for family, text in states[name].items():
-                    require_every_table(text, family)
-                for family in used_families if name == way else []:
-                    states[name][family] = require_all_read(way, states[name][family], family, loaded[family])
+                    require_whole(text, family)
+                    if name == way:
+                        states[name][family] = require_all_read(way, text, family, loaded[family], proven)
         return states
+    except OSError as failure:
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried: {failure.strerror}") from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
