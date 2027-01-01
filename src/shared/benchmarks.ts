@@ -18,20 +18,31 @@ const shareOfAllowance = 0.01;
 export const leastAllowanceLeft = 0.2;
 /** As the spec of Fleet says: from here on a result counts as slower than usual. */
 export const slowerPercent = 25;
+/** The disk tests move a fixed amount. What ends sooner says more about the memory of the host, and half a second of somebody else changes it by more than 25%. */
+export const leastDiskSeconds = 2;
+/** The program on the machine has the same number as NETWORK_LEAST_SECONDS. */
+export const leastNetworkSeconds = 3;
+/** How long the worker waits for the test of one machine at most. */
+export const longestRunMinutes = 16;
+/** With the looks before the test, an installation and the quiet time after a failure. */
+export const longestTurnMinutes = 20;
 
-const portSchema = z.int().min(1).max(largestPort);
+const portProblem = `Enter a port from 1 to ${largestPort}`;
+const portSchema = z.int(portProblem).min(1, portProblem).max(largestPort, portProblem);
+const hostProblem = 'Enter a hostname, such as speed.example.dev';
 /** It reaches a command on the machine, so nothing but a name is allowed. */
 const hostSchema = z
   .string()
   .trim()
-  .max(longestHost)
-  .regex(
-    /^(?=.*[a-z])[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i,
-    'Enter a hostname, such as speed.example.dev',
-  );
+  .max(longestHost, hostProblem)
+  .regex(/^(?=.*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i, hostProblem);
 export const benchmarkPlaceSchema = z
   .strictObject({
-    name: z.string().trim().min(1, 'Enter a name').max(longestPlaceName),
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Enter a name')
+      .max(longestPlaceName, `Enter at most ${longestPlaceName} characters`),
     host: hostSchema,
     firstPort: portSchema,
     lastPort: portSchema,
@@ -52,7 +63,7 @@ export const benchmarkSettingsSchema = z.strictObject({
   places: z
     .array(benchmarkPlaceSchema)
     .min(1, 'Keep at least one location')
-    .max(mostPlaces)
+    .max(mostPlaces, `Keep at most ${mostPlaces} locations`)
     // The results are found by their server.
     .refine((places) => new Set(places.map(({ host }) => host.toLowerCase())).size === places.length, {
       message: 'Two locations have the same server',
@@ -106,6 +117,18 @@ const versionSchema = z
   .regex(/^[\w.+~-]{1,40}$/)
   .nullable();
 
+/** Why one direction of a network test has no speed. */
+export const networkProblemLabels = {
+  unavailable: 'Unavailable: the server was busy or gave no answer',
+  limit: 'Too fast for what is left of the traffic limit',
+  other: 'Not tried: at the speed of the other direction it would not fit into the traffic limit',
+  time: 'No time was left',
+  route: 'The traffic could not be counted',
+} as const;
+const networkProblemSchema = z
+  .enum(Object.keys(networkProblemLabels) as (keyof typeof networkProblemLabels)[])
+  .nullable();
+
 const networkSpeedSchema = z.object({ speed: amount, seconds: amount, port: portSchema }).nullable();
 const networkResultSchema = z.object({
   places: z
@@ -117,6 +140,7 @@ const networkResultSchema = z.object({
         out: networkSpeedSchema,
         in: networkSpeedSchema,
         responseMilliseconds: amount.nullable(),
+        problems: z.object({ out: networkProblemSchema, in: networkProblemSchema }),
       }),
     )
     .max(mostPlaces),
@@ -143,6 +167,8 @@ const measuredSchema = z.object({
           writeOperations: amount,
           readMegabytes: amount,
           writeMegabytes: amount,
+          /** How long the test ran. */
+          seconds: amount,
         }),
       )
       .max(mostSizes),

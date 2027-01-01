@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.108.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:10 CST |
+| Last modified | 2027-01-01 02:38 CST |
 
 ## The web app
 
@@ -28,6 +28,8 @@
   what the installer passes on.
 - A test that chooses a day counts from the day that Fleet shows, never from `toISOString()`. The System tab
   cuts days in `FLEET_TIMEZONE`, and in the evening in America the day in UTC is already the next one.
+- A test that leaves the page of a job after its end waits for that end, not for a step that says Done. Between the two the page
+  still has the old answers of other pages, and the next page can show them.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
 - **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One
@@ -572,7 +574,8 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
 Only on a machine that does nothing else. Network tests use servers of other people: few runs, and a low limit.
 
 - **Stopped halfway,** each time while `fio` runs: cancel the job, stop the worker, kill the worker, cut the connection, and kill the program on the machine. After at most 2 minutes there is no `fio` or `iperf3`, no `/run/fleet-benchmark`, the unit is inactive, `find /proc/[0-9]*/fd -lname '/var/lib/#*'` finds nothing, and `df` says what it said before.
-- **The traffic limit:** compare `/proc/net/dev` before and after with the limit.
+- **The traffic limit:** compare `/proc/net/dev` before and after with the limit. Use `iperf3` servers on a second VM and `tc qdisc replace dev eth0 root tbf rate 1gbit burst 1m latency 50ms` on both for other speeds. Without it and with a limit of 2 GB the link of two VMs is too fast: no speed, the reason, and about 150 MB used for that location. Also once with `tc qdisc replace dev eth0 root netem delay 230ms limit 100000` on one VM: it must give a speed.
+- **A part that fails:** `pkill -KILL -x fio` during one block size. The run is failed, names that size and keeps the others. After a restart during the test the reason is the restart.
 - **Busy:** start `openssl speed -multi 4 -seconds 600 sha256` first. The run must be skipped with the load as the reason.
 - **Against YABS,** with its options for disk and network only, never Geekbench: compare 4k and 64k. With large blocks two runs of YABS differ from each other by 40% on a virtual disk.
 - **Two machines at once:** the second waits until the first has ended.

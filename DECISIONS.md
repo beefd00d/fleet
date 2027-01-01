@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.113.0 |
+| Version | 0.114.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:10 CST |
+| Last modified | 2027-01-01 02:38 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -506,4 +506,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 594 | Messages go out in the order in which they were made. Only one that the target itself refuses (HTTP 400, 413, 422) goes behind the others, and so does one on which the target failed three times with another error and then took the next one | "Works again" came before "is down" after the receiver was away. Any other error can be about the target or about one bad message, and only a second message shows which. It is tried right behind the first, never instead of it, so that the order nearly always stays when the target was away |
 | 595 | A finding about an array or a filesystem that gets better changes without a message, and an acceptance then covers only the better state. "Better" means the same disk or array, and no number in `harm` that is higher | A rebuild or a repair would send a critical message for each step that works. Without lowering the acceptance, the next loss of a disk would be silent |
 | 596 | A disk that gives no answer makes only its own findings unknown, and the check is "not checked" beside that. One that answered before and has not for 24 hours is a warning of its own | Some adapters never pass on what a disk says about its health. As a problem of the whole check, it kept the findings and acceptances of all other disks for ever, and a disk that failed again was silent |
+| 597 | A disk test is judged only when it ran for 2 seconds or more. Shorter ones are shown with their time. The limit stays 25%, and not the spread of earlier runs of the machine | The tests move 4 GB, as YABS does, so at 11 GB/s one takes half a second and two unchanged runs differ by more than 25%. A disk below 2 GB/s is judged in every size. Three runs are too few to know a spread, and a wide one would hide a disk that really got slower |
+| 598 | A network test needs 3 seconds, or it gives no speed but the reason. A first test of 50 MB, or more on a fast link, shows whether 3 seconds fit into the limit, in place of the first second that the spec names. Each location is tried for itself, and its second direction only when the speed of the first would fit | A limit of 2 GB was used for two thirds without any result. Fewer connections or a shorter test would give a low speed that looks like a slow machine. One second on a fast link already uses gigabytes. A location far away can fit when one nearby does not |
+| 599 | A run in which a part gave no result is failed and keeps the other values. A run of the schedule whose turn did not come is tried the next night, in place of going first in the next month. What is in the way is not looked for again once a test runs | "Measured" with a missing value hides a fault. The next night needs no order among machines. A backup that begins in the middle makes one run slower, which is measured again the next day and gives no warning alone, while stopping would lose a run for each short backup |
 | 600 | Only the name server of a name can end an outage over an address family, by saying that there is no such address. A place that refuses the login, is retired, is not checked or has lost its IPv6 never does, and one that saw the outage still counts as failing when Fleet asks whether more than half do | "Works again" came while the website was down, because the last place that saw it was gone |
