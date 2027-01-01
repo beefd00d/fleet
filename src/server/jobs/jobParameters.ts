@@ -42,7 +42,7 @@ const updateRunStateSchema = z.object({
       state: z.enum(['waiting', 'installing', 'checking', 'done', 'failed']),
       note: z.string().nullable(),
       jobId: idSchema.nullable(),
-      /** The findings that were open before, so that only new ones count. */
+      /** The findings that were open before and the monitors that were down, so that only new ones count. */
       findings: z.array(z.string()),
       /** Since when it waits for another job, or since when the installation has ended. */
       since: z.number().nullable(),

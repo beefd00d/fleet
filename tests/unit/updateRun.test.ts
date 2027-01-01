@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
   checkResult,
+  incident,
   job,
   jobStep,
   machine,
+  monitor,
   role,
   scheduleRun,
   sshAccess,
@@ -215,6 +217,34 @@ describe('updates on several machines', () => {
     pass(10 * minute);
     await look();
     expect(statesOf(jobId)).toEqual(['atlas done']);
+  });
+
+  it('wait for the monitors of a machine, and stop when one that was up stays down', async () => {
+    const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
+    const addDown = (name: string) => {
+      const { id: monitorId } = database
+        .insert(monitor)
+        .values({ name, machineId: atlas, type: 'ping', target: '192.0.2.10', reach: 'internet' })
+        .returning()
+        .get();
+      database
+        .insert(incident)
+        .values({ monitorId, addressFamily: 'ipv4', startedAt: new Date(), locationsFailing: [] })
+        .run();
+    };
+    addDown('Broken before');
+    const jobId = started([atlas, cobalt]);
+    await look();
+    endChild(atlas);
+    await look();
+    addDown('Shop');
+    addFullCheck(atlas);
+    await look();
+    expect(runOf(jobId)?.machines[0]?.note).toBe('Installed. Waiting until these monitors are up again: Shop');
+    pass(5 * minute);
+    await look();
+    expect(statesOf(jobId)).toEqual(['atlas failed', 'cobalt not_started']);
+    expect(runOf(jobId)?.machines[0]?.note).toContain('These monitors are down after the updates: Shop');
   });
 
   it('wait for another job of the machine, and for a restart of one with the same main role, but not for ever', async () => {

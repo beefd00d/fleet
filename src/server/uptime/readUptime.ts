@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import {
   certificateWarningDays,
@@ -117,15 +117,16 @@ function prepareMonitors(database: Reader, isOwn: ReturnType<typeof eq> | undefi
     .select({ result: monitorResult })
     .from(monitorState)
     .innerJoin(monitor, eq(monitorState.monitorId, monitor.id))
-    .innerJoin(
-      monitorResult,
+    // SQLite keeps the order of a cross join, so it does not begin with all results.
+    .crossJoin(monitorResult)
+    .where(
       and(
+        isOwn,
         eq(monitorResult.monitorId, monitorState.monitorId),
         eq(monitorResult.addressFamily, monitorState.addressFamily),
         eq(monitorResult.checkedAt, monitorState.checkedAt),
       ),
     )
-    .where(isOwn)
     .all()
     .map(({ result }) => result);
   const counts = readCounts(database, isOwn, now);
@@ -268,9 +269,19 @@ function readCounts(database: Reader, isOwn: ReturnType<typeof eq> | undefined, 
         failed: sumOf(monitorResultHour.failedCount),
         unknown: sumOf(monitorResultHour.unknownCount),
       })
-      .from(monitorResultHour)
-      .innerJoin(monitor, eq(monitorResultHour.monitorId, monitor.id))
-      .where(and(isOwn, gte(monitorResultHour.hourStart, start)))
+      .from(monitor)
+      // SQLite keeps the order of a cross join. By machine and family too, its index leads to these days and not through a whole year.
+      .crossJoin(machine)
+      .crossJoin(monitorResultHour)
+      .where(
+        and(
+          isOwn,
+          eq(monitorResultHour.monitorId, monitor.id),
+          eq(monitorResultHour.fromMachineId, machine.id),
+          inArray(monitorResultHour.addressFamily, ['ipv4', 'ipv6']),
+          gte(monitorResultHour.hourStart, start),
+        ),
+      )
       .groupBy(monitorResultHour.monitorId, monitorResultHour.addressFamily)
       .all()
       .forEach(({ monitorId, family, ...counts }) => add(monitorId, family, index, counts));
@@ -283,9 +294,9 @@ function readCounts(database: Reader, isOwn: ReturnType<typeof eq> | undefined, 
       failed: resultCounts.failedCount,
       unknown: resultCounts.unknownCount,
     })
-    .from(monitorResult)
-    .innerJoin(monitor, eq(monitorResult.monitorId, monitor.id))
-    .where(and(isOwn, gte(monitorResult.checkedAt, rolledUntil)))
+    .from(monitor)
+    .crossJoin(monitorResult)
+    .where(and(isOwn, eq(monitorResult.monitorId, monitor.id), gte(monitorResult.checkedAt, rolledUntil)))
     .groupBy(monitorResult.monitorId, monitorResult.addressFamily)
     .all()
     .forEach(({ monitorId, family, ...counts }) =>
@@ -294,26 +305,74 @@ function readCounts(database: Reader, isOwn: ReturnType<typeof eq> | undefined, 
   return totals;
 }
 
-/** Of the answers of the last day, by monitor, family and place. */
+/** Of the answers of about the last day, by monitor, family and place: the hours that are added up, and the single results since then. */
 function readAverages(database: Reader, isOwn: ReturnType<typeof eq> | undefined, now: Date): Map<string, number> {
-  const rows = database
+  const hours = database
+    .select({
+      monitorId: monitorResultHour.monitorId,
+      family: monitorResultHour.addressFamily,
+      machineId: monitorResultHour.fromMachineId,
+      answers: sumOf(monitorResultHour.okCount),
+      total: sql<number>`coalesce(sum(${monitorResultHour.averageResponseMs} * ${monitorResultHour.okCount}), 0)`,
+    })
+    .from(monitor)
+    .crossJoin(machine)
+    .crossJoin(monitorResultHour)
+    .where(
+      and(
+        isOwn,
+        eq(monitorResultHour.monitorId, monitor.id),
+        eq(monitorResultHour.fromMachineId, machine.id),
+        inArray(monitorResultHour.addressFamily, ['ipv4', 'ipv6']),
+        gte(monitorResultHour.hourStart, new Date(now.getTime() - day)),
+        isNotNull(monitorResultHour.averageResponseMs),
+      ),
+    )
+    .groupBy(monitorResultHour.monitorId, monitorResultHour.addressFamily, monitorResultHour.fromMachineId)
+    .all();
+  const single = database
     .select({
       monitorId: monitorResult.monitorId,
       family: monitorResult.addressFamily,
       machineId: monitorResult.fromMachineId,
-      average: sql<number | null>`avg(${monitorResult.responseMs})`,
+      answers: sql<number>`count(${monitorResult.responseMs})`,
+      total: sumOf(monitorResult.responseMs),
     })
-    .from(monitorResult)
-    .innerJoin(monitor, eq(monitorResult.monitorId, monitor.id))
-    .where(and(isOwn, eq(monitorResult.ok, true), gte(monitorResult.checkedAt, new Date(now.getTime() - day))))
+    .from(monitor)
+    .crossJoin(monitorResult)
+    .where(
+      and(
+        isOwn,
+        eq(monitorResult.monitorId, monitor.id),
+        eq(monitorResult.ok, true),
+        gte(monitorResult.checkedAt, new Date(readRolledUntil(database))),
+      ),
+    )
     .groupBy(monitorResult.monitorId, monitorResult.addressFamily, monitorResult.fromMachineId)
     .all();
+  const sums = new Map<string, { answers: number; total: number }>();
+  for (const { monitorId, family, machineId, answers, total } of [...hours, ...single]) {
+    const key = keyOf(monitorId, family, machineId);
+    const sum = sums.get(key) ?? { answers: 0, total: 0 };
+    sums.set(key, { answers: sum.answers + answers, total: sum.total + total });
+  }
   return new Map(
-    rows.flatMap(({ monitorId, family, machineId, average }) =>
-      average === null ? [] : [[keyOf(monitorId, family, machineId), Math.round(average)] as const],
+    [...sums].flatMap(([key, { answers, total }]) =>
+      answers > 0 ? [[key, Math.round(total / answers)] as const] : [],
     ),
   );
 }
+
+/** The monitors of a machine that are down now. */
+export const listDownMonitors = (database: Reader, machineId: string): { id: string; name: string }[] =>
+  database
+    .select({ id: monitor.id, name: monitor.name })
+    .from(monitor)
+    .innerJoin(incident, and(eq(incident.monitorId, monitor.id), isNull(incident.endedAt)))
+    .where(and(eq(monitor.enabled, true), eq(monitor.machineId, machineId)))
+    .groupBy(monitor.id)
+    .orderBy(asc(monitor.name))
+    .all();
 
 /** For the status of a machine, as short sentences. */
 export const listMonitorWarnings = (database: Reader): { machineId: string; text: string }[] =>

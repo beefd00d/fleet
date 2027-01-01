@@ -2,16 +2,22 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
+  dnsRecord,
+  domain,
   event,
   incident,
   job,
+  location,
   machine,
+  machineAddress,
   monitor,
   monitorResult,
   monitorResultHour,
   monitorState,
   notification,
+  sshAccess,
 } from '../../src/server/database/schema';
+import { machineNamePurpose } from '../../src/server/dns/machineNames';
 import { listWarnings } from '../../src/server/machines/warnings';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import type { WorkerSettings } from '../../src/server/settings';
@@ -410,6 +416,8 @@ describe('the time', () => {
     expect(hours).toHaveLength(1);
     const before = readUptime(database, settings, { now: new Date(now) }).monitors[0]?.families[0]?.uptime;
     expect(before?.every(({ upPercent }) => upPercent === before[0]?.upPercent)).toBe(true);
+    const family = readUptime(database, settings, { now: new Date(now) }).monitors[0]?.families[0];
+    expect(family?.places[0]?.averageMs).toBe(20);
     await look(2);
     expect(database.select().from(monitorResultHour).all()).toHaveLength(2);
     // Nothing counts twice after an hour was added up.
@@ -512,9 +520,86 @@ describe('a check from one place', () => {
 });
 
 describe('the form', () => {
+  const addPlace = (
+    name: string,
+    [country, code]: [string, string],
+    values: Partial<typeof machine.$inferInsert> = {},
+  ) => {
+    const place = database
+      .insert(location)
+      .values({ unlocode: `${country} ${code.toUpperCase()}`, country, code, city: code, inUse: true })
+      .returning()
+      .get();
+    const added = machines.addMachine({
+      name,
+      lifecycle: 'active',
+      manageLevel: 'manage',
+      locationId: place.id,
+      ...values,
+    });
+    database
+      .insert(sshAccess)
+      .values({ machineId: added.id, host: '100.64.0.9', username: 'root', method: 'fleet_key', status: 'working' })
+      .run();
+    return added;
+  };
+
   it('offers places far apart, those at home last and never as a suggestion', () => {
     addMachines();
-    expect(readMonitorChoices(database, 'ubuntu')).toMatchObject({ centralName: 'atlas', places: [], suggestions: [] });
+    addPlace('attic', ['FR', 'par'], { hosting: 'home' });
+    addPlace('birch', ['US', 'lax']);
+    addPlace('cedar', ['DE', 'fra']);
+    addPlace('delta', ['DE', 'ber']);
+    addPlace('ember', ['DE', 'muc'], { manageLevel: 'record' });
+    const { places } = readMonitorChoices(database, 'ubuntu');
+    expect(places.map(({ name, isHome, isSuggested }) => [name, isHome, isSuggested])).toEqual([
+      // In another city of the country of atlas, after another country was taken.
+      ['birch', false, true],
+      ['cedar', false, true],
+      ['delta', false, false],
+      ['attic', true, false],
+    ]);
+  });
+
+  it('suggests the names that point at a machine, until they have a monitor', () => {
+    const { copper, harbor } = addMachines();
+    const at = { machineId: copper.id, source: 'entered', isPrimary: true, firstSeenAt: new Date(now) } as const;
+    const addresses = [
+      { ...at, address, family: 'ipv4', scope: 'public' },
+      { ...at, address: '10.0.0.5', family: 'ipv4', scope: 'private' },
+    ] as const;
+    database
+      .insert(machineAddress)
+      .values([...addresses])
+      .run();
+    const { id: domainId } = database
+      .insert(domain)
+      .values({ name: 'example.dev', provider: 'porkbun', managed: true })
+      .returning()
+      .get();
+    const record = { domainId, type: 'A', content: address, owner: 'external' } as const;
+    database
+      .insert(dnsRecord)
+      .values([
+        { ...record, name: 'shop', runsOnMachineId: harbor.id },
+        { ...record, name: '*.apps' },
+        { ...record, name: 'copper', purpose: machineNamePurpose },
+        { ...record, name: 'inside', content: '10.0.0.5' },
+      ])
+      .run();
+    expect(readMonitorChoices(database, 'ubuntu').suggestions).toEqual([
+      {
+        name: 'shop.example.dev',
+        type: 'http',
+        target: 'https://shop.example.dev/',
+        port: null,
+        reach: 'internet',
+        machineId: harbor.id,
+        machineName: 'harbor',
+      },
+    ]);
+    addMonitor();
+    expect(readMonitorChoices(database, 'ubuntu').suggestions).toEqual([]);
   });
 });
 
