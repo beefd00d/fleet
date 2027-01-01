@@ -11,7 +11,7 @@ export interface SessionEntry {
   isRead: boolean;
 }
 
-/** So that a page that stays open for weeks does not fill the memory of the browser. */
+/** So that a page that stays open for weeks does not fill the memory of the browser. What is unread stays beyond it. */
 const mostEntries = 100;
 const needsAttention: readonly ToastKind[] = ['warning', 'error'];
 
@@ -28,7 +28,7 @@ function replaceEntries(next: readonly SessionEntry[]) {
 export function addToSession(kind: ToastKind, text: string) {
   lastId += 1;
   const entry = { id: lastId, kind, text, at: new Date(), isRead: !needsAttention.includes(kind) };
-  replaceEntries([entry, ...entries].slice(0, mostEntries));
+  replaceEntries([entry, ...entries].filter(({ isRead }, place) => place < mostEntries || !isRead));
 }
 
 /** One of them, or all. */

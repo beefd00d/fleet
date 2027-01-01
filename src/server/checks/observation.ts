@@ -206,6 +206,9 @@ export function makeId(kind: string, ...parts: string[]): string {
 /** Stands for one thing in one state, so that nothing else can be accepted in its place. */
 export const markOf = (id: string, value: string | null) => hashOf(JSON.stringify([id, value]));
 
+/** Of a finding, whatever its value is. */
+export const markOfId = (id: string) => markOf(id, null);
+
 /** Findings of several checks about the same port are one piece of news. */
 export const portId = (protocol: string, port: number | string, ...parts: string[]) =>
   makeId(`port:${protocol}/${port}`, ...parts);

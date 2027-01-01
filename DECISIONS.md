@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.127.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:20 CST |
+| Last modified | 2027-01-01 14:29 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -601,10 +601,10 @@ Choices made where the spec left room, with the reason. Newest last.
 | 667 | When nothing arrives within two minutes, the step says so and what to check, and does not fail | After a failure the temporary key of the administrator would stay on TrueNAS. TrueNAS goes on trying by itself |
 | 669 | Without the Tailscale app the step for the logs is left out | The log servers answer only on the tailnet |
 | 750 | A bell in the title bar of every page opens a log of notifications. Beyond the spec | The owner asked for it: messages vanished before they could be read |
-| 751 | The outbox has a list of the findings that a message told about, each with the moment when it was first seen | Only so can Fleet say later which of them are open. The text of a message cannot be read back, and without the moment an old entry would be open again when the same thing comes back |
+| 751 | The outbox has a list of the findings that a message told about, each with the moment when it was first seen and a hash of its ID. A finding that changes while it is open keeps the moment of its beginning in `openSince` | Only so can Fleet say later which of them are open. The text of a message cannot be read back, and without the moment an old entry would be open again when the same thing comes back. An ID can have the serial number of a disk in it, which must not be in messages |
 | 752 | Read and dismissed are two columns of `notification` and not a table | There is one owner, so each message has one state |
 | 753 | A warning on the screen is treated as an error: 10 seconds, and unread until the owner marks it. A click closes either | The one warning that there is says that something did not work, in a long sentence. On a phone it can cover the bell |
-| 754 | Messages of success all share one place, also those of **Check now** | Before, only those of `useChange` replaced each other. One rule in `useToast` is simpler |
+| 754 | An entry of this session can only be marked as read, not dismissed | It is gone after a reload anyway, and the log is there to look back |
 | 755 | "Mark all as read" marks what is as old as the newest entry that the panel shows, or older | A finding that came while the panel was open would otherwise count as read unseen |
 | 756 | Below the newest 100 the panel says that older ones come up when some are dismissed. It does not point to Settings > Notifications | That page shows only the last 20 messages |
 | 757 | "Open the machine" leads to the tab Checks for findings, also of the firewall, and to the overview for everything else | The tab Checks has what was found, what is expected, **Fix it** and **This is expected**. The tab Firewall has only the rules |

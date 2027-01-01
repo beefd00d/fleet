@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
+import { compare } from '../../src/server/checks/compare';
 import { endChecks } from '../../src/server/checks/endChecks';
 import { readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
-import { machine, notification } from '../../src/server/database/schema';
+import { checkResult, machine, notification } from '../../src/server/database/schema';
 import { notify } from '../../src/server/notifications/notify';
 import { listMessages, takeMessage } from '../../src/server/notifications/outbox';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
@@ -17,6 +18,7 @@ import {
   markAllRead,
   markRead,
   readPanel,
+  selectUnreadCount,
 } from '../../src/server/notifications/panel';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey } from '../../src/shared';
@@ -146,6 +148,30 @@ describe('an entry about findings', () => {
     expect(dismiss(database, newest().id).ok).toBe(false);
   });
 
+  it('stays open when the thing changes without a message of its own, until it ends', () => {
+    check({ users: ['mallory'] });
+    const row = database.select().from(checkResult).where(eq(checkResult.checkKey, 'accounts_logins')).get();
+    const open = row?.differences ?? [];
+    const [told] = open;
+    const later = new Date(Date.now() + hour);
+    const item = {
+      id: told?.id ?? '',
+      value: 'another value',
+      severity: 'warning',
+      meaning: 'x',
+      expected: null,
+    } as const;
+    const { differences } = compare(
+      'accounts_logins',
+      { items: [item], problem: null, notChecked: null },
+      { expected: [], open, now: later },
+    );
+    expect(differences).toMatchObject([{ firstSeenAt: later.toISOString(), openSince: told?.firstSeenAt }]);
+    database.update(checkResult).set({ differences }).where(eq(checkResult.checkKey, 'accounts_logins')).run();
+    expect(openKeys()).toEqual(['accounts_logins']);
+    expect(dismiss(database, newest().id).ok).toBe(false);
+  });
+
   it('is over when the thing went away, also when it came back, which has an entry of its own', () => {
     check({ users: ['mallory'] });
     check();
@@ -223,15 +249,13 @@ describe('reading and dismissing', () => {
   });
 
   it('keeps the entry of a machine that was deleted', () => {
-    tell({ machineId, kind: 'finding', findings: [{ key: 'firewall_on', id: 'x', firstSeenAt: 'y' }] });
+    tell({ machineId, kind: 'finding', findings: [{ key: 'firewall_on', idMark: 'x', firstSeenAt: 'y' }] });
     database.delete(machine).where(eq(machine.id, machineId)).run();
     expect(newest()).toMatchObject({ machine: null, openFindings: [] });
   });
 });
 
 it('counts only the rows that are unread, because the number is on every page', () => {
-  const plan = database.$client
-    .prepare('explain query plan select count(*) from notification where (read_at is null and dismissed_at is null)')
-    .all();
+  const plan = database.$client.prepare(`explain query plan ${selectUnreadCount(database).toSQL().sql}`).all();
   expect(JSON.stringify(plan)).toContain('USING INDEX notification_unread_index');
 });

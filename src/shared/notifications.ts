@@ -95,8 +95,10 @@ export type MessageState = 'waiting' | 'for_summary' | 'in_summary' | 'sent' | '
  * A finding of a check that a message tells about. The moment belongs to it, because the same thing can end and come back, and then another
  * message tells about it.
  */
-export interface ToldFinding extends Pick<CheckDifference, 'id' | 'firstSeenAt'> {
+export interface ToldFinding extends Pick<CheckDifference, 'firstSeenAt'> {
   key: CheckKey;
+  /** Stands for the ID of the finding, which can have the serial number of a disk in it. */
+  idMark: string;
 }
 
 /** One that is still open at the moment when the panel is read. */

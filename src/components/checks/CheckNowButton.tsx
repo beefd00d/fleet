@@ -19,7 +19,7 @@ export function CheckNowButton({
   const toast = useToast();
   const check = async () => {
     const result = await change(() => checkNow({ data: { machineId } }));
-    if (result) toast.success(result.message, secondsToRead);
+    if (result) toast.longSuccess(result.message, secondsToRead);
   };
   return (
     <Button loading={isChecking} onClick={() => void check()}>

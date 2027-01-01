@@ -62,9 +62,9 @@ test('shows what Fleet told, counts what is unread, and forgets what was dismiss
   await expectReadableText(page);
   await takeScreenshot(page, 'notification-panel');
 
-  await recovery.getByRole('button', { name: 'Mark as read' }).click();
+  await recovery.getByRole('button', { name: 'Mark as read' }).press('Enter');
   await expect(recovery.getByText('Unread')).toHaveCount(0);
-  await recovery.getByRole('button', { name: 'Dismiss' }).click();
+  await recovery.getByRole('button', { name: 'Dismiss' }).press('Enter');
   await expect(recovery).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -177,6 +177,8 @@ test('keeps an error on the screen for 10 seconds, and then in the panel until a
   await page.waitForTimeout(9000 - (Date.now() - shownAt));
   await expect(toast).toBeVisible();
   await expect(toast).toBeHidden({ timeout: 5000 });
+  // Less the moment between the message and the look at it.
+  expect(Date.now() - shownAt).toBeGreaterThan(9800);
 
   await bell(page, unread).click();
   await session.getByRole('button', { name: 'Mark as read' }).click();

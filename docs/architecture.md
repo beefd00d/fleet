@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:20 CST |
+| Last modified | 2027-01-01 14:29 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1588,8 +1588,8 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 Beyond the spec, asked for by the owner (750). `src/server/notifications/panel.ts` reads it, and `src/functions/notifications.ts` has its server functions: `fetchUnreadCount`, `fetchNotificationPanel`, `markNotificationRead`, `markNotificationsRead` and `dismissNotification`.
 
 - **From Fleet:** the newest 100 rows of `notification` that were not dismissed, whether or not an address is set up. **Every caller of `notify` is shown there,** so its `title` has to say on one line what it is about, and `body` must not be empty. `expectReadableEntries` in `tests/readableEntries.ts` checks that: call it in the test of a new caller.
-- **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
-- **What is still open is worked out when the panel is read,** from `check_result` (`listOpenDifferences`). `notification.findings` says which findings a message told about, each with its `firstSeenAt`: one that ended and came back has another moment, and a message of its own.
+- **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100. What is unread stays beyond that. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
+- **What is still open is worked out when the panel is read,** from `check_result` (`listOpenDifferences`). `notification.findings` says which findings a message told about, each with its `firstSeenAt` and a hash of its ID, because an ID can have the serial number of a disk in it. One that ended and came back is open since a later moment, and has a message of its own. One that only changed is still the same: `compare` keeps its beginning in `openSince`.
 - **An entry with an open finding cannot be dismissed.** `dismiss` asks again in its transaction. Findings of a machine that Fleet does not check any more are not open.
 - **Fix it is the `FixButton` of the page Checks,** with the same preview and the same jobs. Nothing in the panel starts a change in another way.
 - **Reading and dismissing touch only `read_at` and `dismissed_at`,** which the sender, the daily summary and Settings > Notifications do not look at.

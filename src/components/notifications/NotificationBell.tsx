@@ -36,7 +36,7 @@ export function NotificationBell() {
         onClose={() => setIsOpen(false)}
         size={panelWidth}
         styles={{ wrapper: { maxWidth: '100%' } }}
-        extra={<MarkAllRead isDisabled={unread === 0} />}
+        extra={<MarkAllRead hasUnread={unread > 0} />}
         destroyOnHidden
       >
         <NotificationPanel />

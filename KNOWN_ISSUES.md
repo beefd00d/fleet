@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.138.0 |
+| Version | 0.139.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:52 CST |
+| Last modified | 2027-01-01 14:29 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -375,3 +375,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 539 | TrueNAS sends its own logs and its audit logs, and not those of its apps. Tried with an app that wrote a line every second: none arrived. Its lines have the name that the system has in TrueNAS, such as `truenas`, and not the one in Fleet. Those of the audit log have no message: what happened is in the fields `TNAUDIT.*` | What an app on TrueNAS writes is on no log server. A search for the name in Fleet finds nothing | Look at the log of the app in TrueNAS. Give the system the same name in TrueNAS as in Fleet |
 | 540 | A line of syslog without an end fills the memory of VictoriaLogs, which reads port 5514 itself, until the kernel ends it. Measured with a limit of 1 GB: after 254 MB. A line of 1 or 20 MB does no harm. `vlagent` can read syslog too, with a limit of its own: tried with 128 MiB, it ended in place of VictoriaLogs six times, and the lines of all others went on | Everybody who can reach the port can stop that log server again and again. The machines keep their lines meanwhile, and TrueNAS does not | Let only TrueNAS reach port 5514 in the Tailscale policy |
 | 541 | After a restart TrueNAS dials the log servers before its Tailscale app runs, unencrypted and through its normal network | Its lines come some minutes late, or up to 16 minutes when a router in its network leads to the tailnet. In a network that uses addresses from `100.64.0.0/10` itself, such as that of some providers, another machine could get the audit log of the start | Close `100.64.0.0/10` towards the internet on your router |
+| 556 | A message from before the migration `0011_notification_panel` does not say which findings it was about. No release had such messages, only builds of the phases 3 and 4 | In the panel it has no **Fix it** and can be dismissed while its finding is open. All old messages count as unread at first | Look at the page Checks, which has every open finding. Press **Mark all as read** once |

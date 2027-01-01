@@ -17,14 +17,19 @@ export function useToast() {
     message[kind]({ key, content: text, duration: problemSeconds, onClick: () => message.destroy(key) });
   };
   return {
-    success: (text: string, seconds?: number) => {
+    success: (text: string) => {
       addToSession('success', text);
       // The last one makes room, so that quick changes do not pile up. Not with the same key again: antd would keep the time of the old
       // message, and the new one could vanish at once.
       message.destroy(successKey);
       lastKey += 1;
       successKey = lastKey;
-      message.success({ key: successKey, content: text, ...(seconds !== undefined && { duration: seconds }) });
+      message.success({ key: successKey, content: text });
+    },
+    /** A success that says more than that it worked. No other one takes its place. */
+    longSuccess: (text: string, seconds: number) => {
+      addToSession('success', text);
+      message.success(text, seconds);
     },
     warning: showProblem('warning'),
     error: showProblem('error'),

@@ -99,7 +99,7 @@ function ReadNowButton({ machineId, isReading }: { machineId: string; isReading:
   const toast = useToast();
   const read = async () => {
     const result = await change(() => readHardwareNow({ data: { machineId } }));
-    if (result) toast.success(result.message, secondsToRead);
+    if (result) toast.longSuccess(result.message, secondsToRead);
   };
   return (
     <Button loading={isReading} onClick={() => void read()}>

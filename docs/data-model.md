@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:20 CST |
+| Last modified | 2027-01-01 14:29 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -574,7 +574,7 @@ the code.
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` counts only for a message that an address refused. Every other pause belongs to the address (`notification_target_*`) |
 | `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent`, `unknown` or `refused`, or `{ failures }` with how often the address failed on it without saying why. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
-| `notification.findings` | The findings of checks that the message told about: `ToldFinding` in `src/shared/notifications.ts`. `firstSeenAt` is part of what identifies one. Null for a message about anything else. Whether one is still open is never saved here |
+| `notification.findings` | The findings of checks that the message told about: `ToldFinding` in `src/shared/notifications.ts`. `firstSeenAt` is part of what identifies one. Null for a message about anything else, and for one from before `0011_notification_panel`, which can be dismissed also while its finding is open (556). Whether one is still open is never saved here |
 | `notification.read_at`, `dismissed_at` | Only for the panel Notifications, and filled by the owner. A dismissed row stays, because the sender and the daily summary need it. Whoever reads the outbox for sending must not look at them |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 

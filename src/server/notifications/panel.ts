@@ -1,7 +1,9 @@
 import { and, count, desc, eq, isNull, lte } from 'drizzle-orm';
 import type { ChangeResult, NotificationPanel, OpenToldFinding } from '../../shared';
 import { markOfDifference } from '../checks/accept';
+import { openSinceOf } from '../checks/compare';
 import { describeDifference } from '../checks/endChecks';
+import { markOfId } from '../checks/observation';
 import { listOpenDifferences } from '../checks/readChecks';
 import type { Database, Reader } from '../database/connection';
 import { machine, notification } from '../database/schema';
@@ -17,12 +19,13 @@ const stillOpen =
 const isUnread = and(isNull(notification.readAt), isNull(notification.dismissedAt));
 
 /** On every page. An index has the unread ones, so the age of the outbox does not matter. */
-export const countUnread = (database: Reader): number =>
-  database.select({ unread: count() }).from(notification).where(isUnread).get()?.unread ?? 0;
+export const selectUnreadCount = (database: Reader) =>
+  database.select({ unread: count() }).from(notification).where(isUnread);
+export const countUnread = (database: Reader): number => selectUnreadCount(database).get()?.unread ?? 0;
 
 type Told = Pick<typeof notification.$inferSelect, 'machineId' | 'findings'>;
 
-/** Gives what is still open now of the findings that a message told about. What was accepted, repaired or came back later is not. */
+/** Gives what is still open now of the findings that a message told about. What was accepted, repaired or came back later is not. What only changed is. */
 function readOpenFindings(database: Reader, messages: readonly Told[]) {
   const machineIds = messages.flatMap(({ machineId, findings }) => (machineId && findings?.length ? [machineId] : []));
   const open = machineIds.length > 0 ? listOpenDifferences(database, new Set(machineIds)) : [];
@@ -32,7 +35,10 @@ function readOpenFindings(database: Reader, messages: readonly Told[]) {
         ({ machineId, key, difference }) =>
           machineId === toldMachineId &&
           findings?.some(
-            (told) => told.key === key && told.id === difference.id && told.firstSeenAt === difference.firstSeenAt,
+            (told) =>
+              told.key === key &&
+              told.idMark === markOfId(difference.id) &&
+              told.firstSeenAt >= openSinceOf(difference),
           ),
       )
       .map(({ machineId, machineName, key, title, canFix, difference }) => ({

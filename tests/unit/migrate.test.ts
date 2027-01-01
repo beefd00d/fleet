@@ -514,7 +514,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     const loginsBefore = connection.prepare(logins).all();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(5);
+    expect(applied).toBe(6);
     expect(losses).toEqual([]);
     expect(readAll()).toEqual(before);
     expect(connection.prepare(logins).all()).toEqual(loginsBefore);
@@ -635,7 +635,7 @@ describe('the migration for uptime and SFTP storage', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(2);
+    expect(applied).toBe(3);
     expect(losses).toEqual([]);
     expect(readAll()).toMatchObject(before);
     expect(database.select().from(sftpEndpoint).get()).toMatchObject({ status: 'untested', keyType: null });
@@ -695,7 +695,7 @@ describe('the migration for services and certificates', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(1);
+    expect(applied).toBe(2);
     expect(losses).toEqual([]);
     const after = readAll();
     expect(after).toMatchObject(before);
