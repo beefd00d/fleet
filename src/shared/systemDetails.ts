@@ -26,7 +26,7 @@ export const readSystemSectionSchema = z.object({
 /** From the beginning of the first day to the end of the last one. */
 export const readSystemChangesSchema = z
   .object({ machineId: idSchema, from: calendarDateSchema.optional(), to: calendarDateSchema.optional() })
-  .refine(({ from, to }) => !from || !to || from <= to, 'The first day must not be after the last one');
+  .refine(({ from, to }) => !from || !to || from <= to, 'The first day must not be after the last day');
 
 const longestSearch = 200;
 export const shortestSystemSearch = 2;

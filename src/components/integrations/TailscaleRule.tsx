@@ -8,12 +8,12 @@ export function TailscaleRule() {
   return (
     <section aria-label="Rule for Tailscale SSH">
       <p className="mt-0 mb-2">
-        For a machine that joins with the command from its console, Fleet logs in the first time through Tailscale SSH.
-        Add this to <code>ssh</code> in{' '}
+        If a machine joins with the command from its console, Fleet uses Tailscale SSH for its first login. Add this to{' '}
+        <code>ssh</code> in{' '}
         <a href={policyPage} target="_blank" rel="noreferrer">
           your Tailscale policy
         </a>
-        , unless a rule there already allows it. Fleet cannot do that for you:
+        , unless a rule there already allows it. Fleet cannot do this for you:
       </p>
       <Command where="In the policy file" text={tailscaleSshRule} />
       <p className="m-0">

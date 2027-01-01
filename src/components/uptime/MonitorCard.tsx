@@ -27,7 +27,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
   const pauseFor = (hours: number | null) =>
     void change(
       () => pauseMonitorAlerts({ data: { monitorId: id, machineId: null, hours } }),
-      hours === null ? 'The alerts are on again' : 'The alerts are paused',
+      hours === null ? 'Alerts turned on' : 'Alerts paused',
     );
   return (
     <Card
@@ -38,7 +38,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
     >
       <div className="flex flex-col gap-3">
         <div className="break-words text-text-secondary">
-          {describeMonitorTarget(settings)}. {settings.reach === 'tailnet' ? 'In your tailnet' : 'On the internet'}.{' '}
+          {describeMonitorTarget(settings)}. {settings.reach === 'tailnet' ? 'On your tailnet' : 'On the internet'}.{' '}
           {describeInterval(settings.intervalSeconds)}.
           {isMachineShown && machine && (
             <>
@@ -83,7 +83,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
             onClick={() =>
               void change(
                 () => turnMonitor({ data: { monitorId: id, enabled: !enabled } }),
-                enabled ? 'The monitor is off' : 'The monitor is on',
+                enabled ? 'Monitor turned off' : 'Monitor turned on',
               )
             }
           >
@@ -93,7 +93,7 @@ export function MonitorCard({ monitor, isMachineShown, onEdit }: MonitorCardProp
             title="Delete this monitor?"
             description="Its results and incidents are deleted too."
             okText="Delete"
-            onConfirm={() => void change(() => removeMonitor({ data: { monitorId: id } }), 'The monitor is deleted')}
+            onConfirm={() => void change(() => removeMonitor({ data: { monitorId: id } }), 'Monitor deleted')}
           >
             <Button danger>Delete</Button>
           </Popconfirm>
@@ -119,7 +119,7 @@ function Family({
           since {since}, checked {checkedAt}
         </span>
       </div>
-      {isConfirming && <div>It failed just now. Fleet looks again before it says that it {words.is}.</div>}
+      {isConfirming && <div>The last check failed. Fleet checks again before it reports that it {words.is}.</div>}
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {places.map(({ name, state: placeState, text, responseMs, averageMs }) => (
           <li key={name} className="break-words">
@@ -136,7 +136,7 @@ function Family({
             <dt className="text-text-secondary">{dayLabels[days]}</dt>
             <dd className="m-0">
               {upPercent ?? 'No results'}
-              {unknownPercent && <span className="text-text-secondary"> ({unknownPercent} unknown, left out)</span>}
+              {unknownPercent && <span className="text-text-secondary"> ({unknownPercent} unknown, not counted)</span>}
             </dd>
           </div>
         ))}

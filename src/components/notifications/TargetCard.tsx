@@ -15,9 +15,8 @@ import { describeStatus, fieldRule, useIsEntered } from '../integrations/savedKe
 const explanations: Readonly<Record<NotificationFormat, string>> = {
   webhook:
     'Fleet sends JSON with id, kind, severity, machine, title, body and createdAt. The same id never means two messages.',
-  ntfy: 'Choose a long, random topic, because whoever knows it can read the messages. Subscribe to it in the ntfy app.',
-  discord:
-    'In Discord, open the settings of a channel, then Integrations > Webhooks, and copy the address of a new one.',
+  ntfy: 'Choose a long, random topic, because anyone who knows it can read the messages. Subscribe to it in the ntfy app.',
+  discord: 'In Discord, open the settings of a channel, then Integrations > Webhooks, create one and copy its URL.',
 };
 const placeholders: Readonly<Record<NotificationFormat, string>> = {
   webhook: 'https://...',
@@ -36,14 +35,14 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
     setBusyWith('save');
     const saved = await change(
       () => saveNotificationTarget({ data: { format, address } }),
-      'The test message is sent, and the address is saved',
+      'Test message sent. Address saved',
     );
     if (saved) form.resetFields();
     setBusyWith(null);
   };
   const test = async () => {
     setBusyWith('test');
-    await change(() => testNotificationTarget({ data: { format } }), 'The test message is sent');
+    await change(() => testNotificationTarget({ data: { format } }), 'Test message sent');
     setBusyWith(null);
   };
   return (
@@ -59,7 +58,7 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
           <Alert
             type="error"
             showIcon
-            title="Fleet's secret key is missing or has changed. Enter all addresses for notifications again"
+            title="Fleet's secret key is missing or has changed. Enter all notification addresses again"
           />
         )}
         {problem && <Alert type="warning" showIcon title={<LinkedText text={problem} />} />}
@@ -88,10 +87,10 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
             )}
             {state !== 'missing' && (
               <Popconfirm
-                title={state === 'unreadable' ? 'Remove all addresses for notifications?' : 'Remove this address?'}
-                description="Fleet sends nothing there any more."
+                title={state === 'unreadable' ? 'Remove all notification addresses?' : 'Remove this address?'}
+                description="Fleet then stops sending notifications there."
                 okText="Remove"
-                onConfirm={() => void change(() => removeNotificationTarget({ data: { format } }), 'It is removed')}
+                onConfirm={() => void change(() => removeNotificationTarget({ data: { format } }), 'Removed')}
               >
                 <Button danger>Remove</Button>
               </Popconfirm>

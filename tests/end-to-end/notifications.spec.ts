@@ -66,7 +66,7 @@ test('addresses are tested, saved, never shown and removed', async ({ page, star
 
   const webhook = page.getByTestId('webhook');
   await webhook.getByRole('button', { name: 'Send a test message' }).click();
-  await expect(page.getByText('The test message is sent', { exact: true })).toBeVisible();
+  await expect(page.getByText('Test message sent', { exact: true })).toBeVisible();
   expect(receiver.received).toHaveLength(4);
   await webhook.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();

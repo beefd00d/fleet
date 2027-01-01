@@ -89,7 +89,7 @@ test('shows the system details, what changed, and which machines have a package'
   await page.getByLabel('From', { exact: true }).fill(today);
   await expect(page.getByText('Nothing changed in this time')).toBeVisible();
   await page.getByLabel('To', { exact: true }).fill('2026-01-01');
-  await expect(page.getByText('The first day must not be after the last one')).toBeVisible();
+  await expect(page.getByText('The first day must not be after the last day')).toBeVisible();
   await page.getByLabel('From', { exact: true }).fill('2026-01-01');
   await page.getByLabel('To', { exact: true }).fill(today);
   await expect(page.getByText('What changed before')).toBeVisible();
@@ -127,7 +127,7 @@ test('shows the system details, what changed, and which machines have a package'
   await expect(details.getByText(hostileName)).toHaveCount(0);
   // Each of the four open sections shows the older reading, and not that there was none.
   await expect(details.getByText(/^As it was on .+\.$/)).toHaveCount(4);
-  await details.getByRole('button', { name: 'Show the present' }).click();
+  await details.getByRole('button', { name: 'Show the current state' }).click();
   await expect(details.getByText(hostileName)).toBeVisible();
 
   await page.reload({ waitUntil: 'networkidle' });

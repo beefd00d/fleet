@@ -12,8 +12,8 @@ export function UpdateNotice() {
       className="mb-4"
       type="info"
       showIcon
-      title={`Fleet ${newest.version} is out`}
-      action={<Link to="/settings/updates">Read what changed</Link>}
+      title={`Fleet ${newest.version} is available`}
+      action={<Link to="/settings/updates">See what changed</Link>}
     />
   ) : null;
 }

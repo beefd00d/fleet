@@ -70,7 +70,7 @@ test('updates, connects again after the restart, and says how it went', async ({
   let running = fleet;
   try {
     await page.goto(fleet.address);
-    await page.getByRole('link', { name: 'Read what changed' }).click();
+    await page.getByRole('link', { name: 'See what changed' }).click();
     await expect(page.getByText('Machines can sing now.')).toBeVisible();
     await expect(page.getByText("Also changes this machine's setup")).toBeVisible();
     await expect(page.getByText('git pull && ./bootstrap/install.sh root@<ip>', { exact: true })).toBeVisible();

@@ -48,7 +48,7 @@ test('a monitor is tried, saved, paused, changed and deleted', async ({ page, st
   await expect(page.getByText('Registered as atlas (mgt01.nyc)')).toBeVisible();
 
   await openPage(page, `${address}/uptime`);
-  await expect(page.getByText('Nobody tells you when Fleet itself is down')).toBeVisible();
+  await expect(page.getByText('You are not alerted when Fleet itself is down')).toBeVisible();
   await page.getByRole('button', { name: 'Add monitor' }).click();
   const form = page.getByRole('dialog');
   await form.getByRole('button', { name: 'Save' }).click();
@@ -139,7 +139,7 @@ function addHardMonitors(database: Database) {
     const website = add({ ...shared, name: longName, type: 'http', target: 'https://shop.example.dev/' });
     const port = add({ ...shared, name: 'Database', type: 'tcp', target: '192.0.2.10', port: 5432, expect: 'closed' });
     const state = { addressFamily: 'ipv4', checkedAt: now, stateSince: now } as const;
-    const cause = 'Port 5432 is open, and it should be closed';
+    const cause = 'Port 5432 is open, but should be closed';
     transaction
       .insert(monitorState)
       .values([
@@ -189,7 +189,7 @@ test('the address of the heartbeat is entered in the setup, tested and removed',
   const { address } = await startOwnFleet({ installer: true, environment: { FLEET_SECRET_KEY: 'a'.repeat(64) } });
   await openPage(page, `${address}/settings/setup`);
   const card = page.getByTestId('heartbeat');
-  await card.getByLabel('Address for the signals').fill(signalAddress);
+  await card.getByLabel('Ping URL').fill(signalAddress);
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('The outside service does not know this check')).toBeVisible();
   isKnown = true;

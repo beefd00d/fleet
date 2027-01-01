@@ -143,7 +143,7 @@ const highestPort = 65_535;
 /** SHA-256 in the form that browsers and OpenSSL show. */
 export const certificateFingerprintSchema = z
   .string()
-  .regex(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/, 'This is no SHA-256 fingerprint');
+  .regex(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/, 'This is not a SHA-256 fingerprint');
 
 const apiKeyPattern = /^\d{1,9}-[A-Za-z0-9]{32,128}$/;
 
@@ -157,7 +157,7 @@ export const saveTrueNasAccessSchema = z.strictObject({
     .regex(/^[A-Za-z0-9_][A-Za-z0-9_.$@\\-]{0,99}$/, 'Enter the user that the key belongs to')
     // A user is saved and shown, unlike a key.
     .refine((name) => !apiKeyPattern.test(name), 'This is a key. Enter the user that it belongs to'),
-  apiKey: z.string().trim().regex(apiKeyPattern, 'A key of TrueNAS is a number, a hyphen and 64 letters and digits'),
+  apiKey: z.string().trim().regex(apiKeyPattern, 'A TrueNAS API key is a number, a hyphen and 64 letters and digits'),
 });
 export type TrueNasAccessInput = z.infer<typeof saveTrueNasAccessSchema>;
 

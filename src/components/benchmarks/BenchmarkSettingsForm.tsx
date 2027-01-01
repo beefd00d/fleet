@@ -55,8 +55,8 @@ export function BenchmarkSettingsForm() {
     >
       <Form.Item
         name="limitGigabytes"
-        label="Most traffic of one run"
-        extra="In and out together. A machine with a smaller allowance uses at most 1% of it."
+        label="Traffic limit per run"
+        extra="Inbound and outbound together. A machine with a small allowance uses at most 1% of it."
         rules={[numberRule(limitGigabytesSchema)]}
       >
         <Input inputMode="numeric" autoComplete="off" suffix="GB" className="max-w-40" />
@@ -71,7 +71,7 @@ export function BenchmarkSettingsForm() {
                   <Form.Item name={[name, 'name']} label="Name" rules={[textRule(placeFields.name)]}>
                     <Input autoComplete="off" />
                   </Form.Item>
-                  <Form.Item name={[name, 'host']} label="Server of iperf3" rules={[textRule(placeFields.host)]}>
+                  <Form.Item name={[name, 'host']} label="iperf3 server" rules={[textRule(placeFields.host)]}>
                     <Input autoComplete="off" />
                   </Form.Item>
                   <Form.Item name={[name, 'firstPort']} label="First port" rules={[numberRule(placeFields.firstPort)]}>

@@ -28,10 +28,10 @@ export function HardwareTab({ machineId }: { machineId: string }) {
         {lastRead.length > 0 && <span className="text-text-secondary">{lastRead.join('. ')}</span>}
       </div>
       {skipReason && (
-        <Alert type="warning" showIcon title="The last look at the hardware was left out" description={skipReason} />
+        <Alert type="warning" showIcon title="The last hardware check was skipped" description={skipReason} />
       )}
       {owner && <Alert type="info" showIcon title={owner.title} description={owner.text} />}
-      {lastRead.length === 0 && <Empty description="Fleet has not looked at the hardware of this machine yet" />}
+      {lastRead.length === 0 && <Empty description="Fleet has not checked the hardware of this machine yet" />}
       {checks.length > 0 && (
         <Part title="Needs attention">
           <p className="mt-0 mb-2">
@@ -48,7 +48,8 @@ export function HardwareTab({ machineId }: { machineId: string }) {
       {providerMessage && (
         <Part title="Message for the provider">
           <p className="mt-0 mb-2 text-text-secondary">
-            Fleet does not send it. Read it, copy it, and send it yourself. It has the serial numbers of the disks.
+            Fleet does not send this message. Read it, copy it and send it yourself. It contains the disks&apos; serial
+            numbers.
           </p>
           <Typography.Paragraph
             copyable={{ text: providerMessage }}
@@ -77,11 +78,11 @@ export function HardwareTab({ machineId }: { machineId: string }) {
       )}
       {isWatchedOnly && !owner && disks.length > 0 && (
         <p className="m-0 text-text-secondary">
-          Fleet only monitors this machine, so it starts no self-tests of its disks.
+          Fleet only monitors this machine, so it does not start self-tests on its disks.
         </p>
       )}
       {unseen.length > 0 && (
-        <Part title="What nobody can see here">
+        <Part title="What Fleet cannot check here">
           <ul className="m-0 pl-5">
             {unseen.map((text) => (
               <li key={text}>{text}</li>
@@ -121,7 +122,7 @@ function Facts({ hardware }: { hardware: MachineHardware }) {
   const groups = [
     { title: 'Arrays', rows: arrays.map(({ name, level, text }) => [level ? `${name} (${level})` : name, text]) },
     { title: 'Filesystems', rows: filesystems.map(({ name, type, text }) => [`${name} (${type})`, text]) },
-    { title: 'Verified data', rows: scrubs.map(({ name, type, text }) => [`${name} (${type})`, text]) },
+    { title: 'Data verification', rows: scrubs.map(({ name, type, text }) => [`${name} (${type})`, text]) },
     { title: 'Memory', rows: memory ? [['Errors', memory]] : [] },
     { title: 'Temperatures', rows: temperatures.map(({ name, value }) => [name, value]) },
   ].filter(({ rows }) => rows.length > 0);

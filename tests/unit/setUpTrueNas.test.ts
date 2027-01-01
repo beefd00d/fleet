@@ -737,7 +737,7 @@ describe('a connection that Pulse has already', () => {
     for (const place of [{ host: address, port: trueNas.port }, {}]) {
       const plan = await planWith({ ...place, fingerprint: otherFingerprint });
       expect(plan).toMatchObject({ key: 'replace', pulse: { action: 'add' }, unsure: [{ state: 'works' }] });
-      expect(findUndecided(plan)).toContain('"basalt", which works now');
+      expect(findUndecided(plan)).toContain('"basalt", which currently works');
     }
   });
 
@@ -763,7 +763,7 @@ describe('a connection that Pulse has already', () => {
     pulse.connections = [saved({}), saved({ id: 'truenas-2', name: 'marble', host: 'marble.example.dev' })];
     const { jobId, plan } = await readPlan();
     const [deletion] = listTrueNasChanges(decideConnection(plan, 'truenas-1'), { withoutTailscale: true });
-    expect(deletion).toContain('stops working. In Pulse this can be "marble"');
+    expect(deletion).toContain('stops working. In Pulse this may be "marble"');
     // One more than the owner has seen stops the job.
     const known = pulse.connections;
     pulse.connections = [...pulse.connections, saved({ id: 'truenas-3', name: 'slate', host: 'slate.example.dev' })];
@@ -782,7 +782,7 @@ describe('a connection that Pulse has already', () => {
     pulse.connections = [saved({})];
     const { jobId, plan } = await readPlan();
     expect(plan).toMatchObject({ key: 'replace', unsure: [{ id: 'truenas-1', state: 'works' }] });
-    const refusal = { ok: false, problem: expect.stringContaining('"basalt", which works now') };
+    const refusal = { ok: false, problem: expect.stringContaining('"basalt", which currently works') };
     expect(approve(jobId, true)).toEqual(refusal);
     expect(approve(jobId, true, 'truenas-7')).toMatchObject({ ok: false });
     expect(listSealed()).toEqual([]);
@@ -822,7 +822,7 @@ describe('a connection that Pulse has already', () => {
     expect(listTrueNasChanges(decideConnection(reversed, 'truenas-3'), { withoutTailscale: true })[0]).toBe(
       textOf('truenas-3'),
     );
-    expect(textOf('truenas-3')).toContain('In Pulse this can be "first" and "second"');
+    expect(textOf('truenas-3')).toContain('In Pulse this may be "first" and "second"');
   });
 
   it('is still the approved one when it is found to be this system in between', async () => {
@@ -842,7 +842,7 @@ describe('a connection that Pulse has already', () => {
     const failing = ['truenas-1'];
     pulse.failingTests = moment === 'look' ? failing : [];
     const { jobId, plan } = await readPlan();
-    expect(findUndecided(plan)).toContain(moment === 'look' ? 'which Pulse could not test now' : 'which works now');
+    expect(findUndecided(plan)).toContain(moment === 'look' ? 'which Pulse could not test' : 'which currently works');
     const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
     pulse.failingTests = moment === 'job' ? failing : [];
     // The test after the change has to work.
@@ -894,7 +894,7 @@ describe('a connection that Pulse has already', () => {
     const { jobId, plan } = await readPlan();
     expect(approve(jobId, true)).toMatchObject({ ok: false });
     expect(listTrueNasChanges(decideConnection(plan, 'truenas-2'), { withoutTailscale: true })[0]).toContain(
-      'this can be "basalt"',
+      'this may be "basalt"',
     );
     const setupId = jobIdOf(approve(jobId, true, 'truenas-2'));
     await work();
@@ -915,7 +915,9 @@ describe('a connection that Pulse has already', () => {
   it('that the owner chose is named in the changes', async () => {
     addPulseKey();
     const plan = decideConnection(await planWith({}), 'truenas-1');
-    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('which is this system, as you say');
+    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain(
+      'which you identified as this system',
+    );
   });
 
   it('of another user keeps no key, and one without a key in TrueNAS leaves the choice', async () => {
@@ -940,13 +942,13 @@ it('says so when the copy of the key could not be erased', async () => {
   chmodSync(directory, 0o500);
   onTestFinished(() => chmodSync(directory, 0o700));
   await work();
-  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
+  expect(show(jobId).temporaryKey?.text).toContain('has not been able to erase its own encrypted copy yet');
   expect(readTrueNasLook(database, jobId, settings)).toMatchObject({
-    temporaryKey: expect.stringContaining('could not erase its own copy yet'),
+    temporaryKey: expect.stringContaining('has not been able to erase its own encrypted copy yet'),
   });
   // A folder that cannot be read proves nothing.
   chmodSync(directory, 0o000);
-  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
+  expect(show(jobId).temporaryKey?.text).toContain('has not been able to erase its own encrypted copy yet');
   chmodSync(directory, 0o700);
   cleanUp(database, settings);
   expect(show(jobId).temporaryKey?.text).toContain('Fleet has erased its copy');

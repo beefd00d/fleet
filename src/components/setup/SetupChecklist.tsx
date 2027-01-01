@@ -50,7 +50,7 @@ export function SetupChecklist() {
                     size="small"
                     aria-label={`Skip ${title}`}
                     onClick={() =>
-                      void change(() => skipItem({ data: { item } }), 'Skipped. You can still do it here later')
+                      void change(() => skipItem({ data: { item } }), 'Skipped. You can still do this here later')
                     }
                   >
                     Skip

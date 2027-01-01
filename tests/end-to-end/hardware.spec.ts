@@ -94,7 +94,7 @@ test('the tab Hardware shows failing disks with a message for the provider', asy
   await expect(disks).toContainText('Fleet did not wake it');
   await disks.getByText('The last 30 days').first().click();
   await expect(disks.getByText('Replaced sectors 1,288').first()).toBeVisible();
-  await expect(page.getByRole('region', { name: 'What nobody can see here' })).toContainText('ext4 and XFS');
+  await expect(page.getByRole('region', { name: 'What Fleet cannot check here' })).toContainText('ext4 and XFS');
   await expect(page.getByText('Hardware is managed by')).toHaveCount(0);
   await expect(page.getByText('Test the disks yourself')).toHaveCount(0);
   await expectNoSidewaysScrolling(page);

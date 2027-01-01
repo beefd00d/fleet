@@ -60,7 +60,7 @@ test('says why Tailscale cannot be read, and how old the list is', async ({ page
   await openPage(page, `${address}/discovered`);
   await expect(page.getByText('This is old data').first()).toBeVisible();
   await expect(page.getByText('Tailscale cannot be reached').first()).toBeVisible();
-  await expect(page.getByText('Nothing waits for you here')).toBeVisible();
+  await expect(page.getByText('Nothing to review')).toBeVisible();
 });
 
 test('says on the dashboard why Tailscale has never been read', async ({ page, startOwnFleet }) => {

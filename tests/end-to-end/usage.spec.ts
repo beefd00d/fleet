@@ -101,7 +101,7 @@ async function enterAccess(page: Page) {
   const card = page.getByTestId('pulse');
   await card.getByLabel('Address for Fleet').fill('http://172.20.0.1:7655');
   await card.getByLabel('Address for the machines').fill('https://pulse.example.ts.net');
-  await card.getByLabel('Token for reading').fill('r'.repeat(64));
+  await card.getByLabel('Read token').fill('r'.repeat(64));
   await card.getByLabel('Token for adding machines').fill('s'.repeat(64));
   await card.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('pulse-state')).toHaveText('Not read yet');
@@ -114,7 +114,7 @@ test('the access to Pulse is entered, kept secret and removed', async ({ page, s
   await expect(card).toContainText('install.sh --pulse');
   await enterAccess(page);
   // The form is emptied just after the state has changed.
-  await expect(card.getByLabel('Token for reading')).toHaveValue('');
+  await expect(card.getByLabel('Read token')).toHaveValue('');
   expect(await page.content()).not.toContain('r'.repeat(64));
   await expectNoSidewaysScrolling(page);
   await card.getByRole('button', { name: 'Remove', exact: true }).click();

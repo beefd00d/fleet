@@ -107,7 +107,7 @@ test('says that a machine with a restart window is restarted by Fleet', async ({
   });
   await openUpdates(page, address, 'copper');
   await expect(page.getByText(/Fleet restarts it in its restart window/)).toBeVisible();
-  await expect(page.getByText('Fleet does not restart it by itself.')).toHaveCount(0);
+  await expect(page.getByText('Fleet does not restart it automatically.')).toHaveCount(0);
 });
 
 test('shows what waits, and asks before anything is installed', async ({ page, startOwnFleet }) => {
@@ -115,7 +115,7 @@ test('shows what waits, and asks before anything is installed', async ({ page, s
   await openUpdates(page, address, 'copper');
   await expect(page.getByText('2 security updates and 2 other updates wait')).toBeVisible();
   await expect(page.getByText(/This machine needs a restart, since/)).toBeVisible();
-  await expect(page.getByText('Fleet does not restart it by itself.')).toBeVisible();
+  await expect(page.getByText('Fleet does not restart it automatically.')).toBeVisible();
   await expect(page.getByText('Ubuntu 24.04 LTS gets security updates until May 31, 2029.')).toBeVisible();
   await expect(page.getByText('Held back on the machine, so nothing updates them: nginx.')).toBeVisible();
   await expectNoSidewaysScrolling(page);
@@ -152,7 +152,7 @@ test('changes when a machine updates itself, and says that it is not there yet',
   await takeScreenshot(page, 'machine-updates-schedule');
   await automatic.getByRole('button', { name: 'Save' }).click();
   await expect(automatic).toContainText('On, daily at 03:40');
-  await expect(automatic).toContainText('The machine does not follow this yet');
+  await expect(automatic).toContainText('The machine does not use this setting yet');
 });
 
 test('only shows commands for the central machine and a Proxmox node', async ({ page, startOwnFleet }) => {

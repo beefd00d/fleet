@@ -154,7 +154,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await openPage(page, `${address}/updates`);
   await expect(page.getByText('Version 27.0.1').filter({ visible: true })).toHaveCount(1);
   await openPage(page, `${machinePage}?tab=updates`);
-  await expect(page.getByRole('region', { name: 'Version of TrueNAS' })).toContainText('Version 27.0.1 is there');
+  await expect(page.getByRole('region', { name: 'TrueNAS version' })).toContainText('Version 27.0.1 is available');
   await expect(page.getByRole('button', { name: /install|restart/i })).toHaveCount(0);
 
   trueNas.answers['pool.query'] = degradedPools;
@@ -222,7 +222,7 @@ test('shows a TrueNAS system that Pulse reads, without a key in Fleet', async ({
   await expect(page.getByText('The pool vault is SUSPENDED')).toBeVisible();
   await expect(button(page, 'Fix it')).toHaveCount(0);
   await openPage(page, `${machinePage}?tab=updates`);
-  await expect(page.getByRole('region', { name: 'Version of TrueNAS' })).toContainText(
+  await expect(page.getByRole('region', { name: 'TrueNAS version' })).toContainText(
     'It is not known whether there is a newer version',
   );
   await expectToFit(page);

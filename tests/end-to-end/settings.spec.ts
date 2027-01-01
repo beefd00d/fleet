@@ -36,13 +36,13 @@ const textForm = (within: Page | Locator, button: string, label: string, text: s
 const keyForms = (page: Page) => [
   textForm(page.getByTestId('tailscale'), 'Test and save', 'Client ID', 'example'),
   textForm(page.getByTestId('porkbun'), 'Test and save', 'Secret key', 'example'),
-  textForm(page.getByTestId('heartbeat'), 'Test and save', 'Address for the signals', 'https://example.dev/x'),
+  textForm(page.getByTestId('heartbeat'), 'Test and save', 'Ping URL', 'https://example.dev/x'),
 ];
 
 /** Every page of the settings, with its forms. A page without one only starts something. */
 const pages: Record<string, (page: Page) => SettingForm[]> = {
   setup: (page) => [
-    textForm(page.getByTestId('reserved_names'), 'Save', 'One name on each line', 'copper'),
+    textForm(page.getByTestId('reserved_names'), 'Save', 'One name per line', 'copper'),
     ...keyForms(page),
   ],
   updates: () => [],
@@ -93,7 +93,7 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
       textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
     ),
   health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
-  benchmarks: (page) => [textForm(page, 'Save', 'Most traffic of one run', '4', '10')],
+  benchmarks: (page) => [textForm(page, 'Save', 'Traffic limit per run', '4', '10')],
   diagnostics: (page) => [textForm(page, 'Save', 'Machines at the same time', '8', '4')],
 };
 

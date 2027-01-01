@@ -236,6 +236,6 @@ function judgeAnswer({ type, expect, port }: CheckedTarget, answer: ProbeAnswer)
   }
   const found = { responseMs: answer.responseMs };
   return isClosedExpected
-    ? failed(`Port ${port} is open, and it should be closed`, found)
+    ? failed(`Port ${port} is open, but should be closed`, found)
     : { ...found, ok: true, excludedBy: null, error: null };
 }

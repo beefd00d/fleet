@@ -136,9 +136,9 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await login.getByLabel('Port').fill(new URL(address).port);
   await login.getByRole('textbox', { name: 'Password' }).fill('correct horse');
   await button(page, 'Save and read the fingerprint').click();
-  await expect(page.getByText('Fleet asks the storage for its fingerprint now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the storage fingerprint')).toBeVisible();
   await workOnce(dataDirectory);
-  await expect(page.getByText('Compare the fingerprint of the storage')).toBeVisible();
+  await expect(page.getByText('Compare the storage fingerprint')).toBeVisible();
   await expect(page.getByText(/^SHA256:/)).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-fingerprint');
@@ -152,8 +152,8 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   };
   storage.set({ folders, extensions: [spaceExtension], space: [1000, 100, 100] });
   await button(page, 'Confirm the fingerprint').click();
-  await button(page, 'Yes, it is the same').click();
-  await expect(page.locator('.ant-alert-title', { hasText: 'Fleet logs in now' })).toBeVisible();
+  await button(page, 'Yes, it matches').click();
+  await expect(page.locator('.ant-alert-title', { hasText: 'Fleet is logging in' })).toBeVisible();
   await workOnce(dataDirectory);
   await expect(page.getByText(/^The login works, last tried/)).toBeVisible();
   // The server says its size itself, so nobody is asked for it before Fleet has read it.
@@ -201,14 +201,14 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
   await takeScreenshot(page, 'sftp-refused');
   storage.set({ folders: {}, messages: ['Host key verification failed.'], endsWith: 255 });
   await button(page, 'Test again').click();
-  await expect(page.locator('.ant-alert-title', { hasText: 'Fleet logs in now' })).toBeVisible();
+  await expect(page.locator('.ant-alert-title', { hasText: 'Fleet is logging in' })).toBeVisible();
   await workOnce(dataDirectory);
   await expect(page.getByText('The storage fingerprint changed')).toBeVisible();
   showKey('B');
   await button(page, 'Read the fingerprint again').click();
-  await expect(page.getByText('Fleet asks the storage for its fingerprint now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the storage fingerprint')).toBeVisible();
   await workOnce(dataDirectory);
-  await expect(page.getByText('You confirmed before:')).toBeVisible();
+  await expect(page.getByText('You previously confirmed:')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-changed');
 

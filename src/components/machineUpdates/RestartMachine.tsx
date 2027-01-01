@@ -7,7 +7,7 @@ export function RestartMachine({ machineId }: { machineId: string }) {
   return (
     <Popconfirm
       title="Restart this machine now?"
-      description="Everything on it stops for some minutes. Fleet waits until it answers, and compares what runs with before."
+      description="Everything on it stops for a few minutes. Fleet waits until it responds, then compares what is running with what was running before."
       okText="Restart now"
       cancelText="Not now"
       onConfirm={() => void start(() => restartMachine({ data: { machineId } }))}

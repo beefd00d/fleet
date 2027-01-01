@@ -165,7 +165,7 @@ test('keeps the results of a retired machine with its plan and price', async ({ 
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=benchmarks`);
-  await expect(page.getByText('This machine is retired. Earlier results stay here.')).toBeVisible();
+  await expect(page.getByText('This machine is retired. Earlier results are kept here.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Benchmark now' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Results' }).getByRole('img')).toHaveCount(10);
   const runs = page.getByRole('region', { name: 'Runs' });
@@ -180,18 +180,18 @@ test('changes the limit and the locations of the network test', async ({ page, s
     },
   });
   await openPage(page, `${address}/settings/benchmarks`);
-  const limit = page.getByLabel('Most traffic of one run');
+  const limit = page.getByLabel('Traffic limit per run');
   await limit.fill('1e2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Enter whole gigabytes')).toBeVisible();
+  await expect(page.getByText('Enter a whole number of gigabytes')).toBeVisible();
   await limit.fill('0');
   await expect(page.getByText('Enter 1 to 100 GB')).toBeVisible();
   await limit.fill('4');
   const first = page.getByRole('group', { name: 'Location 1' });
-  await first.getByLabel('Server of iperf3').fill('speed.example.dev;id');
+  await first.getByLabel('iperf3 server').fill('speed.example.dev;id');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Enter a hostname, such as speed.example.dev')).toBeVisible();
-  await first.getByLabel('Server of iperf3').fill('speed.example.dev');
+  await first.getByLabel('iperf3 server').fill('speed.example.dev');
   await page.getByRole('button', { name: 'Remove location 3' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved')).toBeVisible();
@@ -200,6 +200,6 @@ test('changes the limit and the locations of the network test', async ({ page, s
   await takeScreenshot(page, 'benchmark-settings');
   await page.reload({ waitUntil: 'networkidle' });
   await expect(limit).toHaveValue('4');
-  await expect(first.getByLabel('Server of iperf3')).toHaveValue('speed.example.dev');
+  await expect(first.getByLabel('iperf3 server')).toHaveValue('speed.example.dev');
   await expect(page.getByRole('group', { name: 'Location 3' })).toHaveCount(0);
 });

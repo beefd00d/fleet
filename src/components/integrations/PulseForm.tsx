@@ -13,15 +13,19 @@ import { fieldRule, useIsEntered } from './savedKeys';
 const installerCommand = './bootstrap/install.sh --pulse root@<address of the Fleet host>';
 
 const addressFields = [
-  { name: 'address', label: 'Address for Fleet', help: 'Where Fleet itself reaches Pulse.' },
-  { name: 'agentAddress', label: 'Address for the machines', help: 'Where their agents send to, over Tailscale.' },
+  { name: 'address', label: 'Address for Fleet', help: 'The address at which Fleet reaches Pulse.' },
+  {
+    name: 'agentAddress',
+    label: 'Address for the machines',
+    help: 'The address their agents report to, over Tailscale.',
+  },
 ] as const;
 const tokenFields = [
-  { name: 'readToken', label: 'Token for reading', help: 'Only with the scope monitoring:read.' },
+  { name: 'readToken', label: 'Read token', help: 'Needs only the monitoring:read scope.' },
   {
     name: 'setupToken',
     label: 'Token for adding machines',
-    help: 'With settings:read, settings:write, agent:report and docker:report. Fleet makes a token of its own for each agent with it.',
+    help: 'Needs the scopes settings:read, settings:write, agent:report and docker:report. Fleet uses it to create a separate token for each agent.',
   },
 ] as const;
 
@@ -41,7 +45,7 @@ function PulseForm() {
   const change = useChange();
   const save = async (entered: PulseAccess) => {
     setBusyWith('save');
-    if (await change(() => saveAccessToPulse({ data: entered }), 'Saved. Fleet tries it within a minute')) {
+    if (await change(() => saveAccessToPulse({ data: entered }), 'Saved. Fleet tests it within a minute')) {
       form.resetFields();
     }
     setBusyWith(null);
@@ -58,7 +62,7 @@ function PulseForm() {
           Pulse watches CPU, RAM, disks, traffic and containers. The installer sets it up on the Fleet host and gives
           Fleet access, so you do not need to enter anything here. It asks for an API key from your Dokploy panel:
         </p>
-        <Command where="On your workstation, in the folder of Fleet" text={installerCommand} />
+        <Command where="On your workstation, in the Fleet folder" text={installerCommand} />
       </div>
       {address && (
         <ul className="m-0 list-disc ps-5">
@@ -74,14 +78,14 @@ function PulseForm() {
         <Alert
           type="info"
           showIcon
-          title="This access comes from the installer. One that you enter here is used instead"
+          title="This access was set up by the installer. Access that you enter here replaces it"
         />
       )}
       {state === 'unreadable' && (
         <Alert
           type="error"
           showIcon
-          title="The access cannot be opened. Fleet's secret key is missing or has changed. Enter it again, or run the installer again"
+          title="The access cannot be decrypted. Fleet's secret key is missing or has changed. Enter it again, or run the installer again"
         />
       )}
       {state === 'set' && health?.problem && (
@@ -129,9 +133,9 @@ function PulseForm() {
           {(source === 'entered' || state === 'unreadable') && (
             <Popconfirm
               title="Remove the access that you entered?"
-              description="Delete the tokens in Pulse too. If the installer left an access, Fleet uses that again."
+              description="Delete the tokens in Pulse too. If the installer set up access, Fleet uses that again."
               okText="Remove"
-              onConfirm={() => void change(() => removeAccessToPulse(), 'The access is removed')}
+              onConfirm={() => void change(() => removeAccessToPulse(), 'Access removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>
@@ -147,7 +151,7 @@ function describeState(
   health: { lastSuccessAt: string | null; problem: string | null } | undefined,
 ): IntegrationStatus {
   if (state === 'missing') return { color: 'default', text: 'Not set' };
-  if (state === 'unreadable') return { color: 'error', text: 'Cannot be opened' };
+  if (state === 'unreadable') return { color: 'error', text: 'Cannot be decrypted' };
   if (health?.problem) return { color: 'warning', text: 'Needs attention' };
   return health?.lastSuccessAt ? { color: 'success', text: 'Working' } : { color: 'default', text: 'Not read yet' };
 }

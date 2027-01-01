@@ -216,7 +216,7 @@ describe('one alert for an outage', () => {
     addMonitor();
     addMonitor({ name: 'Database', type: 'tcp', target: address, port: 5432, expect: 'closed', expectedStatus: [] });
     await look(3);
-    expect(messages().sort()).toEqual(['Database is open, and it should be closed', 'Shop is down']);
+    expect(messages().sort()).toEqual(['Database is open, but should be closed', 'Shop is down']);
     const bodies = database
       .select()
       .from(notification)
@@ -224,7 +224,7 @@ describe('one alert for an outage', () => {
       .map(({ body }) => body)
       .join('\n');
     expect(bodies).toContain('It answered with 500');
-    expect(bodies).toContain('Port 5432 is open, and it should be closed');
+    expect(bodies).toContain('Port 5432 is open, but should be closed');
   });
 
   it('does not come for a closed port that should be closed', async () => {
@@ -1010,8 +1010,8 @@ describe('a port that should be closed', () => {
     const { harbor } = addMachines();
     addMonitor({ ...closed, name: 'Database', machineId: harbor.id });
     await look(4);
-    expect(messages()).toEqual(['Database is open, and it should be closed']);
-    expect(listWarnings(database).get(harbor.id)).toEqual(['Database is open, and it should be closed']);
+    expect(messages()).toEqual(['Database is open, but should be closed']);
+    expect(listWarnings(database).get(harbor.id)).toEqual(['Database is open, but should be closed']);
     answers = { atlas: () => silent };
     await look(4);
     expect(messages().at(-1)).toBe('Database is closed again');

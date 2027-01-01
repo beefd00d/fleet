@@ -221,7 +221,7 @@ test('does not load the page again before a change has its answer', async ({ pag
   await fleet.update();
   const count = countLoads(page);
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   expect(count.loads).toBe(0);
   await expect.poll(() => count.loads).toBe(1);
 });
@@ -239,7 +239,7 @@ test('finishes a change that waits for Fleet before the error page loads again',
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   const count = countLoads(page);
   await fleet.start();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   expect(count.loads).toBe(0);
   await expect(page.getByText("Fleet's version")).toBeVisible();
   await expect.poll(() => count.loads).toBe(1);
@@ -272,7 +272,7 @@ test('makes a change once, after the restart', async ({ page, fleet }) => {
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(awayNotice(page)).toBeVisible();
   await fleet.start();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   await expect(page.getByText(/^manual-.*\.sqlite$/)).toHaveCount(1);
 });
 

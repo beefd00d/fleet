@@ -242,12 +242,12 @@ describe('runDueTasks', () => {
 
   it('saves why a run did nothing', async () => {
     ask(addManaged('atlas'));
-    work.readMachine.mockResolvedValue({ skipped: 'A job worked on the machine' });
+    work.readMachine.mockResolvedValue({ skipped: 'A job was running on the machine' });
     const besideLoop: RunningTasks = new Map();
     await run(besideLoop);
     await Promise.all(besideLoop.values());
     expect(database.select().from(scheduleRun).all()).toMatchObject([
-      { result: 'skipped', skipReason: 'A job worked on the machine' },
+      { result: 'skipped', skipReason: 'A job was running on the machine' },
     ]);
   });
 });

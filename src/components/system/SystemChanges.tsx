@@ -37,20 +37,18 @@ export function SystemChanges({ machineId }: { machineId: string }) {
         <DayField label="From" value={from} onChange={(day) => choose({ from: day, to })} />
         <DayField label="To" value={to} onChange={(day) => choose({ from, to: day })} />
       </div>
-      {!isPossible && <Alert type="warning" showIcon title="The first day must not be after the last one" />}
-      {isPossible && isError && (
-        <Alert type="error" showIcon title="The changes could not be read. Load the page again" />
-      )}
+      {!isPossible && <Alert type="warning" showIcon title="The first day must not be after the last day" />}
+      {isPossible && isError && <Alert type="error" showIcon title="The changes could not be read. Reload the page" />}
       {isPossible && !isError && !data && <Skeleton active title={false} />}
       {isPossible && !isError && data && (
         <>
           {data.knownSince.map(({ at, titles }) => (
             <p key={at} className="mt-0 mb-2 text-text-secondary">
-              What changed before {at} is not known{titles && ` for ${titles.join(', ')}`}.
+              Changes before {at} are unknown{titles && ` for ${titles.join(', ')}`}.
             </p>
           ))}
           {data.changes.length === 0 ? (
-            <p className="m-0">Nothing changed in this time.</p>
+            <p className="m-0">Nothing changed in this period.</p>
           ) : (
             <ul aria-label="Changes" className="m-0 flex list-none flex-col gap-3 p-0">
               {data.changes.map((change) => (
@@ -60,7 +58,8 @@ export function SystemChanges({ machineId }: { machineId: string }) {
           )}
           {data.total > data.changes.length && (
             <p className="mb-0 text-text-secondary">
-              These are the latest {data.changes.length} of {data.total} changes. Choose fewer days to see the others.
+              These are the latest {data.changes.length} of {data.total} changes. Choose a shorter period to see the
+              others.
             </p>
           )}
         </>
