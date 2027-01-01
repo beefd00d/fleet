@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.120.0 |
+| Version | 0.121.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:41 CST |
+| Last modified | 2027-01-01 08:51 CST |
 
 ## The web app
 
@@ -172,6 +172,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once when nothing is set, a busy machine, polls, the outbox |
 | `tests/unit/changeSchedules.test.ts` | What the pages of schedules show and save: own schedules, reset, minimums, **Run now**, the notice, and that the next runs are those that the scheduler starts, also when the clocks change |
 | `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
+| `tests/end-to-end/settings.spec.ts`, `tests/unit/settingForms.test.ts` | On every page of Settings: nothing is saved by changing a control, **Save** is disabled until something differs, and no entry of the breadcrumb is a link. A form that is open on two pages |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
@@ -463,6 +464,8 @@ before each test and compare them after it.
 | On a closed machine: a jump to `ufw-user-limit-accept` in `user6.rules`, then a rule for IPv4 in the tab Firewall. A chain in quotes in `before.rules`, then `install.sh` again with something to change | Refused, nothing armed, and a second machine never gets an answer on 22 or the port of SSH, over IPv4 and IPv6 |
 | The same lines, loaded by hand, then a change and a login that is cut off | The undo runs, and the job says that SSH is open to the internet, with the rule |
 | `export DEFAULT_INPUT_POLICY=ACCEPT` in `/etc/default/ufw`, or a script of your own in `/etc/ufw/before.init` with the right to run | Refused, with the line. After `sudo fleet-rollback load` the script is known |
+| A line for port 5822 in `user.rules`, a rule with a profile (`ufw allow OpenSSH` with a source), an older `openssh-server`, then `systemctl start apt-daily-upgrade.service` with nobody logged in | The package is updated, nothing is loaded, `journalctl -t fleet` names the line. Watch port 5822 from a second machine |
+| A script in `after.init` that opens 5822 and then sleeps, and `kill -9` of `fleet-rollback load` during it | Port 5822 never answers from outside. The chain `fleet-load` is there until the next `load` |
 | `IPV6=no` in `/etc/default/ufw`, `ufw reload`, then the role `firewall` | IPv6 is on again, and the role does not take the two rules for `lo` for another firewall. The same with `IPV6=yes` written back and not loaded, where `ufw status` and each change of a rule fail until the role has run `ufw reload` |
 | A unit that runs `sshd -D -f /etc/ssh/second.conf` with `Port 2322`, enabled and not started | Fails, and names the unit and the port |
 | A socket on 443 that starts `systemd-socket-proxyd 127.0.0.1:5822`, with 443 open in UFW | Fails and names 443. The page says "open, on port 443" |

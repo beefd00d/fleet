@@ -1,3 +1,4 @@
+import { deepEqual } from '@tanstack/react-router';
 import {
   describeInterval,
   formatMinuteOfDay,
@@ -68,6 +69,31 @@ export function readTiming(draft: ScheduleDraft): Timing | null {
   const end = readMinuteOfDay(draft.until);
   const cronExpression = toCronExpression(choice, start);
   return end === null ? { ...exact, cronExpression } : { ...exact, cronExpression, windowStart: start, windowEnd: end };
+}
+
+interface SeenSchedule {
+  machineId: string | null;
+  enabled: boolean;
+  timing: Timing;
+  isKeptByMachine: boolean;
+  /** Null while it is the default. */
+  usual: string | null;
+}
+
+/** Whether saving the draft would change something. False while something is missing. */
+export function isNewSchedule(seen: SeenSchedule, draft: ScheduleDraft): boolean {
+  if (!draft.enabled) return seen.enabled;
+  const timing = readTiming(draft);
+  if (!timing) return false;
+  // The machines spread the time of the default. One that asks for exactly this time has a schedule of its own.
+  const becomesOwn =
+    seen.machineId !== null &&
+    seen.isKeptByMachine &&
+    seen.usual === null &&
+    timing.cronExpression !== null &&
+    timing.windowStart === null;
+  // Through the same fields, because an expression can be written in several ways.
+  return !seen.enabled || becomesOwn || !deepEqual(timing, readTiming(readDraft(seen)));
 }
 
 const calendarOptions: { value: ScheduleDraft['repeat']; label: string }[] = [

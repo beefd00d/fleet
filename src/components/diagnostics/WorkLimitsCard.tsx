@@ -1,9 +1,8 @@
 import { Button, Card, Form, Input } from 'antd';
-import { useState } from 'react';
 import { changeWorkLimits } from '../../functions/diagnostics';
 import { workLimitBounds, workLimitsSchema, type WorkLimits } from '../../shared';
 import { numberRule, toNumber, toTexts } from '../common/numberFields';
-import { useChange } from '../common/useChange';
+import { useSettingForm } from '../common/useSettingForm';
 
 const { machinesAtOnce, jobsAtOnce } = workLimitBounds;
 
@@ -28,20 +27,24 @@ type Typed = Record<keyof WorkLimits, string>;
 
 /** How much Fleet does at once. */
 export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
-  const runChange = useChange();
-  const [isBusy, setIsBusy] = useState(false);
-  const save = async (typed: Typed) => {
-    const data = workLimitsSchema.parse({
-      machinesAtOnce: toNumber(typed.machinesAtOnce),
-      jobsAtOnce: toNumber(typed.jobsAtOnce),
-    });
-    setIsBusy(true);
-    await runChange(() => changeWorkLimits({ data }), 'Saved. It holds from now on, without a restart');
-    setIsBusy(false);
-  };
+  const { form, isChanged, isSaving, submit } = useSettingForm<WorkLimits, Typed>({
+    saved: limits,
+    toTyped: toTexts,
+    save: (data) => changeWorkLimits({ data }),
+    success: 'Saved. It holds from now on, without a restart',
+  });
+  const save = (typed: Typed) =>
+    submit(
+      typed,
+      workLimitsSchema.parse({
+        machinesAtOnce: toNumber(typed.machinesAtOnce),
+        jobsAtOnce: toNumber(typed.jobsAtOnce),
+      }),
+    );
   return (
-    <Card title="Work at the same time" size="small">
+    <Card title="Work at the same time" className="max-w-3xl">
       <Form<Typed>
+        form={form}
         name="work-limits"
         layout="vertical"
         initialValues={toTexts(limits)}
@@ -60,7 +63,7 @@ export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
             </Form.Item>
           ))}
         </div>
-        <Button htmlType="submit" loading={isBusy}>
+        <Button type="primary" htmlType="submit" loading={isSaving} disabled={!isChanged}>
           Save
         </Button>
       </Form>

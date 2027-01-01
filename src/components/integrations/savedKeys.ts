@@ -1,3 +1,4 @@
+import { Form, type FormInstance } from 'antd';
 import type { z } from 'zod';
 import type { SavedKeysState } from '../../shared';
 import type { IntegrationStatus } from './IntegrationCard';
@@ -22,3 +23,9 @@ export const fieldRule = (schema: z.ZodType) => ({
     return result.success ? Promise.resolve() : Promise.reject(new Error(result.error.issues[0]?.message));
   },
 });
+
+/** What is saved is never shown, so anything that was entered is a change. */
+export function useIsEntered<Values extends object>(form: FormInstance<Values>) {
+  const entered = Form.useWatch((values: Values) => values, form) as Values | undefined;
+  return Object.values(entered ?? {}).some(Boolean);
+}

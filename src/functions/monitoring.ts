@@ -4,9 +4,17 @@ import { getDatabase } from '../server/database';
 import { readServiceHealth } from '../server/integrations/serviceHealth';
 import { readHealthLimits, saveHealthLimits } from '../server/machines/healthLimits';
 import { linkItem, readDiscovered, setIgnored, unlinkItem } from '../server/matching/discovered';
+import { saveFormChange } from '../server/savedSettings';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { discoveredItemIdSchema, healthLimitsSchema, linkIdSchema, linkItemSchema, noInputSchema } from '../shared';
+import {
+  discoveredItemIdSchema,
+  formChangeSchema,
+  healthLimitsSchema,
+  linkIdSchema,
+  linkItemSchema,
+  noInputSchema,
+} from '../shared';
 
 /** As often as the fastest poll. */
 export const refreshMilliseconds = 30_000;
@@ -52,5 +60,9 @@ export const fetchHealthLimits = createServerFn({ method: 'GET' })
 export const healthLimitsQuery = () => queryOptions({ queryKey: ['healthLimits'], queryFn: () => fetchHealthLimits() });
 
 export const saveLimits = createServerFn({ method: 'POST' })
-  .validator(healthLimitsSchema)
-  .handler(({ data, context }) => saveHealthLimits(getDatabase(), data, actorOf(context)));
+  .validator(formChangeSchema(healthLimitsSchema))
+  .handler(({ data, context }) =>
+    saveFormChange(data, readHealthLimits(getDatabase()), (limits) =>
+      saveHealthLimits(getDatabase(), limits, actorOf(context)),
+    ),
+  );

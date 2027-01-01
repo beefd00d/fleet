@@ -12,6 +12,7 @@ import {
   expectNoSidewaysScrolling,
   expectReadableText,
   openPage,
+  pick,
   takeScreenshot,
   test,
 } from './helpers';
@@ -161,8 +162,9 @@ test('a list that nobody has looked at is accepted as a whole', async ({ page, s
 test('the machine that looks from outside is chosen in the settings', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare });
   await openPage(page, `${address}/settings/checks`);
-  await page.getByLabel('The machine that looks from outside').click();
-  await page.locator('.ant-select-dropdown').getByTitle('atlas', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Machine' }).click();
+  await pick(page, 'atlas');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
   await expect(page.getByText('It cannot look now: Fleet has no login that works there')).toBeVisible();
   await page.reload();

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Comes before UFW's own program in the PATH that apt gives to dpkg. A package with a profile for UFW, such as openssh-server, makes the
+# package of UFW run "ufw app update all", and that can load the files of UFW. On a machine whose public SSH is closed, this looks first at
+# what they would let in. When that is SSH, or nobody can tell, the command is left out and the packages are installed all the same.
+# It changes nothing else, so it can be stopped at any moment.
+readonly UFW=/usr/sbin/ufw
+readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
+readonly AUDIT=/usr/local/sbin/fleet-audit
+readonly ANSWER_SECONDS=120
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+grep -qs '"locked_down": *true' "$LOCKDOWN_FACT" || exec "$UFW" "$@"
+case "$*" in status* | version | --version | "app list" | "app info "*) exec "$UFW" "$@" ;; esac
+
+# As fleet-audit takes them: a list of lists in JSON, here with this one command.
+command=$(python3 -I -c 'import base64, json, sys; print(base64.b64encode(json.dumps([sys.argv[1:]]).encode()).decode())' "$@")
+answer=$(timeout -k 2 "$ANSWER_SECONDS" python3 -I "$AUDIT" --ssh-after-load --ufw-commands "$command" 2> /dev/null | tr -cd '[:print:]\n' | head -n 1)
+case $answer in
+  closed) exec "$UFW" "$@" ;;
+  open\ *) why="UFW would load its files with it, and they would open SSH to the internet: ${answer#open }. Take that out of its file" ;;
+  *) why="nobody knows whether it opens SSH: ${answer#unknown }" ;;
+esac
+message="Fleet has left out \"ufw $*\" while packages are installed, because $why"
+echo "$message" >&2
+logger --tag fleet --priority user.warning -- "$message" || true
+# Not an error, because that could keep a security update from being installed.
+exit 0

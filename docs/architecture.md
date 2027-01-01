@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:41 CST |
+| Last modified | 2027-01-01 08:51 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -219,7 +219,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
-`/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
+`/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
@@ -1194,7 +1194,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
   same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
-- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
+- **`restart_machine`** runs when the owner asks, or in the window of the machine: see "The restart window". The first is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). On a machine whose public SSH is closed the machine itself looks once more in the moment before the restart (`readOpening` in `src/worker/updates/askAboutSsh.ts`), and does not restart when that would open SSH or nobody can tell. In the window the job is then skipped with the reason. It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
 
@@ -1992,6 +1992,15 @@ update `web` is stopped and cuts off what a button started.
 **A setting that the owner changes.** Write its schema with its bounds in `src/shared/`, and a file like `src/server/workLimits.ts`, which reads it with `readSavedSetting`, gives the first
 value when there is none, and saves it with `writeSavedSetting` and an event. No migration is needed. Read it when it is used and never once at the start, so that a change needs no restart. Add its key to the list in
 `docs/data-model.md`.
+
+Its form is a card of the width `max-w-3xl` on a page of Settings:
+
+- **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
+  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+- **Use `common/useSettingForm`**, as `HealthLimitsForm` does, and `formChangeSchema` with `saveFormChange` in the server function. The form then sends the value that it was filled
+  from, and is refused when another page has saved something since. It follows what is saved elsewhere while nothing is typed. The message is "Saved", with what follows from it if that is not clear.
+- **A form for a key or an address that is never shown** has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
+- Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
 `bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched

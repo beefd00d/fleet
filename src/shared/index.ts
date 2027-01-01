@@ -3,6 +3,7 @@ export * from './dns';
 export * from './domains';
 export * from './documents';
 export * from './formats';
+export * from './formChange';
 export * from './labels';
 export * from './machineChanges';
 export * from './machines';

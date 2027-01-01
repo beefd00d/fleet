@@ -118,6 +118,34 @@ class Undo(unittest.TestCase):
             f"{script}echo 'echo x >> /etc/ufw/before.init' > /run/fake/on-load\n$undo load\necho code $?\n{record}",
             "was changed meanwhile", "code 1", missing=["record: /etc"],
         )
+        self.expect(
+            f"{script}echo 'closed, but let in from 10.0.0.0/8' > /run/fake/ssh-now\n$undo load\necho code $?\n{record}",
+            "To the internet, SSH is closed, but let in from 10.0.0.0/8.", "code 0", "record: /etc/ufw/before.init",
+        )
+        self.expect(f"{script}echo 'open -A new' > /run/fake/ssh-since\n$undo load\necho code $?\n{record}", "-A new", "code 1", missing=["record: /etc"])
+
+    SHOW_GUARD = "cat /run/fake/iptables/{iptables,ip6tables}-mangle-{INPUT,fleet-load} 2>&1 | sed 's/^/guard: /'\n"
+
+    def test_ssh_stays_closed_during_a_load_by_hand(self):
+        """Also when the load is killed, until an undo, the next load or an opening of SSH."""
+        jump, drop = "guard: -A INPUT -j fleet-load", "guard: -A fleet-load -p tcp -m multiport --dports 22,5822 -m conntrack --ctstate NEW -j DROP"
+        killed = f"{self.CLOSED}$undo confirm\necho 'kill -9 $(cut -d \" \" -f 4 /proc/$PPID/stat)' > /run/fake/on-load\n$undo load\necho code $?\n{self.SHOW_GUARD}"
+        self.expect(killed, "code 137", jump, "guard: -A fleet-load -i tailscale0 -j RETURN", drop, jump)
+        for after in ("$undo load", "arm\nfire", "$undo open"):
+            with self.subTest(after):
+                self.expect(f"{killed}{after}\necho NOW\n{self.SHOW_GUARD}", jump, "NOW", "iptables-mangle-fleet-load: No such file")
+                self.assertNotIn("fleet-load -p", self.run_machine(f"{killed}{after}\necho NOW\n{self.SHOW_GUARD}").split("NOW")[1])
+        # The one that was left is not built again, and it stays when the old rules cannot be put back.
+        self.expect(f"{killed}: > /run/fake/log\n$undo load\necho NOW\ngrep -c 'mangle -N' /run/fake/log", "NOW", "0")
+        broken = "printf '#!/bin/sh\\nexit 4\\n' > /usr/local/sbin/iptables-restore\necho 'open -A mine' > /run/fake/ssh-now\n"
+        self.expect(f"{self.CLOSED}$undo confirm\n{broken}$undo load\n{self.SHOW_GUARD}", "could not be put back, so the rule in memory that keeps SSH closed stays", jump, drop)
+        self.expect(f"{self.CLOSED}$undo confirm\necho MANAGE_BUILTINS=yes > /etc/default/ufw\nrm -f /run/fake/loaded\n$undo load\nls /run/fake/loaded", "MANAGE_BUILTINS", "No such file")
+        other = f"{self.CLOSED}$undo confirm\necho Port 2222 >> /etc/ssh/sshd_config\necho 'cat /run/fake/iptables/iptables-mangle-fleet-load' > /run/fake/on-load\n$undo load"
+        self.expect(other, "--dports 22,2222,5822")
+        # A script that opens SSH opens it for nobody. Without public SSH closed there is nothing to keep closed.
+        opened = f"{self.SHOW_GUARD}echo 'cat /run/fake/iptables/iptables-mangle-INPUT' > /run/fake/on-load\necho 'open -A mine' > /run/fake/ssh-now\n$undo load\necho NOW\n{self.SHOW_GUARD}"
+        self.expect(f"{self.CLOSED}$undo confirm\n{opened}", "-A INPUT -j fleet-load", "A rule in memory kept it closed meanwhile", "NOW", "No such file")
+        self.expect(opened, "SSH was open to the internet after the load: -A mine", missing=["-A INPUT -j fleet-load"])
 
     # --- The time
 

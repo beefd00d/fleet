@@ -54,6 +54,12 @@ readonly SYNC_SECONDS=20
 readonly SCRIPTS_RECORD=/var/lib/fleet/ufw-loaded
 readonly UFW_SCRIPTS=(/etc/ufw/before.init /etc/ufw/after.init)
 readonly AUDIT=/usr/local/sbin/fleet-audit
+# The rules from before a load by hand, for fleet-audit.
+readonly RULES_BEFORE=/run/fleet-rollback.rules
+# A chain that keeps SSH closed during such a load. It stays when the load is killed, until the next load, an undo or a restart.
+readonly LOAD_GUARD=fleet-load
+# The ways that stay open behind it: the tailnet, and the machine and its containers.
+readonly TRUSTED_CARDS=(lo tailscale0 docker0 docker_gwbridge br-+)
 # How often an undo loads the files again when somebody else writes into them at that moment.
 readonly LOAD_TRIES=3
 readonly OPEN_TO_INTERNET="open to the internet"
@@ -143,7 +149,7 @@ Usage: fleet-rollback arm [minutes [role]]
        fleet-rollback keep <directory>  Copy the armed state, for a later "run <directory>"
        fleet-rollback prepare           Make the state for fleet-restore-ssh from an older version ready for a full disk
        fleet-rollback load              Load the files of UFW, and remember its two scripts as known when SSH is closed to the
-                                        internet afterwards. Exit code 1 when it is open
+                                        internet afterwards. Exit code 1, and the rules from before, when it is open
        fleet-rollback status            Print the state as JSON
 USAGE
 }
@@ -917,6 +923,7 @@ start_ssh() {
 
 add_opening() {
   local program
+  remove_mangle_chain INPUT "$LOAD_GUARD"
   for program in $(firewall_programs); do
     change_opening "$program" -C 2>/dev/null || attempt change_opening "$program" -I
   done
@@ -957,6 +964,7 @@ open_ssh() {
   local program
   get_past_iptables_lock
   close_opening
+  remove_mangle_chain INPUT "$LOAD_GUARD"
   for program in $(firewall_programs); do attempt change_opening "$program" -I; done
   does_ssh_answer || is_ssh_valid || attempt write_minimal_ssh
   attempt start_ssh
@@ -1417,10 +1425,11 @@ load_ufw_as_saved() {
   return 1
 }
 
-# look_at_ssh <--ssh-now|--ssh-after-load>: sets ssh_now to "closed", "open <rule>" or "unknown <why>".
+# look_at_ssh <option of fleet-audit> [its value]: sets ssh_now to "closed", "closed, but let in from <whom>", "open <rule>" or
+# "unknown <why>".
 look_at_ssh() {
   ssh_now=""
-  [ ! -x "$AUDIT" ] || ssh_now=$(limited /usr/bin/python3 -I "$AUDIT" "$1" 2>/dev/null | tr -cd '[:print:]\n' | head -n 1)
+  [ ! -x "$AUDIT" ] || ssh_now=$(limited /usr/bin/python3 -I "$AUDIT" "$@" 2>/dev/null | tr -cd '[:print:]\n' | head -n 1)
   [[ $ssh_now =~ ^(closed|open|unknown) ]] || ssh_now="unknown fleet-audit gave no answer"
 }
 
@@ -1429,18 +1438,41 @@ mark_scripts() {
   for file in "${UFW_SCRIPTS[@]}"; do [ ! -x "$file" ] || sha256sum "$file"; done
 }
 
+is_locked_down() { grep -qs '"locked_down": *true' "$LOCKDOWN_FACT"; }
+
+# The jump to it comes last, so with the jump it is complete.
+has_load_guard() {
+  local program
+  for program in $(firewall_programs); do "$program" -t mangle -C INPUT -j "$LOAD_GUARD" 2>/dev/null || return 1; done
+}
+
+# After a redirect to another port and before the rules of UFW, which a load does not touch here.
+put_up_load_guard() {
+  local program card ports
+  # SSH can also listen on a port that is not in the settings of this tool.
+  ports=$({ ssh_ports | tr , '\n'; sshd -T 2>/dev/null | sed -n 's/^port //Ip'; } | sort -un | paste -sd,)
+  remove_mangle_chain INPUT "$LOAD_GUARD"
+  for program in $(firewall_programs); do
+    "$program" -t mangle -N "$LOAD_GUARD" || return 1
+    for card in "${TRUSTED_CARDS[@]}"; do "$program" -t mangle -A "$LOAD_GUARD" -i "$card" -j RETURN || return 1; done
+    "$program" -t mangle -A "$LOAD_GUARD" -p tcp -m multiport --dports "$ports" -m conntrack --ctstate NEW -j DROP &&
+      "$program" -t mangle -I INPUT -j "$LOAD_GUARD" || return 1
+  done
+}
+
 # After a load by hand that let SSH in. In memory only, because the files are the owner's.
 load_rules_again() {
   if limited iptables-restore <<< "$1" && limited ip6tables-restore <<< "$2"; then
     echo "what was loaded before is back in memory, until the next load or start"
   else
     echo "what was loaded before could not be put back"
+    return 1
   fi
 }
 
-# For the owner, who has written a script of UFW and says with this that it is right.
+# For the owner, who has written a script of UFW and says with this that it is right. Without an undo: that would run the same script.
 load() {
-  local before ipv4 ipv6
+  local before ipv4 ipv6 had_guard=false
   ! is_proxmox || fail "Proxmox's firewall loads its files by itself"
   [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished, so this has loaded nothing"
   look_at_ssh --ssh-after-load
@@ -1449,21 +1481,51 @@ load() {
     open*) fail "nothing was loaded, because the files of UFW would open SSH to the internet: ${ssh_now#open }" ;;
     *) fail "nothing was loaded, because it could not be read whether that opens SSH: ${ssh_now#unknown }" ;;
   esac
-  if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); }; then
+  if is_locked_down && grep -qsiE '^[[:space:]]*MANAGE_BUILTINS=["'\'']?yes' /etc/default/ufw; then
+    fail "nothing was loaded, because with MANAGE_BUILTINS=yes in /etc/default/ufw UFW takes away what keeps SSH closed during a load. Set it to no"
+  fi
+  if ! { before=$(mark_scripts) && ipv4=$(iptables-save) && ipv6=$(ip6tables-save); } ||
+    ! { rm -rf "$RULES_BEFORE" && mkdir -m 700 "$RULES_BEFORE" && echo "$ipv4" > "$RULES_BEFORE/ipv4" && echo "$ipv6" > "$RULES_BEFORE/ipv6"; }; then
     fail "the scripts of UFW or the loaded rules cannot be read, so nothing was loaded"
   fi
-  load_ufw || fail "UFW could not load its files, and $(load_rules_again "$ipv4" "$ipv6")"
-  look_at_ssh --ssh-now
+  # One that a killed load has left can be all that keeps SSH closed, so it is not built again.
+  ! has_load_guard || had_guard=true
+  if is_locked_down && [ "$had_guard" = false ] && ! put_up_load_guard; then
+    remove_mangle_chain INPUT "$LOAD_GUARD"
+    fail "SSH could not be kept closed during the load, so nothing was loaded"
+  fi
+  load_ufw || take_back_load "UFW could not load its files"
+  look_at_ssh --ssh-since "$RULES_BEFORE"
+  [ "$ssh_now" != closed ] || look_at_ssh --ssh-now
   case $ssh_now in
-    closed) ;;
-    open*) rm -f "$SCRIPTS_RECORD"; fail "SSH was $OPEN_TO_INTERNET after the load: ${ssh_now#open }. Now $(load_rules_again "$ipv4" "$ipv6")" ;;
-    *) fail "it could not be read whether SSH is open after the load: ${ssh_now#unknown }. Now $(load_rules_again "$ipv4" "$ipv6")" ;;
+    closed*) ;;
+    open*)
+      rm -f "$SCRIPTS_RECORD"
+      if is_locked_down; then
+        take_back_load "with what was loaded, SSH is $OPEN_TO_INTERNET: ${ssh_now#open }. A rule in memory kept it closed meanwhile"
+      fi
+      take_back_load "SSH was $OPEN_TO_INTERNET after the load: ${ssh_now#open }" ;;
+    *) take_back_load "it could not be read whether SSH is open after the load: ${ssh_now#unknown }" ;;
   esac
+  remove_mangle_chain INPUT "$LOAD_GUARD"
+  rm -rf "$RULES_BEFORE"
   [ "$(mark_scripts)" = "$before" ] || fail "a script of UFW was changed meanwhile, so it is not remembered. Run this again"
   if ! { (umask 077 && printf '%s\n' "$before" > "$SCRIPTS_RECORD.partial") && mv "$SCRIPTS_RECORD.partial" "$SCRIPTS_RECORD"; }; then
     fail "could not write $SCRIPTS_RECORD"
   fi
-  echo "UFW has loaded its files. SSH is closed to the internet, and its scripts are known now."
+  echo "UFW has loaded its files, and its scripts are known now. To the internet, SSH is $ssh_now."
+}
+
+# take_back_load <why>: with the variables of load. A guard that a load before this one has left is among the rules from before.
+take_back_load() {
+  local result
+  if ! result=$(load_rules_again "$ipv4" "$ipv6"); then
+    ! has_load_guard || result+=", so the rule in memory that keeps SSH closed stays. The tailnet still gets in. Repair the files and run this again"
+  elif [ "$had_guard" = false ]; then
+    remove_mangle_chain INPUT "$LOAD_GUARD"
+  fi
+  rm -rf "$RULES_BEFORE"
+  fail "$1. Now $result"
 }
 
 # It was stopped before the files were restored. Starting it loads what they say.
@@ -1589,7 +1651,7 @@ restore() {
   while read -r path; do
     is_ssh_path "$path" || attempt restore_path "$from" "$path"
   done < <(list_paths "$from")
-  if is_proxmox; then restore_proxmox_firewall "$from"; else restore_ufw "$from"; fi
+  if is_proxmox; then restore_proxmox_firewall "$from"; else restore_ufw "$from"; remove_mangle_chain INPUT "$LOAD_GUARD"; fi
 }
 
 begin() { ln -sfn "$1" "$BEGUN" || warn "could not write $BEGUN"; }
@@ -1708,7 +1770,7 @@ run() {
   if is_locked_down_in "$from" && ! is_proxmox; then
     look_at_ssh --ssh-now
     case $ssh_now in
-      closed) ;;
+      closed*) ;;
       open*) result=open ssh=$OPEN_TO_INTERNET ;;
       *) ssh="not known" ;;
     esac

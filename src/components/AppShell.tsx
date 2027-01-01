@@ -81,6 +81,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {content}
         </Link>
       )}
+      // Only the pages of a group of the menu have a breadcrumb, and a group has no page. ProLayout would make it a link.
+      itemRender={({ title }) => title}
       // ProLayout adds a button like this one only when its script finds a phone. This one is there from the start.
       headerContentRender={({ onCollapse }) => (
         <div className="flex h-full items-center gap-2 md:hidden">

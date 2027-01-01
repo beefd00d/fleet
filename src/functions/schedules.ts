@@ -9,6 +9,8 @@ import {
   previewSchedule,
   type ShownSchedule,
 } from '../server/schedules/listSchedules';
+import { saveFormChange } from '../server/savedSettings';
+import { readScheduleValues } from '../server/schedules/schedules';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { applyKeptSchedule } from '../server/updatesOfMachines/automaticUpdates';
@@ -83,9 +85,13 @@ function bringToMachines(target: ScheduleTarget, result: ChangeResult, actor: st
 
 export const saveTaskSchedule = createServerFn({ method: 'POST' })
   .validator(saveScheduleSchema)
-  .handler(({ data, context }) =>
-    bringToMachines(data, saveSchedule(getDatabase(), data, actorOf(context)), actorOf(context)),
-  );
+  .handler(({ data: { taskKey, machineId, ...data }, context }) => {
+    const target = { taskKey, machineId };
+    const result = saveFormChange(data, readScheduleValues(getDatabase(), target), (values) =>
+      saveSchedule(getDatabase(), { ...target, ...values }, actorOf(context)),
+    );
+    return bringToMachines(target, result, actorOf(context));
+  });
 
 export const resetTaskSchedule = createServerFn({ method: 'POST' })
   .validator(scheduleTargetSchema)

@@ -932,7 +932,7 @@ for opening in found.get(\"value\") or []:
     say "Public SSH is marked as closed, and no rule of the firewall lets it in from the internet. This run did not try it from outside."
     return
   fi
-  say "Public SSH is marked as closed, but the firewall lets it in from the internet with these rules:"
+  say "Public SSH is marked as closed, but the firewall lets it in from the internet with these rules, or will when it loads the file named:"
   say "$openings"
   say "Remove them on the machine. Then this closes and checks it again:"
   say "  $0 --lockdown$connection_arguments $name"

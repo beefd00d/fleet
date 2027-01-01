@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.123.0 |
+| Version | 0.124.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 08:51 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -583,3 +583,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 637 | In a setup the step for Dokploy comes after the lockdown, and its failure does not stop the setup: a Dokploy that is down, or another program on port 80 or 443, in which case `dokploy_remote` changes nothing. The pages of the job and of the machine say why. This differs from the order in the spec. **The owner has not confirmed this.** | A Dokploy that is down must never keep public SSH open. The same was done for Pulse |
 | 638 | What the step brings is expected by exact value: the key by fingerprint, the group `docker`, and the ports of Traefik and Swarm | Otherwise each registration gave 9 critical findings about a break-in. Anything else that came at the same time still alerts |
 | 639 | The check before a move asks Dokploy itself and not the saved list | The saved list can be old, and the owner has just deployed the service |
+| 720 | A restart by Fleet asks the machine itself in the moment before it (`fleet-audit --ssh-after-start`), and is refused when the start would open SSH or nobody can tell | The saved check can be an hour old, and a line that somebody writes after it is loaded at the start |
+| 721 | Packages are installed also when a line waits that would open SSH, and the command of a package that loads the files of UFW is left out instead. A `ufw` of Fleet's own does that, first in the `PATH` that `apt` gives to `dpkg` | To refuse the packages would keep security updates away for as long as the line is there. To put the loaded rules back after `dpkg` leaves SSH open for seconds, and for good when it is killed in between. To take the line out of its file changes what the owner wrote. This way nothing is loaded, nothing has to be undone, and a kill at any moment leaves nothing behind |
+| 722 | `fleet-rollback load` arms no undo. It keeps new connections to SSH out with a chain of its own until it has looked at the result, except from the tailnet and containers | An undo would load the same files with the same script and open SSH again. The chain is there before the script runs, and stays when the command is killed. It cannot cut off the way in over the tailnet, and every function that opens SSH takes it away first |
+| 723 | "The internet" is a public network larger than a /16 (IPv6: a /32), or no named source, over a card with a default route or a public address. A private network of any size is not the internet, and is named in the answer | A script that lets in `10.0.0.0/8` lets nobody in from the internet, but can let in neighbours at some providers. The owner has to read that and not only "closed". To call an office network "the internet" made commands fail that were right |
+| 724 | For the question whether somebody can reach SSH, every address that the machine does not have counts as one that it can get, except those in the networks of its containers | The card of a VPN comes up after the firewall is loaded. A `DNAT` to port 5822 of another machine is refused with it when it is new, which is rare, and SSH to another machine can use another port in front of it |
+| 725 | On the pages of Settings, everything is saved with a button that is disabled until something differs from what is saved. No control there saves by itself. The choice of the machine that looks from outside did, and has a button now | The owner found the pages inconsistent. A wrong choice in a list would work at once, and nobody sees whether it was saved |
+| 726 | The forms of settings and schedules send the value that they were filled from, and saving is refused when it has changed since. Keys and addresses that are never shown are not compared | The same rule as 608 for records in DNS. Otherwise a page that was open for long takes back what was saved on another one. Of a key there is nothing that the page could send |
+| 727 | A machine that follows the default of a task whose time it keeps itself can save exactly that time without a change in the form | The default is spread over an hour, and the same time of its own is exact (`isExactTime`). The button would otherwise make that impossible |
+| 728 | No entry of a breadcrumb is a link | Only pages in a group of the menu have a breadcrumb, and the only group, Settings, has no page. An entry that gets a page one day needs a link then |
+| 729 | A machine whose own schedule is the same as the default is marked "Own schedule" and offers **Reset to default** | It does not follow later changes of the default. Saving it unchanged ended that before, and the button is disabled now |

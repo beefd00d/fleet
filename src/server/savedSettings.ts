@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
+import type { ChangeResult, FormChange } from '../shared';
 import type { Database, Reader } from './database/connection';
 import { setting } from './database/schema';
 
@@ -20,4 +22,18 @@ export function writeSavedSetting(database: Pick<Database, 'insert'>, key: strin
     .values({ key, value })
     .onConflictDoUpdate({ target: setting.key, set: { value, updatedAt: new Date() } })
     .run();
+}
+
+/**
+ * Saves what the owner entered, unless what the form was filled from has changed since. It needs no transaction around both, because only the
+ * web process saves these values, and nothing here waits.
+ */
+export function saveFormChange<Value>(
+  { seen, value }: FormChange<Value>,
+  present: Value,
+  save: (value: Value) => ChangeResult,
+): ChangeResult {
+  return isDeepStrictEqual(present, seen)
+    ? save(value)
+    : { ok: false, problem: 'This was changed after you opened the page. Load the page again' };
 }

@@ -8,7 +8,7 @@ import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from '../integrations/IntegrationCard';
-import { describeStatus, fieldRule } from '../integrations/savedKeys';
+import { describeStatus, fieldRule, useIsEntered } from '../integrations/savedKeys';
 
 const fields = [
   {
@@ -46,6 +46,7 @@ export function DokployForm() {
   const { data: access } = useSuspenseQuery(dokployQuery());
   const { state, check, panelAddress } = access;
   const [form] = Form.useForm<DokployKeys>();
+  const isEntered = useIsEntered(form);
   const change = useChange();
   const { follow, isTesting, isWorking, problem } = useKeyTest();
   useEffect(() => {
@@ -105,7 +106,7 @@ export function DokployForm() {
           </Form.Item>
         ))}
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={isTesting} disabled={!panelAddress}>
+          <Button type="primary" htmlType="submit" loading={isTesting} disabled={!isEntered || !panelAddress}>
             {state === 'missing' ? 'Test and save' : 'Test and replace'}
           </Button>
           {state === 'set' && (

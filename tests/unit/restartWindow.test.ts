@@ -78,7 +78,7 @@ const fakeSsh = `for command; do :; done
 input=$(cat)
 case "$input" in
   *'systemctl list-units'*) echo 'service nginx.service'; echo done ;;
-  *'systemctl reboot'*) if [ -e "$here/busy" ]; then echo state=busy; else echo boot=aaaa-1; echo state=restarting; touch "$here/sent"; fi ;;
+  *'systemctl reboot'*) if [ -e "$here/busy" ]; then echo state=busy; elif [ -e "$here/opening" ]; then echo state=refused; cat "$here/opening"; else echo boot=aaaa-1; echo state=restarting; touch "$here/sent"; fi ;;
   *boot_id*) if [ -e "$here/sent" ] && [ -e "$here/away" ]; then exit 255; fi
     if [ -e "$here/sent" ] && [ ! -e "$here/stuck" ]; then echo boot=bbbb-2; else echo boot=aaaa-1; fi; echo "uptime=$(cat "$here/uptime")" ;;
 esac`;
@@ -263,6 +263,16 @@ describe('a restart in the window', () => {
     later(31_000);
     expect(await work()).toMatchObject({ status: 'succeeded' });
     expect(restartsTold()).toHaveLength(1);
+  });
+
+  it('does not come when the machine says at that moment that it opens SSH', async () => {
+    await open();
+    writeFileSync(join(fakes, 'opening'), 'opening=unknown UFW runs a script\n');
+    expect(await work()).toMatchObject({
+      status: 'skipped',
+      error: expect.stringContaining('cannot tell whether that opens SSH: UFW runs a script') as string,
+    });
+    expect(wasSent()).toBe(false);
   });
 
   it('comes one after the other for machines with the same main role, each after a full check of the one before', async () => {

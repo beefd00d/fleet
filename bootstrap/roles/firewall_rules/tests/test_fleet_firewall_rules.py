@@ -2,11 +2,13 @@
 
 import base64
 import contextlib
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 import types
@@ -290,8 +292,8 @@ class Program(unittest.TestCase):
     USER_RULES = "### tuple ### allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ###\tallow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in\n"
     LOADED = "*filter\n:ufw-user-input - [0:0]\n-A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT\nCOMMIT\n"
 
-    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes", found=None, on_ufw=None, has_ipv6_chains=True):
-        """on_ufw is what a command of ufw does to the folder with the files."""
+    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes", found=None, on_ufw=None, on_copies=None, on_audit=None, has_ipv6_chains=True):
+        """on_ufw is what a command of ufw does to the folder with the files, and on_copies what the audit says that it does."""
         commands = []
 
         def answer(command, **_):
@@ -300,7 +302,16 @@ class Program(unittest.TestCase):
             if command[0] == "ufw" and on_ufw:
                 on_ufw(pathlib.Path(folder), command)
             if rules.AUDIT in command:
-                output = json.dumps({"sections": {"firewall": {"ssh_openings": found or {"status": "known", "value": []}}}})
+                planned = json.loads(base64.b64decode(command[-1]))
+                with tempfile.TemporaryDirectory() as copies:
+                    shutil.copytree(folder, copies, dirs_exist_ok=True)
+                    after = []
+                    for one in planned:
+                        (on_copies or on_ufw or (lambda *_: None))(pathlib.Path(copies), ["ufw", *one])
+                        after.append({path: hashlib.sha256(pathlib.Path(copies, pathlib.Path(path).name).read_bytes()).hexdigest() for path in rules.UFW_WRITES})
+                if on_audit:
+                    on_audit(pathlib.Path(folder))
+                output = json.dumps({"sections": {"firewall": {"ssh_openings": found or {"status": "known", "value": []}}}, "files_after_commands": after})
             code = 1 if command[:2] == ["ip6tables", "-S"] and not has_ipv6_chains else 0
             return types.SimpleNamespace(returncode=code, stdout=output, stderr="")
 
@@ -356,6 +367,35 @@ class Program(unittest.TestCase):
             (folder / "ipv4").write_text(self.USER_RULES.splitlines()[1])
 
         self.assertIsNone(self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", on_ufw=delete)["refusal"])
+
+    def test_stops_when_ufw_wrote_something_else_than_expected(self):
+        """Such as when somebody puts a line into the file that UFW has just written."""
+        wanted = request(remove=rules.parse_rules(self.USER_RULES, "ipv4")[:1])
+
+        def delete(folder, _):
+            (folder / "ipv4").write_text(self.USER_RULES.splitlines()[1])
+
+        def delete_and_open(folder, command):
+            delete(folder, command)
+            (folder / "ipv6").write_text("-A ufw6-user-input -p tcp --dport 5822 -j ACCEPT\n")
+
+        answer = self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", on_ufw=delete_and_open, on_copies=delete)
+        self.assertIn("Somebody else changed a file of UFW", answer["refusal"])
+        self.assertTrue(answer["has_run_ufw"])
+        # Turning UFW on writes more than the same command does to its copies, where it is on already.
+        answer = self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", enabled="no", on_ufw=delete_and_open, on_copies=delete)
+        self.assertIsNone(answer["refusal"])
+        # While public SSH is open nobody asks the audit.
+        answer = self.run_program(self.USER_RULES, self.LOADED, {**wanted, "is_locked": False}, verb="apply", on_ufw=delete_and_open, on_copies=delete)
+        self.assertIsNone(answer["refusal"])
+
+    def test_says_that_a_file_changed_and_not_that_the_change_opens_ssh(self):
+        opening = {"family": "ipv4", "rule": "x (in this change, loaded at the next start)", "source": None, "ports": [22], "widens": True}
+        wanted = request(remove=rules.parse_rules(self.USER_RULES, "ipv4")[:1])
+        for on_audit, expected in ((None, "Remove that rule first"), (lambda folder: (folder / "before.rules").write_text("x"), "Somebody else changed")):
+            answer = self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply", found={"status": "known", "value": [opening]}, on_audit=on_audit)
+            self.assertIn(expected, answer["refusal"])
+            self.assertEqual(answer["run"], [])
 
     def test_stops_when_somebody_else_writes_a_file(self):
         wanted = request([rule(port="8080"), rule(port="8081")])

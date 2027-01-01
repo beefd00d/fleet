@@ -11,7 +11,7 @@ import {
   type BenchmarkSettings,
 } from '../../shared';
 import { numberRule, toNumber } from '../common/numberFields';
-import { useChange } from '../common/useChange';
+import { useSettingForm } from '../common/useSettingForm';
 
 interface Typed {
   limitGigabytes: string;
@@ -44,17 +44,16 @@ const textRule = (schema: ZodType): FormRule => ({
 /** For all machines. Whether a machine has a network test is decided on its own page. */
 export function BenchmarkSettingsForm() {
   const { data: settings } = useSuspenseQuery(benchmarkSettingsQuery());
-  const [form] = Form.useForm<Typed>();
-  const [isSaving, setIsSaving] = useState(false);
+  const { form, isChanged, isSaving, submit } = useSettingForm<BenchmarkSettings, Typed>({
+    saved: settings,
+    toTyped,
+    save: (data) => saveSettingsOfBenchmarks({ data }),
+  });
   const [problem, setProblem] = useState<string | null>(null);
-  const change = useChange();
   const save = async (typed: Typed) => {
     const { data, error } = benchmarkSettingsSchema.safeParse(toSettings(typed));
     setProblem(error?.issues[0]?.message ?? null);
-    if (!data) return;
-    setIsSaving(true);
-    await change(() => saveSettingsOfBenchmarks({ data }), 'Saved');
-    setIsSaving(false);
+    if (data) await submit(typed, data);
   };
   return (
     <Card className="max-w-3xl">
@@ -114,7 +113,7 @@ export function BenchmarkSettingsForm() {
           </p>
         )}
         <Space wrap>
-          <Button type="primary" htmlType="submit" loading={isSaving}>
+          <Button type="primary" htmlType="submit" loading={isSaving} disabled={!isChanged}>
             Save
           </Button>
           <Button onClick={() => form.setFieldsValue(toTyped(firstBenchmarkSettings))}>Fill in the first values</Button>

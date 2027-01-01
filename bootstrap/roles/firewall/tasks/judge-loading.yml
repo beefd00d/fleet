@@ -16,9 +16,9 @@
   check_mode: false
   failed_when: false
 
-- name: Look for a reload guard that was left behind, which keeps the machine closed
-  ansible.builtin.command: "{{ item }} -t mangle -S fleet-reload"
-  loop: [iptables, ip6tables]
+- name: Look for the guard of a load that was cut off, which keeps the machine closed
+  ansible.builtin.command: "{{ item.0 }} -t mangle -S {{ item.1 }}"
+  loop: "{{ ['iptables', 'ip6tables'] | product(['fleet-reload', 'fleet-load']) | list }}"
   register: firewall_loading_guard
   changed_when: false
   check_mode: false

@@ -2,14 +2,15 @@ import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { listMachineChoices, listRuns, readDiagnostics } from '../server/diagnostics/readDiagnostics';
+import { saveFormChange } from '../server/savedSettings';
 import { actorOf } from '../server/signIn/actorOf';
 import { readWorkLimits, saveWorkLimits } from '../server/workLimits';
 import {
   diagnosticsRequestSchema,
+  formChangeSchema,
   noInputSchema,
   runsRequestSchema,
   workLimitsSchema,
-  type ChangeResult,
   type DiagnosticsRequest,
   type RunsRequest,
 } from '../shared';
@@ -43,8 +44,10 @@ export const diagnosticsSetupQuery = () =>
   queryOptions({ queryKey: ['diagnostics', 'setup'], queryFn: () => fetchDiagnosticsSetup() });
 
 export const changeWorkLimits = createServerFn({ method: 'POST' })
-  .validator(workLimitsSchema)
-  .handler(({ data, context }): ChangeResult => {
-    saveWorkLimits(getDatabase(), data, actorOf(context));
-    return { ok: true };
-  });
+  .validator(formChangeSchema(workLimitsSchema))
+  .handler(({ data, context }) =>
+    saveFormChange(data, readWorkLimits(getDatabase()), (limits) => {
+      saveWorkLimits(getDatabase(), limits, actorOf(context));
+      return { ok: true };
+    }),
+  );
