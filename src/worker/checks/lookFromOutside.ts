@@ -71,7 +71,7 @@ async function askChosenMachine(reading: MachineReading, target: Machine, asked:
   const id = readOutsideMachineId(database);
   const helper = id === null ? undefined : database.select().from(machine).where(eq(machine.id, id)).get();
   if (!helper) {
-    tell('Choose a machine that can look, under Settings, Checks');
+    tell('Choose a machine that can look, in Settings > Checks');
     return;
   }
   if (helper.id === target.id) {
