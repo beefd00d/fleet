@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.72.0 |
+| Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:04 CST |
+| Last modified | 2026-12-31 23:35 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1211,6 +1211,8 @@ How to read some of them:
 - `health.disks[].state` is `read`, `asleep`, `off` (SMART is switched off on it), `unsupported` (the disk of a virtual machine, or the array of a RAID controller, whose disks have entries of their own) or `unreadable`. What counts is the answer of the disk and not its kind. `health` has the numbers of SATA, SAS and NVMe under the same names, and null for what a disk does not say.
 - `health.disks[].health.self_test.last` is not always the newest test. One that failed stays until the same kind or a long one passes, because a short test does not read the whole disk. One that was stopped counts only when there is no other.
 - All programs that ask disks have 140 seconds together, so that one broken disk does not cost the whole answer.
+- `kernel.messages_read.since` is the time from which on all messages were read, normally 7 days ago. They are read from the newest back, for at most 20 seconds. With too many of them `kernel.messages` is `partial`. `has_all_kinds` is false when more than 100 kinds of messages were there and only the newest are listed.
+- `health.arrays[].identifier` is the UUID from `mdadm --detail`, and that of a pool in `kernel.filesystem_errors` its GUID. Null when it could not be read, and for other filesystems.
 - `kernel.messages` has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
 - `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
 - `kernel.memory_errors` is `not installed` without memory that reports errors (ECC), as on nearly all virtual machines.
@@ -1349,13 +1351,14 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
 | `kernel.mounts` | List of `mount_point`, `type`, `device`, `wanted_read_only` (null without a line in `/etc/fstab`), `is_read_only`, `is_stopped` |
 | `kernel.messages` | List of `kind` (`disk_error`, `disk_reset`, `filesystem_error`, `filesystem_stopped`, `hardware_corrected`, `hardware_uncorrected`, `overheating`, `out_of_memory`, `out_of_memory_limit`), `subject`, `count`, `first_at`, `last_at`, `last_message` |
+| `kernel.messages_read` | `since`, `has_all_kinds` |
 | `kernel.memory_errors` | `corrected`, `uncorrected`, both since the last start |
 | `kernel.temperatures` | List of `chip`, `label`, `degrees`, `high`, `critical` |
-| `kernel.filesystem_errors` | List of `name`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |
+| `kernel.filesystem_errors` | List of `name`, `identifier`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |
 | `kernel.boot` | `id`, `started_at`, `stopped_in_order` |
 | `health.virtualization` | `type`, `is_container` |
 | `health.disks` | List of `name`, `device`, `device_type`, `model`, `serial`, `size_bytes`, `kind` (`hdd`, `ssd`, `nvme` or null), `state`, `problem`, and `health` with `passed`, `failing`, `warnings`, `wear_percent`, `media_errors`, `reallocated`, `pending`, `temperature`, `temperature_limit`, `power_on_hours`, `error_log_count`, `self_test` |
-| `health.arrays` | List of `name`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `is_broken` (only from Linux 6.12 on), `work`, `work_percent`, `mismatches` |
+| `health.arrays` | List of `name`, `identifier`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `is_broken` (only from Linux 6.12 on), `work`, `work_percent`, `mismatches` |
 | `health.scrubs` | List of `name`, `type`, `state` (`finished`, `running`, `stopped`, `rebuilding`, `replaced`, `never`), `finished_at`, `errors` |
 | `proxmox.node` | `name`, `version`, `in_cluster` |
 | `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
@@ -1474,6 +1477,7 @@ Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 
 hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
 `/var/lib/fleet/audit/latest.json`. Other machines get only the script.
 
+- After the role installed another version of the program, it starts the audit once, so that Fleet does not wait for the timer. It does not wait for the end.
 - The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
 - Only root and the group `fleet-audit` can read it. A container needs the **number** of that group
   (`getent group fleet-audit`), and must mount the folder, not the file: each run replaces the file with a new one, and

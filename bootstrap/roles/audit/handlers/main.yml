@@ -1,4 +1,14 @@
 ---
+# The timer runs it only once an hour, and Fleet cannot use the answer of an old version. Nobody waits for it, and a failure shows in Fleet.
+- name: Run the new fleet-audit once
+  ansible.builtin.systemd_service:
+    name: fleet-audit.service
+    daemon_reload: true
+    state: restarted
+    no_block: true
+  when: audit_saves_result | bool
+  ignore_errors: "{{ ansible_check_mode }}"
+
 - name: Restart the audit timer
   ansible.builtin.systemd_service:
     name: fleet-audit.timer

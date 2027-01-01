@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.102.1 |
+| Version | 0.103.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:42 CST |
+| Last modified | 2026-12-31 23:57 CST |
 
 ## The web app
 
@@ -326,7 +326,7 @@ each program, written by hand and compared with no real machine, for five machin
 `fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
 one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
 
-`hardware-damaged.json` has the sections `kernel` and `health`, recorded on 2026-12-31 on a virtual machine with Ubuntu 26.04 and damage made on purpose: an ext4 image with errors, a RAID 5 without one disk, a place mounted read-only, and ZFS and Btrfs with damaged data. `is_broken` was added to it later.
+`hardware-damaged.json` has the sections `kernel` and `health`, recorded on 2026-12-31 on a virtual machine with Ubuntu 26.04 and damage made on purpose: an ext4 image with errors, a RAID 5 without one disk, a place mounted read-only, and ZFS and Btrfs with damaged data. `is_broken`, `identifier` and `messages_read` were added to it later.
 `made-up-failing-hardware.json` is **made up**: failing SATA and NVMe disks, a worn SSD, ECC errors and heat. In `bootstrap/roles/audit/tests/smart/`, the files `recorded-*` come from disks of QEMU and `made-up-*` were written by hand from the source of smartmontools. **No real disk was read.** On the first physical machine, compare the tab Hardware with `smartctl -x` of each disk.
 
 **To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.

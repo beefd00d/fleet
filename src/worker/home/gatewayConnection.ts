@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { Duplex } from 'node:stream';
-import { shellQuote } from '../shellQuote';
+import { shellQuote } from '../../shared/shellQuote';
 import type { Gateway } from '../../server/home/homeGateway';
 import { runCommand, type CommandResult } from '../runCommand';
 import type { PortAnswer, SshFiles } from '../ssh';

@@ -68,9 +68,9 @@ function prepare(database: Database) {
     for (const now of [new Date(Date.now() - dayMilliseconds), new Date()]) {
       for (const { section, keys } of sections) {
         database.transaction((transaction) => {
-          const hardware = saveHardware(transaction, target, section, { audit, now });
+          const saved = saveHardware(transaction, target, section, { audit, now });
           const outside = { answers: [], problems: [], notChecked: [] };
-          const subject = readSubject(transaction, settings, { machine: target, audit, outside, now, hardware });
+          const subject = readSubject(transaction, settings, { machine: target, outside, now, ...saved });
           saveResults(transaction, subject, { keys });
         });
       }

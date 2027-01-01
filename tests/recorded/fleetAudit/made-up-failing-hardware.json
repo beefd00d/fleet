@@ -83,7 +83,8 @@
             "errors": 0,
             "last_error_at": null,
             "lost_files": 0,
-            "state": null
+            "state": null,
+            "identifier": null
           }
         ]
       },
@@ -93,6 +94,13 @@
           "id": "00000000-0000-4000-8000-000000000001",
           "started_at": "2026-12-01T00:00:00Z",
           "stopped_in_order": true
+        }
+      },
+      "messages_read": {
+        "status": "known",
+        "value": {
+          "since": "2026-12-25T03:13:00Z",
+          "has_all_kinds": true
         }
       }
     },
@@ -270,7 +278,8 @@
             "work": null,
             "work_percent": null,
             "mismatches": 128,
-            "is_broken": false
+            "is_broken": false,
+            "identifier": "00000000:00000000:00000000:00000001"
           }
         ]
       },
