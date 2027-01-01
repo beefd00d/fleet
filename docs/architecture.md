@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:37 CST |
+| Last modified | 2027-01-01 14:33 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -898,7 +898,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs. Their order, and `isHidden`, which says which machine has which, are in the array `tabs` there. `machineTabs.ts` has the keys that the address may have:
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs. Their order, and `isHidden`, which says which machine has which, are in the array `tabs` there. `machineTabNames` in `src/shared/pageReferences.ts` has the keys and names that the address may have:
 
 | Tab | Component | Parts |
 |---|---|---|
@@ -925,7 +925,7 @@ The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page st
 reason is shown and there is no button.
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
-links to Disks that way. A new tab needs its key in that list too.
+links to Disks that way. A new tab needs its key and name in `machineTabNames` too.
 
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
 a whole has no list of parts. The groups are sorted for this tab from the disks up (`sortGroups` in `describeStorage.ts`), because the stored section has them in an order that only serves to compare its versions. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
@@ -1640,8 +1640,18 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 **An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
-does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
+does, and add it to the navigation in `AppShell.tsx` and to `src/shared/pageReferences.ts`, which has its name. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
 `pnpm build` write the route tree. Commit it. It is signed in by itself.
+
+**A text that names a page.** Write it as the list in `src/shared/pageReferences.ts` has it, and it becomes a link where it is shown: `Settings > Integrations`, `the page Domains`, `the tab Storage`, `from Jobs`,
+`the page of the machine`. This is for texts of the server and the worker, which stay plain text in the database, in logs and in messages. In a component, write a `<Link>`.
+
+- **Show such a text with `common/LinkedText`,** never as `{problem}`. It takes nothing else in the text for a link or for markup, because a text can hold words of a machine.
+- **A tab needs the machine.** The page around the text says which one it is with `<MachineOfTexts value={id}>`. The pages of a machine, of its setup and of a job do, and so does each entry of a list of several machines. Without it, the name of a tab stays text.
+- **A text about another machine** must not name the tab in this way, or the link leads to the wrong machine. Write "on its page under Schedules".
+- **A page of an outside service** that is written as `Settings > ...` goes into `phrases` with `reference: null`, and into `elsewhere` in the test. It must not have the name of a page of Fleet.
+- **In a dialog over the page of a machine,** pass `onFollow` to close it, or it stays in front of the tab. `useChange({ onFollow })` does that for the message of a refusal.
+- `tests/unit/pageReferences.test.ts` reads all of `src` and fails when a text names a page that is not on the list, or when the page has no route. It cannot see that a screen shows a text without `LinkedText`.
 
 **A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
 Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use

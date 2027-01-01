@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:37 CST |
+| Last modified | 2027-01-01 14:33 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -532,3 +532,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 742 | A missing package guard is a check of its own with the severity warning, and not a part of "Public SSH is closed" | SSH is closed there, and only an update together with a line that waits would open it. **Fix it** of the critical check would close SSH again, which does not help |
 | 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
+| 760 | The texts of the server and the worker stay plain text, and the browser makes links of the pages that they name, from one list | The same texts go to logs, the database and messages outside Fleet, where a link of the app means nothing. What a machine says can be in them, so nothing but the list counts |
+| 761 | The name of a tab is a link only where the screen says which machine the text is about | The text does not say it, and a guess could lead to the wrong machine. So a text about another machine says "on its page under Schedules", which is never a link |
+| 762 | "Open Integrations" after the reason why the Pulse agent cannot be installed is gone | The reason names Settings > Integrations itself where that helps, and is a link now. For other reasons the button led to a page that could not help |
