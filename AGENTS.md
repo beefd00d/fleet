@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:13 CST |
+| Last modified | 2026-12-31 22:39 CST |
 
 ## What Fleet is
 
@@ -31,11 +31,12 @@ to build. This file and `docs/` describe only what exists now.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Uptime: at `/uptime` and in a tab of each machine. Websites, ports and pings, checked from the central machine and from machines that the owner chooses, over SSH and with nothing installed there. One message for an outage and one for its end. A heartbeat to an outside service tells the owner when Fleet itself is down. See "Uptime" in `docs/architecture.md`.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine, or here for several, one after the other.
-- Settings: Setup (the first steps: the central machine, reserved names, Tailscale, Porkbun, the heartbeat), Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, the access to Pulse, and the address of the heartbeat), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
+- Settings: Setup (the first steps: the central machine, reserved names, Tailscale, Porkbun, the heartbeat), Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, the access to Pulse, and the address of the heartbeat), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Benchmarks (the traffic limit and the locations of the network test), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
-- Twenty-six scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
+- Benchmarks: the tab of that name on the page of a machine, with CPU, disk and network over time. Each month, after a setup and with **Benchmark now**, never two machines at once. A machine that is slower than usual for a week or longer gets a warning. See "Benchmarks" in `docs/architecture.md`.
+- Twenty-eight scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
   the open ports of each home once a day, the location database each month, the DNS records each 15 minutes, and the polls of Proxmox nodes, Tailscale, network devices and TrueNAS systems with a key (5 minutes), of Pulse, of the uptime monitors and of the messages to send (30 seconds), and the signal to an outside service each minute.
-  Of each machine: a full read-only check over SSH every 6 hours, a short one every hour, the automatic updates that the machine keeps itself, the restart window, the signs of the kernel every hour, the health of disks and arrays each day, and a short and a long self-test of the disks each week and month. The table is under "A scheduled task" in `docs/architecture.md`.
+  Of each machine: a full read-only check over SSH every 6 hours, a short one every hour, the automatic updates that the machine keeps itself, the restart window, the signs of the kernel every hour, the health of disks and arrays each day, and a short and a long self-test of the disks each week and month, a benchmark each month and the CPU time that others take once a day. The table is under "A scheduled task" in `docs/architecture.md`.
 - Monitoring (Phase 3) is built: the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, and all that is named here about checks, updates, schedules, Pulse and TrueNAS. Certificates and logs are not.
   The tab Hardware of a machine shows failing disks, arrays and filesystems (Phase 3a). Fleet reads them and never repairs.
   "Monitoring: the foundation" in `docs/architecture.md` says how the parts work together.

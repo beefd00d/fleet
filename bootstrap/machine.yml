@@ -14,6 +14,7 @@
     - { role: firewall, tags: [firewall] }
     - { role: firewall_rules, tags: [firewall_rules, never] }
     - { role: remove_access, tags: [remove_access, never] }
+    - { role: benchmark, tags: [benchmark, never] }
     - { role: docker, tags: [docker] }
     - { role: pulse_agent, tags: [pulse_agent] }
     - { role: logs, tags: [logs] }

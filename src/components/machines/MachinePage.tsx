@@ -5,6 +5,7 @@ import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import type { ShownSchedule } from '../../server/schedules/listSchedules';
 import { isServer, type JobSummary } from '../../shared';
+import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
 import { FirewallTab } from '../firewall/FirewallTab';
@@ -110,8 +111,9 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     {
       key: 'benchmarks',
       label: 'Benchmarks',
-      children: null,
-      isHidden: true,
+      children: <BenchmarksTab key={machine.id} machineId={machine.id} />,
+      // A retired one keeps its results.
+      isHidden: !server || machine.setupExclusion !== null || !['active', 'retired'].includes(machine.lifecycle),
     },
     { key: 'usage', label: 'Usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },

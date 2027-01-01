@@ -17,6 +17,7 @@ const paths = [
   '/settings/integrations',
   '/settings/checks',
   '/settings/health',
+  '/settings/benchmarks',
 ];
 
 for (const path of paths) {

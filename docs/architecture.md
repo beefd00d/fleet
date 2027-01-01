@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:13 CST |
+| Last modified | 2026-12-31 22:39 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -550,6 +550,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `install_updates` | `install_updates` | `install` in `src/worker/updates/installUpdates.ts`. See "The updates of a machine" |
 | `apply_update_schedule` | `apply_update_schedule` | `apply` in `src/worker/updates/applyUpdateSchedule.ts`. Brings the schedule of the automatic updates to the machine |
 | `restart_machine` | `restart_machine` | `restart` in `src/worker/updates/restartMachine.ts`, at once or in the window of the machine |
+| `run_benchmark` | `run_benchmark` | `measure` in `src/worker/benchmarks/runBenchmark.ts`. Looks again every 30 seconds until no other machine is measured. See "Benchmarks" |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
@@ -1205,14 +1206,14 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
   warning says it twice there, and a daily repeat of a critical one too. What is in no `check_result`, such as traffic, calls it for a warning as well.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has the titles and steps of all jobs. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
-- **The phase 3d** has its places already, all of them stand-ins that do nothing and that no page shows. Uptime (3b) is built: see "Uptime".
+- **The phases 3a to 3d** are built. Each has its files and keys here:
 
-| Phase | Files to replace | Keys and types that exist |
+| Phase | Where its work is | Keys and types |
 |---|---|---|
+| 3b, uptime | Built. See "Uptime" | Tasks `monitors_check`, `heartbeat_send`; job `try_monitor`; tab `uptime`; event `monitor_changed` |
 | 3c, SFTP storage | Done. See "SFTP storage" | Tasks `sftp_login_check`, `sftp_folders_check`, `sftp_space_check`; jobs `read_sftp_host_key`, `test_sftp_login`; `sftpCheckKeys`; tab `storage`; event `sftp_changed` |
-| 3d, benchmarks | `benchmarks/` in `src/worker/`, `judges/benchmarks.ts` | Task `benchmark`; job `run_benchmark`; `benchmarkCheckKey`; tab `benchmarks` |
+| 3d, benchmarks | Built. See "Benchmarks" | |
 
-  To bring one to life: replace the stand-in, remove `isBuilt: false` of its task in `src/shared/schedules.ts`, and give its tab in `MachinePage.tsx` its content. Until then a task has no row in `schedule`, a check gives null, and nothing queues the job.
   The checks are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
@@ -1254,6 +1255,33 @@ While alerts are paused, a job or an update runs on the machine, for 2 minutes a
 **An update of several machines** asks the monitors too (`listDownMonitors` in `advanceRun.ts`). Meanwhile they are checked every 30 seconds. Each must have been checked after the installation, and one that was up before may take 4 minutes to come back, or the run stops.
 
 **The page** reads hours and not single results for everything before the last full hour. Its queries use `crossJoin`, because SQLite then keeps their order: without it they go through a whole year. With 50 monitors on 3 machines and a full year the page needs a quarter of a second.
+
+## Benchmarks
+
+The job `run_benchmark` measures CPU, disk and network of one machine. What is decided is in `src/server/benchmarks/`, what talks to the machine in `src/worker/benchmarks/`, and what runs there is one
+program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark" in `docs/bootstrap.md`.
+
+1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`), once and without the network. The last two only when the schedule is on.
+   Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
+2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
+   **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
+3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
+4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
+5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
+
+**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
+A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
+
+- **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
+- **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
+  Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
+- **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
+  A new version of the test, or of the program that measured a value, begins a new baseline for that value. So does another number of threads, for all threads together.
+- **The results outlive the machine as it was:** `machine_then` has the plan, price and hardware at the time of each run, and a retired machine keeps its tab.
+- **Steal:** each run has the steal during the test. `steal_read` reads the counters of the kernel once a day, and the average between the last two readings is shown beside the run. No history is kept.
+- **No Run again** on such a job. Its run is saved as it was, and a new one comes from **Benchmark now**.
+
+**When you change how something is measured,** raise `TEST_VERSION` in the program. Otherwise old and new values are compared with each other.
 
 ## Pulse and traffic
 
@@ -1456,6 +1484,7 @@ targets that were asked count. A target that it left out is a problem, never "cl
 | Updates | warning | `updates_security` (`install_updates`), `updates_automatic` (`run_automatic_updates_role`), `updates_restart` (`restart_machine`), `updates_support` (nothing) |
 | Services | warning | `services_fail2ban` (`run_sshd_role`), `services_docker` (`run_docker_role`), `services_pulse_agent` (`run_pulse_agent_role`), `services_clock` (`start_time_sync`), `services_journal` (nothing) |
 | Hostname, DNS | warning | `hostname` (`set_hostname`), `dns_names` (`update_names`) |
+| Performance | warning | `benchmark_results` (nothing). Judged only after a benchmark, never by a full check |
 | Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`) |
 | Storage | critical | `truenas_pools` (nothing) |
 | Hardware and filesystems | critical | `hardware_disks`, `hardware_disk_tests`, `hardware_raid`, `hardware_filesystems`, `hardware_read_only`, `hardware_disk_errors` and `hardware_memory` (nothing) |
@@ -1672,6 +1701,8 @@ type that the worker does not know stays queued.
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (and `proxmox` of a node), and the look from outside |
 | `automatic_updates` | Every 86,400 seconds, for each machine | Never in the worker: the machine keeps it. See "The updates of a machine" |
+| `benchmark` | The 1st of each month between 02:00 and 05:00, for each machine | As `full_check`, without the central machine. Only queues a job. See "Benchmarks" |
+| `steal_read` | Every 86,400 seconds, for each machine | The same machines. Reads two lines of `/proc/stat` |
 | `restart_window` | `0 3 * * 0` between 03:00 and 05:00, for each machine, off at first | As `full_check`. Only queues a job. See "The restart window" |
 | `kernel_check` | Every 3,600 seconds, for each machine | As `full_check`. Section `kernel` |
 | `hardware_check` | Every 86,400 seconds, for each machine | As `full_check`. Section `health` |

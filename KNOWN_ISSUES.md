@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:13 CST |
+| Last modified | 2026-12-31 22:39 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -291,3 +291,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 456 | SFTP storage: in a login that is locked into a folder, OpenSSH shows numbers in place of names of users. Fleet then cannot tell whether it can delete files there | The page says that Fleet cannot tell | Ask the provider for a login that can only read |
 | 457 | SFTP storage: at most 200,000 files and 5 minutes for each look, shared by all watched folders. Above that Fleet sees only a part | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |
 | 458 | SFTP storage: "Fleet can only read here" goes by what the server offers. One that only leaves out renaming, such as `internal-sftp -P posix-rename`, looks the same and still lets this login delete | The page can say that Fleet can only read where it could delete. Fleet does neither | Ask the provider what the login may do |
+| 460 | A benchmark knows backups by the names of common programs and by units with `backup` in the name that are starting | A backup made in another way is not seen, unless it loads the CPU or the disk. The benchmark slows it down and measures too little | Choose another window in Settings > Schedules |
+| 461 | With a low traffic limit or a fast connection a network test is shorter than 10 seconds, or not possible at all | The speed of a short test is a little too low. The page does not mark it, and no warning comes from the network | Raise the limit in Settings > Benchmarks |
+| 462 | The servers of the network test belong to others. They can be full, slow or gone | The result says "unavailable", or is low through no fault of the machine | Look at several runs, or enter other locations |
+| 463 | The usual speed is the middle one of the first three runs. A machine that was slow from the beginning counts as normal | No warning comes | Compare it with other machines of the same plan |
+| 464 | One benchmark takes about 5 minutes, and they run one after the other. About 30 machines fit into the window of 3 hours | The others are skipped in that month, and the reason says so. Each machine has its own fixed time in the window, so a machine whose time is late can be skipped every month | Make the window longer, or give that machine a schedule of its own |
+| 465 | On a virtual machine the host can keep the test file in its memory, so large blocks show the speed of that memory. YABS has the same fault | The values for 512 KB and 1 MB change from run to run more than the disk does | Go by 4 KB and the response time |
+| 466 | A disk that needs more than 4 minutes for 2 GB is not measured | The values for the disk are empty, and no warning comes from them. The job says why | Measure it by hand |

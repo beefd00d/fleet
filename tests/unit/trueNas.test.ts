@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { listFindings, readChecksPage, checkNow, readMachineChecks } from '../../src/server/checks/readChecks';
+import { startBenchmark } from '../../src/server/benchmarks/queueBenchmark';
 import type { Database } from '../../src/server/database/connection';
 import {
   checkResult,
@@ -645,6 +646,7 @@ describe('jobs', () => {
       restart_machine: () => startRestart(database, machineId, options),
       preview_change: () => startMachineChange(database, 'preview_change', { machineId, options, parameters: {} }),
       fix_check: () => startMachineChange(database, 'fix_check', { machineId, options, parameters: {} }),
+      run_benchmark: () => startBenchmark(database, machineId, options),
       change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
@@ -659,12 +661,7 @@ describe('jobs', () => {
       'read_sftp_host_key',
       'test_sftp_login',
     ];
-    // Nothing queues these yet. What does gets a place in `starts`, or a reason above why it needs none.
-    const notBuilt = [
-      // Benchmarks
-      'run_benchmark',
-    ];
-    expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob, ...notBuilt]);
+    expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(
       saveAutomaticUpdates(
         database,

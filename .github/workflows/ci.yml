@@ -97,6 +97,7 @@ jobs:
       - name: Test the programs of the roles
         run: |
           python3 -m unittest discover bootstrap/roles/audit/tests
+          python3 -m unittest discover bootstrap/roles/benchmark/tests
           python3 -m unittest discover bootstrap/roles/firewall/tests
           python3 -m unittest discover bootstrap/roles/firewall_rules/tests
           python3 -m unittest discover bootstrap/roles/remove_access/tests
