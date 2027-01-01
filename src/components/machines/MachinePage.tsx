@@ -12,6 +12,7 @@ import { JobList } from '../jobs/JobList';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
 import { SystemTab } from '../system/SystemTab';
 import { ScheduleList } from '../schedules/ScheduleList';
+import { UptimeView } from '../uptime/UptimeView';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
@@ -89,8 +90,8 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     {
       key: 'uptime',
       label: 'Uptime',
-      children: null,
-      isHidden: true,
+      children: <UptimeView key={machine.id} machineId={machine.id} />,
+      isHidden: machine.lifecycle !== 'active',
     },
     {
       key: 'benchmarks',

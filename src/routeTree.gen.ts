@@ -15,6 +15,7 @@ import { Route as DiscoveredRouteImport } from './routes/discovered'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as UpdateProgressRouteImport } from './routes/update-progress'
 import { Route as UpdatesRouteImport } from './routes/updates'
+import { Route as UptimeRouteImport } from './routes/uptime'
 import { Route as DomainsIndexRouteImport } from './routes/domains/index'
 import { Route as DomainsPointRouteImport } from './routes/domains/point'
 import { Route as GuidesIndexRouteImport } from './routes/guides/index'
@@ -61,6 +62,11 @@ const UpdateProgressRoute = UpdateProgressRouteImport.update({
 const UpdatesRoute = UpdatesRouteImport.update({
   id: '/updates',
   path: '/updates',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UptimeRoute = UptimeRouteImport.update({
+  id: '/uptime',
+  path: '/uptime',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DomainsIndexRoute = DomainsIndexRouteImport.update({
@@ -156,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -181,6 +188,7 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -207,6 +215,7 @@ export interface FileRoutesById {
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/updates': typeof UpdatesRoute
+  '/uptime': typeof UptimeRoute
   '/domains/point': typeof DomainsPointRoute
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
@@ -234,6 +243,7 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
@@ -259,6 +269,7 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/update-progress'
     | '/updates'
+    | '/uptime'
     | '/domains/point'
     | '/guides/$guide'
     | '/jobs/$jobId'
@@ -310,6 +322,7 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   UpdateProgressRoute: typeof UpdateProgressRoute
   UpdatesRoute: typeof UpdatesRoute
+  UptimeRoute: typeof UptimeRoute
   DomainsPointRoute: typeof DomainsPointRoute
   GuidesGuideRoute: typeof GuidesGuideRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
@@ -371,6 +384,13 @@ declare module '@tanstack/react-router' {
       path: '/updates'
       fullPath: '/updates'
       preLoaderRoute: typeof UpdatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/uptime': {
+      id: '/uptime'
+      path: '/uptime'
+      fullPath: '/uptime'
+      preLoaderRoute: typeof UptimeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/domains/': {
@@ -502,6 +522,7 @@ const rootRouteChildren: RootRouteChildren = {
   HealthzRoute: HealthzRoute,
   UpdateProgressRoute: UpdateProgressRoute,
   UpdatesRoute: UpdatesRoute,
+  UptimeRoute: UptimeRoute,
   DomainsPointRoute: DomainsPointRoute,
   GuidesGuideRoute: GuidesGuideRoute,
   JobsJobIdRoute: JobsJobIdRoute,

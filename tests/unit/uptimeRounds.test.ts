@@ -5,6 +5,7 @@ import {
   event,
   incident,
   job,
+  machine,
   monitor,
   monitorResult,
   monitorResultHour,
@@ -116,7 +117,7 @@ const look = async (count = 1) => {
       signal,
       now: new Date(now),
       open: (reader, wanted) => {
-        const all = reader.query.machine.findMany().sync();
+        const all = reader.select().from(machine).all();
         const places = new Map(
           all
             .filter(({ id, isCentral }) => isCentral || wanted.has(id))
