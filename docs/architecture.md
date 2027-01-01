@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.113.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:43 CST |
+| Last modified | 2027-01-01 04:46 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1308,7 +1308,7 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
    **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
-   What is in the way is not looked for again after that. Each answer has the boot ID of the machine, so a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
+   What is in the way is not looked for again after that. Each answer has the boot ID of the machine and says whether it is shutting down, because systemd ends the test while SSH still answers. So a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
 **When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
