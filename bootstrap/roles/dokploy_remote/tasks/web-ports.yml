@@ -1,0 +1,32 @@
+---
+- name: Look for Dokploy's own Traefik
+  ansible.builtin.command: docker ps --quiet --filter name=^dokploy-traefik$
+  register: dokploy_remote_traefik
+  changed_when: false
+  failed_when: false # Docker can be missing in a preview.
+  check_mode: false
+
+- name: Look at ports 80 and 443
+  ansible.builtin.command:
+    argv: [ss, --no-header, --listening, --numeric, --tcp, --processes, "sport = :80 or sport = :443"]
+  register: dokploy_remote_web_ports
+  changed_when: false
+  check_mode: false
+
+- name: Look for containers that publish them
+  ansible.builtin.command:
+    argv: [docker, ps, --filter, publish=80, --filter, publish=443, --format, "{{ '{{.Names}}' }}"]
+  register: dokploy_remote_web_containers
+  changed_when: false
+  failed_when: false # As above.
+  check_mode: false
+
+- name: Stop when somebody else has them
+  ansible.builtin.assert:
+    that: dokploy_remote_traefik.stdout | length > 0 or dokploy_remote_web_ports.stdout | trim | length == 0
+    fail_msg: >-
+      Dokploy needs ports 80 and 443 for its Traefik, and {{
+      (dokploy_remote_web_containers.stdout_lines | default([]) | map('regex_replace', '^', 'the container ') | list
+      or dokploy_remote_web_ports.stdout | regex_findall('\(\("([^"]+)"') | unique | list
+      or ['another program']) | join(' and ') }} uses one of them. Nothing was changed. Move it away during planned downtime, or leave Dokploy off this machine
+    quiet: true

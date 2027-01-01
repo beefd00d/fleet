@@ -8,6 +8,10 @@
     fail_msg: "fleet_admin_user must be set, and fleet_dokploy_public_key must be exactly one public SSH key"
     quiet: true
 
+# Before anything changes. Dokploy's setup would start its Traefik without these ports, and say that it worked.
+- name: Stop when something else uses the ports of Dokploy's Traefik
+  ansible.builtin.include_tasks: web-ports.yml
+
 - name: Allow Dokploy to log in as the admin user
   ansible.posix.authorized_key:
     user: "{{ fleet_admin_user }}"
