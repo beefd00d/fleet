@@ -16,15 +16,19 @@ import { WatchedFolders } from './WatchedFolders';
 export const StorageTab = ({ machineId }: { machineId: string }) => (
   <CatchBoundary
     getResetKey={() => machineId}
-    errorComponent={({ reset }) => <UnreadableStorage machineId={machineId} onRemoved={reset} />}
+    errorComponent={({ reset }) => <UnreadableStorage machineId={machineId} onRetry={reset} />}
   >
     <Storage machineId={machineId} />
   </CatchBoundary>
 );
 
 /** What is shown there comes from the storage. So the way to remove it must not need that it can be shown. */
-function UnreadableStorage({ machineId, onRemoved }: { machineId: string; onRemoved: () => void }) {
+function UnreadableStorage({ machineId, onRetry }: { machineId: string; onRetry: () => void }) {
   const { reset } = useQueryErrorResetBoundary();
+  const tryAgain = () => {
+    reset();
+    onRetry();
+  };
   return (
     <Alert
       className="mt-2"
@@ -34,15 +38,13 @@ function UnreadableStorage({ machineId, onRemoved }: { machineId: string; onRemo
       description={
         <>
           <p className="mt-0 mb-2">
-            Load the page again. When that does not help, remove the login and enter it again.
+            Only when trying again does not help, remove the login and enter it again. Fleet then also forgets the
+            watched folders.
           </p>
-          <RemoveLogin
-            machineId={machineId}
-            onRemoved={() => {
-              reset();
-              onRemoved();
-            }}
-          />
+          <Space wrap>
+            <Button onClick={tryAgain}>Try again</Button>
+            <RemoveLogin machineId={machineId} onRemoved={tryAgain} />
+          </Space>
         </>
       }
     />

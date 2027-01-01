@@ -22,12 +22,15 @@ const foldersLook = {
   work: async (client: SftpClient, { basePath, watchedFolders }: SftpEndpoint) => {
     const end = Date.now() + walkMilliseconds;
     const answers = new Map<string, FolderAnswer>();
-    const share = 1 / Math.max(1, watchedFolders.length);
-    const limits = { entryLimit: Math.floor(mostEntries * share), byteLimit: Math.floor(mostWalkBytes * share) };
     for (const [index, folder] of watchedFolders.entries()) {
-      // A large folder must not take the time of those after it.
-      const until = Date.now() + Math.max(0, end - Date.now()) / (watchedFolders.length - index);
-      answers.set(folder.path, await lookAtFolder(client, basePath, folder, { until, ...limits }));
+      // A large folder must not take what those after it need, and can have what those before it left.
+      const shareOf = (left: number) => Math.max(0, Math.floor(left / (watchedFolders.length - index)));
+      const limits = {
+        until: Date.now() + shareOf(end - Date.now()),
+        entryLimit: shareOf(mostEntries - client.receivedEntries),
+        byteLimit: shareOf(mostWalkBytes - client.receivedBytes),
+      };
+      answers.set(folder.path, await lookAtFolder(client, basePath, folder, limits));
     }
     return (current: SftpEndpoint) => ({
       endpoint: {

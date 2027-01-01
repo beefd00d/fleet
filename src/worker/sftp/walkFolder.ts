@@ -58,15 +58,15 @@ export async function summarizeFolder(
 ): Promise<FolderSummary> {
   const latest = now.getTime() + acceptedFutureMilliseconds;
   const lastByte = client.receivedBytes + byteLimit;
+  const lastEntry = client.receivedEntries + entryLimit;
   const waiting = [start.toString('latin1')];
   let waitingBytes = 0;
   let newest = 0;
   let bytes = 0;
-  let entries = 0;
   let isComplete = true;
   let hasClosedParts = false;
   let hasUnknownSizes = false;
-  const isOverLimit = () => entries > entryLimit || client.receivedBytes > lastByte || Date.now() > until;
+  const isOverLimit = () => client.receivedEntries > lastEntry || client.receivedBytes > lastByte || Date.now() > until;
   for (let folder = waiting.pop(), isFirst = true; folder !== undefined; folder = waiting.pop(), isFirst = false) {
     if (!isFirst) waitingBytes -= folder.length;
     const files = { newest: 0, bytes: 0, hasUnknownSizes: false };
@@ -75,7 +75,6 @@ export async function summarizeFolder(
     const partsOfRestic = new Set<string>();
     try {
       for await (const part of client.list(Buffer.from(folder, 'latin1'))) {
-        entries += part.length;
         for (const entry of part) {
           const name = entry.name.toString('latin1');
           if (isFirst && onlyBackups && resticParts.includes(name)) partsOfRestic.add(name);

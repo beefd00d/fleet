@@ -112,6 +112,7 @@ export class SftpClient {
   #extensions = new Set<string>();
   #lastId = 0;
   #receivedBytes = 0;
+  #receivedEntries = 0;
 
   constructor(
     private readonly input: Writable,
@@ -123,6 +124,10 @@ export class SftpClient {
   /** Of the whole session. Whoever looks through folders stops long before the limit. */
   get receivedBytes(): number {
     return this.#receivedBytes;
+  }
+
+  get receivedEntries(): number {
+    return this.#receivedEntries;
   }
 
   async *#readPackets(output: Readable): AsyncGenerator<PacketReader, undefined> {
@@ -237,6 +242,7 @@ export class SftpClient {
     if (count === 0) throw strangeAnswer();
     const entries: SftpEntry[] = [];
     while (entries.length < count) entries.push(readEntry(packet));
+    this.#receivedEntries += count;
     return entries;
   }
 

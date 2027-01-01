@@ -411,7 +411,7 @@ export const checkDefinitions = {
   sftp_login: {
     area: 'storage',
     title: 'The login to the storage works',
-    findingTitle: 'The login to the storage does not work',
+    findingTitle: 'Fleet cannot use the storage',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',

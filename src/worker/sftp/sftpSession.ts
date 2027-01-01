@@ -55,6 +55,8 @@ interface SessionEnd {
 }
 
 const triedToLogIn = /^debug1: Next authentication method: (password|publickey)/m;
+/** ssh found no way to log in that both sides want, and sent nothing. */
+const methodNotOffered = /^(debug1: No more authentication methods to try|\S+@\S+: Permission denied \()/m;
 const connectionClosed = /^(Connection (closed|reset) by|Received disconnect|kex_exchange_identification)/m;
 
 /** Only the two facts that no server can pretend decide whether Fleet may try again by itself. The log chooses the words for the rest. */
@@ -62,19 +64,28 @@ function explainEnd(login: SftpLogin, end: SessionEnd): SftpFailure {
   const { host, port } = login;
   const { log, hasLoggedIn, hasBegun, hasTimedOut, isFlooded, error } = end;
   if (!hasLoggedIn) {
-    // Without a clear yes it counts as refused, whatever ended it. A flood can hide the line that says that the login was tried.
-    if (isFlooded || triedToLogIn.test(log)) {
+    const isWithPassword = 'password' in login.proof;
+    // Without a clear yes it counts as refused, whatever ended it.
+    if (triedToLogIn.test(log)) {
       return new SftpFailure(
         'refused',
-        'password' in login.proof
+        isWithPassword
           ? `${host} did not accept the password. It may be wrong, or too old`
           : `${host} did not accept Fleet's key for this user`,
       );
     }
+    // That can hide the line which says that the login was tried.
+    if (isFlooded) return new SftpFailure('refused', `${host} sent far more than a login needs, so Fleet stopped`);
     if (changedHostKey.test(log)) {
       return new SftpFailure(
         'host_key_changed',
         `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login`,
+      );
+    }
+    if (methodNotOffered.test(log)) {
+      return new SftpFailure(
+        'refused',
+        `${host} offers this user no login with ${isWithPassword ? 'only a password' : "only Fleet's key"}`,
       );
     }
     if (/Could not resolve hostname/i.test(log)) {
@@ -238,9 +249,9 @@ async function runSession<Result>(
       [messages, secretInput].forEach((stream) => stream.destroy());
     }, killAfterMilliseconds);
   };
-  let isFlooded = false;
+  const flood = { isSeen: false };
   const stopFlood = () => {
-    isFlooded = true;
+    flood.isSeen = true;
     stop();
   };
   let messageBytes = 0;
@@ -284,7 +295,7 @@ async function runSession<Result>(
         hasLoggedIn: hasBegun || existsSync(join(directory, loggedInFile)),
         hasBegun,
         hasTimedOut,
-        isFlooded: isFlooded || isLogTooLong(),
+        isFlooded: flood.isSeen || isLogTooLong(),
         error,
       });
     }

@@ -45,6 +45,7 @@ import { checkSftpFolders } from '../../src/worker/sftp/checkSftpFolders';
 import { checkSftpLogin } from '../../src/worker/sftp/checkSftpLogin';
 import { checkSftpSpace } from '../../src/worker/sftp/checkSftpSpace';
 import { sftpRequests } from '../../src/worker/sftp/sftpClient';
+import { withSftp } from '../../src/worker/sftp/sftpSession';
 import type { PortAnswer } from '../../src/worker/ssh';
 import { createFakeSftp, spaceExtension } from '../fakeSftp';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -78,6 +79,8 @@ beforeEach(async () => {
   storage.set({ folders: { '.': [{ name: 'backups', type: 'folder' }] } });
   showKey('A');
   vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
+  // Another run of these tests on the same machine has its folders in the usual place.
+  vi.stubEnv('TMPDIR', createTemporaryDirectory());
   onTestFinished(() => void vi.unstubAllEnvs());
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: directory, FLEET_SECRET_KEY: 'a1'.repeat(32) });
@@ -248,9 +251,11 @@ describe('a login that does not work', () => {
     expect(findings('sftp_login')).toEqual(['The storage refused the login']);
     expect(checkOf('sftp_login')).toMatchObject({
       severity: 'critical',
-      title: 'The login to the storage does not work',
+      title: 'Fleet cannot use the storage',
     });
-    expect(database.select().from(notification).all()[0]?.body).toContain('does not work: The storage refused');
+    expect(database.select().from(notification).all()[0]?.body).toContain(
+      'Fleet cannot use the storage: The storage refused',
+    );
     expect(database.select().from(notification).all().length).toBeGreaterThan(0);
     for (const task of [checkSftpLogin, checkSftpFolders, checkSftpSpace]) {
       expect(await task(reading())).toMatchObject({ skipped: expect.stringContaining('Test again') as string });
@@ -278,9 +283,12 @@ describe('a login that does not work', () => {
 
   const tried = 'debug1: Next authentication method: password';
   it.each([
-    ['asks for the password twice', [tried], undefined],
-    ['says nothing after it got the password', [tried], undefined],
-    ['wants a new password', [tried, 'Your password has expired. Choose another'], undefined],
+    ['ends without a word after it got the password', [tried], undefined],
+    [
+      'offers no login with a password',
+      ['debug1: No more authentication methods to try.', 'backup@192.0.2.9: Permission denied (publickey).'],
+      undefined,
+    ],
     ['claims in its greeting that the login worked', [tried, 'Connection closed by 192.0.2.9 port 22'], loggedIn],
     ['claims in its greeting to have another fingerprint', [...refused], 'Host key verification failed.'],
     ['claims both in a debug message', [tried, 'debug1: Remote: x', 'Host key verification failed.'], loggedIn],
@@ -293,6 +301,35 @@ describe('a login that does not work', () => {
     expect(findings('sftp_host_key')).toEqual([]);
     await checkSftpLogin(reading());
     expect(storage.logins()).toHaveLength(logins);
+  });
+
+  it.each([
+    ['before the login was accepted', [tried], 'refused'],
+    ['after the login', [tried, loggedIn], 'unreachable'],
+    ['before the login was tried', [], 'unreachable'],
+  ])('tells a server that falls silent %s', async (_when, messages, kind) => {
+    storage.set({ folders: {}, messages, hangs: true });
+    const place = { machineId, host: '192.0.2.9', port: 22, username: 'backup', hostKey: keyOf('A') };
+    const session = withSftp({ ...place, proof: { password } }, { signal, limitMilliseconds: 1000 }, () =>
+      Promise.resolve('listed'),
+    );
+    await expect(session).rejects.toMatchObject({ kind });
+    expect(openDirectories()).toEqual([]);
+  });
+
+  it.each([
+    ['refused', refused],
+    ['host_key_changed', ['Host key verification failed.']],
+  ])('is no longer %s when a test got in and was cut off later', async (status, messages) => {
+    await connect();
+    storage.set({ folders: {}, messages, endsWith: 255 });
+    await checkSftpLogin(reading());
+    expect(endpoint()?.status).toBe(status);
+    storage.set({ folders: { '.': [] }, messages: [tried, loggedIn], hangsUp: true });
+    startSftpTest(database, machineId);
+    expect(await work()).toBe('failed');
+    expect(endpoint()?.status).toBe('unreachable');
+    expect([findings('sftp_login'), findings('sftp_host_key')]).toEqual([[], []]);
   });
 
   it('is not taken for refused because of words of the server', async () => {
@@ -547,6 +584,19 @@ describe('watched folders', () => {
     storage.set({ folders: { backups: files } });
     await checkSftpFolders(reading());
     expect(checkOf('sftp_folders')).toMatchObject({ state: 'unknown', differences: [] });
+  });
+
+  it('can use what the folders before them left', async () => {
+    const small = Array.from({ length: 9 }, (_, index) => `small-${index}`);
+    small.forEach((path) => watch(path));
+    unwatchFolder(database, { machineId, path: 'backups' }, actor);
+    watch('large');
+    // More than a tenth of what Fleet looks at, and the new one comes last.
+    const files = [...Array.from({ length: 25_000 }, (_, index) => ({ name: `${index}` })), { name: 'z', time: now() }];
+    const fresh = [{ name: 'a', time: now() }];
+    await look({ ...Object.fromEntries(small.map((path) => [path, fresh])), large: files });
+    expect(findings('sftp_folders')).toEqual([]);
+    expect(checkOf('sftp_folders')).toMatchObject({ state: 'ok', note: null });
   });
 
   it('are not called late before Fleet has looked', async () => {
