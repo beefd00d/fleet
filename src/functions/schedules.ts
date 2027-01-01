@@ -106,8 +106,10 @@ export const changeTimezone = createServerFn({ method: 'POST' })
   .validator(formChangeSchema(timezoneSchema))
   .handler(({ data, context }) => {
     const actor = actorOf(context);
-    const result = saveFormChange(data, getTimezone(), (timezone) => saveTimezone(getDatabase(), timezone, actor));
-    if (result.ok) applyTimezone(getDatabase(), { actor, settings: getWebSettings() });
+    // Before `getTimezone`, which knows what is saved only once the database is open.
+    const database = getDatabase();
+    const result = saveFormChange(data, getTimezone(), (timezone) => saveTimezone(database, timezone, actor));
+    if (result.ok) applyTimezone(database, { actor, settings: getWebSettings() });
     return result;
   });
 

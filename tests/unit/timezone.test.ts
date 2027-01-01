@@ -152,14 +152,14 @@ describe.each([
 });
 
 describe('a change of the timezone', () => {
-  /** Starts what is due, every few minutes, as the worker does each second. */
+  /** Starts what is due, every half hour, as the worker does each second. */
   function simulate(
     taskKey: TaskKey,
     { from, until, changes }: { from: number; until: number; changes: [number, string][] },
   ) {
     const starts: number[] = [];
     const left = [...changes];
-    for (let now = from; now < until; now += 10 * minute) {
+    for (let now = from; now < until; now += 30 * minute) {
       setTime(now);
       const [next] = left;
       if (next && next[0] <= now) {
@@ -226,15 +226,55 @@ describe('a change of the timezone', () => {
     expect((starts[0] ?? 0) - firstRun).toBeGreaterThan(6 * day);
   });
 
-  it('shows the runs that the scheduler then starts', () => {
+  it.each([
+    { taskKey: 'fleet_backup', timing: cron('30 2 * * 0'), what: 'a weekly run', expected: '2027-01-24T07:30' },
+    {
+      taskKey: 'location_database_refresh',
+      timing: cron('0 4 2 * *'),
+      what: 'a monthly run',
+      expected: '2027-02-02T09:00',
+    },
+    { taskKey: 'fleet_backup', timing: cron('30 2 * * *'), what: 'a daily run', expected: '2027-01-22T07:30' },
+  ] as const)('leaves out $what not even when one was started by hand before it', ({ taskKey, timing, expected }) => {
+    setTime('2027-01-15T12:00:00Z');
+    choose('America/Chicago');
+    addMissingSchedules(database);
+    database.update(schedule).set(timing).where(eq(schedule.taskKey, taskKey)).run();
+    const byHand = new Date('2027-01-21T20:00:00Z');
+    database.insert(scheduleRun).values({ taskKey, dueAt: byHand, startedAt: byHand, result: 'succeeded' }).run();
+    setTime('2027-01-21T21:00:00Z');
+    choose('America/New_York');
+    const from = Date.now();
+    const [first] = simulate(taskKey, { from, until: from + 14 * day, changes: [] });
+    expect(new Date(first ?? 0).toISOString().slice(0, 16)).toBe(expected);
+  });
+
+  it('back to the one before changes nothing', () => {
+    setTime(start);
+    choose('UTC');
+    addMissingSchedules(database);
+    const starts = simulate('daily_summary', {
+      from: start,
+      until: start + 4 * day,
+      changes: [
+        [start + 2 * day + 9 * hour, 'America/Los_Angeles'],
+        [start + 2 * day + 10 * hour, 'UTC'],
+      ],
+    });
+    expect(pausesOf(starts)).toEqual([24, 24, 24]);
+  });
+
+  it.each(['America/Los_Angeles', 'Asia/Tokyo'])('to %s shows the runs that the scheduler then starts', (after) => {
     setTime(start);
     choose('UTC');
     addMissingSchedules(database);
     simulate('daily_summary', { from: start, until: start + 9 * hour, changes: [] });
     setTime(start + 9 * hour);
-    choose('America/Los_Angeles');
-    const [shown] = listSchedules(database).find(({ taskKey }) => taskKey === 'daily_summary')?.nextRuns ?? [];
-    expect(shown?.at.replace(/\s/g, ' ')).toBe('Jan 11, 2027, 8:00 AM');
+    choose(after);
+    const shown = listSchedules(database).find(({ taskKey }) => taskKey === 'daily_summary')?.nextRuns ?? [];
+    const starts = simulate('daily_summary', { from: Date.now(), until: start + 5 * day, changes: [] });
+    expect(shown).toHaveLength(3);
+    expect(shown.map(({ at }) => at)).toEqual(starts.slice(0, 3).map((started) => formatMoment(new Date(started))));
   });
 });
 

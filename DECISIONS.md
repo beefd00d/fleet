@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:13 CST |
+| Last modified | 2027-01-01 14:23 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -533,7 +533,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
 | 745 | The timezone is a setting of the owner on Settings > Schedules, and the one of the installation counts until one is saved. Fleet does not follow the browser, and only offers its timezone | A schedule at 02:00 needs one fixed timezone, and must not move when the owner opens Fleet somewhere else |
-| 746 | After a change of the timezone, a run waits for half of the pause of its schedule since the last one, and one that is then in the past starts at once. A run with a window on a set day still waits for its window | The same time of day moves by up to 26 hours. Without this a daily run came twice or was left out. A restart outside its window would be worse than one that is a week late |
+| 746 | After a change of the timezone, a run waits for half of the pause of its schedule after the last one was due, and one that is then in the past starts at once. A run with a window on a set day waits for its next window instead | The same time of day moves by up to 26 hours. Without this a daily run came twice. A restart, a benchmark or a long self-test outside its window would disturb the owner, which is worse than one that is left out |
 | 747 | A change of the timezone starts the job `apply_update_schedule` on each machine whose updates have a time of day | The job exists and does the same after a change of the schedule. Without it the machines would update at the old time until their next setup |
 | 748 | Nothing in Fleet follows `TZ` of the process. `compose.yaml` still sets it | On a machine where it was missing, schedules ran in UTC and were shown in the timezone of the setting |
 | 749 | Timezones have their current names, such as `Asia/Kolkata`, also where Node and the browser say `Asia/Calcutta` | New versions of Debian and Ubuntu have the old names only in an extra package, and the roles stop when the machine does not know the name |

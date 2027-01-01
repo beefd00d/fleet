@@ -16,7 +16,7 @@ const fewestRunsCompared = 13;
 const mostRunsCompared = 2500;
 
 /** In the timezone of Fleet, never in that of the process. */
-const cronOf = (expression: string) => new Cron(expression, { timezone: getTimezone() });
+const cronOf = (expression: string, timezone = getTimezone()) => new Cron(expression, { timezone });
 
 const add = (moment: Date, milliseconds: number) => new Date(moment.getTime() + milliseconds);
 
@@ -113,18 +113,22 @@ export function findOpenWindowEnd(timing: Timing, now: Date): Date | null {
 }
 
 /**
- * The shortest time between the runs around this moment in milliseconds, or null when it never runs again. Not the shortest of all, because one
- * that runs on weekdays has a long pause on only some days.
+ * Half of the pause after the run that was due last at this moment, in the timezone of then. A run that is due before it in another timezone is the same one
+ * again. From when it was due and not from its start, because one that was late or started by hand does not stand for the next one.
  */
-export function findPauseAround({ cronExpression, intervalSeconds }: Timing, moment: Date): number | null {
-  if (!cronExpression) return (intervalSeconds ?? 0) * millisecondsPerSecond;
-  const cron = cronOf(cronExpression);
-  const next = cron.nextRun(moment);
-  if (!next) return null;
-  const runs = [...cron.previousRuns(1, add(moment, millisecondsPerSecond)), next, cron.nextRun(next)];
-  const moments = runs.flatMap((run) => (run ? [run.getTime()] : []));
-  const pauses = moments.slice(1).map((run, index) => run - (moments[index] ?? run));
-  return pauses.length > 0 ? Math.min(...pauses) : null;
+export function findEndOfRepetition(
+  { cronExpression, intervalSeconds }: Timing,
+  lastStart: Date,
+  timezone: string,
+): Date {
+  if (!cronExpression) return add(lastStart, ((intervalSeconds ?? 0) * millisecondsPerSecond) / 2);
+  const cron = cronOf(cronExpression, timezone);
+  const [due, before] = cron.previousRuns(2, add(lastStart, millisecondsPerSecond));
+  const next = cron.nextRun(lastStart);
+  if (!due) return lastStart;
+  // The shorter one, because what runs on weekdays has a long pause on only some days.
+  const pauses = [before && due.getTime() - before.getTime(), next && next.getTime() - due.getTime()];
+  return add(due, Math.min(...pauses.filter((pause) => typeof pause === 'number')) / 2);
 }
 
 /** The longest time between two runs in seconds, or null when it never runs again. */

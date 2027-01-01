@@ -1,23 +1,36 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { timezoneSchema, toCurrentTimezone, type ChangeResult } from '../shared';
 import type { Database, Reader } from './database/connection';
 import { setting } from './database/schema';
 import { recordEvent } from './events/events';
-import { writeSavedSetting } from './savedSettings';
+import { readSavedSetting, writeSavedSetting } from './savedSettings';
 import { readDefaultTimezone } from './settings';
 
 const settingKey = 'timezone';
+const mostEarlier = 20;
+const savedSchema = z.object({
+  timezone: timezoneSchema,
+  /** Those before it, the oldest first. The schedules need the one in which the last run was. */
+  earlier: z.array(z.object({ timezone: timezoneSchema, until: z.iso.datetime() })),
+});
 
-const selectSaved = (database: Reader) =>
-  database.select({ value: setting.value }).from(setting).where(eq(setting.key, settingKey));
-
-let readSaved = (): unknown => undefined;
-let known: { saved: unknown; timezone: string } | undefined;
+let readSaved = (): string | undefined => undefined;
+let known: { saved: string | undefined; timezone: string } | undefined;
 
 /** From now on `getTimezone` gives what is saved in this database. The process calls it once its tables exist. */
 export function followSavedTimezone(database: Database) {
-  const query = selectSaved(database).prepare();
-  readSaved = () => query.get()?.value;
+  const query = database
+    .select({ text: sql<string>`${setting.value}` })
+    .from(setting)
+    .where(eq(setting.key, settingKey))
+    .prepare();
+  readSaved = () => query.get()?.text;
+}
+
+function parseSaved(text: string | undefined): string | undefined {
+  const saved = text === undefined ? undefined : savedSchema.safeParse(JSON.parse(text)).data;
+  return saved?.timezone;
 }
 
 /**
@@ -27,24 +40,39 @@ export function followSavedTimezone(database: Database) {
 export function getTimezone(): string {
   const saved = readSaved();
   // Only reading is cheap. Checking a name takes longer than writing a time.
-  if (known?.saved !== saved || !known) {
-    known = { saved, timezone: toCurrentTimezone(timezoneSchema.safeParse(saved).data ?? readDefaultTimezone()) };
+  if (!known || known.saved !== saved) {
+    known = { saved, timezone: toCurrentTimezone(parseSaved(saved) ?? readDefaultTimezone()) };
   }
   return known.timezone;
 }
 
-/** Null when the owner never changed it. */
-export const readTimezoneChange = (database: Reader): Date | null =>
-  database.select({ changedAt: setting.updatedAt }).from(setting).where(eq(setting.key, settingKey)).get()?.changedAt ??
-  null;
+export interface TimezoneHistory {
+  /** Null when the owner never changed it. */
+  changedAt: Date | null;
+  timezoneAt: (moment: Date) => string;
+}
 
-export const saveTimezone = (database: Database, timezone: string, actor: string): ChangeResult =>
+export function readTimezoneHistory(database: Reader): TimezoneHistory {
+  const earlier = (readSavedSetting(database, settingKey, savedSchema)?.earlier ?? []).map((one) => ({
+    timezone: one.timezone,
+    until: new Date(one.until),
+  }));
+  return {
+    changedAt: earlier.at(-1)?.until ?? null,
+    timezoneAt: (moment) => earlier.find(({ until }) => until > moment)?.timezone ?? getTimezone(),
+  };
+}
+
+export const saveTimezone = (database: Database, chosen: string, actor: string): ChangeResult =>
   database.transaction(
     (transaction): ChangeResult => {
+      const timezone = toCurrentTimezone(chosen);
       const before = getTimezone();
-      // The moment of the last change counts for the schedules, so saving the same one again must not move it.
       if (timezone === before) return { ok: true };
-      writeSavedSetting(transaction, settingKey, timezone);
+      const earlier = readSavedSetting(transaction, settingKey, savedSchema)?.earlier ?? [];
+      const ended = { timezone: before, until: new Date().toISOString() };
+      const value: z.infer<typeof savedSchema> = { timezone, earlier: [...earlier, ended].slice(-mostEarlier) };
+      writeSavedSetting(transaction, settingKey, value);
       const message = `Timezone: from ${before} to ${timezone}`;
       recordEvent(transaction, { machineId: null, type: 'timezone_changed', message, actor });
       return { ok: true };

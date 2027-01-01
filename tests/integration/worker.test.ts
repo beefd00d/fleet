@@ -4,8 +4,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { fleetKey, job, jobStep, schedule, scheduleRun } from '../../src/server/database/schema';
-import { writeSavedSetting } from '../../src/server/savedSettings';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
+import { saveTimezone } from '../../src/server/timezone';
 import { startFleet, startProcess } from '../startFleet';
 
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
@@ -54,7 +54,7 @@ describe('the worker', () => {
       const runs = () => database.select().from(scheduleRun).where(eq(scheduleRun.taskKey, taskKey)).all();
       await new Promise((resolve) => setTimeout(resolve, 2500));
       expect(runs()).toEqual([]);
-      writeSavedSetting(database, 'timezone', chosen);
+      saveTimezone(database, chosen, 'owner@example.dev');
       await vi.waitFor(() => expect(runs()).toMatchObject([{ result: 'succeeded' }]), { timeout: 10_000 });
       expect(await worker.stop()).toBe(0);
       database.$client.close();
