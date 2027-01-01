@@ -1,4 +1,4 @@
-"""Tests that the firewall lets exactly the network of the worker through to Tailscale SSH."""
+"""Tests that the firewall lets exactly the network of the worker through to Tailscale SSH and the log servers."""
 
 import pathlib
 import re
@@ -29,6 +29,15 @@ class WorkerNetwork(unittest.TestCase):
         self.assertEqual(users, {"web": ["private"], "worker": ["worker"]})
         shared = self.compose[:self.compose.index("\nservices:")]
         self.assertNotIn("networks:", shared)
+
+    def test_the_worker_reaches_only_ssh_and_the_login_of_the_log_servers(self):
+        template = (ROLES / "firewall/templates/docker-rules.j2").read_text(encoding="utf-8")
+        rules = re.findall(r"^-A fleet-tailnet .*$", template, re.MULTILINE)
+        exceptions = [rule for rule in rules if rule.endswith("-j RETURN")]
+        self.assertEqual([re.search(r"--dport (\d+)", rule).group(1) for rule in exceptions], ["22", "9427"])
+        for rule in exceptions:
+            self.assertIn(" -d 100.64.0.0/10 -i {{ firewall_worker_bridge }} -o tailscale0 ", rule)
+        self.assertEqual(rules[:len(exceptions)], exceptions)
 
 
 if __name__ == "__main__":

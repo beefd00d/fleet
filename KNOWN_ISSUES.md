@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.131.0 |
+| Version | 0.132.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 08:36 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -352,7 +352,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 526 | Lines above 256 KB arrive without their text | The line is there with its time and service, and its message is empty | Write shorter lines |
 | 527 | journald refuses lines of one service above 10,000 in 30 seconds, and more on a disk with much free space, before anything can send them. Fleet shows how many, and for which service | They are in no log at all | Give the service its own `LogRateLimitBurst=` |
 | 528 | Containers that use another log driver than journald, set in their Compose file, are not in the journal | Their logs are on no log server | Take `logging:` out of the Compose file |
-| 529 | The same token for sending is on every machine, and syslog on port 5514 has no login. Containers reach that port too | Whoever takes over one machine or container can write lines in the name of others. It cannot read or delete any | "New tokens for the log servers" in `docs/operations.md` |
-| 530 | A log server misses what TrueNAS sends while it is away, because syslog does not wait. It also misses the last seconds before it loses power: VictoriaLogs says that it has lines some seconds before they are on its disk. Measured: 39 lines of about 8 seconds | Lines of that time are missing on that server, and Fleet does not say so. The other one has them | Turn a log machine off in order. A stop or restart in order loses nothing |
+| 529 | The same token for sending is on every machine, and syslog on port 5514 has no login. Containers reach neither port, except with `--network host` or on a machine where the role `firewall` did not run since that rule came | Whoever takes over one machine can write lines in the name of others. It cannot read or delete any | "New tokens for the log servers" in `docs/operations.md` |
+| 530 | A log server misses what TrueNAS sends while it is away, because syslog does not wait. It also misses the last seconds before it loses power: VictoriaLogs says that it has lines some seconds before they are on its disk. Measured: 39 lines of about 8 seconds. That run, and the other one with a log server away for 30 minutes, used the role before the fixes of its review. Afterwards only shorter outages were tried, up to 12 minutes | Lines of that time are missing on that server, and Fleet does not say so. The other one has them | Turn a log machine off in order. A stop or restart in order loses nothing |
 | 531 | In the journal more than 1 GB can come together while `vlagent` is stopped for long. The oldest lines then go before they were sent. Fleet says so. When the disk is full to the last byte, journald cannot store new lines and `vlagent` ends again and again. Measured: 493 of 2,000 lines. Fleet says that lines were lost, and not how many | Lines are missing on both log servers | Start `vlagent` again soon, and keep the disk from filling |
 | 532 | Only one address of each log server is used. After a log machine joined the tailnet again with a new address, nothing reaches it | The logs have one copy until then, and Fleet says after an hour that they wait | Choose **Install again** for it, then **Send from all machines**. They send everything since then again |

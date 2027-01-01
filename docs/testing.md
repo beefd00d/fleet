@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.117.0 |
+| Version | 0.118.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 08:36 CST |
 
 ## The web app
 
@@ -505,7 +505,8 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
 | From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
-| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers on IPv4, and the exception in `fleet-tailnet` counts |
+| On a log machine and on another one, from `dokploy-network`, the default bridge and a network of your own: open 9427 of the log machine and send a line to 5514. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine | No answer, and the line is not in the log server. From both machines themselves 9427 answers 401 and the line arrives. Look for the line: `nc` says "sent" too early |
+| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` 22 and 9427 answer on IPv4, 5514 does not, and the exceptions in `fleet-tailnet` count |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
@@ -653,7 +654,7 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
-- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut.
+- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut. **These runs used the role before the fixes of its review** (`KNOWN_ISSUES.md` 530).
 - For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage
