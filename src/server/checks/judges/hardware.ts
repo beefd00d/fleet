@@ -404,10 +404,10 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
     const increase = hardware?.increaseOf(diskCounter(reference, counter)) ?? 0;
     if (increase === 0) return [];
     const now = health[counter];
-    // The disk or its maker's program can set a counter back.
-    const isSetBack = now !== null && now < increase;
+    // Sectors that wait go away by themselves, when they are written again. The other counters only grow, unless somebody sets them back.
+    const isSetBack = counter !== 'pending' && hardware?.wasSetBack(diskCounter(reference, counter));
     return [
-      `${increase} more ${counterTexts[counter]}, ${isSetBack ? `and its counter was set back to ${now} since then` : `now ${now ?? 'unknown'}`}`,
+      `${increase} more ${counterTexts[counter]}, ${isSetBack ? `now ${now ?? 'unknown'} because its counter was set back` : `now ${now ?? 'unknown'}`}`,
     ];
   });
   return [
@@ -460,11 +460,7 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
 
 /** Without those that never said anything about their health, such as the disks of a virtual machine. */
 const listSpeakingDisks = (all: Disk[], hidden: Part[]) =>
-  all.filter(
-    ({ state, name, serial }) =>
-      state !== 'unsupported' ||
-      hidden.some((part) => part.name === name || (serial !== null && part.serial === serial)),
-  );
+  all.filter(({ state, name }) => state !== 'unsupported' || hidden.some(({ hiddenAs }) => hiddenAs === name));
 
 /** What is known from before stays for a disk that gives no answer now, also when its name is another one. */
 function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]): Observation {

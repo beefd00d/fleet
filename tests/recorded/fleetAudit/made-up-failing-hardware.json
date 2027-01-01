@@ -99,7 +99,8 @@
       "messages_read": {
         "status": "known",
         "value": {
-          "since": "2026-12-25T03:13:00Z"
+          "since": "2026-12-25T03:13:00Z",
+          "has_all_kinds": true
         }
       }
     },

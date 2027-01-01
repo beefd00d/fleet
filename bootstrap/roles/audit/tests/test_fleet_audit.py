@@ -1698,7 +1698,7 @@ class HealthOfTheHardware(unittest.TestCase):
             json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": str((1_800_000_000 - number) * 1_000_000)})
             for number, message in enumerate(messages)
         ]
-        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages("\n".join(lines))]
+        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages(("\n".join(lines).splitlines()))]
 
     def test_a_failing_disk(self):
         disk = self.describe("made-up-sata-failing")
@@ -1888,8 +1888,8 @@ class HealthOfTheHardware(unittest.TestCase):
                 raise answer
             return "".join(f"{line}\n" for line in answer)
 
-        audit.read_kernel_log.cache_clear()
-        self.addCleanup(audit.read_kernel_log.cache_clear)
+        audit.try_kernel_log.cache_clear()
+        self.addCleanup(audit.try_kernel_log.cache_clear)
         with mock.patch.multiple(audit, run_command=run, require_own_hardware=lambda: None), mock.patch.object(audit.time, "time", lambda: 1_800_000_000):
             return audit.run_check(audit.read_kernel_messages), audit.run_check(audit.read_start_of_messages), calls
 
@@ -1904,8 +1904,14 @@ class HealthOfTheHardware(unittest.TestCase):
         # What was read before the time was over counts, and it says from when on.
         messages, start, _ = self.read_log([[line], audit.Unknown(audit.TIMED_OUT)])
         self.assertEqual((messages["status"], len(messages["value"]), start["value"]["since"]), ("partial", 1, "2027-01-15T07:45:00Z"))
-        messages, start, _ = self.read_log([audit.Unknown(audit.TIMED_OUT)])
-        self.assertEqual((messages["status"], start["status"]), ("unknown", "unknown"))
+        messages, start, calls = self.read_log([audit.Unknown(audit.TIMED_OUT)])
+        self.assertEqual((messages["status"], start["status"], len(calls)), ("unknown", "unknown", 1))
+        # A character that Python takes for the end of a line is part of a message.
+        strange = json.dumps({"MESSAGE": "EXT4-fs error (device sda1): \u2028x", "__REALTIME_TIMESTAMP": "1799999000000000"}, ensure_ascii=False)
+        messages, start, _ = self.read_log([[strange], [], [], [], []])
+        self.assertEqual((messages["status"], start["value"]["has_all_kinds"]), ("known", True))
+        with mock.patch.object(audit, "MAXIMUM_MESSAGE_GROUPS", 0):
+            self.assertFalse(self.read_log([[line], [], [], [], []])[1]["value"]["has_all_kinds"])
         with mock.patch.object(audit, "MAXIMUM_KERNEL_MESSAGES", 1):
             messages, start, _ = self.read_log([[line]])
         self.assertEqual((messages["status"], start["value"]["since"]), ("partial", "2027-01-15T07:43:21Z"))
@@ -1914,7 +1920,7 @@ class HealthOfTheHardware(unittest.TestCase):
         self.assertEqual(audit.decode_journal_text([72, 105, 27, 255]), "Hi \ufffd")
         self.assertEqual(audit.decode_journal_text(None), "")
         entry = {"MESSAGE": "EXT4-fs error (device sda1): password=hunter2 \u202e", "__REALTIME_TIMESTAMP": "1800000000000000"}
-        [group] = audit.parse_kernel_messages(json.dumps(entry))
+        [group] = audit.parse_kernel_messages((json.dumps(entry).splitlines()))
         self.assertEqual(group["last_at"], "2027-01-15T08:00:00Z")
         self.assertNotIn("hunter2", group["last_message"])
         self.assertNotIn("\u202e", group["last_message"])

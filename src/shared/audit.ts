@@ -473,7 +473,7 @@ const laterChecks = {
     }),
   ),
   /** From when on all messages were read. A machine that writes very many is not read further back. */
-  'kernel.messages_read': z.object({ since: moment }),
+  'kernel.messages_read': z.object({ since: moment, has_all_kinds: z.boolean() }),
   /** Since the last start. Only where the memory can report its errors. */
   'kernel.memory_errors': z.object({ corrected: count, uncorrected: count }),
   'kernel.temperatures': z.array(

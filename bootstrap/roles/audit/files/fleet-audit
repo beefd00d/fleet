@@ -299,7 +299,7 @@ def run_command(arguments, accepted_codes=(0,), timeout=None):
     except FileNotFoundError:
         raise Unknown(NOT_INSTALLED, f"{arguments[0]} not found") from None
     except subprocess.TimeoutExpired:
-        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {timeout} seconds") from None
+        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {round(timeout, 1)} seconds") from None
     if result.returncode not in accepted_codes:
         message = " ".join(result.stderr.decode("utf-8", "replace").split())
         raise Unknown(COMMAND_FAILED, f"{arguments[0]} ended with code {result.returncode}: {message}")
@@ -3636,9 +3636,9 @@ def read_proxmox_firewall():
 DISK_TIMEOUT_SECONDS = 30
 ALL_DISKS_TIMEOUT_SECONDS = 90
 # For all programs that ask disks together. Fleet waits 180 seconds for the whole answer.
-DISK_COMMANDS_SECONDS = 140
+DISK_COMMANDS_SECONDS = 130
 DISKS_AT_ONCE = 4
-JOURNAL_TIMEOUT_SECONDS = 30
+JOURNAL_TIMEOUT_SECONDS = 20
 # Back from now. Fleet looks every hour, so the first two are enough to miss nothing.
 HOURS_OF_KERNEL_SPANS = [0.25, 2, 12, 48, 7 * 24]
 MAXIMUM_KERNEL_MESSAGES = 5000
@@ -3824,11 +3824,11 @@ def decode_journal_text(value):
     return "".join(character if character.isprintable() else " " for character in text)
 
 
-def parse_kernel_messages(output):
-    """`output` has the newest message first."""
+def parse_kernel_messages(lines):
+    """`lines` has the newest message first."""
     groups = {}
     mounted_again = set()
-    for line in output.splitlines():
+    for line in lines:
         entry = json.loads(line)
         message = decode_journal_text(entry.get("MESSAGE"))
         if mounted := MOUNTED_FILESYSTEM.match(message):
@@ -3847,8 +3847,7 @@ def parse_kernel_messages(output):
     return list(groups.values())
 
 
-@functools.cache
-def read_kernel_log():
+def collect_kernel_log():
     """The messages of the last days, the time from which on all of them were read (None for none), and what is missing. It reads one span after the
     other, the newest first, because a machine can have millions of messages and the newest matter most."""
     now = int(time.time())
@@ -3867,12 +3866,14 @@ def read_kernel_log():
                 "journalctl", "--quiet", "--no-pager", f"--since=@{start}", f"--until=@{newer}", "--reverse", f"--lines={lines_left}",
                 "--output=json", "--output-fields=MESSAGE", "--case-sensitive=yes", f"--grep={KERNEL_MESSAGE_WORDS}",
                 "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel",
-            ], accepted_codes=(0, 1), timeout=seconds_left).splitlines()
+            ], accepted_codes=(0, 1), timeout=seconds_left)
         except Unknown as failure:
             if since is None or failure.reason != TIMED_OUT:
                 raise
             problems.append(f"there are too many messages, so only those since {format_moment(since)} were read")
             break
+        # Not splitlines, because a message can hold other characters that it takes for the end of a line.
+        found = [line for line in found.split("\n") if line]
         lines += found
         if len(found) >= lines_left:
             since = int(json.loads(found[-1])["__REALTIME_TIMESTAMP"]) // 1_000_000 + 1
@@ -3882,10 +3883,26 @@ def read_kernel_log():
     return lines, since, problems
 
 
+@functools.cache
+def try_kernel_log():
+    """Two checks need it. A failure is kept too, because it can have taken all the time there is."""
+    try:
+        return collect_kernel_log()
+    except Unknown as failure:
+        return failure
+
+
+def read_kernel_log():
+    result = try_kernel_log()
+    if isinstance(result, Unknown):
+        raise result
+    return result
+
+
 def read_kernel_messages():
     require_own_hardware()
     lines, _, problems = read_kernel_log()
-    groups = parse_kernel_messages("\n".join(lines))
+    groups = parse_kernel_messages(lines)
     if len(groups) > MAXIMUM_MESSAGE_GROUPS:
         problems = [*problems, f"only {MAXIMUM_MESSAGE_GROUPS} of {len(groups)} kinds of messages are listed"]
     groups = groups[:MAXIMUM_MESSAGE_GROUPS]
@@ -3894,7 +3911,8 @@ def read_kernel_messages():
 
 def read_start_of_messages():
     require_own_hardware()
-    return {"since": format_moment(read_kernel_log()[1])}
+    lines, since, _ = read_kernel_log()
+    return {"since": format_moment(since), "has_all_kinds": len(parse_kernel_messages(lines)) <= MAXIMUM_MESSAGE_GROUPS}
 
 
 def read_memory_errors(folder="/sys/devices/system/edac/mc"):

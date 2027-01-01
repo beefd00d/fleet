@@ -28,7 +28,7 @@ const moment = z.iso.datetime();
 const counterSchema = z.object({
   value: z.number(),
   seenAt: moment,
-  /** By how much it grew, and when that was seen. */
+  /** By how much it grew, and when that was seen. Below zero where somebody set it back. */
   changes: z.array(z.object({ at: moment, by: z.number() })),
 });
 const restartSchema = z.object({ bootId: z.string(), at: moment, wasInOrder: z.boolean().nullable() });
@@ -47,10 +47,29 @@ const partSchema = z.object({
   wasFailing: z.boolean(),
   /** `hidden` is there but says nothing now, such as a disk that sleeps. */
   state: z.enum(['present', 'hidden', 'missing']),
+  /** The name of a hidden one now. */
+  hiddenAs: z.string().nullable(),
 });
 export type Part = z.infer<typeof partSchema>;
 /** A machine that was taken over must not fill the database. */
 const mostParts = 300;
+const mostSightings = 1000;
+const sightingSchema = z.object({
+  kind: z.string(),
+  subject: z.string().nullable(),
+  count: z.number(),
+  first_at: moment,
+  last_at: moment,
+  last_message: z.string(),
+});
+/** What is known of the messages of the kernel, for a machine that writes too many to read them all at each look. */
+const messagesSchema = z.object({
+  readAt: moment,
+  /** From when on nothing was left out. */
+  since: moment,
+  /** Without overlap, so that the counts can be added. */
+  sightings: z.array(sightingSchema),
+});
 const sectionSchema = z.object({ seenAt: moment, checks: z.record(z.string(), z.unknown()) });
 const snapshotSchema = z.object({
   kernel: sectionSchema.nullable(),
@@ -64,8 +83,9 @@ const snapshotSchema = z.object({
   scrubs: z.record(z.string(), moment),
   /** Every disk that said something about its health, and every array and pool, because one that fails completely is not in the answer at all. */
   parts: z.array(partSchema),
-  /** Serial numbers that more than one disk had at once. */
-  sharedSerials: z.array(z.string()),
+  /** The `reference` of each disk of the last answer, by its name. */
+  diskReferences: z.record(z.string(), z.string()),
+  messages: messagesSchema.nullable(),
   /** When each check of `fleet-audit` was read last. */
   readAt: z.record(z.string(), moment),
 });
@@ -79,8 +99,10 @@ export interface HardwareHistory {
   restarts: readonly Restart[];
   scrubbedAt: (name: string) => Date | null;
   listParts: (kind: PartKind, state: Part['state']) => Part[];
-  referenceOf: (disk: NamedDisk) => string;
-  /** Whether the machine could say this before. */
+  /** Whether it is lower than it was. */
+  wasSetBack: (counter: string) => boolean;
+  referenceOf: (disk: Pick<Disk, 'name'>) => string;
+  /** Whether the machine could say this before. For disks: whether one of them said something. */
   wasRead: (check: AuditCheckName) => boolean;
 }
 
@@ -92,25 +114,12 @@ const nothingYet: HardwareSnapshot = {
   restarts: [],
   scrubs: {},
   parts: [],
-  sharedSerials: [],
+  diskReferences: {},
+  messages: null,
   readAt: {},
 };
 
 type Disk = AuditValue<'health.disks'>[number];
-type NamedDisk = Pick<Disk, 'serial' | 'name'>;
-/**
- * What was counted before belongs to the same disk, also when its name changed at a start. Some makers give several disks the same serial
- * number, and then the name has to tell them apart. That stays so when only one of them is left.
- */
-const referenceOf = ({ serial, name }: NamedDisk, sharedSerials: readonly string[]) => {
-  if (!serial) return name;
-  return sharedSerials.includes(serial) ? `${serial} ${name}` : serial;
-};
-function findSharedSerials(before: readonly string[], disks: readonly NamedDisk[]): string[] {
-  const serials = disks.flatMap(({ serial }) => (serial ? [serial] : []));
-  const shared = serials.filter((serial, index) => serials.indexOf(serial) !== index);
-  return [...new Set([...before, ...shared])].slice(0, mostParts);
-}
 export const diskCounters = ['reallocated', 'pending', 'media_errors'] as const;
 export const diskCounter = (reference: string, counter: (typeof diskCounters)[number]) =>
   `disk ${counter} ${reference}`;
@@ -149,81 +158,104 @@ function count(
   const before = counters[name];
   const from = startsAgain ? 0 : before?.value;
   const at = now.toISOString();
-  // The first value says nothing about when it grew. A smaller one is of a counter that somebody set back.
-  const by = from === undefined || !before ? 0 : Math.max(0, value - from);
-  counters[name] = { value, seenAt: at, changes: [...(before?.changes ?? []), ...(by > 0 ? [{ at, by }] : [])] };
+  // The first value says nothing about when it grew.
+  const by = from === undefined || !before ? 0 : value - from;
+  counters[name] = { value, seenAt: at, changes: [...(before?.changes ?? []), ...(by === 0 ? [] : [{ at, by }])] };
 }
 
-type PresentPart = Omit<Part, 'kind' | 'state'>;
+type PresentPart = Omit<Part, 'kind' | 'state' | 'hiddenAs'>;
 
-/** Compares what is there now with what was seen before. `stateOf` says more about a thing that is not there. Null is for one that is there. */
+/** Compares what is there now with what was seen before. */
 function updateParts(
   before: readonly Part[],
   kind: PartKind,
   present: readonly PresentPart[],
-  stateOf: (part: Part) => 'hidden' | 'missing' | null,
+  hiddenAs: ReadonlyMap<string, string> = new Map(),
 ): Part[] {
   const absent = before
     .filter((part) => part.kind === kind && !present.some(({ reference }) => reference === part.reference))
-    .flatMap((part) => {
-      const state = stateOf(part);
-      return state ? [{ ...part, state }] : [];
+    .map((part): Part => {
+      const name = hiddenAs.get(part.reference) ?? null;
+      return { ...part, state: name === null ? 'missing' : 'hidden', hiddenAs: name };
     });
-  const now = present.map((part) => ({ ...part, kind, state: 'present' as const }));
+  const now = present.map((part): Part => ({ ...part, kind, state: 'present', hiddenAs: null }));
   return [...before.filter((part) => part.kind !== kind), ...now, ...absent].slice(0, mostParts);
 }
 
-/** For things with an identifier that they keep. When it could not be read, the name has to do. */
+/** For things with an identifier that they keep. When it could not be read now or before, the name has to do. */
 function updateIdentified(
   before: readonly Part[],
   kind: PartKind,
   present: readonly { name: string; identifier: string | null; detail: string | null }[],
 ): Part[] {
-  const now = present.map(({ name, identifier, detail }) => ({
-    reference: identifier ?? name,
-    name,
-    detail,
-    serial: null,
-    wasFailing: true,
-  }));
-  return updateParts(before, kind, now, (part) => {
-    const sameName = present.find(({ name }) => name === part.name);
-    // Before, it was known by its name only.
-    if (sameName && part.reference === part.name) return null;
-    return sameName && sameName.identifier === null ? 'hidden' : 'missing';
+  const known = before.filter((part) => part.kind === kind);
+  const isKnownByName = (part: Part) => part.reference === part.name;
+  const now = present.map(({ name, identifier, detail }) => {
+    const sameName = known.filter((part) => part.name === name);
+    const reference =
+      identifier ?? (sameName.find(({ state }) => state === 'present') ?? sameName[0])?.reference ?? name;
+    return { reference, name, detail, serial: null, wasFailing: true };
   });
+  const isIdentifiedNow = (part: Part) =>
+    part.kind === kind &&
+    isKnownByName(part) &&
+    present.some(({ name, identifier }) => name === part.name && identifier !== null);
+  return updateParts(
+    before.filter((part) => !isIdentifiedNow(part)),
+    kind,
+    now,
+  );
 }
 
-/** Which known disks are there without an answer. Each of them stands for one, by its serial number or else by its name. */
-function findHiddenDisks(before: readonly Part[], disks: readonly Disk[], present: readonly PresentPart[]): Set<Part> {
-  const hidden = new Set<Part>();
-  const candidates = before.filter(
-    (part) => part.kind === 'disk' && !present.some(({ reference }) => reference === part.reference),
-  );
-  const silent = disks.filter(({ state }) => state !== 'read');
-  const take = (isSame: (part: Part, disk: Disk) => boolean, from: readonly Disk[]) =>
-    from.filter((disk) => {
-      const part = candidates.find((candidate) => !hidden.has(candidate) && isSame(candidate, disk));
-      if (part) hidden.add(part);
-      return !part;
-    });
+/**
+ * Finds the known disk that each one is. Its name can change at a start, so the serial number comes first. Some makers give several disks the
+ * same one, so each known disk is taken once, and the one with the same name before the others.
+ */
+function assignReferences(before: readonly Part[], disks: readonly Disk[]): Map<Disk, string> {
+  const known = before.filter(({ kind }) => kind === 'disk');
+  const references = new Map<Disk, string>();
+  const taken = new Set<string>();
+  const assign = (isSame: (part: Part, disk: Disk) => boolean) => {
+    for (const disk of disks) {
+      if (references.has(disk)) continue;
+      const fitting = known.filter((part) => !taken.has(part.reference) && isSame(part, disk));
+      const part = fitting.find(({ state }) => state !== 'missing') ?? fitting[0];
+      if (!part) continue;
+      references.set(disk, part.reference);
+      taken.add(part.reference);
+    }
+  };
   const hasSerial = (part: Part, { serial }: Disk) => serial !== null && part.serial === serial;
   const hasName = (part: Part, { name }: Disk) => part.name === name;
-  const withoutBoth = take((part, disk) => hasSerial(part, disk) && hasName(part, disk), silent);
-  // lsblk can say another serial number than the disk itself, so the name is the last resort.
-  take(hasName, take(hasSerial, withoutBoth));
-  return hidden;
+  assign((part, disk) => hasSerial(part, disk) && hasName(part, disk));
+  assign(hasSerial);
+  // A disk that gives no answer can have another serial number here, because Linux says it then and not the disk. One without SMART is more
+  // likely another disk that took the name, such as a USB stick.
+  assign(
+    (part, disk) =>
+      hasName(part, disk) &&
+      (disk.serial === null || (disk.state === 'unsupported' ? part.serial === null : disk.state !== 'read')),
+  );
+  const isFree = (reference: string) => !taken.has(reference) && !known.some((part) => part.reference === reference);
+  for (const disk of disks) {
+    if (references.has(disk)) continue;
+    const { serial, name } = disk;
+    const reference = serial !== null && isFree(serial) ? serial : serial === null ? name : `${serial} ${name}`;
+    references.set(disk, reference);
+    taken.add(reference);
+  }
+  return references;
 }
 
 /** Only a whole answer tells that something is gone. */
-function findParts(before: readonly Part[], audit: Audit, sharedSerials: readonly string[]): Part[] {
+function findParts(before: readonly Part[], audit: Audit, references: ReadonlyMap<Disk, string>): Part[] {
   let parts = [...before];
-  const disks = readAuditCheck(audit, 'health.disks');
-  if (disks.status === 'known') {
-    const present = disks.value
-      .filter(({ state }) => state === 'read')
-      .map((disk) => ({
-        reference: referenceOf(disk, sharedSerials),
+  if (readAuditCheck(audit, 'health.disks').status === 'known') {
+    const disks = [...references];
+    const present = disks
+      .filter(([{ state }]) => state === 'read')
+      .map(([disk, reference]) => ({
+        reference,
         name: disk.name,
         detail: disk.model,
         serial: disk.serial,
@@ -232,17 +264,8 @@ function findParts(before: readonly Part[], audit: Audit, sharedSerials: readonl
           Boolean(disk.health?.failing.length) ||
           disk.health?.self_test.last?.result === 'failed',
       }));
-    const hidden = findHiddenDisks(parts, disks.value, present);
-    parts = updateParts(parts, 'disk', present, (part) => {
-      // It was known by its serial number only, until another disk with the same one came.
-      const isRenamed =
-        part.serial !== null &&
-        part.reference === part.serial &&
-        sharedSerials.includes(part.serial) &&
-        present.some(({ serial }) => serial === part.serial);
-      if (isRenamed) return null;
-      return hidden.has(part) ? 'hidden' : 'missing';
-    });
+    const silent = disks.filter(([{ state }]) => state !== 'read');
+    parts = updateParts(parts, 'disk', present, new Map(silent.map(([{ name }, reference]) => [reference, name])));
   }
   const arrays = readAuditCheck(audit, 'health.arrays');
   if (arrays.status === 'known') {
@@ -265,34 +288,57 @@ function findParts(before: readonly Part[], audit: Audit, sharedSerials: readonl
   return parts;
 }
 
-/**
- * A machine with very many messages is not read back for 7 days. What the looks before saw then stands for the rest, as long as no time between
- * them was left out. Counts of the same message are not added, because the two overlap.
- */
-function completeMessages(before: HardwareSnapshot, audit: Audit, now: Date): Audit {
-  const answer = readAuditCheck(audit, 'kernel.messages');
-  const since = valueOf(audit, 'kernel.messages_read')?.since;
-  if (answer.status !== 'partial' || !since || !before.kernel) return audit;
-  const earlier = valueOf(auditOf('kernel', before.kernel.checks), 'kernel.messages');
-  if (!earlier || new Date(since) > new Date(before.kernel.seenAt)) return audit;
-  const isSame = (first: (typeof earlier)[number], second: (typeof earlier)[number]) =>
-    first.kind === second.kind && first.subject === second.subject;
-  const current = answer.value.map((message) => {
-    const old = earlier.find((candidate) => isSame(candidate, message));
-    return old && new Date(old.first_at) < new Date(since)
-      ? { ...message, count: Math.max(message.count, old.count), first_at: old.first_at }
-      : message;
+type Messages = NonNullable<HardwareSnapshot['messages']>;
+type Sighting = Messages['sightings'][number];
+const isSameMessage = (first: Pick<Sighting, 'kind' | 'subject'>, second: Pick<Sighting, 'kind' | 'subject'>) =>
+  first.kind === second.kind && first.subject === second.subject;
+
+/** Adds what a look read to what those before saw. */
+function addMessages(before: Messages | null, audit: Audit, now: Date): Messages | null {
+  const current = valueOf(audit, 'kernel.messages');
+  const reading = valueOf(audit, 'kernel.messages_read');
+  if (!current || !reading) return before;
+  const readAt = now.toISOString();
+  const { since } = reading;
+  const isOlder = (first: string, second: string) => new Date(first) < new Date(second);
+  const older = (before?.sightings ?? []).flatMap((sighting) => {
+    if (now.getTime() - new Date(sighting.last_at).getTime() >= changeMilliseconds) return [];
+    if (isOlder(sighting.last_at, since)) return [sighting];
+    if (!isOlder(sighting.first_at, since)) return [];
+    // This look read a part of them again. The first one is older for certain.
+    const again = current.find((message) => isSameMessage(message, sighting))?.count ?? 0;
+    return [{ ...sighting, count: Math.max(1, sighting.count - again), last_at: sighting.first_at }];
   });
-  const rest = earlier.filter(
-    (old) =>
-      !current.some((message) => isSame(message, old)) &&
-      new Date(old.last_at) < new Date(since) &&
-      now.getTime() - new Date(old.last_at).getTime() < changeMilliseconds,
-  );
-  const value = [...current, ...rest].slice(0, mostParts);
+  const isConnected = before !== null && !isOlder(before.readAt, since);
+  const start = isConnected && isOlder(before.since, since) ? before.since : since;
+  const sightings = [...current, ...older];
+  const isWhole = reading.has_all_kinds && sightings.length <= mostSightings;
+  return { readAt, since: isWhole ? start : readAt, sightings: sightings.slice(0, mostSightings) };
+}
+
+/**
+ * A machine with very many messages is not read back for 7 days. What the looks before saw then stands for the rest. As long as they left out
+ * a time of these days, the answer stays one that is not whole.
+ */
+function completeMessages(audit: Audit, messages: Messages | null, now: Date): Audit {
+  const answer = readAuditCheck(audit, 'kernel.messages');
+  if (answer.status !== 'partial' || !messages) return audit;
+  const merged: Sighting[] = [];
+  for (const sighting of messages.sightings) {
+    const index = merged.findIndex((message) => isSameMessage(message, sighting));
+    const newest = merged[index];
+    // The newest comes first.
+    if (newest) {
+      merged[index] = { ...newest, count: newest.count + sighting.count, first_at: sighting.first_at };
+    } else merged.push(sighting);
+  }
+  const isWhole = now.getTime() - new Date(messages.since).getTime() >= changeMilliseconds;
+  const completed = isWhole
+    ? { status: 'known', value: merged }
+    : { status: 'partial', value: merged, problems: answer.problems };
   return {
     ...audit,
-    sections: { ...audit.sections, kernel: { ...audit.sections.kernel, messages: { status: 'known', value } } },
+    sections: { ...audit.sections, kernel: { ...audit.sections.kernel, messages: completed } },
   };
 }
 
@@ -328,7 +374,8 @@ function addSection(
   { audit: answer, now }: { audit: Audit; now: Date },
 ): HardwareSnapshot {
   const before = readHardwareSnapshot(database, machineId);
-  const audit = completeMessages(before, answer, now);
+  const messages = addMessages(before.messages, answer, now);
+  const audit = completeMessages(answer, messages, now);
   const counters = { ...before.counters };
   const scrubs = { ...before.scrubs };
   const boot = valueOf(audit, 'kernel.boot');
@@ -337,11 +384,11 @@ function addSection(
   const memory = valueOf(audit, 'kernel.memory_errors');
   // The kernel counts from zero after each start.
   count(counters, correctedMemoryCounter, { value: memory?.corrected ?? null, now, startsAgain: hasRestarted });
-  const disks = valueOf(audit, 'health.disks') ?? [];
-  const sharedSerials = findSharedSerials(before.sharedSerials, disks);
-  for (const disk of disks) {
+  const disks = valueOf(audit, 'health.disks')?.slice(0, mostParts);
+  const references = assignReferences(before.parts, disks ?? []);
+  for (const [disk, reference] of references) {
     for (const counter of diskCounters) {
-      count(counters, diskCounter(referenceOf(disk, sharedSerials), counter), {
+      count(counters, diskCounter(reference, counter), {
         value: disk.health?.[counter] ?? null,
         now,
       });
@@ -373,8 +420,11 @@ function addSection(
     bootId: boot?.id ?? before.bootId,
     restarts: restarts.filter(({ at }) => isWithin(at, changeMilliseconds)),
     scrubs: Object.fromEntries(Object.entries(scrubs).filter(([, at]) => isWithin(at, forgetMilliseconds))),
-    parts: findParts(before.parts, audit, sharedSerials),
-    sharedSerials,
+    parts: findParts(before.parts, audit, references),
+    diskReferences: disks
+      ? Object.fromEntries([...references].map(([{ name }, reference]) => [name, reference]))
+      : before.diskReferences,
+    messages,
     readAt: {
       ...Object.fromEntries(Object.entries(before.readAt).filter(([, at]) => isWithin(at, forgetMilliseconds))),
       ...Object.fromEntries(
@@ -388,20 +438,29 @@ function addSection(
   };
 }
 
+/** A machine chooses the names, and one such as `constructor` is there in every object. */
+export const findScrub = (scrubs: HardwareSnapshot['scrubs'], name: string) =>
+  Object.hasOwn(scrubs, name) ? scrubs[name] : undefined;
+
 export const describeHistory = ({
   counters,
   restarts,
   scrubs,
   parts,
-  sharedSerials,
+  diskReferences,
   readAt,
 }: HardwareSnapshot): HardwareHistory => ({
-  increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + by, 0),
+  increaseOf: (counter) => (counters[counter]?.changes ?? []).reduce((sum, { by }) => sum + Math.max(0, by), 0),
+  wasSetBack: (counter) => (counters[counter]?.changes ?? []).some(({ by }) => by < 0),
   restarts,
-  scrubbedAt: (name) => (scrubs[name] ? new Date(scrubs[name]) : null),
+  scrubbedAt: (name) => {
+    const at = findScrub(scrubs, name);
+    return at ? new Date(at) : null;
+  },
   listParts: (kind, state) => parts.filter((part) => part.kind === kind && part.state === state),
-  referenceOf: (disk) => referenceOf(disk, sharedSerials),
-  wasRead: (check) => readAt[check] !== undefined,
+  referenceOf: ({ name }) => (Object.hasOwn(diskReferences, name) && diskReferences[name]) || name,
+  wasRead: (check) =>
+    readAt[check] !== undefined && (check !== 'health.disks' || parts.some(({ kind }) => kind === 'disk')),
 });
 
 /** In the timezone of Fleet, as `YYYY-MM-DD`. */

@@ -17,7 +17,14 @@ import { describeWork } from '../checks/judges/hardware';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
 import { listPublicAddresses } from '../ssh/lockdownState';
-import { auditOf, readHardwareSnapshot, valueOf, type HardwareSnapshot, type Part } from './hardwareSnapshot';
+import {
+  auditOf,
+  findScrub,
+  readHardwareSnapshot,
+  valueOf,
+  type HardwareSnapshot,
+  type Part,
+} from './hardwareSnapshot';
 import { describeTestCommand, listTestableDisks, type HealthDisk } from './selfTests';
 
 const hardwareTasks = ['kernel_check', 'hardware_check'] as const satisfies MachineTaskKey[];
@@ -322,7 +329,11 @@ export function describeHardware(database: Reader, machineId: string, now = new 
     disks: [
       ...missing.map(describeMissingDisk),
       ...disks.map((disk) =>
-        describeDisk(disk, history, disk.serial !== null && saved.sharedSerials.includes(disk.serial)),
+        describeDisk(
+          disk,
+          history,
+          disk.serial !== null && saved.parts.filter(({ serial }) => serial === disk.serial).length > 1,
+        ),
       ),
     ],
     arrays: (valueOf(health, 'health.arrays') ?? []).map((array) => ({
@@ -344,7 +355,7 @@ export function describeHardware(database: Reader, machineId: string, now = new 
       text: `${errors === 0 ? 'No errors counted' : `${errors.toLocaleString('en-US')} ${errors === 1 ? 'error' : 'errors'} counted`}${state ? `, state ${state}` : ''}`,
     })),
     scrubs: (valueOf(health, 'health.scrubs') ?? []).map(({ name, type, state, finished_at: finishedAt }) => {
-      const last = finishedAt ?? saved.scrubs[name];
+      const last = finishedAt ?? findScrub(saved.scrubs, name);
       const since = last ? `Last verified ${formatMoment(new Date(last))}` : 'Never verified, as far as Fleet knows';
       return { name, type, text: state === 'running' ? `${since}. A scrub runs now` : since };
     }),
