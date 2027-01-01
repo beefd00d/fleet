@@ -29,13 +29,24 @@ function splitLines(points: Point[]): Point[][] {
 
 /** One value over time. Each has a chart of its own, because they have different units. */
 export function MetricChart({
-  metric: { title, unit, points, baseline, isHigherBetter },
+  metric: { title, unit, points, gaps, baseline, isHigherBetter },
 }: {
   metric: BenchmarkMetric;
 }) {
   const [shownTime, setShownTime] = useState<number | null>(null);
   const [firstPoint, lastPoint] = [points[0], points.at(-1)];
-  if (!firstPoint || !lastPoint) return null;
+  const lastGap = gaps.at(-1);
+  if (!firstPoint || !lastPoint) {
+    return (
+      <figure className="m-0 min-w-0">
+        <figcaption>
+          <div className="font-semibold">{title}</div>
+          <div>{lastGap?.reason}</div>
+          <div className="text-text-secondary">{lastGap?.at}</div>
+        </figcaption>
+      </figure>
+    );
+  }
   const highest = Math.max(...points.map(({ value }) => value), baseline ?? 0) * room || 1;
   const duration = lastPoint.time - firstPoint.time;
   const placeX = ({ time }: Point) =>
@@ -57,13 +68,20 @@ export function MetricChart({
         <div className="font-semibold">{title}</div>
         <div>
           {formatValue(shown.value)} {unit}
+          {shown.seconds !== null && <span className="text-text-secondary"> over {formatValue(shown.seconds)} s</span>}
           {shown.isSlow && ' · slower than usual'}
           {!isHigherBetter && <span className="text-text-secondary"> · less is better</span>}
         </div>
         <div className="text-text-secondary">
           {shown.at}
+          {shown.isTooShort && ' · not judged, because the test was too short'}
           {shown.isNewBaseline && ' · new baseline, because the test changed'}
         </div>
+        {lastGap && lastGap.time > lastPoint.time && (
+          <div>
+            {lastGap.at}: {lastGap.reason}
+          </div>
+        )}
       </figcaption>
       <svg
         viewBox={`0 0 ${width} ${height}`}

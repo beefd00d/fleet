@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.108.0 |
+| Version | 0.109.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:16 CST |
+| Last modified | 2027-01-01 02:28 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1285,20 +1285,23 @@ The job `run_benchmark` measures CPU, disk and network of one machine. What is d
 program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark" in `docs/bootstrap.md`.
 
 1. **Queued** by the task `benchmark`, by **Benchmark now** (`startBenchmark`), 10 minutes after a setup (`queueAfterSetup` in `finishSetup`), or the next day after a first slow run (`queueRepetition`), once and without the network. The last two only when the schedule is on.
+   A run of the schedule whose turn did not come is queued for the next night (`queueNextNight`). A repetition that waits while the schedule comes takes its place, so it then measures the network too.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
-   **That row is the lock for all of Fleet** (`isBenchmarkUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
+   **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
+   What is in the way is not looked for again after that. Each answer has the boot ID of the machine, so a restart is named as the reason when the machine is back within 2 minutes. After a longer one it says that the machine does not answer. A part without a result, such as after `fio` was killed, makes the run `failed`, and the other values are kept and shown.
 5. **The end, whatever it is,** stops the unit. `ExecStopPost` deletes its folder in `/run`. The test file has no name from the beginning, so it is gone with the last program that has it open.
 
-**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed keeps others waiting for 2 minutes more: the machine may still be at it.
+**When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
 A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
 
 - **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
 - **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
   Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
 - **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
+  A disk test that took less than `leastDiskSeconds` is shown, and neither judged nor part of the usual value. A speed of the network over less than `leastNetworkSeconds` is never shown as a number. Each direction without a speed has its reason in `problems`.
   A new version of the test, or of the program that measured a value, begins a new baseline for that value. So does another number of threads, for all threads together.
 - **The results outlive the machine as it was:** `machine_then` has the plan, price and hardware at the time of each run, and a retired machine keeps its tab.
 - **Steal:** each run has the steal during the test. `steal_read` reads the counters of the kernel once a day, and the average between the last two readings is shown beside the run. No history is kept.
