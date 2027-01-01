@@ -89,6 +89,8 @@ export const jobParametersSchema = z.object({
   checkResult: serviceCheckSchema.optional(),
   /** A monitor that is not saved yet, and what each place found. */
   monitorTry: monitorTrySchema.optional(),
+  /** The machine whose latest errors to read. The job itself belongs to none, so that it waits for no other job of the machine. */
+  logErrorsOf: idSchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
   /**

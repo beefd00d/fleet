@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -557,7 +557,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
-| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
+| `read_log_errors` | `read_log_errors` | `readLogErrors` in `src/worker/logs/readLogErrors.ts`. Belongs to no machine. See "Errors in the logs" |
+| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -971,7 +972,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
 - **100 monitored machines** take about 130 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
 - The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
-- **Not there yet:** apps in error and monitors, which later phases add to `listWarnings`, and the columns for apps and errors.
+- **Not there yet:** apps in error and monitors, which later phases add to `listWarnings`, and the column for apps.
 
 `listWarnings` in `warnings.ts` finds what is wrong without any service:
 
@@ -1222,9 +1223,9 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 4A, services | `worker/services/`, `components/services/ServicesTab` | Task `dokploy_read`; tab `services`; `connectToDokploy`, `dokployReadAccess` |
 | 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
-| 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
+| 4D, reading logs | Built. See "Errors in the logs" | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent`; tab `errors` |
 
-  Both tabs are hidden in `MachinePage` until they are built. A page, a card or a column is added together with its work, never before.
+  The tab `services` is hidden in `MachinePage` until it is built. A page, a card or a column is added together with its work, never before.
 - The checks of Phase 3 are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
 
@@ -1452,6 +1453,40 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 - **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. The oldest message goes first. One that an address itself refuses (400, 413 or 422) is marked `refused` in `deliveries`, goes behind the others, and has a pause of its own (`next_attempt_at`) while the address gets the others.
   Any other error of the server (`blame: 'unclear'`) can come from the address or from the message. After the third one for the same message, up to 5 others are tried right behind it, those first that were tried least. When one arrives, those that failed are marked `refused` and tried once more at once. The oldest is always tried first, so the order stays when the address was away. Only when it comes back between two of these requests, or fails at random, one message can overtake another. After 24 hours Fleet gives a message up.
 - **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
+
+## Errors in the logs
+
+The worker asks the log servers, and `web` only reads what it saved. `src/server/logs/` has the questions, the rules and what is saved, and `src/worker/logs/` asks.
+
+**What is an error** is in LogsQL, in `errorQuery.ts` and nowhere else. VictoriaLogs runs it, so no pattern of Fleet ever runs over the text of a log.
+
+- **A line of a container** is an error by the level that the app wrote: a field of JSON, then `key=value`, then a word near the start of the line. The priority that Docker gives is never read: it is 3 for all that an app writes to its error stream.
+- A line without a level is **unclassified** and never an error. So are the lines of a stack trace after the first.
+- **A line of the system** is an error with priority 0 to 3, and only when it comes from no container.
+- Docker cuts a line at 16 KB. Only the first part counts.
+- The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
+
+**Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
+
+| Work | What it does |
+|---|---|
+| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0 |
+| `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour. Asks the 7 days before one day at a time whether a group was there. When a day fails, or there is nothing older, the page says that it cannot tell |
+| `log_silence`, every 5 minutes | Asks each server for the last line of each machine. Judges `logs_silent` |
+
+**Which server answers.** One server, never the sum of both. First one that got a line of the machine in the last 15 minutes, then one that did not, and last one that does not answer.
+
+**Which machine.** By `_MACHINE_ID`, which is `system.machine_id` in the saved `fleet-audit`. Without it, or when two machines have the same, Fleet says so and counts nothing.
+
+**Silence.**
+
+- Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
+- A server that does not answer for 15 minutes is one finding, on the machine that it runs on. Findings about other machines stay as they are meanwhile, and no new ones come. Nothing is judged there in its first 15 minutes after it is back, because it first gets what waited.
+- A machine is expected to send when `vlagent` is set up there, or when it sent in the last day. One that is away, or on which a job worked in the last 15 minutes, gives no new finding.
+
+**Hiding.** A rule in `log_ignore_rule` has the exact text of a group, for a service on a machine, a machine, or all. The server takes only a text that is in the saved reading, so nobody types a pattern. The page leaves out the group at once, and the counts are made again.
+
+**No text of a line** goes into an event, the output of a job, a message or the log of Fleet.
 
 ## Checks
 

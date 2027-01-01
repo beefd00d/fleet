@@ -19,6 +19,7 @@ export type EventType =
   | 'job_cancelled'
   | 'job_started'
   | 'limits_changed'
+  | 'log_rules_changed'
   | 'login_refused'
   | 'login_turned_off'
   | 'machine_added'

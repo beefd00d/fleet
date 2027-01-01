@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.111.0 |
+| Version | 0.112.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 ## The web app
 
@@ -133,6 +133,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
 | `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
+| `tests/unit/logs.test.ts` | Counting, reading, hiding and silence of logs, with servers that are away, broken or behind, and answers recorded in `tests/recorded/victoriaLogs.json`. That no text of a line leaves the saved reading |
+| `tests/end-to-end/logErrors.spec.ts` | The tab Errors with hostile lines, hiding and showing again, a failed reading, and the column of the dashboard |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
@@ -335,6 +337,18 @@ one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool sta
 `made-up-failing-hardware.json` is **made up**: failing SATA and NVMe disks, a worn SSD, ECC errors and heat. In `bootstrap/roles/audit/tests/smart/`, the files `recorded-*` come from disks of QEMU and `made-up-*` were written by hand from the source of smartmontools. **No real disk was read.** On the first physical machine, compare the tab Hardware with `smartctl -x` of each disk.
 
 **To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.
+
+## Questions to the log servers
+
+What counts as an error is a question that only VictoriaLogs can run. `tests/logCases.ts` has lines of many loggers, with what Fleet must make of each. `tests/unit/logs.test.ts` fails when a question is not the one that was tried.
+After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the image of `docs/integrations.md` and run:
+
+```bash
+docker run --rm --name fleet-log-cases --publish 127.0.0.1:9428:9428 victoriametrics/victoria-logs:<version and digest>
+FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
+```
+
+It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. Use a new container each time, because old lines change the answers.
 
 ## Location lookups in tests
 

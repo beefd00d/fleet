@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 | Service | Client |
 |---|---|
@@ -605,7 +605,13 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 
 - **A text in a question goes through `quoteForLogsQl`.** The form of JSON is what LogsQL reads too: a line with `" or * | x \ end` was found by its exact text, and `a" or *` found nothing.
 - A question that cannot be read answers 400 and repeats the question. So Fleet never shows that text.
-- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`.
+- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`. It knows UUIDs, IPv4 addresses, dates and times. It does not know IPv6 and MAC addresses, e-mail addresses, IDs of letters and digits, or `10MB`, so Fleet has patterns of its own for these. Names stay as they are.
+- `decolorize` takes no `if`. A question with one is refused.
+- `row_max` gives a text of JSON with the wanted field in it. Counts are texts too.
+- An empty line is saved as `missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field`. So is a line of 10 MB in the journal: its text is lost, and its priority stays.
+- VictoriaLogs adds a field `level` from the priority. Fleet does not use it, because for a container it says nothing.
+- Lines of a container have `CONTAINER_ID`, `CONTAINER_NAME`, and for a cut line `CONTAINER_PARTIAL_ORDINAL` from 1.
+- **Time,** on 4 processors: counting 3,000,000 lines took 3.4 seconds, and grouping 3.9. 100,000 different errors took 0.2 and 2.3.
 
 ### Sending
 

@@ -21,6 +21,8 @@
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
   The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
+- **Errors in logs.** With log servers, the dashboard shows the errors of each machine in the last 24 hours, and the new tab **Errors** the latest ones, each message once with its count. An error is what the app itself calls one, not what it writes to its error stream.
+  You can hide a message. Fleet warns when the logs of a machine stop arriving. **Lines of logs can hold passwords:** Fleet reads them only when you ask and keeps them for an hour.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 

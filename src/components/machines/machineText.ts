@@ -87,3 +87,11 @@ export function describeWaiting(waiting: WaitingUpdates | null): string {
 }
 
 export const lastSeenText = ({ lastSeen }: Pick<MachineSummary, 'lastSeen'>) => lastSeen?.at ?? unknownText;
+
+/** Of the last 24 hours. Without an answer of a log server it never says 0. */
+export function logErrorsText({ kind, logErrors }: Pick<MachineSummary, 'kind' | 'logErrors'>): string {
+  if (!isServer(kind) || logErrors === 'not_collected') return notApplicableText;
+  if (logErrors === null) return unknownText;
+  const count = logErrors.count.toLocaleString('en-US');
+  return logErrors.isOld ? `${count} (old)` : count;
+}

@@ -4,6 +4,7 @@ import type { MachineSummary } from '../../server/machines/listMachines';
 import {
   diskText,
   lastSeenText,
+  logErrorsText,
   machineTitle,
   memoryText,
   providerText,
@@ -56,6 +57,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
                 { key: 'traffic', label: 'Traffic', children: trafficText(machine) },
                 { key: 'updates', label: 'Updates', children: updatesText(machine) },
                 { key: 'firewall', label: 'Firewall', children: firewallText(machine) },
+                { key: 'logErrors', label: '24h errors', children: logErrorsText(machine) },
                 { key: 'lastSeen', label: 'Last seen', children: lastSeenText(machine) },
               ]}
             />

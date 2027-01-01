@@ -60,7 +60,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       key: 'errors',
       label: 'Errors',
       children: <ErrorsTab key={machine.id} machineId={machine.id} />,
-      isHidden: true,
+      isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
     },
     {
       key: 'truenas',

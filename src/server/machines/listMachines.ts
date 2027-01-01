@@ -84,8 +84,8 @@ export function listMachines(database: Database) {
 /** Only what the list shows. */
 function describeMonitoring(monitored: ReturnType<ReturnType<typeof readMonitoring>['get']>) {
   if (!monitored) throw new Error('A machine is missing in the monitoring');
-  const { status, isDown, reasons, usage, trafficTb, updatesWaiting, lastSeen } = monitored;
-  return { status, isDown, reasons, usage, trafficTb, updatesWaiting, lastSeen };
+  const { status, isDown, reasons, usage, logErrors, trafficTb, updatesWaiting, lastSeen } = monitored;
+  return { status, isDown, reasons, usage, logErrors, trafficTb, updatesWaiting, lastSeen };
 }
 
 export type MachineSummary = ReturnType<typeof listMachines>[number];

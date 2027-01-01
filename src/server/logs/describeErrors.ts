@@ -1,0 +1,95 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { Database, Reader } from '../database/connection';
+import { integrationState, job, jobStep, machine } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { queueJob, type JobStarted } from '../jobs/changeJobs';
+import { readLogServers } from '../logServers/logServers';
+import { listCheckedMachines } from '../machines/checkedMachines';
+import { taskDefinitions } from '../../shared';
+import { isCountOld } from './errorCounts';
+import { isHidden, listIgnoreRules } from './ignoreRules';
+import { readAllLogCounts, readLogErrors } from './logSnapshots';
+
+const formatIso = (moment: string) => formatMoment(new Date(moment));
+const jobType = 'read_log_errors';
+const isOfMachine = (machineId: string) =>
+  and(eq(job.type, jobType), sql`json_extract(${job.parameters}, '$.logErrorsOf') = ${machineId}`);
+
+const readLastJob = (database: Reader, machineId: string) =>
+  database
+    .select({ id: job.id, status: job.status, error: jobStep.error })
+    .from(job)
+    .innerJoin(jobStep, eq(jobStep.jobId, job.id))
+    .where(isOfMachine(machineId))
+    .orderBy(desc(job.createdAt), desc(job.id))
+    .limit(1)
+    .get();
+const isActive = (row: ReturnType<typeof readLastJob>) => row?.status === 'queued' || row?.status === 'running';
+
+/** Why the last counting failed for all machines at once, or null. */
+function readPollProblem(database: Reader): string | null {
+  const integration = taskDefinitions.log_counts.integration ?? '';
+  const row = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
+  return row?.problem ?? null;
+}
+
+/** Everything that the tab Errors shows. Null for a machine whose logs Fleet does not read. */
+export function describeErrors(database: Reader, machineId: string, now = new Date()) {
+  if (!listCheckedMachines(database).some(({ id }) => id === machineId)) return null;
+  const nameOf = (id: string) =>
+    database.select({ name: machine.name }).from(machine).where(eq(machine.id, id)).get()?.name ?? 'a log server';
+  const saved = readAllLogCounts(database, machineId).get(machineId);
+  const counts = saved?.counts;
+  const rules = listIgnoreRules(database, machineId);
+  const errors = readLogErrors(database, machineId, now);
+  const lastJob = readLastJob(database, machineId);
+  return {
+    isCollected: readLogServers(database)?.length !== 0,
+    counts: counts
+      ? {
+          errors: counts.errors,
+          hidden: counts.hidden,
+          unclassified: counts.unclassified,
+          serverName: nameOf(counts.serverId),
+          lastLineAt: formatIso(counts.lastLineAt),
+          countedAt: formatIso(counts.countedAt),
+          isOld: isCountOld(database, now)(counts.countedAt),
+        }
+      : null,
+    /** Why the counts are missing or old. */
+    problem: readPollProblem(database) ?? saved?.problem ?? null,
+    isReading: isActive(lastJob),
+    readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It ended with an error') : null,
+    reading: errors && {
+      groups: errors.groups
+        .filter((group) => !isHidden(group, rules))
+        .map((group) => ({ ...group, firstAt: formatIso(group.firstAt), lastAt: formatIso(group.lastAt) })),
+      isMore: errors.isMore,
+      serverName: nameOf(errors.serverId),
+      readAt: formatMoment(errors.savedAt),
+    },
+    rules: rules.map((rule) => ({
+      id: rule.id,
+      pattern: rule.pattern,
+      service: rule.service,
+      isForAll: rule.machineId === null,
+      hiddenSince: formatMoment(rule.createdAt),
+    })),
+  };
+}
+export type MachineErrors = NonNullable<ReturnType<typeof describeErrors>>;
+
+/** Once at a time for each machine. It belongs to no machine, so it waits for no other job there and holds up none. */
+export const startErrorReading = (database: Database, machineId: string): JobStarted =>
+  database.transaction(
+    (transaction): JobStarted => {
+      if (!listCheckedMachines(transaction).some(({ id }) => id === machineId)) {
+        return { ok: false, problem: 'Fleet does not read the logs of this machine' };
+      }
+      if (readLogServers(transaction)?.length === 0) return { ok: false, problem: 'There are no log servers yet' };
+      const last = readLastJob(transaction, machineId);
+      if (last && isActive(last)) return { ok: true, jobId: last.id };
+      return { ok: true, jobId: queueJob(transaction, jobType, null, { logErrorsOf: machineId }) };
+    },
+    { behavior: 'immediate' },
+  );

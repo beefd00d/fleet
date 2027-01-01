@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -335,3 +335,9 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 511 | Any container on the central machine can reach the panel and the API of Dokploy on port 3000. It was so before Fleet used it | An app there could try passwords or use a key that it has | Protect the admin of Dokploy with a second factor |
 | 512 | A program that sends logs (`vlagent`) throws away what a log server refuses with HTTP 400, such as a wrong address behind the gateway. With 401 and 502 it waits and tries again | Logs are missing on that server and nothing looks broken | Set up the server first and the machines after it |
 | 513 | The database of Dokploy is in no backup that Fleet makes. It has the definitions of all apps, and from Phase 4b on the keys of certificates | After the loss of the central machine the apps must be entered again | Turn on the backup of Dokploy itself, in its settings |
+| 533 | Errors in logs: an app whose format Fleet does not know, such as MongoDB (`"s":"E"`) or `npm ERR!`, has only lines without a level | Its errors are not counted. The number of lines without a level is high | Let the app write its level as JSON or `level=error` |
+| 534 | Errors in logs: a line of JSON over 16 KB whose level is at its end has no level for Fleet, because Docker cuts it | Such an error is not counted | Let the app write the level first, or shorter lines |
+| 535 | Errors in logs: a machine with several million lines a day can take longer than the 10 seconds that an answer may | Its errors are "Unknown" or "(old)", and the tab says why. Other machines are not affected | Let the app write less, or give the log server more processors |
+| 536 | Errors in logs: the samples that were read stay in a backup of the database that was made in the same hour | A password in a line is in that backup | Protect backups as you would passwords |
+| 537 | Errors in logs: a message in which a name changes, such as that of a user, is a new group each time | Long lists, and a hidden message comes back with another name | Hide each, or change the message in the app |
+| 538 | Errors in logs: every machine has the same token for writing, and any process can write to the journal | Somebody on one machine can write lines in the name of another, or of a container | None yet |

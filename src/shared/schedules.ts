@@ -264,7 +264,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(5 * minute),
     minimumSeconds: minute,
     minimumReason: 'Each time a log server reads the lines of a whole day',
-    isBuilt: false,
     integration: 'logs',
   },
   log_silence: {
@@ -272,7 +271,6 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(5 * minute),
     minimumSeconds: minute,
     minimumReason: 'A machine is silent after 15 minutes, so more often finds nothing more',
-    isBuilt: false,
     integration: 'log_silence',
     offWarning: 'Fleet does not notice when the logs of a machine stop arriving',
   },

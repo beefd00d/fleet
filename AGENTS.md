@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 ## What Fleet is
 
@@ -37,7 +37,8 @@ to build. This file and `docs/` describe only what exists now.
 - Twenty-eight scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
   the open ports of each home once a day, the location database each month, the DNS records each 15 minutes, and the polls of Proxmox nodes, Tailscale, network devices and TrueNAS systems with a key (5 minutes), of Pulse, of the uptime monitors and of the messages to send (30 seconds), and the signal to an outside service each minute.
   Of each machine: a full read-only check over SSH every 6 hours, a short one every hour, the automatic updates that the machine keeps itself, the restart window, the signs of the kernel every hour, the health of disks and arrays each day, and a short and a long self-test of the disks each week and month, a benchmark each month and the CPU time that others take once a day. The table is under "A scheduled task" in `docs/architecture.md`.
-- Monitoring (Phase 3) is built: the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, and all that is named here about checks, updates, schedules, Pulse and TrueNAS. Certificates and logs are not.
+- Monitoring (Phase 3) is built: the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, and all that is named here about checks, updates, schedules, Pulse and TrueNAS. Certificates are not, and logs only in part.
+- Errors in logs: counted every 5 minutes from the log servers, with the latest on the tab Errors of a machine, messages that the owner hides, and a check for machines whose logs stop. Nothing sets up the sending or the log servers yet.
   The tab Hardware of a machine shows failing disks, arrays and filesystems (Phase 3a). Fleet reads them and never repairs.
   "Monitoring: the foundation" in `docs/architecture.md` says how the parts work together.
 - Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs. A machine can restart by itself in a weekly window, which is off until the owner turns it on. See "The updates of a machine" in `docs/architecture.md`.

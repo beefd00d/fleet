@@ -46,6 +46,7 @@ export function readSubject(
     trueNas?: NonNullable<Subject['trueNas']>;
     isOnlyFromOutside?: boolean;
     slowResults?: Subject['slowResults'];
+    logs?: NonNullable<Subject['logs']>;
     now: Date;
     hardware?: HardwareHistory;
   },
@@ -66,6 +67,7 @@ export function readSubject(
     hardware: null,
     sftp: null,
     slowResults: null,
+    logs: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,

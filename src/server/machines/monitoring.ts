@@ -18,6 +18,7 @@ import {
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { readErrorCounts } from '../logs/errorCounts';
 import { readSftpSnapshot } from '../sftp/sftpSnapshot';
 import { readOldestAcceptable } from '../schedules/schedules';
 import { chooseTrueNasReading } from '../trueNas/trueNasReading';
@@ -174,6 +175,7 @@ export function readMonitoring(
       .where(of(updateState.machineId))
       .all(),
   );
+  const logErrorsOf = readErrorCounts(database, { machineId, now });
   const ownWarnings = listWarnings(database);
   const limits = readHealthLimits(database);
   const polls = new Map(services.map((service) => [service, readPollState(database, service)]));
@@ -291,6 +293,7 @@ export function readMonitoring(
           isCurrent: isUsageCurrent,
         },
       trueNas: trueNasReading,
+      logErrors: logErrorsOf(id),
       /** In the billing period that runs now. Null while nothing counts it. */
       trafficTb,
       updatesWaiting: update

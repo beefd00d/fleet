@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.116.0 |
+| Version | 0.117.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:02 CST |
+| Last modified | 2027-01-01 03:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -522,6 +522,16 @@ Choices made where the spec left room, with the reason. Newest last.
 | 619 | The jobs, tasks and checks of Phase 4b get their keys with Phase 4b | A key that nothing uses for a whole phase is noise in every list and test |
 | 705 | Dokploy is asked with the read-only key, also for the server and the domains of a service. The owner has not confirmed this. | A key that can change everything does not belong in a request each minute. Version 0.32.1 sends such a key `[redacted]` in the place of secrets, which was tried on 2027-01-01. Fleet does not rely on that (610) |
 | 706 | Whether a service runs comes from Pulse. Without Pulse it comes from the last list of containers of `fleet-audit`, with its age, and without both Fleet says that it cannot tell. The owner has not confirmed this. | Until the rule in `TODO.md` 12 exists, Pulse knows only the central machine |
+| 655 | Fleet takes an error level only from a field, or from a word near the start of a line with a form that loggers use. A line that only has the word in its text is "without a level" | "0 errors found" must never count. A wrong "no level" is shown as a number of its own, a wrong error is an alarm |
+| 656 | Errors are read when the owner presses a button, not when the tab opens | A look at a page starts nothing, and the samples can hold passwords |
+| 657 | The job that reads errors belongs to no machine. Its machine is in its parameters | It then neither waits for other jobs of the machine nor holds them up, such as during a setup |
+| 658 | Each machine has a question of its own for its counts, four at a time | A machine with very many lines fails alone |
+| 659 | A log server that got nothing from a machine for 15 minutes is asked after the other | It would answer with too few errors, which looks better than it is |
+| 660 | "New" is asked for one day at a time, and "cannot tell" when a day fails or the server has nothing older | A week of lines can take longer than an answer may |
+| 661 | Any line is a sign that logs arrive, not only the one that is written every 5 minutes | It proves the same. The line every 5 minutes is there for quiet machines |
+| 662 | A log server that does not answer for 15 minutes is a finding of `logs_silent` on its own machine | One finding, and no check more |
+| 663 | A message can be hidden only when it is in the saved reading, with its exact text. At most 200 count for one machine | Nobody can type a pattern, and a question stays short |
+| 664 | Numbers, IDs, addresses, e-mail addresses and times become placeholders. Names stay | Two users or hosts can be two problems. A rule for names would be a guess |
 | 707 | A gateway (`vmauth`, by the makers of VictoriaLogs) stands in front of each log server. One token may only write and one may only read. The owner has not confirmed this. | Otherwise every machine that sends logs, and whoever takes one over, can read the logs of all. The policy of Tailscale cannot tell reading from writing on one port. The spec does not name this program |
 | 708 | Of log lines Fleet saves only the groups that somebody asked for, for one hour, at most 50 for each machine with samples of 500 characters | `web` asks no outside service, and storing logs is no aim of Fleet |
 | 709 | The disk limit of VictoriaLogs is 70% of the disk, worked out once and given in bytes | It refuses to start with a limit in percent and one in bytes together. The spec names the one in bytes |

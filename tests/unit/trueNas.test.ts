@@ -645,10 +645,11 @@ describe('jobs', () => {
     'change_records',
     'point_name',
     'try_monitor',
+    'read_log_errors',
   ];
 
   /** Nothing starts these yet. The one that builds a job takes it out of here. */
-  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers', 'read_log_errors'];
+  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers'];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();

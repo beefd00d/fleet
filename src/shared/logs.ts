@@ -30,3 +30,26 @@ export const logServersSchema = z.array(logServerSchema).max(mostLogServers);
 export const logSignText = 'This machine sends its logs';
 export const logSignProgram = 'fleet-log-sign';
 export const silentMinutes = 15;
+
+/** What the counts are about. */
+export const errorCountHours = 24;
+/** A group that was not there in the days before this is new. */
+export const knownGroupDays = 7;
+export const mostErrorGroups = 50;
+/** So long the lines that somebody asked for stay in Fleet. */
+export const readingMinutes = 60;
+
+const longestService = 300;
+const longestPattern = 2000;
+export const ignoreScopes = ['service', 'machine', 'everywhere'] as const;
+export type IgnoreScope = (typeof ignoreScopes)[number];
+
+/** Only a group that Fleet has shown can be hidden, so nobody writes a pattern. */
+export const hideErrorSchema = z.strictObject({
+  machineId: idSchema,
+  service: z.string().max(longestService),
+  pattern: z.string().max(longestPattern),
+  scope: z.enum(ignoreScopes),
+});
+export type HideError = z.infer<typeof hideErrorSchema>;
+export const ignoreRuleIdSchema = z.strictObject({ ruleId: idSchema });
