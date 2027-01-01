@@ -1,8 +1,8 @@
 ---
 title: Log servers
-version: 1.0.0
+version: 1.1.0
 created: 2027-01-01 03:52 CST
-modified: 2027-01-01 03:52 CST
+modified: 2027-01-01 09:44 CST
 tested:
 tested_versions:
 ---
@@ -18,6 +18,7 @@ Each of the two gets a full copy, so you can lose one without losing a log. Choo
 3. **You:** open **Settings > Integrations**, and under **Log servers** choose **Install the log server** for the first one. It takes a few minutes. Then do the same for the second.
 4. **Fleet:** installs VictoriaLogs through Dokploy, reachable only on your tailnet. It keeps logs for 30 days, and uses at most 70% of the disk.
 5. **You:** choose **Send from all machines**. Fleet starts one job for each machine. Do this again after you add a log server.
+   For a TrueNAS system, [set it up](truenas.md) after that, also when Fleet has set it up before.
 6. **You:** for the central machine, run this, because Fleet never changes the machine that it runs on:
 
 ```sh On your workstation, in the folder of Fleet
@@ -33,6 +34,8 @@ A machine that you add later sends its logs from its setup on.
 
 The other one goes on. What is missing waits on each machine: up to 2 GB for each log server, or 5% of the disk where that is less, but never under 500 MB. **Settings > Integrations** says how long that lasts. After that the oldest lines are thrown away, and the page **Checks** says so.
 
+TrueNAS keeps nothing: what it sends while a log server is away is only on the other one.
+
 ## Two machines with one ID
 
 Every Linux has an ID in `/etc/machine-id`. A copy of a virtual machine has the same one, and then nobody can tell their logs apart. Give the copy a new one. The machine restarts:
@@ -44,7 +47,7 @@ sudo sh -c 'rm /etc/machine-id /var/lib/dbus/machine-id; systemd-machine-id-setu
 ## If something goes wrong
 
 - **Dokploy does not know the machine:** choose **Prepare for Dokploy** on the page of the machine first.
-- **The log server was started, but nothing answers:** your Tailscale policy has to let `tag:fleet` and `tag:server` reach `tag:server` on port 9427.
+- **The log server was started, but nothing answers:** your Tailscale policy has to let `tag:fleet` and `tag:server` reach `tag:server` on port 9427. TrueNAS needs port 5514.
 - **A test line did not arrive:** look on the machine with `journalctl -u vlagent -u systemd-journal-upload`.
 - **The disk of a log server is nearly full:** it takes no more logs, and the machines keep them. Free some space, or use a larger disk and choose **Install again**.
 - **You have to build a log server anew:** it gets only new logs. "Rebuilding a log server" in `docs/operations.md` says how to copy the older days from the other one.

@@ -25,6 +25,7 @@ export const guideLinks = {
   trueNasTemporaryKey: { guide: 'truenas', heading: 'make-a-temporary-key' },
   trueNasSetupProblems: { guide: 'truenas', heading: 'if-the-setup-stops' },
   trueNasTailscale: { guide: 'truenas', heading: 'install-tailscale-by-hand' },
+  trueNasLogs: { guide: 'truenas', heading: 'send-the-logs-by-hand' },
   trueNasInPulse: { guide: 'truenas', heading: 'connect-it-in-pulse' },
   trueNasKey: { guide: 'truenas', heading: 'extra-a-key-in-fleet' },
   trueNasCertificate: { guide: 'truenas', heading: 'compare-the-certificate' },

@@ -48,6 +48,8 @@ export interface FakeTrueNas {
   /** As an older version, which has another API. */
   isOld: boolean;
   changeCertificate: () => void;
+  /** Cuts every connection, as a loss of power does. */
+  disconnect: () => void;
   stop: () => Promise<void>;
 }
 
@@ -76,9 +78,10 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
       server.setSecureContext(next);
       fake.fingerprint = new X509Certificate(next.cert).fingerprint256;
     },
+    disconnect: () => sockets.clients.forEach((client) => client.terminate()),
     stop: () =>
       new Promise((resolve) => {
-        sockets.clients.forEach((client) => client.terminate());
+        fake.disconnect();
         server.close(() => resolve());
         server.closeAllConnections();
       }),

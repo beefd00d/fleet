@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 09:23 CST |
+| Last modified | 2027-01-01 09:52 CST |
 
 ## The web app
 
@@ -144,7 +144,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
-| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
+| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, the log servers with those of the owner beside them, and that no key is anywhere. `tests/fakeLogServer.ts` says which logins arrived. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
 | `tests/unit/sftpClient.test.ts` | The SFTP client against hostile answers: names, lengths, lists and folders without an end, and the list of what it can send |
 | `tests/unit/sftp.test.ts` | SFTP storage from the login to the alert, with the code of the worker. `tests/fakeSftp.ts` stands in for `ssh` and the server behind it, and writes down each request |
 | `tests/end-to-end/sftpStorage.spec.ts` | The same in the browser, with the code of the worker, and the price in the total of the dashboard |
@@ -642,6 +642,8 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 - For Pulse: run it on another machine, connect TrueNAS there with "TLS fingerprint" and "Skip TLS verification", then stop TrueNAS. The tab must keep the data and call it old.
 - Delete the key in use, and look at the page: the text, and the pools from before.
 - The setup with a temporary key needs a pool for apps, a Pulse on another machine that may reach `tag:server`, and a real tailnet. Compare users, groups, keys, apps and services before and after. Then stop the worker with `kill -9`, cancel, revoke the key and turn TrueNAS off in each step. After each, ask TrueNAS for the key, and search the data folder and the log of the worker for it.
+- The logs need two log servers. Do it with none, one and two servers of your own in TrueNAS: yours must be the same afterwards. Cancel, kill the worker and cut the power in the step `truenas_logs`. About 20 logins in a minute are refused, so wait a minute between two runs.
+- Send a line of 1 MB and one that never ends to port 5514 **from a test machine.** Look which program ends, and how often. Log in to TrueNAS meanwhile, and look for the ID of that session on the log server.
 - Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
 
 ### Uptime monitors on real machines

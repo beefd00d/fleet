@@ -17,10 +17,14 @@ import { hideSecrets } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 import {
+  findTrueNasLogsProblem,
   findUndecided,
   listTrueNasChanges,
+  logSyslogPort,
+  noTrueNasLogs,
   pulseKeyName,
   pulseUsername,
+  reachesLogServers,
   tailscaleApp,
   type JobStepKey,
   type PulseAccess,
@@ -46,6 +50,7 @@ import {
   type PulsePlan,
 } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
+import { addLogServers, lookForLines, planLogs } from './sendTrueNasLogs';
 import {
   checkTemporaryKey,
   idOfKey,
@@ -75,6 +80,7 @@ const lateKeyPauseMilliseconds = 3000;
 /** Longer in all than the minute in which TrueNAS counts logins, because it refuses all of them after too many. */
 const proofPauses = [0, 3000, 15_000, 45_000];
 
+const noLogServers = 'There are no log servers yet';
 const isDifferent = 'Something is different since you approved the changes. Look again';
 
 /** Throws unless the owner has approved each of these changes. */
@@ -88,12 +94,14 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
     pulse: { action: 'none' },
     unsure: [],
     losingKey: [],
+    logs: noTrueNasLogs,
     problems: [],
     notes: [],
   };
-  const other = listTrueNasChanges({ ...nothing, ...now }, { withoutTailscale }).find(
-    (change) => !approved.includes(change),
-  );
+  // Without the app on the list there were no logs on it either, also when the app was repaired since then.
+  const isWithLogs = !plan || reachesLogServers(plan, { withoutTailscale });
+  const planned = { ...nothing, ...now, ...(!isWithLogs && { logs: noTrueNasLogs }) };
+  const other = listTrueNasChanges(planned, { withoutTailscale }).find((change) => !approved.includes(change));
   if (other) throw new StepFailure(`${isDifferent}. New: ${other}`);
   // Its text has no ID, and two connections can have the same name.
   if (now.pulse?.action === 'update' && !(plan?.pulse.action === 'update' && plan.pulse.id === now.pulse.id)) {
@@ -434,6 +442,38 @@ const connectPulse: Step = async (context) => {
   }
 };
 
+const sendLogs: Step = async (context) => {
+  const { database, job, log } = context;
+  const { plan: approved, withoutTailscale = false } = readTrueNasJob(database, job.id);
+  if (approved && !reachesLogServers(approved, { withoutTailscale })) {
+    return skipped(findTrueNasLogsProblem(approved, { withoutTailscale }) ?? noLogServers);
+  }
+  const { servers, problem } = await withTemporaryKey(context, async (client) => {
+    const now = await planLogs(client, database);
+    requireApproval(context, { logs: now });
+    await addLogServers(client, now);
+    return now;
+  });
+  if (servers.length === 0) return skipped(problem ?? noLogServers);
+  const names = servers.map(({ name }) => name);
+  log(`TrueNAS sends its logs to ${names.join(' and ')}. Waiting until a line arrives`);
+  const { silent, unknown } = await lookForLines(context, servers);
+  const isProven = silent.length === 0 && unknown.length === 0;
+  const sentences = [
+    isProven
+      ? `A line of TrueNAS arrived on ${names.join(' and ')}`
+      : `TrueNAS is set to send its logs to ${names.join(' and ')}`,
+    ...(silent.length > 0
+      ? [
+          `Nothing arrived on ${silent.join(' and ')} yet. Your Tailscale policy has to let tag:server reach tag:server on port ${logSyslogPort}`,
+        ]
+      : []),
+    ...unknown,
+    ...(problem ? [problem] : []),
+  ];
+  return succeededWith(sentences.join('. '));
+};
+
 /**
  * Whether TrueNAS refuses a new login because of the key. An open connection goes on working after its key was deleted,
  * and an answer about anything else, such as a second factor, proves nothing.
@@ -501,9 +541,15 @@ export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up
     truenas_tailscale: installTailscale,
     truenas_user: createUser,
     truenas_pulse: connectPulse,
+    truenas_logs: sendLogs,
     truenas_temporary_key: deleteTemporaryKey,
   },
   end: (transaction, { id: jobId }) => {
+    explainCutOff(transaction, {
+      jobId,
+      key: 'truenas_logs',
+      text: 'If TrueNAS was changed already, "System > Advanced Settings" there shows the log servers under "Syslog". A new setup goes on from there\n',
+    });
     explainCutOff(transaction, {
       jobId,
       key: 'truenas_tailscale',
