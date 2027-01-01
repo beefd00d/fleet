@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.90.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 10:24 CST |
+| Last modified | 2027-01-01 11:29 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -37,6 +37,7 @@ The role sections below are in the order in which the roles run.
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
 | 8b | `tailnet_services` | | Yes | Tells Fleet where Dokploy is. Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
+| 8c | `log_server` | Yes | Yes | Before `logs`, because a log machine sends to itself too. Says so and does nothing on a machine that is no log server. See "Role: log_server" |
 | 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. See "Role: logs" |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
@@ -935,9 +936,9 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | A server gets another address | It deletes what waited for the old one | `prepare` sets the upload of the journal back to where the server at the old address had everything. That counts for each address that comes when another one goes |
 | It is killed, or the machine loses power | What it held in memory is gone. That is what came in the last seconds, and **the blocks that it was sending. While a server is away it holds the same blocks until the server is back, so they can be hours old** | `prepare` sets the upload of the journal back to where each server has everything for sure. Lines after that arrive twice, and a log server keeps both |
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
-| A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from a minute before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
+| A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
-| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full. Measured: 16 copies of 2,500 lines in 4 minutes | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine |
+| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
 | The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
 - **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.
@@ -959,8 +960,8 @@ Makes a machine a log server: it takes the logs of all machines and keeps them. 
 
 | Unit, and the user of the same name | Program | Listens on |
 |---|---|---|
-| `fleet-log-store` | VictoriaLogs. The logs are in `/var/lib/fleet-log-store` | `127.0.0.1:9428`, with a password that only root, the store and its two neighbours know |
-| `fleet-log-gateway` | `vmauth`, which lets each token do only its own work | Port 9427 of the tailnet address. What it says about itself is only on a socket for root |
+| `fleet-log-store` | VictoriaLogs. The logs are in `/var/lib/fleet-log-store` | A socket for itself, behind `127.0.0.1:9428`, with a password that only root, the store and its two neighbours know |
+| `fleet-log-gateway` | `vmauth`, which lets each token do only its own work | A socket for itself, behind port 9427 of the tailnet address. What it says about itself is on another socket, for root |
 | `fleet-log-syslog` | `vlagent`, which takes syslog and hands it to the store | Port 5514 of the tailnet address |
 
 **Without Fleet,** on both log machines with the same tokens:
@@ -978,8 +979,10 @@ machine that sends, `fleet_log_write_token_file` needs the second token alone. D
 - **The role ends with a proof:** each token does its own work and is refused for the other, and nothing answers without one, also not `/metrics`, `/flags` and `/debug/pprof/`.
 - **Syslog has a reader of its own,** because a line without an end fills the memory of whoever reads it. It may use 128 MB. When it ends, it is back after a second, and the store goes on. What the store does not take waits in
   `/var/lib/fleet-log-syslog`, up to 512 MB.
-- **Only the tailnet address, always.** The two programs that open a port there end at once when the address is missing, and systemd starts them again every 5 seconds. So the order of Tailscale does not matter, and no setting of the
-  kernel is needed. After a new address on the tailnet, run the role again.
+- **systemd holds the ports 9427 and 9428 all the time** (`fleet-log-gateway-port.socket`, `fleet-log-store-port.socket`), and passes what comes to the sockets of the programs. Otherwise any user of the machine could take a port while its
+  program is stopped, and would get the tokens of all machines. Port 5514 is not held: behind another program VictoriaLogs would not see which address a line came from. See `KNOWN_ISSUES.md` 543.
+- **Only the tailnet address, always.** Port 9427 is bound to it from the start of the machine, and nobody can reach it before Tailscale has the address (`FreeBind`). The reader of syslog ends when the address is missing, and systemd
+  starts it again every second. So the order of Tailscale does not matter, and no setting of the kernel is needed. After a new address on the tailnet, run the role again.
 - **Each unit refuses every address but those of the tailnet and the machine itself** (`IPAddressDeny`), the store also those of the tailnet. So a container of the machine gets no answer, also with a rule of the owner in UFW or with UFW turned off.
 - **The limit of the disk** is worked out once: 70% for logs, and no more logs when less than 5% or 1 GB is free. A later run keeps it unless the size of the disk changed by more than 5%.
 - The store may use half of the memory, and 512 MB on a machine with less than 1 GB.

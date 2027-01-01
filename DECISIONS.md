@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.127.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 10:25 CST |
+| Last modified | 2027-01-01 11:03 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -598,7 +598,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 729 | A machine whose own schedule is the same as the default is marked "Own schedule" and offers **Reset to default** | It does not follow later changes of the default. Saving it unchanged ended that before, and the button is disabled now |
 | 730 | The log servers are a role of the bootstrap with units of systemd, and not deployed through Dokploy. Owner, 2027-01-01 | A log machine got nothing from Dokploy but a Traefik without work, and needed the central machine for each installation. `bootstrap/` has to work without Fleet |
 | 731 | The tokens go to the machine as a file for root, which the role reads there with a program of its own. They are in no variable of Ansible | `no_log` is easy to forget on one task, and arguments are open to every user of the machine |
-| 732 | The units of a log server answer only to the tailnet and to the machine itself (`IPAddressDeny`). There is no rule in the firewall for its own containers, and no `ip_nonlocal_bind` | It holds also with a rule of the owner in UFW and with UFW turned off. A program that ends without the address and is started again needs no setting of the kernel |
+| 732 | The units of a log server answer only to the tailnet and to the machine itself (`IPAddressDeny`). systemd holds the ports 9427 and 9428 also while the programs are stopped. There is no rule in the firewall for its own containers, and no `ip_nonlocal_bind` | It holds also with a rule of the owner in UFW and with UFW turned off. A program that ends without the address and is started again needs no setting of the kernel. A port that is free for a moment could be taken by any user of the machine, who would get the tokens |
 | 733 | Syslog is read by a `vlagent` of its own with at most 128 MB, which hands the lines to VictoriaLogs | A line without an end ends the program that reads it. VictoriaLogs reading it itself stopped the logs of everybody. What it has not handed over waits on its disk |
 | 734 | `vlagent` on each machine listens only on a socket for itself and root. `systemd-journal-upload` runs in a network of its own, with one address in it that leads to the socket | On a port of the machine every user could write lines as any service of any machine. The upload can use no socket and no header, and a password in its address would be in its messages of errors |
 | 735 | After a log server was away, each machine sends it again what it had got in the last minutes before. Both servers get these lines a second time | A server that loses power has lost lines that it had confirmed. The sender cannot tell a power failure from a restart or a lost connection, and the questions of Fleet count a line once |
