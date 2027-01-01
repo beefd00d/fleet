@@ -150,7 +150,10 @@ test('says when an address is in a datacenter whose provider is not known', asyn
         firstSeenAt: new Date(),
       })
       .run();
-    database.insert(addressLookup).values({ address: cloudflare, isHosting: true, lookedUpAt: new Date() }).run();
+    database
+      .insert(addressLookup)
+      .values({ address: cloudflare, source: 'iplocate', isHosting: true, lookedUpAt: new Date() })
+      .run();
   };
   const { address } = await startOwnFleet({ prepare });
   await openPage(page, address);

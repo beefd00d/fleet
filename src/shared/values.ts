@@ -61,8 +61,13 @@ export const valueSources = ['detected', 'entered'] as const;
 export const valueSourceSchema = z.enum(valueSources);
 export type ValueSource = z.infer<typeof valueSourceSchema>;
 
+/** The databases on the central machine that can say where an address is. The first one needs no key. */
+export const fallbackDatabases = ['db-ip', 'geolite2'] as const;
+export const fallbackDatabaseSchema = z.enum(fallbackDatabases);
+export type FallbackDatabase = z.infer<typeof fallbackDatabaseSchema>;
+
 /** Who said where an address is. */
-export const lookupSources = ['db-ip', 'iplocate'] as const;
+export const lookupSources = [...fallbackDatabases, 'iplocate'] as const;
 export const lookupSourceSchema = z.enum(lookupSources);
 export type LookupSource = z.infer<typeof lookupSourceSchema>;
 

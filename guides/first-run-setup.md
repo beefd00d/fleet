@@ -1,13 +1,13 @@
 ---
 title: First-run setup
-version: 1.6.0
+version: 1.7.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 15:49 CST
+modified: 2027-01-01 16:03 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** check one form, and enter the keys of three services and one address. About 20 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
+**Your part:** check one form, and enter the keys of three services and one address. The last part, the location lookup, needs nothing. About 20 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
 
 These come afterwards, each on a page of its own:
 
@@ -105,18 +105,32 @@ With this, an outside service tells you when Fleet itself is down. Nothing else 
 
 More is in [Uptime monitoring](uptime-monitoring.md#the-heartbeat).
 
+## Location lookup
+
+Optional. Fleet finds the city of a new machine without any key, with the free database DB-IP City Lite on its own machine. You can add iplocate.io, MaxMind GeoLite2 or both, as the next two sections say, or press **Skip**.
+
 ## iplocate.io
 
-Optional, and not part of **Settings > Setup**. Without it, Fleet finds the city of a new machine with a database on its own machine. With it, Fleet also shows the network and the hosting provider of each public address, and suggests the provider when you add a machine.
+With its key, Fleet also shows which provider hosts each public address and which network it belongs to, and suggests the provider when you add a machine.
 
 Fleet then sends the public addresses of your machines to iplocate.io, each when you add it and once a day. It never sends those of machines at home.
 
 1. **You:** create a free account at [iplocate.io](https://iplocate.io/signup) and confirm your email address. The free plan allows 1,000 requests a day, far more than Fleet needs.
 2. **You:** copy the API key from the dashboard there. Do not restrict it to a website, because Fleet could not use it then.
-3. **You:** paste it in **Settings > Integrations** under **iplocate.io** and press **Test and save**.
+3. **You:** paste it under **iplocate.io** and press **Test and save**.
 4. **Fleet:** tests the key with the address of a public DNS server, and then looks up your machines.
 
-When the key stops working, the card says why, and Fleet goes back to its own database until it works again.
+When the key stops working, Fleet says why, and asks the fallback database until it works again.
+
+## MaxMind GeoLite2
+
+GeoLite2 can take the place of DB-IP City Lite as the fallback database. It also knows the network of an address. MaxMind receives no addresses of your machines.
+
+1. **You:** create a free account at [MaxMind](https://www.maxmind.com/en/create-account) and accept the licence of GeoLite.
+2. **You:** open [Manage License Keys](https://www.maxmind.com/en/accounts/current/license-key) and create a key. MaxMind shows it only once. Note the account ID too, which the account pages of MaxMind show.
+3. **You:** enter both under **Keys of MaxMind** and press **Test and save**.
+4. **You:** choose **MaxMind GeoLite2** under **Fallback database** and press **Save**.
+5. **Fleet:** downloads the databases, and looks for a new version every day. Its licence does not allow a version that is older than 30 days, so Fleet deletes such a one and uses DB-IP City Lite until a download works again.
 
 ## Afterwards
 

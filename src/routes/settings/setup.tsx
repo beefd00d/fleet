@@ -4,7 +4,13 @@ import { GuideLink } from '../../components/guides/GuideLink';
 import { guideLinks } from '../../components/guides/guideLinks';
 import { SetupChecklist } from '../../components/setup/SetupChecklist';
 import { dokployQuery } from '../../functions/dokploy';
-import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
+import {
+  heartbeatQuery,
+  iplocateQuery,
+  maxmindQuery,
+  porkbunQuery,
+  tailscaleQuery,
+} from '../../functions/integrations';
 import { locationsQuery } from '../../functions/locationsQuery';
 import { logDeliveryQuery } from '../../functions/logServers';
 import { setupQuery } from '../../functions/setup';
@@ -18,6 +24,8 @@ export const Route = createFileRoute('/settings/setup')({
       queryClient.query({ ...porkbunQuery(), staleTime: Infinity }),
       queryClient.query({ ...dokployQuery(), staleTime: Infinity }),
       queryClient.query({ ...heartbeatQuery(), staleTime: Infinity }),
+      queryClient.query({ ...iplocateQuery(), staleTime: Infinity }),
+      queryClient.query({ ...maxmindQuery(), staleTime: Infinity }),
       queryClient.query({ ...logDeliveryQuery(), staleTime: Infinity }),
     ]),
   component: () => (

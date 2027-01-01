@@ -17,6 +17,7 @@ const everyFleetTaskKey = [
   'proxmox_refresh',
   'domains_read',
   'location_database_refresh',
+  'geolite_refresh',
   'daily_summary',
   'notifications_send',
   'pulse_read',
@@ -159,6 +160,14 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Location database refresh',
     first: at('0 4 2 * *'),
     ...dailyMinimum,
+  },
+  geolite_refresh: {
+    title: 'Look for new GeoLite2 databases of MaxMind',
+    first: every(day),
+    ...dailyMinimum,
+    minimumReason: 'MaxMind has a new version every few days',
+    maximum: { seconds: week, reason: 'The licence of MaxMind does not allow old databases' },
+    offWarning: 'Fleet stops using GeoLite2 when its databases are 30 days old, as their licence asks',
   },
   daily_summary: {
     title: 'Daily summary of findings',

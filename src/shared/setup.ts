@@ -10,6 +10,7 @@ export const setupItems = [
   'dokploy',
   'heartbeat',
   'log_servers',
+  'location_lookup',
 ] as const;
 export const setupItemSchema = z.enum(setupItems);
 export type SetupItem = z.infer<typeof setupItemSchema>;

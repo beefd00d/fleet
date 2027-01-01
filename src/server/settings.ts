@@ -82,6 +82,8 @@ const sharedSettings = {
   FLEET_PORKBUN_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api-ipv4.porkbun.com/api/json/v3'),
   /** Only the tests change it. */
   FLEET_IPLOCATE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://iplocate.io/api'),
+  /** Only the tests change it. */
+  FLEET_MAXMIND_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://updates.maxmind.com'),
   // What the installer was told, and what a new machine gets too.
   FLEET_ADMIN_USER: z
     .string()

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.130.0 |
+| Version | 0.131.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:14 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -625,3 +625,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 742 | A missing package guard is a check of its own with the severity warning, and not a part of "Public SSH is closed" | SSH is closed there, and only an update together with a line that waits would open it. **Fix it** of the critical check would close SSH again, which does not help |
 | 743 | An undo on a closed machine leaves the chain of a load that was killed in place when SSH would be open without it, and says so | Decision 605 stays: the undo puts back what was there, and this chain was there. It closes nothing that was open, and the way in over the tailnet stays. An undo that opens SSH on purpose takes the chain away |
 | 744 | What an installation that was cut off has left is a warning in the check of the security updates, with the action `install_updates` | The service of `apt` stops there without an error. That job finishes the installation first, and with the package guard |
+| 785 | Fleet asks iplocate.io first when the owner entered its key, and a database on its own machine otherwise. The owner asked for both. Departs from section 5 of the spec, which has only DB-IP City Lite. That stays the default and needs no key | The API also knows the network and the hosting provider. Without a key nothing leaves the machine, as the spec wants |
+| 786 | The public addresses of machines at home are never sent to iplocate.io | The page for a new machine promises that Fleet does not look up the home of the owner, and the answer would only name the internet provider |
+| 787 | An answer is used for 12 hours and asked for again once a day. After a failure Fleet waits 10 minutes, and the daily run stops at the first group that fails | Far below the free limit of 1,000 requests a day. A form does not wait 3 seconds at each step while the service is down |
+| 788 | The provider that iplocate.io names is a suggestion in the form for a new machine, beside the location. Fleet never fills it in later | The owner can rent from somebody who rents from that provider. Only the owner knows |
+| 789 | The answers are in a table of their own by address, and not in `machine_address` | An address is looked up before its machine is added. Removing the key can then delete everything that was learned with it |
+| 790 | The owner chooses the fallback database: DB-IP City Lite or GeoLite2 of MaxMind. GeoLite2 can be chosen only with keys that work, and when it cannot be used DB-IP answers. Only the chosen one is downloaded, and DB-IP also when it has to step in and is missing | Words of the owner: "MaxMind should be optional. Allow user to configure the db to use as fallback" |
+| 791 | A GeoLite2 file is not used and is deleted 30 days after it was made, and not 30 days after a newer one came out. What was read from it is looked up again every day or deleted | The licence counts from the newer version, which Fleet cannot know about while its downloads fail. Its term "GeoLite Data" also covers results |
+| 792 | The version and checksum of GeoLite2 come from the address that MaxMind's own updater asks, although the documentation does not describe it | It gives the checksum of the database itself, and does not count as a download. So it is also the test of the keys |

@@ -51,6 +51,10 @@
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
 - **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
   same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
+- **Fleet can say who hosts a machine.** Enter a free API key of iplocate.io in **Settings > Integrations** under **Location lookup**. The tab **Addresses** then shows the network and the hosting provider of each public address, and Fleet suggests the provider when you add a
+  machine. Fleet then sends the public addresses of your machines to iplocate.io, once a day and never those of machines at home. Without a key everything works as before, and no address leaves the machine.
+- **You can choose the database that answers when iplocate.io does not.** DB-IP City Lite stays the default and needs no key. GeoLite2 of MaxMind needs a free account. Fleet renews it as its licence asks, and uses DB-IP when that fails.
+- **The first-run setup has one more part,** the location lookup. It is optional: press **Skip** in **Settings > Setup** if the dashboard says that the setup is not finished.
 
 ## To do by hand
 

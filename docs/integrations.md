@@ -2,13 +2,15 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 10:24 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 | Service | Client |
 |---|---|
+| iplocate.io | `src/server/integrations/iplocate.ts`. The saved key: `iplocateAccess.ts` |
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| MaxMind GeoLite2 | `src/server/integrations/geoLite.ts`. The saved keys and the choice: `maxmindAccess.ts` |
 | Reverse DNS | `src/server/integrations/reverseDns.ts` |
 | Porkbun | `src/server/integrations/porkbun.ts`, behind the interface in `dnsProvider.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
@@ -50,9 +52,59 @@ A GET to the address that the owner entered, 10 seconds, no redirect. Tested on 
 - healthchecks.io answers with 200 also when it does **not** know the check: the text is then `OK (not found)`, or `OK (rate limited)` when signals come too often. Fleet reads the text and calls both a failure.
 - After Fleet was stopped, a check with a period and a grace time of 1 minute each went to `down` within 2 minutes of the last signal.
 
+## Location lookup
+
+Who says where an address is, in this order:
+
+1. **iplocate.io**, when the owner entered its API key.
+2. **The fallback database** on Fleet's own machine: DB-IP City Lite, which needs no key and is what a new Fleet uses, or GeoLite2 of MaxMind, which the owner can choose once its keys work.
+3. **DB-IP City Lite in place of GeoLite2**, while the owner chose GeoLite2 and Fleet has no file of it that it may use.
+
+The next one is asked when the one before does not work, and after iplocate.io also when that does not know the city. An address that the chosen database does not have has no place. `lookUpLocation` (`src/server/locations/suggestLocation.ts`) and
+`findPlaceLocally` (`src/server/locations/fallbackDatabase.ts`) do this. No failure blocks a page or a setup.
+Each value is shown with a link to who said it (`LookupSourceLink`), which DB-IP and MaxMind require. iplocate.io requires none for its API.
+
+Every kind of machine but those at home is looked up. The installer does not use any of this: it asks the web service of DB-IP, see `docs/bootstrap.md`.
+
+## iplocate.io
+
+Says where an address is, which network has it and who hosts it. Optional. Read on 2027-01-01: <https://www.iplocate.io/docs>, <https://www.iplocate.io/pricing>, <https://www.iplocate.io/legal> and the official client `iplocate/node-iplocate`.
+**Tested on 2027-01-01 without a key**, with three addresses of public DNS servers. Never with a real key: see `KNOWN_ISSUES.md` (571).
+
+| | |
+|---|---|
+| Request | `GET https://iplocate.io/api/lookup/<address>`, one address each. Asking for several at once needs a paid plan |
+| Key | In the header `X-API-Key`. It also works as `?apikey=`, which would end up in logs. It has no permissions to choose. One that is limited to a website does not work for Fleet |
+| Limit | 1,000 requests a day with the free key, 50 without one. The answer has `x-ratelimit-limit`, `-remaining` and `-reset` |
+| Time for an answer | 3 seconds. After a failure Fleet waits 10 minutes before it asks again |
+| Terms | The data may be received, stored, processed and shown. No public API may be built from it |
+
+An answer, with made-up names and without what Fleet does not read:
+
+```json
+{
+  "ip": "192.0.2.10",
+  "country_code": "US",
+  "subdivision": "New York",
+  "city": "New York City",
+  "asn": { "asn": "AS64500", "name": "Example Network", "route": "192.0.2.0/24" },
+  "privacy": { "is_hosting": true },
+  "hosting": { "provider": "Example Cloud", "region": "us-east-1", "service": "EC2" }
+}
+```
+
+- **What is sent** is in `docs/security.md`. An answer is kept in `address_lookup` and used for 12 hours. The task `specs_refresh` asks again once a day for each public address, and the worker within seconds for a new one. Opening a page sends nothing. Only the form for a new machine asks for the address that was typed.
+- `hosting.region` and `hosting.service` come only for providers that publish which of their networks is what, such as the large clouds. **None of the three answers had them**, and the names here are from the documentation.
+- `hosting` is missing when the provider is not known, also when `privacy.is_hosting` is true. Fleet then shows "a datacenter of an unknown provider". There is no name of a datacenter in any field: "Datacenter detection" on its website is this yes or no.
+- The city of a hosting provider can be that of its office. Public DNS servers have one place, although they are in many.
+- New York is `New York City` here. `placeNames.ts` knows that.
+- An IPv6 address comes back in its long form, so Fleet keeps the one that it asked about.
+- Errors: 400, 401, 404, 429 and 500 with `{"error": "..."}`. The documentation says 401 for a wrong key and its own clients expect 403, so Fleet takes both. 404 is an answer: nothing is known.
+- Most pages of its documentation refuse programs. Read them in a browser.
+
 ## DB-IP City Lite
 
-Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
+The fallback database that needs no key. Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
 
 | | |
 |---|---|
@@ -64,7 +116,7 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
 when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
 means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
-the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. When that fails, the old file stays, and the next try is a month later or **Run now**.
+the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. Both do nothing while GeoLite2 is in use, and the old file stays until then. When that fails, the old file stays, and the next try is a month later or **Run now**.
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -73,7 +125,7 @@ the worker image sets, so tests and `pnpm dev` never download. The task `locatio
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
 - `web` and the worker read only the few hundred places of the file that an answer needs, about 1 millisecond for each
-  lookup, and keep nothing. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
+  lookup, and keep nothing. `readIpDatabase` in `ipDatabase.ts` opens the file, also those of GeoLite2. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
   library calls. Compare that when its version changes. For 20,000 random addresses the answers were those of the whole file in memory.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
@@ -85,6 +137,40 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## MaxMind GeoLite2
+
+The other fallback database: GeoLite2 City for the place, and GeoLite2 ASN for the network. Optional, needs a free account. **Never tested with a real account**: see `KNOWN_ISSUES.md` (572). Read on 2027-01-01:
+<https://dev.maxmind.com/geoip/updating-databases/>, <https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/>, <https://www.maxmind.com/en/geolite2/eula>, and the source of MaxMind's own updater, `maxmind/geoipupdate` version 8, because the
+documentation does not describe the first of the two requests.
+
+| | |
+|---|---|
+| Which version is the newest | `GET https://updates.maxmind.com/geoip/updates/metadata?edition_id=GeoLite2-City`, with `md5` and `build_epoch` in the answer. Counts as no download, so it is also the test of the keys |
+| Download | `GET https://updates.maxmind.com/geoip/databases/GeoLite2-City/download?build_epoch=<number>&suffix=tar.gz` |
+| Login | Basic, with the account ID and the licence key. |
+| Limit | 30 downloads a day. Fleet makes at most two in a run, and only when there is a newer version |
+| New versions | City on Tuesdays and Fridays, ASN on working days |
+| Size | About 60 MB and 10 MB, as a compressed archive |
+| Kept as | `geolite2-city.mmdb` and `geolite2-asn.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
+
+- **The download redirects** to a storage at Cloudflare. `fetch` does not send the login there, and a test holds it to that.
+- The checksum is the MD5 of the database in the archive, not of the archive. With another one, or a file that does not open, the old file stays.
+- The worker does all downloads, in the task `geolite_refresh`: once a day, and at once after GeoLite2 was chosen or its keys were saved or tested. Also at its start when the files are missing, as after a restore.
+- 401 is a wrong account ID or licence key, 403 an account that may not download it, 429 the limit.
+- A database that failed to download is no reason to stop using the old one, as long as the licence allows that.
+
+**What its licence asks, and how Fleet does it.** [GeoLite End User License Agreement](https://www.maxmind.com/en/geolite2/eula):
+
+| Section | Asks | In Fleet |
+|---|---|---|
+| 3 | Name MaxMind as the source, for example with "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com" | This sentence in Settings > Integrations while GeoLite2 is chosen. "GeoLite Data created by MaxMind", with the link, beside each value |
+| 5 | Do not use it to find a household, a person or a street | Fleet looks up servers, never machines at home, and shows no more than a city |
+| 6.1, 6.2 | Do not give it to others, and protect it | The files can be read only by Fleet's user. No backup, release or test has a part of them |
+| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used, and is deleted, when it was made more than 30 days ago.** That is earlier than the licence asks, because Fleet cannot know of a new version while its downloads fail |
+| 6.3 | Destroy everything when the licence ends | Going back to DB-IP, and removing the keys, deletes the files at once. **When you end the licence at MaxMind, do one of both** |
+
+"Everything" also covers what was read from the files. So each `geolite_refresh` looks up again what Fleet keeps of them (`renewGeoLitePlaces`, `renewLocalNetworks`), and going back replaces it with what DB-IP says or deletes it. A backup of Fleet's database can have such a place or network for the 14 days that it is kept.
 
 ## Reverse DNS
 

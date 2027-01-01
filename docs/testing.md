@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.128.0 |
+| Version | 0.129.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:14 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 ## The web app
 
@@ -191,6 +191,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
 | `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
+| `tests/unit/iplocate.test.ts` | The key of iplocate.io, what is sent and what never is, the fallback after each failure, and that no lookup changes a provider |
+| `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its licence: age, deleting, and what is kept of it |
+| `tests/end-to-end/iplocate.spec.ts`, `maxmind.spec.ts` | The card Location lookup, the suggested provider, and the source beside each value |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
@@ -364,7 +367,10 @@ It prints each line that is not as wanted. When all are, it writes `tests/record
 
 ## Location lookups in tests
 
-`tests/locationDatabase.ts` builds a small file in the format of DB-IP, from records in `tests/recorded/`, so that example
+`tests/fakeIplocate.ts` plays iplocate.io with the answers in `tests/recorded/iplocate.json`, and `tests/fakeMaxmind.ts` the downloads of MaxMind with the storage behind them. `FLEET_IPLOCATE_ADDRESS` and `FLEET_MAXMIND_ADDRESS` point Fleet to them.
+**Never put a part of a real GeoLite2 file here**: its licence does not allow that.
+
+`tests/locationDatabase.ts` builds a small file in the format of DB-IP and MaxMind, from records in `tests/recorded/`, so that example
 addresses have a place. The real file is never downloaded in a test. After a change to the matching, also try it by hand
 with the real file: the made-up one has only the names that the test expects.
 

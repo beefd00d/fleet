@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:29 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -56,6 +56,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
+| `iplocate_check`, `maxmind_check` | How the last test of the key went, or the last lookup or download with it. Never the key |
+| `fallback_database` | `geolite2` or `db-ip`. Without the row it is `db-ip` |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `homes_without_gateway` | By the ID of the location: the open ports of a home, their findings and what was accepted, from when its gateway left until the next one takes over, at most 24 hours. Never the address. The shape is in `src/server/home/homesWithoutGateway.ts` |
 | `heartbeat_check` | How the last signal went. Never the address |
@@ -77,6 +79,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `tag`, `machine_tag` | Tags | `machine` |
 | `machine_role` | Additional roles, never the main one | `machine`, `role` |
 | `machine_address` | IP addresses | `machine` |
+| `address_lookup` | One row for each address that was looked up, with its `source`: everything that iplocate.io said (`iplocate`), or only the network from GeoLite2 (`geolite2`) for an address without an answer of iplocate.io. `null` is unknown, and `is_hosting` without `hosting_provider` is a datacenter of an unknown provider | None, because an address is looked up before its machine is there. Joined by `address` |
 | `ssh_access` | How Fleet logs in. The way through a home gateway is not here, because it is looked up each time | `machine` |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
@@ -299,6 +302,9 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
+- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again with each `geolite_refresh`, because of its licence. The others stay.
+- **An answer of iplocate.io is kept** as long as a machine has the address, and a day longer. Removing the key deletes them. It replaces a row of GeoLite2, never the other way round.
+- The provider that iplocate.io names is only suggested in the form for a new machine. Nothing copies it to `machine.provider_id`.
 
 ## DNS records
 
@@ -535,7 +541,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `dokploy_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`, and `log_space`, `log_counts` and `log_silence` for the logs. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `geolite_refresh`, `pulse_read`, `dokploy_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`, and `log_space`, `log_counts` and `log_silence` for the logs. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -582,7 +588,7 @@ the code.
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-4` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel, and `0012_address_lookup` from the location lookup. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

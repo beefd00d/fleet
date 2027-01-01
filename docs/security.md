@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.73.0 |
+| Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:58 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -116,7 +116,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 ## Keys of outside services
 
 The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
-`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`, the two keys of Dokploy go to `integrations/dokploy-read` and `integrations/dokploy-setup`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
+`integrations/tailscale` and `integrations/notifications` in the data folder. The API key of iplocate.io goes to `integrations/iplocate`, and the account ID and licence key of MaxMind to `integrations/maxmind`. An access to Pulse that is entered goes to `integrations/pulse`, the two keys of Dokploy go to `integrations/dokploy-read` and `integrations/dokploy-setup`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -183,6 +183,21 @@ It often has the only backups, so somebody who gets into Fleet must find as litt
 **What others learn from a change.** After a name was pointed at a machine, the worker asks Cloudflare, Google and Quad9 for that name, without encryption. They learn the name and the public address
 of the central machine. The name is public in DNS anyway. The test of the site asks only the new address and the one before, and only when they are public or on the tailnet.
 
+**What the location lookup tells others.** Nothing, until you enter the key of iplocate.io.
+
+| Who | Gets | When |
+|---|---|---|
+| iplocate.io, only with its key | The key, and one public IPv4 or IPv6 address in each request. No name, role or anything else of the machine. From the address of Fleet's own machine, which it sees as the sender | When you type the address of a new machine, once after an address was added, and once a day for each |
+| iplocate.io, when you test the key | `8.8.8.8`, a public DNS server | **Test and save**, and **Test the saved key** |
+| MaxMind, only with its keys | The account ID and licence key, and which database Fleet wants. **No address of a machine** | Once a day while GeoLite2 is chosen, and when you test the keys |
+| The storage of MaxMind at Cloudflare | That somebody at this address downloads GeoLite2. Not the keys | When there is a new version |
+| DB-IP | That somebody at this address downloads its database | Once a month while it is in use |
+
+- **Never sent:** addresses in private networks, on the tailnet, link-local ones, those for documentation, and every address of a machine at home, also its public one. `askAndSave` in `src/server/locations/addressLookups.ts` is the only place that sends an address of a machine, and it asks `isOnInternet` first. `tests/unit/iplocate.test.ts` has the list.
+- An address that you typed for a machine at home is not looked up. When you correct a machine to be at home later, its address was sent before.
+- iplocate.io can conclude from this which servers belong together. Who does not want that leaves the key out.
+- What comes back is not trusted: texts are cut and lose their invisible characters, and a provider is only a suggestion that you confirm. Databases are read as data, with limits for their size, and no path in an archive is used.
+
 ## Who can reach what
 
 | From | Can reach | Why |
@@ -195,6 +210,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 | Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there; the port of TrueNAS that you entered | See "The home gateway" |
 | Fleet's `worker` | The host and port of each SFTP storage that the owner entered, on the internet | See "SFTP storage" |
 | Containers | The internet and each other as Docker allows | |
+| Fleet's `web` and `worker` | iplocate.io and updates.maxmind.com, when their keys are set | See "What the location lookup tells others" |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet, and 9427 of the log servers: see "Containers must not use the machine's Tailscale SSH rights" |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a

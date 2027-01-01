@@ -15,6 +15,13 @@ import {
   testIplocateKey,
 } from '../server/integrations/iplocateAccess';
 import {
+  chooseFallbackDatabase,
+  readMaxmindAccess,
+  removeMaxmindKeys,
+  saveMaxmindKeys,
+  testMaxmindKeys,
+} from '../server/integrations/maxmindAccess';
+import {
   readPorkbunAccess,
   removePorkbunKeys,
   savePorkbunKeys,
@@ -28,8 +35,11 @@ import {
 } from '../server/integrations/tailscaleAccess';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
+import { formatDay } from '../server/updatesOfMachines/formatDay';
 import {
+  chooseFallbackDatabaseSchema,
   iplocateKeySchema,
+  maxmindKeysSchema,
   noInputSchema,
   porkbunKeysSchema,
   saveHeartbeatSchema,
@@ -135,3 +145,43 @@ export const testKeyOfIplocate = createServerFn({ method: 'POST' })
 export const removeKeyOfIplocate = createServerFn({ method: 'POST' })
   .validator(noInputSchema)
   .handler(({ context }) => removeIplocateKey(getDatabase(), getWebSettings(), actorOf(context)));
+
+/** Which database answers when iplocate.io does not, and how MaxMind is reached. Never has the licence key. */
+export const fetchMaxmindAccess = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => {
+    const { fallback, ...access } = withShownMoment(readMaxmindAccess(getDatabase(), getWebSettings()));
+    const { geoLite, ...rest } = fallback;
+    return {
+      ...access,
+      fallback: {
+        ...rest,
+        geoLiteFrom:
+          geoLite.status === 'usable' ? formatDay(geoLite.builtAt.toISOString().slice(0, 'YYYY-MM-DD'.length)) : null,
+        geoLiteProblem: geoLite.status === 'unusable' ? geoLite.problem : null,
+      },
+    };
+  });
+
+export const maxmindQuery = () =>
+  queryOptions({
+    queryKey: ['integrations', 'maxmind'],
+    queryFn: () => fetchMaxmindAccess(),
+    refetchInterval: refreshMilliseconds,
+  });
+
+export const chooseFallback = createServerFn({ method: 'POST' })
+  .validator(chooseFallbackDatabaseSchema)
+  .handler(({ data, context }) => chooseFallbackDatabase(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const saveKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(maxmindKeysSchema)
+  .handler(({ data, context }) => saveMaxmindKeys(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const testKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => testMaxmindKeys(getDatabase(), getWebSettings(), actorOf(context)));
+
+export const removeKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => removeMaxmindKeys(getDatabase(), getWebSettings(), actorOf(context)));

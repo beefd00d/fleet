@@ -275,7 +275,11 @@ describe('orders', () => {
     expect(addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, lookup)).toMatchObject({
       ok: true,
     });
-    expect(read(id)).toMatchObject({ lifecycle: 'draft', detectedLocation: 'New York, US', detectedLocationSource: null });
+    expect(read(id)).toMatchObject({
+      lifecycle: 'draft',
+      detectedLocation: 'New York, US',
+      detectedLocationSource: null,
+    });
     expect(cancelOrder(database, id, actor)).toMatchObject({ ok: false });
   });
 

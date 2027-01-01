@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.127.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:14 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -70,7 +70,7 @@ What an update does to work that is running:
 |---|---|
 | A job | The button is refused, and so are `fleet restore` and an `install.sh` that would change what runs. The updater asks again after the download |
 | A scheduled task | Nobody waits for it. It goes on during the download, but no other one starts. Then the worker is told to stop, and Docker kills it after a minute (`stop_grace_period` in `compose.yaml`). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
-| The download of the location database | It is cancelled, and the next worker starts it again from the beginning |
+| The download of a location database | It is cancelled, and the next worker starts it again from the beginning |
 
 ### The database command
 
@@ -1775,7 +1775,9 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 
 ## How to add
 
-**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+**The location lookup** has one card for several services (`components/locationLookup/`), which is also the last part of the first-run setup. Each part is a `LookupPart` with its own state, and the card shows the first state that is not "Working". Who is asked in which order is in `docs/integrations.md`.
+
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Not working, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
 
 **A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
 
@@ -1901,7 +1903,8 @@ type that the worker does not know stays queued.
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
-| `location_database_refresh` | `0 4 2 * *` | Beside the loop |
+| `location_database_refresh` | `0 4 2 * *` | Beside the loop. Does nothing while GeoLite2 is in use |
+| `geolite_refresh` | Every 86,400 seconds, and at most 7 days apart because of the licence | Beside the loop. While DB-IP is chosen it only deletes what is left of GeoLite2 |
 | `pulse_read` | Every 30 seconds | Beside the loop. A poll. Does nothing until Pulse is connected |
 | `dokploy_read` | Every minute | Beside the loop. A poll. Does nothing without the read-only key of Dokploy |
 | `tailscale_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a client of Tailscale |
@@ -1969,6 +1972,8 @@ once, without waiting for it. The monthly task `location_database_refresh` is on
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
 new jobs from starting for as long.
 Always use `downloadOnce`: two downloads at once would both write `dbip-city-lite.mmdb.new`.
+
+Only the task `geolite_refresh` downloads GeoLite2, so it needs no such guard. The web process only saves the choice and asks for the task. Both processes delete the files: `web` when the owner goes back to DB-IP, and the worker after a download that ended later than that, so it looks at the choice again at its end.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,
 `bootstrap/roles/fleet_app/files/fleet`.

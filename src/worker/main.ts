@@ -7,11 +7,13 @@ import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { claimJob, type Job } from '../server/jobs/claimJob';
-import { lookUpNewAddressFacts } from '../server/locations/addressLookups';
+import { findNewLocalNetworks, lookUpNewAddressFacts } from '../server/locations/addressLookups';
+import { isGeoLiteInUse, readFallbackDatabase } from '../server/locations/fallbackDatabase';
 import { describeError, writeLog } from '../server/log';
 import { saveWhenPossible } from '../server/saveWhenPossible';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
+import { requestTask } from '../server/schedules/schedules';
 import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
@@ -40,6 +42,16 @@ async function makeFleetKeys(database: Database, settings: WorkerSettings) {
     await saveWhenPossible(() => makeMissingFleetKeys(database, settings), stopping.signal);
   } catch (error) {
     writeLog('error', "Fleet's SSH keys could not be made", { error: describeError(error) });
+  }
+}
+
+/** Its files are in no backup, so they are missing after a restore. */
+function requestMissingGeoLite(database: Database, settings: WorkerSettings) {
+  if (readFallbackDatabase(database) !== 'geolite2' || isGeoLiteInUse(database, settings)) return;
+  try {
+    requestTask(database, { taskKey: 'geolite_refresh', machineId: null, actor: 'fleet' });
+  } catch (error) {
+    writeLog('warning', 'GeoLite2 could not be asked for', { error: describeError(error) });
   }
 }
 
@@ -108,7 +120,8 @@ async function work() {
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
-    void fetchMissingLocationDatabase(settings, stopping.signal);
+    requestMissingGeoLite(database, settings);
+    void fetchMissingLocationDatabase(database, settings, stopping.signal);
     keys = makeFleetKeys(database, settings);
 
     await workUntilStopped(database, settings, { runningJobs, besideLoop });
@@ -135,6 +148,7 @@ async function workUntilStopped(
   const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
   const triedAddresses = new Set<string>();
   const triedFacts = new Set<string>();
+  const triedLocally = new Set<string>();
   let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
   let wasDiskFull = false;
   while (!isStopping()) {
@@ -168,9 +182,11 @@ async function workUntilStopped(
       await lookUpNewAddresses(database, triedAddresses, lookUpReverseNames).catch((error: unknown) =>
         writeLog('warning', 'The names of new addresses could not be saved', { error: describeError(error) }),
       );
-      await lookUpNewAddressFacts(database, settings, triedFacts, stopping.signal).catch((error: unknown) =>
-        writeLog('warning', 'New addresses could not be looked up', { error: describeError(error) }),
-      );
+      await lookUpNewAddressFacts(database, settings, triedFacts, stopping.signal)
+        .then(() => findNewLocalNetworks(database, settings, triedLocally))
+        .catch((error: unknown) =>
+          writeLog('warning', 'New addresses could not be looked up', { error: describeError(error) }),
+        );
     }
     // Asked again, because a scheduled task can take long and a backup uses space.
     const mayStartJob =

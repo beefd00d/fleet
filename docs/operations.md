@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:14 CST |
+| Last modified | 2027-01-01 16:08 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -140,7 +140,7 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 ## Backups
 
 Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, `backups/`, and
-`dbip-city-lite.mmdb`, which is not in the backups. The worker downloads it again when it is missing or damaged at its start.
+`dbip-city-lite.mmdb`, or `geolite2-city.mmdb` and `geolite2-asn.mmdb` when GeoLite2 is chosen. These are not in the backups. The worker downloads them again when they are missing or damaged at its start.
 
 | File name starts with | Made |
 |---|---|
@@ -229,7 +229,7 @@ and also after a power failure in the middle, the data from before is put back.
 
 - **Your copy of `data/keys/` and of the secret.** Without them Fleet cannot log in to the machines: see `guides/without-fleet.md`.
 - **Everything in `data/integrations/`, which is entered again:** the client of Tailscale, the keys of Porkbun, the addresses for notifications (until then Fleet sends nothing, also not about a critical finding), an access to Pulse
-  that was entered by hand, and the keys of TrueNAS systems. The token of a Proxmox node is made by its setup: run that again. Without it only the step that adds the node to Pulse fails.
+  that was entered by hand, the keys of iplocate.io and MaxMind, and the keys of TrueNAS systems. The token of a Proxmox node is made by its setup: run that again. Without it only the step that adds the node to Pulse fails.
 - **Logins that waited for a job** (`data/queued-logins/`) are gone on purpose. Start such a setup again.
 
 The spec's
@@ -372,6 +372,8 @@ What does not work:
 | "The undo ran, and SSH is open to the internet" | A file of UFW had a line that lets SSH in, already before the change. `sudo fleet-audit --ssh-now` names it. Take it out of its file, run `sudo ufw reload`, then close public SSH again |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
+| `GeoLite2 cannot be used, so DB-IP is asked` | The files are missing, damaged or older than their licence allows. Settings > Integrations has the reason under **Fallback database**. **Test the saved key** there also starts a new download |
+| `iplocate.io could not be asked` | The fallback database answers in its place. Settings > Integrations has the reason. Fleet asks again after 10 minutes |
 | `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 

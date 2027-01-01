@@ -1,14 +1,16 @@
+import { eq } from 'drizzle-orm';
 import {
-  iplocateCheckSchema,
+  lookupCheckSchema,
   iplocateKeySchema,
   type ChangeResult,
-  type IplocateCheck,
+  type LookupCheck,
   type IplocateKey,
   type SavedKeysState,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { addressLookup } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { readFallbackDatabase } from '../locations/fallbackDatabase';
 import { writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { requestTask } from '../schedules/schedules';
@@ -29,9 +31,9 @@ const iplocateKey = defineSealedAccess({
 });
 export const readIplocateKey = iplocateKey.read;
 
-export const readIplocateCheck = (database: Reader) => readSavedSetting(database, checkKey, iplocateCheckSchema);
+export const readIplocateCheck = (database: Reader) => readSavedSetting(database, checkKey, lookupCheckSchema);
 
-const describeCheck = (problem: string | null): IplocateCheck => ({
+const describeCheck = (problem: string | null): LookupCheck => ({
   checkedAt: new Date().toISOString(),
   problems: problem === null ? [] : [problem],
 });
@@ -40,7 +42,7 @@ const describeCheck = (problem: string | null): IplocateCheck => ({
 export function readIplocateAccess(
   database: Reader,
   settings: IplocateSettings,
-): { state: SavedKeysState; check: IplocateCheck | null } {
+): { state: SavedKeysState; check: LookupCheck | null } {
   const { state } = readIplocateKey(settings);
   return { state, check: state === 'set' ? readIplocateCheck(database) : null };
 }
@@ -89,8 +91,12 @@ export async function testIplocateKey(database: Database, settings: IplocateSett
 /** Removes the key with everything that Fleet learned with it. */
 export function removeIplocateKey(database: Database, settings: IplocateSettings, actor: string): ChangeResult {
   database.transaction((transaction) => {
-    transaction.delete(addressLookup).run();
+    transaction.delete(addressLookup).where(eq(addressLookup.source, 'iplocate')).run();
     recordKeyEvent(transaction, 'Removed', actor);
+    // It fills in the networks again from GeoLite2, when that is in use.
+    if (readFallbackDatabase(transaction) === 'geolite2') {
+      requestTask(transaction, { taskKey: 'geolite_refresh', machineId: null, actor });
+    }
   });
   // Last, as with the other keys.
   iplocateKey.remove(settings);

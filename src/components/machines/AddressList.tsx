@@ -156,13 +156,13 @@ function AddressNotes({ address }: { address: AddressRow }) {
       {lookup?.network && (
         <div className="wrap-anywhere">
           Network: <TimedValue timeText={`Looked up ${lookup.lookedUpAt}`}>{lookup.network}</TimedValue> (
-          <LookupSourceLink source="iplocate" />)
+          <LookupSourceLink source={lookup.source} />)
         </div>
       )}
       {lookup?.hosting && (
         <div className="wrap-anywhere">
           Hosting: <TimedValue timeText={`Looked up ${lookup.lookedUpAt}`}>{lookup.hosting}</TimedValue> (
-          <LookupSourceLink source="iplocate" />)
+          <LookupSourceLink source={lookup.source} />)
         </div>
       )}
       {names.length > 0 && <div className="wrap-anywhere">Names in DNS: {names.join(', ')}</div>}

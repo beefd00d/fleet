@@ -35,6 +35,8 @@ const keyForms = (page: Page) => [
   textForm(page.getByTestId('tailscale'), 'Test and save', 'Client ID', 'example'),
   textForm(page.getByTestId('porkbun'), 'Test and save', 'Secret key', 'example'),
   textForm(page.getByTestId('heartbeat'), 'Test and save', 'Address for the signals', 'https://example.dev/x'),
+  textForm(page.getByTestId('iplocate'), 'Test and save', 'API key of iplocate.io', 'example'),
+  textForm(page.getByTestId('maxmind'), 'Test and save', 'Licence key', 'example'),
 ];
 
 /** Every page of the settings, with its forms. A page without one only starts something. */
@@ -47,7 +49,6 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
   backups: () => [],
   integrations: (page) => [
     ...keyForms(page),
-    textForm(page.getByTestId('iplocate'), 'Test and save', 'API key of iplocate.io', 'example'),
     textForm(page.getByTestId('pulse'), 'Save', 'Address for Fleet', 'http://192.0.2.1:7655'),
   ],
   checks: (page) => {

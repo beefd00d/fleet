@@ -215,12 +215,13 @@ export const machineAddress = sqliteTable(
 );
 
 /**
- * What iplocate.io last said about an address. Not a part of `machine_address`, because an address is looked up before its machine is added. Empty
- * without a key.
+ * What iplocate.io last said about an address, or the network that GeoLite2 has for one without an answer of iplocate.io. Not a part of
+ * `machine_address`, because an address is looked up before its machine is added. Empty with DB-IP alone.
  */
 export const addressLookup = sqliteTable('address_lookup', {
   ...baseColumns(),
   address: text().notNull().unique(),
+  source: text({ enum: lookupSources }).notNull(),
   country: text(),
   region: text(),
   city: text(),

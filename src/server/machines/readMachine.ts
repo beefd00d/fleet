@@ -248,14 +248,15 @@ export function readMachine(database: Database, machineId: string) {
 }
 
 export type MachinePage = NonNullable<ReturnType<typeof readMachine>>;
-/** What iplocate.io said about an address, as the page shows it. */
+/** What a lookup said about an address, as the page shows it. */
 function describeLookup(lookup: typeof addressLookup.$inferSelect) {
-  const { networkNumber, networkName, isHosting, hostingProvider, hostingRegion, hostingService, lookedUpAt } = lookup;
+  const { networkNumber, networkName, isHosting, hostingProvider, hostingRegion, hostingService } = lookup;
   const hosting = [hostingProvider, hostingRegion, hostingService].filter(Boolean).join(', ');
   return {
     network: [networkNumber, networkName].filter(Boolean).join(' ') || null,
     hosting: hosting || (isHosting ? 'a datacenter of an unknown provider' : null),
-    lookedUpAt: formatMoment(lookedUpAt),
+    source: lookup.source,
+    lookedUpAt: formatMoment(lookup.lookedUpAt),
   };
 }
 

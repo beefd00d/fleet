@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { formChangeSchema } from './formChange';
+import { fallbackDatabaseSchema } from './values';
 
 const longestKey = 200;
 const keySchema = (start: string) =>
@@ -32,13 +34,29 @@ export const iplocateKeySchema = z.strictObject({
 });
 export type IplocateKey = z.infer<typeof iplocateKeySchema>;
 
-/** How the last test went, or a lookup after it. */
-export const iplocateCheckSchema = z.object({
+/** The account ID and a licence key of MaxMind, which its downloads ask for. */
+export const maxmindKeysSchema = z.strictObject({
+  accountId: z
+    .string()
+    .trim()
+    .regex(/^\d{1,12}$/, 'Has only digits'),
+  licenseKey: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9_]{16,}$/, 'Has at least 16 letters, digits and _'),
+});
+export type MaxmindKeys = z.infer<typeof maxmindKeysSchema>;
+
+export const chooseFallbackDatabaseSchema = formChangeSchema(fallbackDatabaseSchema);
+
+/** How the last test of iplocate.io or MaxMind went, or the last work with it. */
+export const lookupCheckSchema = z.object({
   checkedAt: z.iso.datetime(),
   /** Sentences for the owner. Empty while the service answers. */
   problems: z.array(z.string()),
 });
-export type IplocateCheck = z.infer<typeof iplocateCheckSchema>;
+export type LookupCheck = z.infer<typeof lookupCheckSchema>;
 
 /** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
 export type SavedKeysState = 'missing' | 'unreadable' | 'set';

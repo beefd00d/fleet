@@ -15,9 +15,11 @@ import type { Database, Reader } from '../database/connection';
 import { location, machine, role, setting } from '../database/schema';
 import { isDokployReady } from '../dokploy/dokployKeys';
 import { isHeartbeatReady } from '../integrations/heartbeatAccess';
+import { readIplocateKey } from '../integrations/iplocateAccess';
 import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { isTailscaleReady, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import { readLogServers } from '../logServers/logServers';
+import { readFallbackDatabase } from '../locations/fallbackDatabase';
 import { locationColumns } from '../locations/searchLocations';
 import type { WebSettings } from '../settings';
 import { readCentralDetection } from './centralFacts';
@@ -49,6 +51,8 @@ export function readSetupProgress(
     dokploy: isDokployReady(database, settings),
     heartbeat: isHeartbeatReady(database, settings),
     log_servers: readLogServers(database)?.length === mostLogServers,
+    // It works without a key too, so the owner can also skip it.
+    location_lookup: readIplocateKey(settings).state === 'set' || readFallbackDatabase(database) === 'geolite2',
   };
   return setupItems.map((item) => ({
     item,

@@ -74,7 +74,11 @@ const change = (id: string, values: Partial<HostingChange> = {}) => {
 };
 const refusal = (text: string) => ({ ok: false, problem: expect.stringContaining(text) as string });
 const addTyped = (machineId: string, address: string) =>
-  addAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null, detectedLocationSource: null });
+  addAddress(
+    database,
+    { machineId, address, label: null },
+    { actor, detectedLocation: null, detectedLocationSource: null },
+  );
 
 beforeEach(async () => {
   onTestFinished(() => void vi.unstubAllEnvs());
@@ -93,7 +97,8 @@ describe('correcting whether a machine is rented or at home', () => {
       kind: 'dedicated',
       identifier: 'app01.lon',
       lifecycle: 'draft',
-      detectedLocation: null, detectedLocationSource: null,
+      detectedLocation: null,
+      detectedLocationSource: null,
       locationId: placeId('London'),
     });
     expect(scopes(id)).toEqual({ '203.0.113.10': 'public', '192.168.1.5': 'lan' });

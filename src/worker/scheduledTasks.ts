@@ -45,6 +45,7 @@ import { checkSftpSpace } from './sftp/checkSftpSpace';
 import { quickCheck } from './tasks/quickCheck';
 import { readPulse } from './tasks/readPulse';
 import { readTailscale } from './tasks/readTailscale';
+import { refreshGeoLite } from './tasks/refreshGeoLite';
 import { refreshLocationDatabase } from './tasks/refreshLocationDatabase';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
@@ -89,6 +90,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
     if (result.status === 'failed') throw new Error(result.problem);
   },
   location_database_refresh: refreshLocationDatabase,
+  geolite_refresh: refreshGeoLite,
   daily_summary: sendDailySummary,
   notifications_send: sendNotifications,
   pulse_read: readPulse,

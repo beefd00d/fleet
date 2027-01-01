@@ -9,8 +9,11 @@ import {
   saveLookupOutcome,
   type IplocateSettings,
 } from '../integrations/iplocateAccess';
+import { findGeoLiteNetwork } from '../integrations/geoLite';
 import { describeError, writeLog } from '../log';
 import { isOnInternet, normalizeAddress } from '../machines/addressScope';
+import type { WorkerSettings } from '../settings';
+import { readFallbackDatabase } from './fallbackDatabase';
 
 const hourMilliseconds = 60 * 60_000;
 /** Less than a day, so that the daily refresh asks for every address again, and one that is run again at once asks for none. */
@@ -47,7 +50,7 @@ export async function findAddressFacts(
   const saved = database
     .select({ ...factColumns, lookedUpAt: addressLookup.lookedUpAt })
     .from(addressLookup)
-    .where(eq(addressLookup.address, normalizeAddress(address)))
+    .where(and(eq(addressLookup.address, normalizeAddress(address)), eq(addressLookup.source, 'iplocate')))
     .get();
   if (saved && now - saved.lookedUpAt.getTime() < freshMilliseconds) {
     const { lookedUpAt: _lookedUpAt, ...facts } = saved;
@@ -87,7 +90,7 @@ async function askAndSave(
   try {
     saveLookupOutcome(database, problem);
     if (facts) {
-      const values = { ...facts, lookedUpAt: new Date() };
+      const values = { ...facts, source: 'iplocate' as const, lookedUpAt: new Date() };
       database
         .insert(addressLookup)
         .values({ address, ...values })
@@ -101,13 +104,19 @@ async function askAndSave(
   return facts;
 }
 
-/** The public addresses of all machines that are not at home: Fleet never looks up where the owner lives. */
+/**
+ * The public addresses of all machines that are not at home, because Fleet never looks up where the owner lives. With the time of the last answer
+ * of iplocate.io.
+ */
 const listLookedUpAddresses = (database: Database) =>
   database
     .select({ address: machineAddress.address, lookedUpAt: addressLookup.lookedUpAt })
     .from(machineAddress)
     .innerJoin(machine, eq(machineAddress.machineId, machine.id))
-    .leftJoin(addressLookup, eq(addressLookup.address, machineAddress.address))
+    .leftJoin(
+      addressLookup,
+      and(eq(addressLookup.address, machineAddress.address), eq(addressLookup.source, 'iplocate')),
+    )
     .where(and(eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active'), ne(machine.hosting, 'home')));
 
 /** Stops at the first failure, because the next requests would most likely fail too. */
@@ -133,6 +142,7 @@ export async function refreshAddressFacts(
     .delete(addressLookup)
     .where(
       and(
+        eq(addressLookup.source, 'iplocate'),
         lt(addressLookup.lookedUpAt, new Date(now - keptWithoutMachineMilliseconds)),
         notInArray(
           addressLookup.address,
@@ -171,4 +181,51 @@ export async function lookUpNewAddressFacts(
   if (added.length === 0 || readIplocateKey(settings).state === 'missing') return;
   added.forEach((address) => tried.add(address));
   await askForAll(database, settings, added, signal);
+}
+
+/** Writes down the networks that GeoLite2 knows again, for addresses without an answer of iplocate.io. Asks only a file on this machine. */
+export function renewLocalNetworks(database: Database, settings: Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY'>) {
+  const addresses = readFallbackDatabase(database) === 'geolite2' ? listAddressesWithoutAnswer(database) : [];
+  database.transaction((transaction) => {
+    transaction.delete(addressLookup).where(eq(addressLookup.source, 'geolite2')).run();
+    saveLocalNetworks(transaction, settings, addresses);
+  });
+}
+
+/** The same for addresses that are new. `tried` has those that this process looked up, also the ones that the database does not know. */
+export function findNewLocalNetworks(
+  database: Database,
+  settings: Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY'>,
+  tried: Set<string>,
+) {
+  if (readFallbackDatabase(database) !== 'geolite2') return;
+  const added = listAddressesWithoutAnswer(database).filter((address) => !tried.has(address));
+  added.forEach((address) => tried.add(address));
+  saveLocalNetworks(database, settings, added);
+}
+
+const listAddressesWithoutAnswer = (database: Database) =>
+  listLookedUpAddresses(database)
+    .all()
+    .filter(({ address, lookedUpAt }) => !lookedUpAt && isOnInternet(address))
+    .map(({ address }) => address);
+
+function saveLocalNetworks(
+  database: Pick<Database, 'insert'>,
+  { FLEET_DATA_DIRECTORY: directory }: Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY'>,
+  addresses: string[],
+) {
+  try {
+    for (const address of addresses) {
+      const network = findGeoLiteNetwork(directory, address);
+      if (!network) continue;
+      database
+        .insert(addressLookup)
+        .values({ address, ...network, source: 'geolite2', lookedUpAt: new Date() })
+        .onConflictDoNothing()
+        .run();
+    }
+  } catch (error) {
+    writeLog('warning', 'The networks of addresses could not be read from GeoLite2', { error: describeError(error) });
+  }
 }

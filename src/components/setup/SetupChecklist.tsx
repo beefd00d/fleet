@@ -9,6 +9,7 @@ import { DokployForm } from '../dokploy/DokployForm';
 import { HeartbeatForm } from '../integrations/HeartbeatForm';
 import { PorkbunForm } from '../integrations/PorkbunForm';
 import { TailscaleForm } from '../integrations/TailscaleForm';
+import { LocationLookup } from '../locationLookup/LocationLookup';
 import { LogServers } from '../logServers/LogServers';
 import { CentralMachineForm } from './CentralMachineForm';
 import { ReservedNamesForm } from './ReservedNamesForm';
@@ -36,6 +37,7 @@ export function SetupChecklist() {
     { item: 'dokploy', title: 'Dokploy', content: <DokployForm /> },
     { item: 'heartbeat', title: 'Heartbeat', content: <HeartbeatForm /> },
     { item: 'log_servers', title: 'Log servers', content: <LogServers /> },
+    { item: 'location_lookup', title: 'Location lookup, optional', content: <LocationLookup /> },
   ];
   return (
     <div className="flex max-w-settings flex-col gap-4">
