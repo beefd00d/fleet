@@ -6,6 +6,7 @@ import { isLeftOut, type UpdateScope } from '../../shared';
 import { StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
+import { describeOpening, readOpening } from './askAboutSsh';
 import { askMachine } from './askMachine';
 import { listNames } from './listNames';
 import { listRunning, proveServicesRun } from './runningServices';
@@ -18,6 +19,9 @@ const neededMegabytes = 500;
 const neededBootMegabytes = 150;
 const linesAtOnce = 500;
 const mostNamesInOutput = 1000;
+
+/** From the role `firewall`: dpkg finds its `ufw` before the real one, which could load the files of UFW for a package. */
+const packageGuard = '/usr/local/lib/fleet/package-guard';
 
 const unit = 'fleet-updates';
 /** In memory, so that a full disk stops neither the output nor the result. */
@@ -77,9 +81,16 @@ for place in / /var; do
 done
 if mountpoint --quiet /boot && [ "$(free_megabytes /boot)" -lt ${neededBootMegabytes} ]; then finish "full /boot $(free_megabytes /boot)"; fi
 
+${readOpening('load')}
+if [ -n "$opening" ]; then
+  guarded=$(apt-config dump --format '%v' DPkg::Path 2> /dev/null)
+  if [ ! -x ${packageGuard}/ufw ] || [ "\${guarded%%:*}" != ${packageGuard} ]; then finish "opening $opening"; fi
+  echo "opening $opening" >> "$folder/facts"
+fi
+
 if ! apt-get -o APT::Update::Error-Mode=any update; then echo lists >> "$folder/facts"; fi
 # After an installation that was cut off.
-if [ -n "$(dpkg --audit)" ]; then dpkg --configure --pending --force-confdef --force-confold; fi
+if [ -n "$(dpkg --audit)" ]; then PATH="${packageGuard}:$PATH" dpkg --configure --pending --force-confdef --force-confold; fi
 list_packages > "$folder/before"
 ${installCommands[scope]}
 list_packages > "$folder/after"
@@ -228,6 +239,9 @@ function explainResult({ result }: Look) {
   if (kind === 'full') {
     return `The disk of the machine is almost full: ${details[1]} MB are free in ${details[0]}. Nothing was changed. Make room first`;
   }
+  if (kind === 'opening') {
+    return `A package can make UFW load its files, and ${describeOpening(details.join(' '))}. Nothing was changed, because this machine lacks the part of Fleet that keeps such a load from happening. The next run of its setup or of a change of its firewall installs it`;
+  }
   if (kind !== 'ended') {
     return 'The installation was cut off, such as by a restart of the machine. Run this job again: it first repairs what is half done';
   }
@@ -272,6 +286,7 @@ function describeEnd({ facts }: Look, changedCount: number, scope: UpdateScope):
   // apt names only the source of the newest version, so the page can know of more that are for security.
   const missed = (scope === 'all' ? waiting : security).filter((name) => !leftOut.includes(name));
   const held = factsOf(facts, 'held');
+  const [opening] = factsOf(facts, 'opening');
   return [
     changedCount === 0 ? 'There was nothing to install' : `${countPackages(changedCount)} updated`,
     facts.includes('lists') && 'Not all package lists could be refreshed, so more updates can be waiting',
@@ -279,6 +294,7 @@ function describeEnd({ facts }: Look, changedCount: number, scope: UpdateScope):
     leftOut.length > 0 &&
       `Left out, because they interrupt more: ${listNames(leftOut)}. "Install all updates" takes them in`,
     held.length > 0 && `Held back on the machine: ${listNames(held)}`,
+    opening !== undefined && `UFW did not load its files with them, because ${describeOpening(opening)}`,
     facts.includes('restart') && 'The machine needs a restart, and Fleet has not restarted it',
   ]
     .filter(Boolean)

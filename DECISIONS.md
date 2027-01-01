@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:43 CST |
+| Last modified | 2027-01-01 07:26 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -517,3 +517,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 606 | `install.sh` ends with "Done" for Fleet's own machine only when the web app answers at its address in the tailnet | It said "Done" although Tailscale got no certificate, and the address did not answer |
 | 607 | Every page asks when the last job or step ended. What the page shows is then read again, and everything else before a page opens that needs it. The pages no longer do this each for itself | Only the page of a job and that of a machine did it. After leaving them, the form "Point a name" was filled with the old machine, which could point a name there. One place holds for every list. It costs one small request a second while a job waits or runs, and otherwise one every 10 seconds. Data is old from the end of a step, not because a job waits: that can take hours, and it has changed nothing yet. While one waits or runs, a page that opens asks once more, which takes at most one second |
 | 608 | The two forms for records in DNS keep their values when a job changes the record meanwhile, and saving is refused | Filling the form again would change under the hands of the owner what they have entered, and saving it would undo the job |
+| 720 | A restart by Fleet asks the machine itself in the moment before it (`fleet-audit --ssh-after-start`), and is refused when the start would open SSH or nobody can tell | The saved check can be an hour old, and a line that somebody writes after it is loaded at the start |
+| 721 | Packages are installed also when a line waits that would open SSH, and the command of a package that loads the files of UFW is left out instead. A `ufw` of Fleet's own does that, first in the `PATH` that `apt` gives to `dpkg` | To refuse the packages would keep security updates away for as long as the line is there. To put the loaded rules back after `dpkg` leaves SSH open for seconds, and for good when it is killed in between. To take the line out of its file changes what the owner wrote. This way nothing is loaded, nothing has to be undone, and a kill at any moment leaves nothing behind |
+| 722 | `fleet-rollback load` arms no undo. It keeps new connections to SSH out with a chain of its own until it has looked at the result, except from the tailnet and containers | An undo would load the same files with the same script and open SSH again. The chain is there before the script runs, and stays when the command is killed. It cannot cut off the way in over the tailnet, and every function that opens SSH takes it away first |
+| 723 | "The internet" is a public network larger than a /16 (IPv6: a /32), or no named source, over a card with a default route or a public address. A private network of any size is not the internet, and is named in the answer | A script that lets in `10.0.0.0/8` lets nobody in from the internet, but can let in neighbours at some providers. The owner has to read that and not only "closed". To call an office network "the internet" made commands fail that were right |
+| 724 | For the question whether somebody can reach SSH, every address that the machine does not have counts as one that it can get, except those in the networks of its containers | The card of a VPN comes up after the firewall is loaded. A `DNAT` to port 5822 of another machine is refused with it when it is new, which is rare, and SSH to another machine can use another port in front of it |

@@ -18,6 +18,9 @@
 - **A change of the firewall no longer opens SSH by accident.** UFW loads its files with most changes, also a line that somebody put there by hand. On a machine whose public SSH is closed, Fleet now refuses such a change, or shows no
   command for it, and names the line. The installer, a new setup and a repair of the settings of SSH stop in the same way. When SSH opens all the same, the job takes the change back at once.
   Fleet tries the files in a place of their own first, so it also finds lines that look harmless. When it cannot tell what a file does, as with a script of your own in `/etc/ufw/before.init`, it refuses and says what to run.
+- **Fleet looks again right before it restarts a machine,** and does not restart it when that would open SSH.
+- **Updates of packages no longer open SSH.** A package such as `openssh-server` can make UFW load its files, also at night. On a machine whose public SSH is closed, Fleet now looks first. When a line in the files would open SSH, the update is installed and UFW loads nothing. The output of the job and the journal of the machine name the line.
+- **`sudo fleet-rollback load` keeps SSH closed while it loads** a script of your own, and says who else is let in, such as a private network.
 - **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
 - **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.

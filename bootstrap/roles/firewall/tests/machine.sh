@@ -81,6 +81,10 @@ action=$1 chain=${2:-} rules=/run/fake/iptables/${0##*/}-$table-${2:-}
 shift; [ $# -eq 0 ] || shift
 case $action in
   -I) echo "-A ${rules##*-} $*" | cat - "$rules" 2>/dev/null > "$rules.new"; mv "$rules.new" "$rules" ;;
+  -A) echo "-A $chain $*" >> "$rules" ;;
+  -N) : > "$rules" ;;
+  -F) [ -e "$rules" ] && : > "$rules" ;;
+  -X) rm "$rules" ;;
   -C) grep -qxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null ;;
   -D) number=$(grep -nxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null | head -n 1 | cut -d: -f1)
     [ -n "$number" ] && sed -i "${number}d" "$rules" ;;
