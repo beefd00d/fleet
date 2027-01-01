@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 15:14 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -480,20 +480,19 @@ It asks for the key, and removes it from the machine when the setup has succeede
 
 ## Log servers
 
-Two machines with the role `log` keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Dokploy shows them in the project "Fleet logs".
+Two machines with the role `log` keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Each is three services of systemd, see "Role: log_server" in `docs/bootstrap.md`.
 
 | Seen | What to do |
 |---|---|
-| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. What waits arrives afterwards by itself |
+| A log server is away | On it: `systemctl status 'fleet-log-*'`, then `journalctl -u fleet-log-store -u fleet-log-gateway -n 50`. "Tailscale does not have the address" means what it says, and only the reader of syslog says it. What waits arrives afterwards by itself |
 | A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
-| A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `curl -s 127.0.0.1:9429/metrics | grep pending_data` shows what waits |
+| A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics | grep pending_data` shows what waits |
 
 **To read logs without Fleet,** on a log machine:
 
 ```
-store=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
-curl -s "http://$store:9428/select/logsql/query" -d 'query=_time:1h _HOSTNAME:=atlas' -d limit=100
+sudo sh -c 'printf "user = fleet:%s" "$(cat /etc/fleet/log-server/store-password)" | curl -sK - http://127.0.0.1:9428/select/logsql/query -d "query=_time:1h _HOSTNAME:=atlas" -d limit=100'
 ```
 
 ### Rebuilding a log server
@@ -504,8 +503,7 @@ A new log server gets new lines only. The older days come from the other one, as
 2. The next day, as root on the **good** log machine (`sudo -i`):
 
    ```
-   store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
-   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
+   ask() { printf 'user = fleet:%s' "$(cat /etc/fleet/log-server/store-password)" | curl -fsSK - -X POST "http://127.0.0.1:9428/internal/partition/$1"; }
    ask snapshot/list | jq -r '.[]' | while read -r path; do ask "snapshot/delete?path=$path"; done
    ask list | jq -r '.[]' | grep -v "$(date -u +%Y%m%d)" | while read -r day; do ask "snapshot/create?partition_prefix=$day"; done
    ```
@@ -514,22 +512,22 @@ A new log server gets new lines only. The older days come from the other one, as
 3. On your workstation. Put in both names and your user:
 
    ```
-   ssh -p 5822 <user>@<good> "sudo sh -c 'cd /var/lib/docker/volumes/fleet-logs-data/_data/partitions && tar -c --transform=s,/snapshots/[^/]*,, */snapshots/*'" \
-     | ssh -p 5822 <user>@<new> "sudo sh -c 'mkdir -p /var/lib/docker/volumes/fleet-logs-data/copied && tar -x -C /var/lib/docker/volumes/fleet-logs-data/copied'"
+   ssh -p 5822 <user>@<good> "sudo sh -c 'cd /var/lib/fleet-log-store/partitions && tar -c --transform=s,/snapshots/[^/]*,, */snapshots/*'" \
+     | ssh -p 5822 <user>@<new> "sudo sh -c 'mkdir -p /var/lib/fleet-log-store/copied && tar -x -C /var/lib/fleet-log-store/copied'"
    ```
 
 4. As root on the **new** log machine:
 
    ```
-   store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
-   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
-   cd /var/lib/docker/volumes/fleet-logs-data
+   ask() { printf 'user = fleet:%s' "$(cat /etc/fleet/log-server/store-password)" | curl -fsSK - -X POST "http://127.0.0.1:9428/internal/partition/$1"; }
+   cd /var/lib/fleet-log-store
+   chown -R fleet-log-store: copied
    for day in $(ls copied); do
-     if [ -e "_data/partitions/$day" ]; then
+     if [ -e "partitions/$day" ]; then
        ask "detach?name=$day" || { echo "Stopped at $day"; break; }
-       rm -r "_data/partitions/$day"
+       rm -r "partitions/$day"
      fi
-     mv "copied/$day" "_data/partitions/$day" && ask "attach?name=$day" || { echo "Stopped at $day"; break; }
+     mv "copied/$day" "partitions/$day" && ask "attach?name=$day" || { echo "Stopped at $day"; break; }
    done
    rmdir copied; ask list
    ```
@@ -537,7 +535,7 @@ A new log server gets new lines only. The older days come from the other one, as
    The last line must name every day. Logs go on arriving meanwhile.
 5. Delete the snapshots on the good machine with the third line of step 2.
 
-Carried out as written on 2027-01-01 between two test machines, with three days of 2,000 lines, of which the new server had 300 of one day: it then had all 6,000, each once. Large amounts were not tried.
+Carried out as written on 2027-01-01 between two test machines, and again after the log servers became services, with three days of 2,000 lines, of which the new server had 300 of one day: it then had all 6,000, each once. Large amounts were not tried.
 
 ### New tokens for the log servers
 

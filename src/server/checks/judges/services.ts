@@ -147,12 +147,20 @@ const readJournalLosses: ItemsReader = (evidence) => {
   const { delivery } = readDelivery(evidence);
   if (!delivery) return [];
   const { journal_gap_at: gapAt, suppressed_at: suppressedAt, suppressed_lines: lines } = delivery;
+  const { clock_wrong_at: clockWrongAt, clock_ahead_seconds: aheadSeconds } = delivery;
   const items: ObservedItem[] = [];
   if (isRecent(gapAt, now)) {
     const meaning =
       'The journal deleted lines that were not sent yet, because nothing took them for too long and it keeps at most 1 GB, or it could not store them, because the disk was full.';
     const value = `Lines were lost before they were sent, last seen on ${gapAt}`;
     items.push({ ...problemOf(makeId('gap'), value, 'None', meaning), state: dayOf(gapAt) });
+  }
+  if (isRecent(clockWrongAt, now) && aheadSeconds !== null) {
+    const hours = Math.round(Math.abs(aheadSeconds) / 3600);
+    const meaning =
+      'Log servers throw away lines that are more than 2 days ahead or older than 30 days, and they keep the others at the wrong time. Lines from before the clock was right again stay so.';
+    const value = `The clock was ${hours} ${hours === 1 ? 'hour' : 'hours'} ${aheadSeconds > 0 ? 'ahead of' : 'behind'} the log servers, last seen on ${clockWrongAt}`;
+    items.push({ ...problemOf(makeId('clock'), value, 'The same time', meaning), state: dayOf(clockWrongAt) });
   }
   if (isRecent(suppressedAt, now)) {
     const source = showText(delivery.suppressed_from ?? 'a service');

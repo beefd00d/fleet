@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:20 CST |
+| Last modified | 2027-01-01 14:40 CST |
 
 ## What Fleet is
 
@@ -44,7 +44,7 @@ to build. This file and `docs/` describe only what exists now.
   The tab Hardware of a machine shows failing disks, arrays and filesystems (Phase 3a). Fleet reads them and never repairs.
   "Monitoring: the foundation" in `docs/architecture.md` says how the parts work together.
 - Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs. A machine can restart by itself in a weekly window, which is off until the owner turns it on. See "The updates of a machine" in `docs/architecture.md`.
-- Logs: two log servers (VictoriaLogs), installed through Dokploy from **Settings > Integrations**, and a program on each machine that sends its journal to both and keeps the lines while one is away. No page shows logs yet. See "Sending logs" in `docs/architecture.md`.
+- Logs: two log servers (VictoriaLogs), installed by the role `log_server` from **Settings > Integrations**, and a program on each machine that sends its journal to both and keeps the lines while one is away. No page shows logs yet. See "Sending logs" in `docs/architecture.md`.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`. The backups of Pulse are made by a program of their own, `fleet-pulse-backup`, as root.
 - Pulse: `install.sh --pulse` runs it on the central machine. The worker reads it every 30 seconds, and the tab Usage of a machine shows CPU, RAM, disk, alerts and

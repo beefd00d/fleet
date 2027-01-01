@@ -1,0 +1,21 @@
+[Unit]
+Description=The way from the journal to vlagent
+Requires=fleet-journal-way.socket
+After=fleet-journal-way.socket
+StartLimitIntervalSec=0
+
+[Service]
+User=vlagent
+Group=vlagent
+{% set started_files = ['/etc/systemd/system/fleet-journal-way.service'] %}
+ExecStartPre={% include 'remember-start.j2' %}
+
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd /run/vlagent/http.sock
+PrivateNetwork=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX

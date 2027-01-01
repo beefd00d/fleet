@@ -304,6 +304,8 @@
           "answered_at": "2026-12-31T10:00:00Z",
           "uploaded_until": "2026-12-31T09:59:58Z",
           "journal_gap_at": null,
+          "clock_ahead_seconds": null,
+          "clock_wrong_at": null,
           "suppressed_lines": 0,
           "suppressed_at": null,
           "suppressed_from": null

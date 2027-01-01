@@ -2,7 +2,6 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { findSetupExclusion, logRoleCode, mostLogServers, storageRoleCode } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, machineRole, role } from '../database/schema';
-import { dokploySetupAccess } from '../dokploy/dokployAccess';
 import type { AccessSettings } from '../integrations/sealedAccess';
 import { isHeldByWorker } from '../jobs/runningJobs';
 import { readMainRoleCode } from '../machines/mainRole';
@@ -82,9 +81,6 @@ export function findDeployProblem(
   }
   // Without the file the job makes new ones, which is how the owner replaces them. Machines with the old one wait and lose nothing.
   if (logServerAccess.read(settings).state === 'unreadable') return unreadableTokens;
-  if (dokploySetupAccess.read(settings).state !== 'set') {
-    return 'Dokploy is not connected to Fleet yet. See Settings > Integrations';
-  }
   return !isStarted && isLogServerAtWork(database) ? logServerAtWork : null;
 }
 

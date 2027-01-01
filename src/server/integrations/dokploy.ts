@@ -118,7 +118,6 @@ const deploymentSchema = z.object({
   status: shownText,
   finishedAt: z.iso.datetime().nullable(),
 });
-export type DokployDeployment = z.infer<typeof deploymentSchema>;
 
 export interface DokployServicePlace {
   appName: string;
@@ -321,7 +320,6 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
     ask(access, { path, signal, body, ...(limitMilliseconds && { limitMilliseconds }) });
   const readOrganization = async () =>
     read(z.object({ organizationId: dokployId }), await ask(access, { path: 'user.get', signal })).organizationId;
-  const composeSchema = z.object({ composeId: dokployId, appName });
   /** For changes of which only the success matters. What is no JSON comes from something else than Dokploy. */
   const change = async (path: string, body: object, limitMilliseconds?: number) => {
     if ((await post(path, body, limitMilliseconds)) === null) {
@@ -332,12 +330,6 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
     /** Every other server, also one without an SSH key, which only this key can see. */
     listServers: async (): Promise<DokployServer[]> =>
       readList(wholeServerSchema, await ask(access, { path: 'server.all', signal })),
-    /** Also those without a service, so that a job that was cut off finds its own again. */
-    listProjects: async () =>
-      readList(
-        z.object({ ...projectSchema.shape, environments: z.array(projectEnvironmentSchema) }),
-        await ask(access, { path: 'project.all', signal }),
-      ),
     listSshKeys: async (): Promise<DokploySshKey[]> =>
       readList(sshKeySchema, await ask(access, { path: 'sshKey.all', signal })),
     /** Dokploy makes the pair, and wants it back to save it. The private key is nowhere else. */
@@ -400,38 +392,6 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
         ['sudo without a password', privilegesForSetup.includes(found.privilegeMode)],
       ];
       return parts.filter(([, isThere]) => !isThere).map(([name]) => name);
-    },
-    createProject: async (name: string) => {
-      const answer = read(
-        z.object({
-          project: z.object({ projectId: dokployId }),
-          environment: z.object({ environmentId: dokployId }),
-        }),
-        await post('project.create', { name, description: '' }),
-      );
-      return { projectId: answer.project.projectId, environmentId: answer.environment.environmentId };
-    },
-    /** Dokploy adds letters of its own to `appName`, so use the one in the answer. */
-    createCompose: async (compose: { name: string; appName: string; environmentId: string; serverId: string | null }) =>
-      read(composeSchema, await post('compose.create', { ...compose, composeType: 'docker-compose' })),
-    saveComposeFile: async (composeId: string, composeFile: string) => {
-      const source = { sourceType: 'raw', composePath: 'docker-compose.yml' };
-      await change('compose.update', { composeId, composeFile, ...source });
-    },
-    /** The newest is not always the first. */
-    listDeployments: async (composeId: string): Promise<DokployDeployment[]> => {
-      const answer = await ask(access, { path: withQuestion('compose.one', 'composeId', composeId), signal });
-      return readList(deploymentSchema, read(z.object({ deployments: z.unknown() }), answer).deployments);
-    },
-    /** Only starts it. Read `listDeployments` before: the one that is new afterwards says how it ended. */
-    deployCompose: async (composeId: string) => {
-      await change('compose.deploy', { composeId });
-    },
-    stopCompose: async (composeId: string) => {
-      await change('compose.stop', { composeId }, 120_000);
-    },
-    startCompose: async (composeId: string) => {
-      await change('compose.start', { composeId }, 120_000);
     },
   };
 }

@@ -17,6 +17,8 @@
     - { role: benchmark, tags: [benchmark, never] }
     - { role: docker, tags: [docker] }
     - { role: pulse_agent, tags: [pulse_agent] }
+    # Before logs, because a log machine sends its own logs to itself too.
+    - { role: log_server, tags: [log_server] }
     - { role: logs, tags: [logs] }
     - { role: dokploy_remote, tags: [dokploy_remote] }
     - { role: audit, tags: [audit] }

@@ -10,23 +10,21 @@
       fleet_log_servers must be one or two different addresses such as http://192.0.2.10:9427, and the machine x86_64 or aarch64
     quiet: true
 
-- name: Look for the token and the program
+- name: Look for the token
   ansible.builtin.stat:
     path: "{{ item }}"
-    checksum_algorithm: sha256
   loop:
     - "{{ logs_token_folder }}/token"
     - "{{ fleet_log_write_token_file | default('/nonexistent', true) }}"
-    - "{{ logs_program }}"
     - /etc/systemd/system/vlagent.service
+    - /usr/lib/systemd/systemd-journal-upload
   register: logs_found
 
 - name: Keep what was found
   ansible.builtin.set_fact:
     logs_has_token: "{{ logs_found.results[0].stat.exists }}"
     logs_has_new_token: "{{ logs_found.results[1].stat.exists }}"
-    logs_was_sending: "{{ logs_found.results[3].stat.exists }}"
-    logs_has_program: "{{ logs_found.results[2].stat.checksum | default('') == logs_archives[ansible_facts['architecture']].program }}"
+    logs_was_sending: "{{ logs_found.results[2].stat.exists }}"
 
 - name: Stop without a token
   ansible.builtin.assert:
@@ -95,6 +93,8 @@
   until: logs_package is succeeded
   retries: 3
   delay: 10
+  # apt refuses its lists when the clock is far ahead, and a run that changes nothing must not fail then.
+  when: not logs_found.results[3].stat.exists
 
 # The same package has a program that takes the journals of other machines. Nothing here needs it.
 - name: Keep the receivers of that package off
@@ -121,7 +121,7 @@
     group: "{{ item.group }}"
     mode: "{{ item.mode }}"
   loop:
-    - { path: /var/lib/fleet, group: root, mode: "0755" }
+    - { path: /var/lib/fleet, group: root, mode: "0711" }
     - { path: /var/lib/fleet/logs, group: root, mode: "0700" }
     - { path: "{{ logs_token_folder }}", group: vlagent, mode: "0750" }
     - { path: /etc/systemd/journal-upload.conf.d, group: root, mode: "0755" }
@@ -130,8 +130,7 @@
     label: "{{ item.path }}"
 
 - name: Install vlagent
-  ansible.builtin.include_tasks: install.yml
-  when: not logs_has_program
+  ansible.builtin.include_tasks: program.yml
 
 - name: Give vlagent its token
   ansible.builtin.copy:
@@ -182,6 +181,8 @@
     mode: "0644"
   loop:
     - { src: vlagent.service.j2, dest: vlagent.service }
+    - { src: fleet-journal-way.socket.j2, dest: fleet-journal-way.socket }
+    - { src: fleet-journal-way.service.j2, dest: fleet-journal-way.service }
   loop_control:
     label: "{{ item.dest }}"
 
@@ -217,6 +218,8 @@
     cmd: >-
       list-outdated.py
       vlagent.service=/etc/systemd/system/vlagent.service,{{ logs_program }},{{ logs_token_folder }}/token
+      fleet-journal-way.socket=/etc/systemd/system/fleet-journal-way.socket
+      fleet-journal-way.service=/etc/systemd/system/fleet-journal-way.service
       systemd-journal-upload.service=/etc/systemd/system/systemd-journal-upload.service.d/50-fleet.conf,/etc/systemd/journal-upload.conf.d/50-fleet.conf
     executable: python3
   register: logs_outdated
@@ -231,7 +234,8 @@
 
 - name: Check that vlagent stays up
   ansible.builtin.uri:
-    url: http://127.0.0.1:9429/health
+    url: http://vlagent/health
+    unix_socket: /run/vlagent/http.sock
   register: logs_health
   until: logs_health.status == 200
   retries: 12

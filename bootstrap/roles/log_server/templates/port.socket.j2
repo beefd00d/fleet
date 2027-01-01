@@ -1,0 +1,19 @@
+{% set port = log_server_ports[log_server_port[0]] %}
+[Unit]
+Description=Holds port {{ port.number }} for {{ port.program }}
+
+# systemd keeps the port also while the program is stopped. Otherwise every user of this machine could take it then, and would get the tokens of
+# those that go on sending there.
+[Socket]
+ExecStartPre={% set started_files = ['/etc/systemd/system/' ~ log_server_port[0] ~ '.socket'] %}{% include 'roles/logs/templates/remember-start.j2' %}
+
+ListenStream={{ port.address }}:{{ port.number }}
+# Also before Tailscale has the address. Until then nobody reaches it.
+FreeBind=true
+TriggerLimitIntervalSec=0
+# Whatever the firewall says. Containers of this machine have neither address.
+IPAddressDeny=any
+IPAddressAllow=localhost{{ ' 100.64.0.0/10' if port.is_on_tailnet }}
+
+[Install]
+WantedBy=sockets.target

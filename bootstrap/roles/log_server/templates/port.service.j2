@@ -1,0 +1,15 @@
+{% set port = log_server_ports[log_server_port[0]] %}
+[Unit]
+Description=Passes port {{ port.number }} on to {{ port.program }}
+Requires={{ log_server_port[0] }}.socket
+After={{ log_server_port[0] }}.socket
+StartLimitIntervalSec=0
+
+[Service]
+User={{ port.program }}
+Group={{ port.program }}
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max={{ log_server_most_connections }} /run/{{ port.program }}/http.sock
+LimitNOFILE=65536
+{% set answers_on_tailnet = port.is_on_tailnet %}
+{% set started_files = ['/etc/systemd/system/' ~ log_server_port[0] ~ '.service'] %}
+{% include 'hardening.j2' %}

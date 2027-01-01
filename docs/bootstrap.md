@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.93.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 15:14 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -37,6 +37,7 @@ The role sections below are in the order in which the roles run.
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
 | 8b | `tailnet_services` | | Yes | Tells Fleet where Dokploy is. Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
+| 8c | `log_server` | Yes | Yes | Before `logs`, because a log machine sends to itself too. Says so and does nothing on a machine that is no log server. See "Role: log_server" |
 | 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. See "Role: logs" |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
@@ -101,7 +102,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | 22, 5514 and 9427 through `tailscale0` are blocked. 22 and 9427 are not for the worker of Fleet on the central machine. On a log machine 5514 and 9427 of its own tailnet address are blocked too |
+| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | 22, 5514 and 9427 through `tailscale0` are blocked. 22 and 9427 are not for the worker of Fleet on the central machine. On a log machine its own containers are refused by UFW and by the units of the role `log_server` |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
@@ -904,15 +905,17 @@ Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads
 Keeps the journal on the disk, and sends a full copy of it to each log server. Runs on every machine, also on Proxmox nodes (`proxmox.yml`).
 
 ```
-containers (journald log driver), services ─► journal ─► systemd-journal-upload ─► vlagent on 127.0.0.1:9429 ─► log server 1
-                                                                                            └► a buffer for each ─► log server 2
+containers (journald log driver), services ─► journal ─► systemd-journal-upload ─► vlagent ─► log server 1
+                                                                                     └► a buffer for each ─► log server 2
 ```
 
 - **Always:** a journal on the disk of at most 1 GB, and room for 100,000 lines in 30 seconds for all containers together. Docker sends them as one service, and with the default of journald one noisy
   container silenced all others for the rest of the 30 seconds. systemd gives a limit to journald only when a service starts, so the role also writes the two links in `/run/systemd/units` that journald
   reads. Docker is not restarted.
-- **No handlers.** A run that is cut off before its handlers would leave `vlagent` without a new log server, and the next run would find every file as it should be. `list-outdated.py` names each service that runs since before
-  one of its files was changed, and the role restarts those.
+- **No handlers.** A run that is cut off before its handlers would leave `vlagent` without a new log server, and the next run would find every file as it should be. Each service writes the
+  checksums of its files to `/run/fleet/started` when it starts (`remember-start.j2`). `list-outdated.py` names those that run with others, and the role restarts them. No time is compared, because a clock can be set.
+- **Only root and `vlagent` reach `vlagent`.** It listens on a socket of its own, `/run/vlagent/http.sock`. On a port, every user of the machine could send lines in the name of any service. `systemd-journal-upload` can only use an
+  address, so it runs in a network of its own (`PrivateNetwork`), in which `fleet-journal-way.socket` listens on `127.0.0.1:9429` and passes everything to the socket. On the machine itself nothing listens on 9429.
 - **Without a log server** the rest is off: with `fleet_log_servers: []` the role says so and changes nothing. After you take the servers away, the units stop and what still waits stays on the disk.
 - `fleet_log_servers` has one or two addresses such as `http://192.0.2.10:9427`. `fleet_log_write_token_file` is a file on the machine with the token that may only send. The role copies it to `/etc/vlagent/token`,
   and a later run without the file keeps the copy. The token is in no unit and in no argument.
@@ -925,16 +928,21 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 
 ### fleet-logs
 
-`/usr/local/sbin/fleet-logs` is run by the units and keeps its state in `/var/lib/fleet/logs/state.json`. `vlagent` alone loses lines without a word in these cases:
+`/usr/local/sbin/fleet-logs` is run by the units and keeps its state in `/var/lib/fleet/logs/state.json`. It is for these cases:
 
-| Case | What `vlagent` does | What `fleet-logs` does |
+| Case | What happens without it | What `fleet-logs` does |
 |---|---|---|
 | The order of the servers changes, or one is added or taken away | It deletes each folder of waiting lines whose position and address are not both in its list | `prepare` gives each folder the new position of its address before `vlagent` starts. When that fails `vlagent` does not start, and systemd tries again every 5 seconds: the journal keeps the lines |
 | A server gets another address | It deletes what waited for the old one | `prepare` sets the upload of the journal back to where the server at the old address had everything. That counts for each address that comes when another one goes |
 | It is killed, or the machine loses power | What it held in memory is gone. That is what came in the last seconds, and **the blocks that it was sending. While a server is away it holds the same blocks until the server is back, so they can be hours old** | `prepare` sets the upload of the journal back to where each server has everything for sure. Lines after that arrive twice, and a log server keeps both |
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
+| A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
+| The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
+| `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. A damaged place gives way to the copy. When both are damaged, the whole journal is sent again and the owner is told that lines may be missing. Root follows no link in that folder, because it belongs to the user of the upload. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
+| The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk, when that has 200 MB more than what is in memory. With less, journald would copy a part, go back to memory, and repeat that at every look. The lines that it copies can arrive twice |
+| The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
-- **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and the next look reports a loss.
+- **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.
 - When the journal has already deleted lines that should be sent again, `journal_gap_at` is set, and the check `services_journal_upload` tells the owner.
 - **Up to where a server has everything** is worked out every 5 minutes. When nothing waits and no block had to be tried again since the look before, everything arrived that had been uploaded at that look.
 - `sign` writes the line "This machine sends its logs" every 5 minutes, as `fleet-log-sign`. `logSignText` in `src/shared/logs.ts` has the same text.
@@ -943,8 +951,45 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 ### install.sh --logs
 
 Fleet never changes its own machine, so the installer does it: `./bootstrap/install.sh --logs root@<address>`. `remote/logs.sh ask` runs `log-delivery` of "The database command" in `docs/architecture.md` in the container of Fleet,
-keeps the answer in `/run/fleet`, readable by root, and prints only the addresses. It takes nothing but `http://100.64.0.0/10:9427`, so Fleet can name no other address. After a yes, `remote/logs.sh save` writes `fleet_log_servers` and
-`fleet_log_write_token_file` into `/etc/fleet/bootstrap.yml` and the token to `/etc/fleet/log-write-token`. Later runs need no option.
+and prints only the addresses. It takes nothing but `http://100.64.0.0/10:9427`, so Fleet can name no other address. After a yes, `remote/logs.sh save` asks again, compares the addresses with those that were shown, and writes `fleet_log_servers` and
+`fleet_log_write_token_file` into `/etc/fleet/bootstrap.yml` and the token to `/etc/fleet/log-write-token`. Later runs need no option. The token is nowhere on the machine before the yes.
+
+## Role: log_server
+
+Makes a machine a log server: it takes the logs of all machines and keeps them. Runs only with `fleet_log_server_token_file`, or when the machine is one already. Otherwise it says so and does nothing. Fleet runs it in the job
+`deploy_log_server`. It is before `logs` in `machine.yml`, because a log machine sends its own logs to itself too.
+
+| Unit, and the user of the same name | Program | Listens on |
+|---|---|---|
+| `fleet-log-store` | VictoriaLogs. The logs are in `/var/lib/fleet-log-store` | A socket for itself, behind `127.0.0.1:9428`, with a password that only root, the store and its two neighbours know |
+| `fleet-log-gateway` | `vmauth`, which lets each token do only its own work | A socket for itself, behind port 9427 of the tailnet address. What it says about itself is on another socket, for root |
+| `fleet-log-syslog` | `vlagent`, which takes syslog and hands it to the store | Port 5514 of the tailnet address |
+
+**Without Fleet,** on both log machines with the same tokens:
+
+```
+(umask 077; printf 'read %s\nwrite %s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > log-tokens)   # once, on your workstation
+ssh -p 5822 <user>@<log machine> "sudo sh -c 'umask 077; cat > /root/log-tokens'" < log-tokens
+```
+
+Then put `fleet_log_server_token_file: /root/log-tokens` into `/etc/fleet/bootstrap.yml` on the machine and run `install.sh` again, or only this role with its tag. The role copies the tokens, so delete `/root/log-tokens` afterwards. On each
+machine that sends, `fleet_log_write_token_file` needs the second token alone. Delete `log-tokens` when all have it.
+
+- **No token passes through Ansible.** `log-server-access.py` reads the file on the machine, writes `/etc/fleet/log-server/auth.yml` for the gateway, and makes the password of the store. Both files are for root, and systemd hands
+  each unit its own (`LoadCredential`). A run without the file keeps the tokens.
+- **The role ends with a proof:** each token does its own work and is refused for the other, and nothing answers without one, also not `/metrics`, `/flags` and `/debug/pprof/`.
+- **Syslog has a reader of its own,** because a line without an end fills the memory of whoever reads it. It may use 128 MB. When it ends, it is back after a second, and the store goes on. What the store does not take waits in
+  `/var/lib/fleet-log-syslog`, up to 512 MB.
+- **systemd holds the ports 9427 and 9428 all the time** (`fleet-log-gateway-port.socket`, `fleet-log-store-port.socket`), and passes what comes to the sockets of the programs. Otherwise any user of the machine could take a port while its
+  program is stopped, and would get the tokens of all machines. They are free only while a socket itself restarts, which happens after a new tailnet address or a changed unit. When the restart fails then, another program has
+  the port and may be getting tokens: the role says which one in its next run, before it writes anything. Port 5514 is not held: behind another program VictoriaLogs would not see which address a line came from. See `KNOWN_ISSUES.md` 543.
+- **Only the tailnet address, always.** Port 9427 is bound to it from the start of the machine, and nobody can reach it before Tailscale has the address (`FreeBind`). The reader of syslog ends when the address is missing, and systemd
+  starts it again every second. So the order of Tailscale does not matter, and no setting of the kernel is needed. After a new address on the tailnet, run the role again.
+- **Each unit refuses every address but those of the tailnet and the machine itself** (`IPAddressDeny`), the store also those of the tailnet. So a container of the machine gets no answer, also with a rule of the owner in UFW or with UFW turned off.
+- **The limit of the disk** is worked out once: 70% for logs, and no more logs when less than 5% or 1 GB is free. A later run keeps it unless the size of the disk changed by more than 5%.
+- The store may use half of the memory, and 512 MB on a machine with less than 1 GB.
+- The units may do little else: no rights of root, no other files, and only the calls to the kernel that services need. **The store also needs `mincore`.** Without it the kernel ended it at the first line, and a proof that sends no line did not see that.
+- A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.
 
 ## Roles: firewall_rules, remove_access
 
@@ -1462,7 +1507,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `tailscale.connection` | `connected`, `state`, `tags`, `key_expires_at`, `addresses` (`ipv4`, `ipv6`) |
 | `tailscale.name`, `tailscale.ssh` | `full_name`; `on` |
 | `services.fail2ban`, `docker`, `pulse_agent`, `vlagent`, `journal_upload` | A unit |
-| `services.log_delivery` | `servers` with `address`, `waiting_bytes`, `waiting_since`, `bytes_per_day` (null in the first hour), `overflow_bytes`, `overflow_at`, `refused_blocks`, `refused_at`; `buffer_bytes`, `looked_at`, `answered_at`, `uploaded_until`, `journal_gap_at`, `suppressed_lines`, `suppressed_at`, `suppressed_from` |
+| `services.log_delivery` | `servers` with `address`, `waiting_bytes`, `waiting_since`, `bytes_per_day` (null in the first hour), `overflow_bytes`, `overflow_at`, `refused_blocks`, `refused_at`; `buffer_bytes`, `looked_at`, `answered_at`, `uploaded_until`, `journal_gap_at`, `clock_ahead_seconds`, `clock_wrong_at`, `suppressed_lines`, `suppressed_at`, `suppressed_from` |
 | `system.machine_id` | `id`, from `/etc/machine-id` |
 | `services.automatic_updates` | `turned_on`, `units` (a unit or null, by its name) |
 | `services.time_sync` | The name of the program's unit in `unit`, and the fields of a unit |

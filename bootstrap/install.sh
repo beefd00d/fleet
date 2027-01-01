@@ -70,7 +70,7 @@ readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
 # SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, Fleet, the sender of logs, and a log server.
 # As in check-ports.yml of the base role.
-readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191 9429 9427 5514"
+readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191 9427 9428 5514"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
@@ -1213,7 +1213,7 @@ use_logs() {
     IFS= read -r confirmed || die "no answer. Use --yes"
     matches "$confirmed" '^[yY]' || die "nothing was changed"
   fi
-  remote_root "bash $REMOTE_SCRIPTS/logs.sh save" < /dev/null || die "the log servers could not be saved on the machine"
+  remote_root "bash $REMOTE_SCRIPTS/logs.sh save ${servers//$'\n'/ }" < /dev/null || die "the log servers could not be saved on the machine"
 }
 
 # warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.

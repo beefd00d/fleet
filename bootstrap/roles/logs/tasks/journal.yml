@@ -9,6 +9,7 @@
   loop:
     - /etc/systemd/journald.conf.d
     - /etc/systemd/system/docker.service.d
+    - /etc/systemd/system/systemd-journald.service.d
 
 - name: Write the settings of the journal
   ansible.builtin.copy:
@@ -17,6 +18,14 @@
       Storage=persistent
       SystemMaxUse={{ logs_journal_limit }}
     dest: /etc/systemd/journald.conf.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Let the journal remember what it started with
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/system/systemd-journald.service.d/50-fleet.conf
     owner: root
     group: root
     mode: "0644"
@@ -46,6 +55,7 @@
   ansible.builtin.shell:
     cmd: |
       set -e
+      systemctl daemon-reload
       mkdir -p /var/log/journal
       systemd-tmpfiles --create --prefix /var/log/journal
       systemctl restart systemd-journald

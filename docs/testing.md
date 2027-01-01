@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 15:14 CST |
 
 ## The web app
 
@@ -304,6 +304,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/log_server/tests` | The tokens of a log server: what is taken, which paths each gets, and what counts as proof. Starts no log server |
 | `python3 -m unittest discover bootstrap/roles/logs/tests` | `fleet-logs`: the folders of what waits, how far the upload goes back after a crash, and what it counts. Runs no `vlagent` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
@@ -352,14 +353,14 @@ one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool sta
 ## Questions to the log servers
 
 What counts as an error is a question that only VictoriaLogs can run. `tests/logCases.ts` has lines of many loggers, with what Fleet must make of each. `tests/unit/logs.test.ts` fails when a question is not the one that was tried.
-After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the image of `docs/integrations.md` and run:
+After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the program from the archive in `docs/integrations.md` and run:
 
 ```bash
-docker run --rm --name fleet-log-cases --publish 127.0.0.1:9428:9428 victoriametrics/victoria-logs:<version and digest>
+./victoria-logs-prod -storageDataPath="$(mktemp -d)" -httpListenAddr=127.0.0.1:9428 &
 FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
 ```
 
-It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new container each time, because old lines change the answers.
+It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new folder each time, because old lines change the answers.
 
 ## Location lookups in tests
 
@@ -666,15 +667,21 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 ### Logs on real machines
 
-`tests/unit/logServers.test.ts` plays the log servers, Dokploy and the machine. What only shows on real machines, with two log machines and one that sends:
+`tests/unit/logServers.test.ts` plays the log servers and the machine. What only shows on real machines, with two log machines and one that sends:
 
 1. Write numbered lines with a name for the run, such as `echo "run=a n=17"`, slowly and in bursts, in a container and in a service.
-2. Stop both containers of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` at `127.0.0.1:9429/metrics` is 0.
+2. Stop `fleet-log-gateway` and `fleet-log-store` of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` is 0: `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics`.
 3. Compare the **set of numbers** on both servers, not how many lines there are: after a crash some arrive twice.
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
-- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut. **These runs used the role before the fixes of its review** (`KNOWN_ISSUES.md` 530).
+- Done on 2027-01-01 with the final role, an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 124,000 lines each. One log server was stopped for 30 minutes. In between `vlagent` was killed on one sender and the other was restarted. Then the other log server lost its power for 95 seconds: 32 lines of one service were missing on it a minute later. 15 minutes later nothing was missing on either, and about half of all lines were there twice.
+- **Restart a machine that sends, and fill its disk once, before you compare.** Both found faults that a longer outage did not: an upload that could not read its place after a restart of the machine, and a journal that stayed in memory after the disk had space again.
+- **Both log machines without power at once** (`qm stop`, 2 seconds apart, while a machine writes 50 lines a second). Compare right after they are back, and again after the next two looks of `fleet-log-sign`. Done on 2027-01-01: 234 of 6,000 lines were on neither, and then none was missing on either.
+- **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.
+- **A clock that is 3 days ahead** on the sender, without time synchronisation. `clock_ahead_seconds` must be in the state, and the lines are on no server. Then 1 hour back, 2 hours ahead and 30 days ahead between two runs of the role, with a changed unit: it must restart what runs with old files.
+- **On a log machine with the log server stopped,** try as `nobody` to listen on 9427 and 9428. Both must say "Address already in use". 5514 is free (`KNOWN_ISSUES.md` 543).
+- **Tailscale that comes late:** `ExecStartPre=/bin/sleep 25` for `tailscaled`, five restarts, while another machine dials the public address all the time. Dial 5822 too, to see that the address answers at all. Done: 379 rounds, and only 5822 answered.
 - For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage

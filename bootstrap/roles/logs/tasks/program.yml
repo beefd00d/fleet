@@ -1,0 +1,10 @@
+---
+- name: Look for vlagent
+  ansible.builtin.stat:
+    path: "{{ logs_program }}"
+    checksum_algorithm: sha256
+  register: logs_found_program
+
+- name: Install vlagent
+  ansible.builtin.include_tasks: install.yml
+  when: logs_found_program.stat.checksum | default('') != logs_archives[ansible_facts['architecture']].program
