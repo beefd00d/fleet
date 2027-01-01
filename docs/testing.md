@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.115.0 |
+| Version | 0.116.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 06:07 CST |
+| Last modified | 2027-01-01 06:14 CST |
 
 ## The web app
 
@@ -55,6 +55,7 @@
 
 Code of the worker that reads a variable which only `web` has fails on a real machine and nowhere else. These find it:
 
+- **Every file of unit tests has a temporary folder of its own** (`TMPDIR`, set in `tests/unitEnvironment.ts` and removed at the end), so a test can look at what the worker leaves there while other files or other runs work.
 - **Every unit test has exactly the variables of the container `web`,** from `compose.yaml` and the image (`tests/unitEnvironment.ts`, `tests/containerEnvironment.ts`). When code
   in `src/worker/` is among the callers, `getWebSettings` gets those of the container `worker` instead, and fails like there. Only what the installer always sets has a value.
   **Never set a variable in a test to make other code work.** A test sets only what it is about.

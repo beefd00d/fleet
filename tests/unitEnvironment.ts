@@ -1,4 +1,7 @@
-import { vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, vi } from 'vitest';
 import { readContainerEnvironment } from './containerEnvironment';
 
 /**
@@ -12,6 +15,11 @@ for (const name of Object.keys(process.env)) if (name.startsWith('FLEET_')) dele
 for (const [name, value] of Object.entries(readContainerEnvironment('web'))) {
   if (!machineVariables.includes(name)) process.env[name] = value;
 }
+
+// A folder for this file alone, because some tests look at what the worker leaves there, and other files and other runs use the usual one.
+const temporaryFolder = mkdtempSync(join(tmpdir(), 'fleet-file-'));
+process.env.TMPDIR = temporaryFolder;
+afterAll(() => rmSync(temporaryFolder, { recursive: true, force: true }));
 
 const workerFolder = '/src/worker/';
 
