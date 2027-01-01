@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:03 CST |
+| Last modified | 2027-01-01 14:35 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -532,7 +532,7 @@ A new log server gets new lines only. The older days come from the other one, as
    The last line must name every day. Logs go on arriving meanwhile.
 5. Delete the snapshots on the good machine with the third line of step 2.
 
-Carried out as written on 2027-01-01 between two test machines, with three days of 2,000 lines, of which the new server had 300 of one day: it then had all 6,000, each once. Large amounts were not tried.
+Carried out as written on 2027-01-01 between two test machines, and again after the log servers became services, with three days of 2,000 lines, of which the new server had 300 of one day: it then had all 6,000, each once. Large amounts were not tried.
 
 ### New tokens for the log servers
 

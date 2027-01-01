@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.125.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 12:37 CST |
+| Last modified | 2027-01-01 14:35 CST |
 
 ## The web app
 
@@ -674,7 +674,8 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
-- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut. **These runs used the role before the fixes of its review** (`KNOWN_ISSUES.md` 530).
+- Done on 2027-01-01 with the final role, an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 124,000 lines each. One log server was stopped for 30 minutes. In between `vlagent` was killed on one sender and the other was restarted. Then the other log server lost its power for 95 seconds: 32 lines of one service were missing on it a minute later. 15 minutes later nothing was missing on either, and about half of all lines were there twice.
+- **Restart a machine that sends, and fill its disk once, before you compare.** Both found faults that a longer outage did not: an upload that could not read its place after a restart of the machine, and a journal that stayed in memory after the disk had space again.
 - **Both log machines without power at once** (`qm stop`, 2 seconds apart, while a machine writes 50 lines a second). Compare right after they are back, and again after the next two looks of `fleet-log-sign`. Done on 2027-01-01: 234 of 6,000 lines were on neither, and then none was missing on either.
 - **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.
 - **A clock that is 3 days ahead** on the sender, without time synchronisation. `clock_ahead_seconds` must be in the state, and the lines are on no server. Then 1 hour back, 2 hours ahead and 30 days ahead between two runs of the role, with a changed unit: it must restart what runs with old files.
