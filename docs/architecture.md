@@ -223,13 +223,15 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
-- **When a job or one of its steps has ended, what was read before is thrown away.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
-  a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then removes what no page shows and reads again what one
-  does, also when an answer was still on its way. Steps count because a move changes the records long before its job ends. Marking data as old is not enough: a loader
-  with `staleTime: 'static'` still gives it, the page shows it first, and a form is filled from it and never again. No page needs code of its own for this.
-- **While a job waits or runs, each page that opens reads its data again** (`onBeforeNavigate` in `router.tsx`), because the end of the job may not have been noticed yet.
-- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open. Only the values from the beginning let the
-  server see that something has changed since. See `filledFrom` in `PointName` and `OtherRecordForm`.
+- **When a job or one of its steps has ended, what was read before is old.** `jobs/JobFollower` is on every page and follows `fetchJobProgress`: each second while
+  a job waits or runs, otherwise every 10 seconds for one that was started elsewhere. `src/functions/oldData.ts` then reads again what the page shows and marks the rest,
+  also an answer that was still on its way. Steps count because a move changes the records long before its job ends. No page needs code of its own for this. One that
+  follows a job itself calls `useNoticedJob`, so that the follower does not wait for its turn.
+- **Marked data is removed when the owner goes to another page** (`onBeforeNavigate` in `router.tsx`), and while a job waits or runs everything that the page does not show. A loader
+  with `staleTime: 'static'` would still give it, and a form is filled from it and never again. It is not removed before, because a part of the open page that
+  opens later, such as a field to edit, would leave the page empty until its data is there.
+- **A form sends the values that it was filled from, not those of the list now.** The list is read again while the form is open, and what the page before it showed too is
+  not removed, so a form can be filled just before the end of a job is noticed. Only the values from the beginning let the server see that something has changed since. See `filledFrom` in `PointName` and `OtherRecordForm`.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a

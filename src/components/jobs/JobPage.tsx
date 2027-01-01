@@ -19,6 +19,7 @@ import { GuideLink } from '../guides/GuideLink';
 import { failedJobLinks } from '../guides/guideLinks';
 import { UpdateRunMachines } from '../machineUpdates/UpdateRunMachines';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
+import { useNoticedJob } from './JobFollower';
 import { JobStateText } from './jobText';
 
 const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
@@ -27,6 +28,7 @@ const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
 export function JobPage({ jobId }: { jobId: string }) {
   const { data: job } = useSuspenseQuery(jobQuery(jobId));
   const lines = useJobLog(jobId, job?.isActive ?? false);
+  useNoticedJob(job?.isActive ?? false);
   if (!job) return null;
   // The setup went on without it, and only the checks can put it right.
   const leftBehind = job.steps.find(

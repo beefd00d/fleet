@@ -6,27 +6,27 @@ export const jobProgressKey = ['jobProgress'];
 const isOther = ({ queryKey }: Query) => queryKey[0] !== jobProgressKey[0];
 
 /**
- * Marking data as old is not enough: a loader with `staleTime: 'static'` still gives it, and a form is filled from it and
- * never again.
+ * After a job changed something: reads again what the page shows, and marks the rest as old. That is not removed yet,
+ * because a part of the page that opens later would leave the page empty until its data is there.
  */
-export const removeUnusedData = (queryClient: QueryClient) =>
-  queryClient.removeQueries({ type: 'inactive', fetchStatus: 'idle', predicate: isOther });
-
-/** After a job changed something: removes what no page shows, and reads again what one does. */
-export function throwAwayOldData(queryClient: QueryClient) {
-  // Their answers can be from before the change too. Stopping one would make a loader that waits for it fail. Those that
-  // are shown and have data are started again below.
-  const reading = queryClient
-    .getQueryCache()
-    .findAll({ fetchStatus: 'fetching', predicate: isOther })
-    .filter((query) => !query.isActive() || query.state.data === undefined);
-  removeUnusedData(queryClient);
-  void queryClient.invalidateQueries({ predicate: isOther });
+export function markAsOld(queryClient: QueryClient) {
+  // Their answers can be from before the change too, and such an answer takes the mark away. They are not stopped: a
+  // loader that waits for one would fail, and on a slow line no answer would ever arrive while step after step ends.
+  const reading = queryClient.getQueryCache().findAll({ fetchStatus: 'fetching', predicate: isOther });
+  void queryClient.invalidateQueries({ predicate: isOther }, { cancelRefetch: false });
   for (const { promise, queryKey } of reading) {
-    const readAgain = () => {
-      queryClient.removeQueries({ queryKey, exact: true, type: 'inactive', fetchStatus: 'idle' });
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    };
-    promise?.then(readAgain, readAgain);
+    const markAgain = () => queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+    promise?.then(markAgain, markAgain);
   }
 }
+
+/**
+ * For a page that opens. A loader with `staleTime: 'static'` gives also what is marked as old, and a form is filled from it
+ * and never again.
+ */
+export const removeUnused = (queryClient: QueryClient, { isAllOld }: { isAllOld: boolean }) =>
+  queryClient.removeQueries({
+    type: 'inactive',
+    fetchStatus: 'idle',
+    predicate: (query) => isOther(query) && (isAllOld || query.state.isInvalidated),
+  });

@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { jobProgressKey, removeUnusedData, throwAwayOldData } from '../../src/functions/oldData';
+import { jobProgressKey, markAsOld, removeUnused } from '../../src/functions/oldData';
 
 const list = ['domains', 'list'];
 
@@ -18,10 +18,22 @@ function startReadings() {
 /** As a loader reads: what is there counts, however old it is. */
 const load = (queryFn: () => Promise<string>) => queryClient.query({ queryKey: list, queryFn, staleTime: 'static' });
 
-it('removes what no page shows, so that a loader reads again', async () => {
+const removeMarked = () => removeUnused(queryClient, { isAllOld: false });
+
+it('keeps what the open page has not shown yet, and has the next page read it again', async () => {
   queryClient.setQueryData(list, 'old');
-  throwAwayOldData(queryClient);
+  markAsOld(queryClient);
+  expect(queryClient.getQueryData(list)).toBe('old');
+  removeMarked();
   await expect(load(() => Promise.resolve('new'))).resolves.toBe('new');
+});
+
+it('leaves what was read after the end of the job to the next page', async () => {
+  queryClient.setQueryData(list, 'old');
+  markAsOld(queryClient);
+  queryClient.setQueryData(list, 'new');
+  removeMarked();
+  await expect(load(() => Promise.resolve('read again'))).resolves.toBe('new');
 });
 
 it('reads again what a page shows, and keeps the old data until then', async () => {
@@ -29,27 +41,29 @@ it('reads again what a page shows, and keeps the old data until then', async () 
   const { answers, queryFn } = startReadings();
   const observer = new QueryObserver(queryClient, { queryKey: list, queryFn, staleTime: Infinity });
   const stop = observer.subscribe(() => undefined);
-  throwAwayOldData(queryClient);
+  markAsOld(queryClient);
   expect(observer.getCurrentResult().data).toBe('old');
   answers[0]?.('new');
   await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('new'));
   stop();
 });
 
-it('never keeps the answer of a loader that was still reading, and does not make that loader fail', async () => {
+it('marks the answer of a loader that was still reading, and does not make that loader fail', async () => {
   const { answers, queryFn } = startReadings();
   const loading = load(queryFn);
-  throwAwayOldData(queryClient);
+  markAsOld(queryClient);
   answers[0]?.('old');
   await expect(loading).resolves.toBe('old');
-  await vi.waitFor(() => expect(queryClient.getQueryData(list)).toBeUndefined());
+  await vi.waitFor(() => expect(queryClient.getQueryState(list)?.isInvalidated).toBe(true));
+  removeMarked();
+  expect(queryClient.getQueryData(list)).toBeUndefined();
 });
 
 it('reads again when a page was still reading for the first time', async () => {
   const { answers, queryFn } = startReadings();
   const observer = new QueryObserver(queryClient, { queryKey: list, queryFn, staleTime: Infinity });
   const stop = observer.subscribe(() => undefined);
-  throwAwayOldData(queryClient);
+  markAsOld(queryClient);
   answers[0]?.('old');
   await vi.waitFor(() => expect(answers).toHaveLength(2));
   answers[1]?.('new');
@@ -57,17 +71,19 @@ it('reads again when a page was still reading for the first time', async () => {
   stop();
 });
 
-it('starts again what a page was reading once more, and ignores the first answer', async () => {
+it('reads once more after an answer that was on its way, however often a step ends', async () => {
   queryClient.setQueryData(list, 'older');
   const { answers, queryFn } = startReadings();
   const observer = new QueryObserver(queryClient, { queryKey: list, queryFn, staleTime: Infinity });
   const stop = observer.subscribe(() => undefined);
   void observer.refetch();
-  throwAwayOldData(queryClient);
-  expect(answers).toHaveLength(2);
-  answers[1]?.('new');
+  for (let step = 0; step < 5; step += 1) markAsOld(queryClient);
+  expect(answers).toHaveLength(1);
   answers[0]?.('old');
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1]?.('new');
   await vi.waitFor(() => expect(observer.getCurrentResult()).toMatchObject({ data: 'new', fetchStatus: 'idle' }));
+  expect(answers).toHaveLength(2);
   stop();
 });
 
@@ -76,7 +92,7 @@ it('keeps what the query for the jobs said, and a page that is being read', asyn
   queryClient.setQueryData(list, 'old');
   const { answers, queryFn } = startReadings();
   const loading = queryClient.query({ queryKey: ['machines'], queryFn });
-  removeUnusedData(queryClient);
+  removeUnused(queryClient, { isAllOld: true });
   expect(queryClient.getQueryData(jobProgressKey)).toBe('progress');
   expect(queryClient.getQueryData(list)).toBeUndefined();
   answers[0]?.('machines');

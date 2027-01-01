@@ -622,9 +622,10 @@ test('notices the end of a job on another page, and refuses a form from before i
   await page.getByRole('link', { name: 'example.com', exact: true }).click();
   await photos.getByRole('link', { name: 'Edit' }).click();
   await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  const listWasRead = page.waitForResponse(async (answer) => (await answer.text()).includes('photos'));
   await runJob(fleet);
-  // Longer than it takes the page to notice and to read the list again. The form still says what it was filled with.
-  await page.waitForTimeout(3000);
+  await listWasRead;
+  // The form still says what it was filled with.
   await expect(runsOn(page).getByTitle('silver')).toBeVisible();
   await button(page, 'Check the service').click();
   await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();

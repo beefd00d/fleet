@@ -1,12 +1,13 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
+import { useNoticedJob } from '../components/jobs/JobFollower';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { benchmarksQuery } from '../functions/benchmarks';
 import { machineChecksQuery } from '../functions/checks';
 import { outdatedRecordsQuery } from '../functions/domains';
-import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
+import { isUnfinished, machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineUpdatesQuery } from '../functions/machineUpdates';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
@@ -56,6 +57,7 @@ function Machine() {
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
   const { data: schedules } = useSuspenseQuery(machineSchedulesQuery(machineId));
+  useNoticedJob(jobs.some(isUnfinished));
   // Gone for a moment after its order was cancelled, until the dashboard opens.
   return (
     machine && (
