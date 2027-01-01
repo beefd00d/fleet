@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.127.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:43 CST |
+| Last modified | 2027-01-01 05:33 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -269,7 +269,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 420 | The roles `lockdown` and `sshd` look at the files of UFW just before the undo is armed, and not again afterwards as the two roles for the firewall do | A line that somebody writes in the seconds between is saved with the state, and the undo loads it. The undo then says that SSH is open to the internet | Take it out of its file, then close public SSH again |
 | 422 | With a default of UFW that lets everything in, the commands that Fleet shows for its own machine are refused more than they have to be: when only one port for SSH is refused and the other is open already, and when only the default for IPv6 is in the file while IPv6 is off in UFW. The roles on other machines judge this exactly | No command is shown although it would open nothing new | Set `DEFAULT_INPUT_POLICY` to "DROP" in `/etc/default/ufw` and take out the line that the message names |
 | 424 | `fleet-audit` tries what the files of UFW would load with `iptables` in a network namespace. Rules of other programs do not count: tables of nftables that `iptables` does not show, and what a service loads at the start of the machine beside UFW | Such a program can open SSH at a restart, and no change is refused for it. A service for a firewall that Fleet knows, such as `nftables`, stops the role `firewall` | Run `sudo fleet-audit --ssh-now` after a restart, or look at the check "Public SSH is closed" |
-| 425 | On a kernel that gives no network namespaces, or when UFW cannot load its files at all, Fleet cannot tell what they would open | Every change of the firewall is refused on a machine whose public SSH is closed, with the reason | Repair the line that the message names |
+| 425 | On a kernel that gives no network namespaces, when `iptables` or `ip6tables` does not work in one, or when UFW cannot load its files at all, Fleet cannot tell what they would open | Every change of the firewall is refused on a machine whose public SSH is closed, with the reason | Repair the line or the program that the message names |
 | 426 | `sudo fleet-rollback load` takes the word of the owner for a script of UFW. It looks at SSH once after the load, and loads the rules from before again when the script opened it. That is in memory only. A script that does something else at another time or after a restart is not noticed until the next check | SSH can open later | Keep such scripts short, or do not use them. The check "Public SSH is closed" still names every rule that is loaded |
 | 427 | The age of an answer of Fleet's own machine is the difference of two times of the same clock. When that clock is set back after a check, an old answer counts as new for as long as it was set back | Commands for the firewall can be shown that go by old rules | After you set the clock, press **Check now** before you use a command from the tab Firewall |
 | 428 | A rule that lets SSH in and is only in the files of UFW, not loaded, cannot be removed in the tab Firewall of another machine, because the undo would load it | The change is refused and names the line | Take it out of its file by hand, with the line "### tuple ###" before it |

@@ -21,6 +21,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -30,7 +31,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.10.0"
+SCRIPT_VERSION = "1.11.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2223,6 +2224,10 @@ UFW_SCRIPTS = ("/etc/ufw/before.init", "/etc/ufw/after.init")
 UFW_SCRIPTS_RECORD = "/var/lib/fleet/ufw-loaded"
 REHEARSAL_FOLDER = "/run"
 REHEARSAL_SECONDS = 60
+STOP_SECONDS = 1
+# Kills all programs of the rehearsal when it takes too long, also when this program is killed first. The namespace ends with them.
+REHEARSAL_NAMESPACE = ["timeout", "--signal=KILL", str(REHEARSAL_SECONDS), "unshare", "--net", "--"]
+RULE_FILES = {"ipv4": ("before.rules", "after.rules", "user.rules"), "ipv6": ("before6.rules", "after6.rules", "user6.rules")}
 RELOAD_GUARD = "fleet-reload"
 # From --ufw-ipv6 and --ufw-commands: what a role is about to do. It asks before that what would then be loaded.
 PLANNED_UFW_CHANGE = {"ipv6": False, "commands": []}
@@ -2252,7 +2257,11 @@ FLEET_UFW_SCRIPTS = {
 REHEARSAL = r"""
 set -u
 folder=$1
+: > "$folder/begun"
 export XTABLES_LOCKFILE=$folder/lock
+for program in iptables ip6tables; do
+  "$program" -L INPUT -n > /dev/null || exit 5
+done
 ufw-init() { "$UFW_INIT" --datadir "$folder" "$1" >&2; }
 save() { iptables-save > "$folder/$1.ipv4" && ip6tables-save > "$folder/$1.ipv6"; }
 load() { ufw-init force-stop && ufw-init start; }
@@ -2293,6 +2302,7 @@ esac
 """
 CANNOT_START = 3
 COMMAND_REFUSED = 4
+PROGRAM_FAILED = 5
 
 
 def require_plain_settings(path, text, names):
@@ -2335,20 +2345,46 @@ def copy_ufw(folder):
         require_plain_settings(path, text, names)
         if path == UFW_DEFAULTS:
             text += "\nIPT_SYSCTL=\nIPT_MODULES=\n" + ("IPV6=yes\n" if PLANNED_UFW_CHANGE["ipv6"] else "")
+            uses_ipv6 = parse_shell_settings(text).get("IPV6") in ("yes", "YES")
         else:
             # While UFW is off this says what turning it on would load.
             text += "\nENABLED=yes\n"
         os.makedirs(os.path.dirname(folder + path), exist_ok=True)
         write_file(folder + path, text.encode())
-    for name in ("before.rules", "after.rules", "user.rules", "before6.rules", "after6.rules", "user6.rules"):
-        if not is_absent(f"/etc/ufw/{name}"):
-            write_file(f"{folder}/etc/ufw/{name}", read_file(f"/etc/ufw/{name}"))
+    for names in RULE_FILES.values():
+        for name in names:
+            if not is_absent(f"/etc/ufw/{name}"):
+                write_file(f"{folder}/etc/ufw/{name}", read_file(f"/etc/ufw/{name}") + f"\n*filter\n:{name_proof(name)} - [0:0]\nCOMMIT\n".encode())
     os.makedirs(f"{folder}/etc/ufw/applications.d")
     for path in glob.glob("/etc/ufw/applications.d/*"):
         if os.path.isfile(path):
             write_file(folder + path, read_file(path))
     os.makedirs(f"{folder}/lib/ufw")
     os.makedirs(f"{folder}/usr/lib/ufw")
+    return ["ipv4", "ipv6"] if uses_ipv6 else ["ipv4"]
+
+
+def name_proof(name):
+    """An empty chain at the end of the copy of a file. Without it in the kernel afterwards, UFW has left the file out, as it does without a word
+    with those for IPv6 when ip6tables fails."""
+    return f"fleet-read-{name.removesuffix('.rules')}"
+
+
+def require_every_table(text, family):
+    if match := re.search(r"^# Table `(\w+)' is incompatible", text, re.MULTILINE):
+        raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the table {match[1]} has rules that only nft can show, so nobody can tell what UFW would change")
+
+
+def require_all_read(way, text, family, loaded):
+    """`text` without the proofs that UFW has read the files."""
+    # A change of one rule loads only those of the owner, and only when UFW is on. After a command of ufw they are new, without the proof.
+    names = RULE_FILES[family] if way in ("load", "start") else [name for name in RULE_FILES[family] if name.startswith("user") == (way == "rules")]
+    if way == "rules" and f":{'ufw' if family == 'ipv4' else 'ufw6'}-user-input " not in loaded:
+        names = []
+    for name in names:
+        if f"\n:{name_proof(name)} " not in text:
+            raise Unknown(COMMAND_FAILED, f"UFW has left out /etc/ufw/{name} when that was tried, so nobody knows what it lets in")
+    return re.sub(r"^:fleet-read-\w+ .*\n", "", text, flags=re.MULTILINE)
 
 
 def leave_out_guard(text):
@@ -2365,16 +2401,21 @@ def run_rehearsal(folder, *arguments):
     """The code, and the first line that says what is wrong."""
     try:
         result = subprocess.run(
-            ["unshare", "--net", "--", "/bin/bash", "-c", REHEARSAL, "rehearsal", folder, *arguments], stdin=subprocess.DEVNULL,
-            capture_output=True, timeout=REHEARSAL_SECONDS, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
+            [*REHEARSAL_NAMESPACE, "/bin/bash", "-c", REHEARSAL, "rehearsal", folder, *arguments], stdin=subprocess.DEVNULL,
+            capture_output=True, env={**COMMAND_ENVIRONMENT, "UFW_INIT": UFW_INIT}, cwd="/", check=False,
         )
     except FileNotFoundError:
-        raise Unknown(NOT_INSTALLED, "unshare not found") from None
-    except subprocess.TimeoutExpired:
-        raise Unknown(TIMED_OUT, f"to try what UFW would load took over {REHEARSAL_SECONDS} seconds") from None
+        raise Unknown(NOT_INSTALLED, f"{REHEARSAL_NAMESPACE[0]} not found") from None
+    if result.returncode == -signal.SIGKILL:
+        raise Unknown(TIMED_OUT, f"to try what UFW would load took over {REHEARSAL_SECONDS} seconds")
     lines = [line.replace(folder, "") for line in result.stderr.decode("utf-8", "replace").splitlines()]
     telling = [line for line in lines if re.search(r"rror|ailed|roblem|ouldn't|ould not|annot", line) and "Try `" not in line]
-    return result.returncode, re.sub(r"//+", "/", ". ".join(dict.fromkeys(telling[:3] or lines[:1])))
+    problem = re.sub(r"//+", "/", ". ".join(dict.fromkeys(telling[:3] or lines[:1]))) or f"code {result.returncode}"
+    if not os.path.exists(f"{folder}/begun"):
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because this machine gives no network namespace: {problem}")
+    if result.returncode == PROGRAM_FAILED:
+        raise Unknown(COMMAND_FAILED, f"what UFW would load cannot be tried, because iptables or ip6tables does not work in a network namespace: {problem}")
+    return result.returncode, problem
 
 
 @functools.cache
@@ -2384,8 +2425,9 @@ def rehearse_ufw():
     loaded = {family: read_loaded_text(family) for family in ("ipv4", "ipv6")}
     folder = tempfile.mkdtemp(prefix="fleet-rehearsal.", dir=REHEARSAL_FOLDER)
     try:
-        copy_ufw(folder)
+        used_families = copy_ufw(folder)
         for family, text in loaded.items():
+            require_every_table(text, family)
             write_file(f"{folder}/now.{family}", leave_out_guard(text).encode())
         if any("--match-set" in text for text in loaded.values()):
             write_file(f"{folder}/ipsets", run_command(["ipset", "save"]).encode())
@@ -2405,6 +2447,10 @@ def rehearse_ufw():
             names = [way] if way != "commands" else [*(f"command{number}" for number in range(len(commands))), way]
             for name in names:
                 states[name] = {family: read_text(f"{folder}/{name}.{family}") for family in loaded}
+                for family, text in states[name].items():
+                    require_every_table(text, family)
+                for family in used_families if name == way else []:
+                    states[name][family] = require_all_read(way, states[name][family], family, loaded[family])
         return states
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -4457,6 +4503,15 @@ def find_end_of_disk_commands():
     return time.monotonic() + DISK_COMMANDS_SECONDS
 
 
+def stop(process):
+    """Without a wait for one that cannot be killed, because its disk does not answer."""
+    process.kill()
+    process.stdout.close()
+    process.stderr.close()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(STOP_SECONDS)
+
+
 def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECONDS):
     """As run_command, but does not wait for a program that cannot be killed because its disk does not answer."""
     timeout = min(timeout, find_end_of_disk_commands() - time.monotonic())
@@ -4471,7 +4526,7 @@ def run_disk_command(arguments, accepted_codes=(0,), timeout=DISK_TIMEOUT_SECOND
     try:
         output, problem = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        process.kill()
+        stop(process)
         raise Unknown(TIMED_OUT, f"{arguments[0]} took over {round(timeout)} seconds") from None
     if accepted_codes is not None and process.returncode not in accepted_codes:
         message = " ".join(problem.decode("utf-8", "replace").split())
@@ -4672,9 +4727,7 @@ def read_journal(look, start, end, skipped=None, entries=KERNEL_ENTRIES):
     except subprocess.TimeoutExpired:
         return TIMED_OUT
     finally:
-        process.kill()
-        process.stdout.close()
-        process.stderr.close()
+        stop(process)
     text = " ".join(problem.decode("utf-8", "replace").split())
     look.complaint = look.complaint or text
     if skipped:

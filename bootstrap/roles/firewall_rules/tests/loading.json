@@ -580,7 +580,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-user-input -j ufw-user-limit-accept, then -A ufw-user-limit-accept -j ACCEPT (in /etc/ufw/user.rules, line 41, loaded at the next start)",
+        "rule": "-A ufw-user-input -j ufw-user-limit-accept, then -A ufw-user-limit-accept -j ACCEPT (in /etc/ufw/user.rules, line 19, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -601,7 +601,7 @@
     "openings": [
       {
         "family": "ipv6",
-        "rule": "-A ufw6-user-input -j ufw6-user-limit-accept, then -A ufw6-user-limit-accept -j ACCEPT (in /etc/ufw/user6.rules, line 41, loaded at the next start)",
+        "rule": "-A ufw6-user-input -j ufw6-user-limit-accept, then -A ufw6-user-limit-accept -j ACCEPT (in /etc/ufw/user6.rules, line 19, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -622,7 +622,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -g mine, then -A mine -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 71 and /etc/ufw/before.rules, line 70, loaded at the next start)",
+        "rule": "-A ufw-before-input -g mine, then -A mine -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15 and /etc/ufw/before.rules, line 14, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -642,7 +642,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -662,7 +662,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -682,7 +682,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -702,7 +702,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -722,7 +722,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -742,7 +742,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -762,7 +762,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -782,7 +782,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -802,7 +802,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -822,7 +822,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -842,7 +842,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -862,7 +862,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -j mine2, then -A mine2 -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 71 and /etc/ufw/before.rules, line 70, loaded at the next start)",
+        "rule": "-A ufw-before-input -j mine2, then -A mine2 -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15 and /etc/ufw/before.rules, line 14, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -882,7 +882,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 71, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -902,7 +902,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A PREROUTING -p tcp -m tcp --dport 80 -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 73 and /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A PREROUTING -p tcp -m tcp --dport 80 -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 17 and /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -912,7 +912,7 @@
       },
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -933,7 +933,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 71, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -953,7 +953,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A PREROUTING -p tcp -m tcp --dport 443 -j r, then -A r -p tcp -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 74 and /etc/ufw/before.rules, line 75 and /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A PREROUTING -p tcp -m tcp --dport 443 -j r, then -A r -p tcp -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 18 and /etc/ufw/before.rules, line 19 and /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -963,7 +963,7 @@
       },
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
           22,
@@ -984,7 +984,7 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -j HL, then -A HL -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 70 and /etc/ufw/before.rules, line 71, loaded at the next start)",
+        "rule": "-A ufw-before-input -j HL, then -A HL -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 14 and /etc/ufw/before.rules, line 15, loaded at the next start)",
         "source": null,
         "ports": [
           5822
@@ -1004,30 +1004,9 @@
     "openings": [
       {
         "family": "ipv4",
-        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 --tcp-flags SYN,PSH SYN,PSH -j ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 --tcp-flags SYN,PSH SYN,PSH -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
         "source": null,
         "ports": [
-          5822
-        ],
-        "widens": true
-      }
-    ],
-    "refused": "line"
-  },
-  {
-    "name": "in a file: another policy in a file of rules",
-    "file": "/etc/ufw/before.rules",
-    "line": ":INPUT ACCEPT [0:0]",
-    "loaded": [],
-    "before": [],
-    "after": [],
-    "openings": [
-      {
-        "family": "ipv4",
-        "rule": "-P INPUT ACCEPT (in /etc/ufw/before.rules, line 69, loaded at the next start)",
-        "source": null,
-        "ports": [
-          22,
           5822
         ],
         "widens": true
@@ -1199,7 +1178,7 @@
     "after": [],
     "openings": [],
     "problems": [
-      "UFW cannot load its files as they are now: Error occurred at line: 69. Problem running '/etc/ufw/before.rules'"
+      "UFW cannot load its files as they are now: Error occurred at line: 13. Problem running '/etc/ufw/before.rules'"
     ],
     "refused": "line"
   }

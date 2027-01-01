@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:43 CST |
+| Last modified | 2027-01-01 05:33 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1292,6 +1292,9 @@ How to read some of them:
 2. It starts from a copy of what is loaded now, and loads the files as UFW does in each of its ways: for a change of one rule, for all files, as an undo does, and at the start of the machine. With `--ufw-commands` it also runs the commands that a role is about to run, and keeps what is loaded after each one.
 3. It compares each result with what is loaded now: for every kind of connection that the rules tell apart (source, destination, network card, ports), through the tables `raw`, `mangle`, `nat` and `filter` with all their jumps and redirects. A condition that it does not know, such as a limit or a list of addresses, is tried as true and as false, with the same answer before and after. When something that decides about it is not the same before and after, such as a rule that sets a mark, both answers count on their own. What it cannot follow, such as `NETMAP`, `TPROXY` or a `DNAT` to a range of addresses with one of this machine in it, makes the whole answer `partial`. `widens` is false for a line that opens nothing new.
 4. To name the line, it loads each line alone and looks which one makes the rule.
+
+**When the trial is not complete, the answer is `partial` and names why,** and never "no opening". `ufw-init` leaves out the files for IPv6 without a word when `ip6tables` fails, so each copied file ends with an empty chain of its own, and that chain has to be in the kernel afterwards. The same counts for a machine without a network namespace, for `iptables` or `ip6tables`
+that does not work in it, for a program that fails, for a table that only `nft` can show, and for a trial that takes over 60 seconds. `timeout` then kills all its programs, also when `fleet-audit` itself was killed, and the namespace ends with them. With IPv6 turned off in the kernel (`net.ipv6.conf.all.disable_ipv6=1` or `ipv6.disable=1`) the rules for IPv6 are loaded and judged all the same.
 
 When UFW cannot load its files at all, that is a problem too. Not read: `sysctl.conf` of UFW, kernel modules, tables of nftables that `iptables` does not show, and what other programs load at the start of the machine.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy

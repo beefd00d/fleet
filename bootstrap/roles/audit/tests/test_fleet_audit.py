@@ -2476,6 +2476,8 @@ class FilesThatAShellReads(unittest.TestCase):
             self.assertIn("sudo fleet-rollback load", caught.exception.detail)
 
 
+# Those of a package differ between versions and distributions, and so would the numbers of the lines.
+OWN_RULES = TESTS / "ufw"
 STOCK_RULES = pathlib.Path("/usr/share/ufw/iptables")
 # The second one is that of Fedora.
 UFW_INIT = next((path for path in (audit.UFW_INIT, "/usr/libexec/ufw/ufw-init") if os.path.exists(path)), None)
@@ -2484,7 +2486,7 @@ AS_ROOT = [] if os.geteuid() == 0 else ["--user", "--map-root-user"]
 
 def can_rehearse():
     try:
-        return STOCK_RULES.exists() and UFW_INIT is not None and subprocess.run(["unshare", *AS_ROOT, "--net", "iptables", "-S"], capture_output=True, check=False).returncode == 0
+        return UFW_INIT is not None and subprocess.run(["unshare", *AS_ROOT, "--net", "iptables", "-S"], capture_output=True, check=False).returncode == 0
     except FileNotFoundError:
         return False
 
@@ -2500,32 +2502,30 @@ class Rehearsal(unittest.TestCase):
     }
 
     def setUp(self):
-        self.stock = {**self.SETTINGS, **{f"/etc/ufw/{path.name}": path.read_text() for path in STOCK_RULES.glob("*.rules")}}
+        self.stock = {**self.SETTINGS, **{f"/etc/ufw/{path.name}": path.read_text() for path in OWN_RULES.iterdir()}}
         self.addCleanup(audit.rehearse_ufw.cache_clear)
         self.now = self.rehearse(self.stock, {family: "" for family in ("ipv4", "ipv6")})["start"]
 
     @contextlib.contextmanager
     def machine(self, files, loaded):
-        run = subprocess.run
-
-        def run_as_root(command, **options):
-            return run([*command[:1], *AS_ROOT, *command[1:]] if command[0] == "unshare" else command, **options)
-
         copy_ufw = audit.copy_ufw
 
         def copy_for_fedora(folder):
             # Its UFW keeps the rules of the owner in another folder.
-            copy_ufw(folder)
+            families = copy_ufw(folder)
             os.makedirs(f"{folder}/var/lib")
             os.symlink("../../etc/ufw", f"{folder}/var/lib/ufw")
+            return families
 
         audit.rehearse_ufw.cache_clear()
         with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
             audit, REHEARSAL_FOLDER=folder, UFW_INIT=UFW_INIT, read_text=lambda path: files[path] if path in files else pathlib.Path(path).read_text(), read_file=lambda path: files[path].encode(),
             is_absent=lambda path: path not in files and not os.path.exists(path) or path.endswith(".init"), read_loaded_text=loaded.__getitem__,
             read_all_addresses=lambda: [], copy_ufw=copy_for_fedora, glob=mock.Mock(glob=lambda _: []), read_ufw_settings=lambda: {"starts_at_boot": True, "default_policies": {"incoming": "deny"}},
-        ), mock.patch.object(audit.subprocess, "run", run_as_root):
+            REHEARSAL_NAMESPACE=[*audit.REHEARSAL_NAMESPACE[:-1], *AS_ROOT, "--"],
+        ):
             yield
+            self.assertEqual(os.listdir(folder), [])
 
     def rehearse(self, files, loaded):
         with self.machine(files, loaded):
@@ -2545,6 +2545,107 @@ class Rehearsal(unittest.TestCase):
             with self.subTest(file):
                 self.assertEqual(self.find(file, ""), ([], []))
 
+    def test_the_files_of_this_machine_open_nothing(self):
+        if not STOCK_RULES.exists():
+            self.skipTest("the package has no files of its own here")
+        self.stock = {**self.SETTINGS, **{f"/etc/ufw/{path.name}": path.read_text() for path in STOCK_RULES.glob("*.rules")}}
+        # Fedora lets SSH in with its files.
+        files = {path: re.sub(r"^.*dapp_SSH.*$", "", text, flags=re.MULTILINE) for path, text in self.stock.items()}
+        with self.machine(files, self.now):
+            self.assertEqual(audit.read_saved_openings(self.now, [22, 5822]), [])
+
+    def find_problem(self, loaded=None, files=None, **changes):
+        """The reason why the audit cannot tell, with a line that opens SSH in both families, so that no answer is a wrong one."""
+        opened = {path: text.replace("### END RULES ###", f"-A {'ufw6' if '6' in path else 'ufw'}-user-input -p tcp --dport 5822 -j ACCEPT\n### END RULES ###") for path, text in self.stock.items()}
+        with self.machine({**opened, **(files or {})}, loaded or self.now), (mock.patch.multiple(audit, **changes) if changes else contextlib.nullcontext()):
+            found = audit.read_saved_openings(loaded or self.now, [22, 5822])
+        self.assertIsInstance(found, audit.Partial)
+        self.assertEqual((found.value, len(found.problems)), ([], 1))
+        return found.problems[0]
+
+    @contextlib.contextmanager
+    def programs(self, **scripts):
+        """A folder with programs that come before those of the machine."""
+        with tempfile.TemporaryDirectory() as folder:
+            for name, script in scripts.items():
+                path = pathlib.Path(folder, name)
+                path.write_text(f"#!/bin/sh\n{script}\n")
+                path.chmod(0o755)
+            yield folder
+
+    def with_programs(self, **scripts):
+        with self.programs(**scripts) as folder:
+            return self.find_problem(COMMAND_ENVIRONMENT={**audit.COMMAND_ENVIRONMENT, "PATH": f"{folder}:{audit.COMMAND_ENVIRONMENT['PATH']}"})
+
+    def test_a_namespace_that_cannot_be_made_is_a_problem(self):
+        self.assertIn("gives no network namespace: unshare: unshare failed: Operation not permitted", self.with_programs(
+            unshare='echo "unshare: unshare failed: Operation not permitted" >&2; exit 1'))
+        namespace = ["timeout", "--signal=KILL", "60", "no-such-unshare"]
+        with self.machine(self.stock, self.now), mock.patch.object(audit, "REHEARSAL_NAMESPACE", namespace), self.assertRaises(audit.Unknown) as caught:
+            audit.rehearse_ufw()
+        self.assertIn("gives no network namespace", caught.exception.detail)
+        with self.machine(self.stock, self.now), mock.patch.object(audit, "REHEARSAL_NAMESPACE", ["no-such-timeout"]), self.assertRaises(audit.Unknown) as caught:
+            audit.rehearse_ufw()
+        self.assertEqual(caught.exception.reason, audit.NOT_INSTALLED)
+
+    def test_a_family_that_cannot_be_loaded_is_a_problem(self):
+        for program in ("iptables", "ip6tables"):
+            with self.subTest(program):
+                self.assertIn("iptables or ip6tables does not work in a network namespace: modprobe: cannot", self.with_programs(
+                    **{program: 'echo "modprobe: cannot find the module" >&2; exit 3'}))
+
+    def test_a_program_that_fails_is_a_problem(self):
+        fail = 'echo "error: no permission" >&2; exit 1'
+        for program in ("iptables-save", "ip6tables-save", "iptables-restore", "ip6tables-restore"):
+            with self.subTest(program):
+                self.assertIn("no permission", self.with_programs(**{program: fail}))
+
+    def test_a_result_without_an_answer_is_a_problem(self):
+        """Programs that say that all is well, and have shown nothing."""
+        for program in ("iptables-save", "ip6tables-save"):
+            with self.subTest(program):
+                self.assertIn("UFW has left out /etc/ufw/", self.with_programs(**{program: "exit 0"}))
+                self.assertIn("rules that only nft can show", self.with_programs(
+                    **{program: "echo \"# Table \\`nat' is incompatible, use 'nft' tool.\""}))
+
+    def test_ufw_that_leaves_out_a_file_is_a_problem(self):
+        """ufw-init leaves out the files for IPv6 without a word when ip6tables fails."""
+        without_ipv6 = f'sed -i s/^IPV6=yes/IPV6=no/ "$2/etc/default/ufw"; exec {UFW_INIT} "$@"'
+        for name, script in (
+            ("before6", without_ipv6), ("after", f': > "$2/etc/ufw/after.rules"; echo "*filter\nCOMMIT" > "$2/etc/ufw/after.rules"; exec {UFW_INIT} "$@"'),
+            ("before", "exit 0"), ("user6", f'printf "*filter\\nCOMMIT\\n" > "$2/etc/ufw/user6.rules"; exec {UFW_INIT} "$@"'),
+        ):
+            with self.subTest(name), self.programs(init=script) as folder:
+                # Not loaded before, so that only the load of all files reads them.
+                problem = self.find_problem(loaded={"ipv4": "", "ipv6": ""}, UFW_INIT=f"{folder}/init")
+                self.assertIn(f"UFW has left out /etc/ufw/{name}.rules", problem)
+        with self.programs(init='echo "problem running" >&2; exit 1') as folder:
+            self.assertIn("UFW cannot load its files as they are now: problem running", self.find_problem(UFW_INIT=f"{folder}/init"))
+
+    def test_rules_that_cannot_be_copied_are_a_problem(self):
+        self.assertIn("could not be copied", self.find_problem(loaded={**self.now, "ipv6": "*filter\n-A nowhere -j ACCEPT\nCOMMIT\n"}))
+        self.assertIn("the table nat has rules that only nft can show", self.find_problem(
+            loaded={**self.now, "ipv4": f"# Table `nat' is incompatible, use 'nft' tool.\n{self.now['ipv4']}"}))
+
+    def test_ipv6_that_ufw_does_not_use_is_no_problem(self):
+        settings = self.SETTINGS["/etc/default/ufw"].replace("IPV6=yes", "IPV6=no")
+        with self.machine({**self.stock, "/etc/default/ufw": settings}, self.now):
+            self.assertEqual(audit.read_saved_openings(self.now, [22, 5822]), [])
+
+    def test_a_rehearsal_that_takes_too_long_leaves_nothing_behind(self):
+        mark = f"31{os.getpid()}"
+        # One that does not end when it is asked to, below a shell.
+        with self.programs(init=f"trap '' TERM; (trap '' TERM; sleep {mark}) & wait") as folder, mock.patch.object(
+            audit, "REHEARSAL_NAMESPACE", ["timeout", "--signal=KILL", "1", *audit.REHEARSAL_NAMESPACE[3:]],
+        ):
+            namespace = [*audit.REHEARSAL_NAMESPACE[:-1], *AS_ROOT, "--"]
+            self.assertIn("took over", self.find_problem(UFW_INIT=f"{folder}/init", REHEARSAL_NAMESPACE=namespace))
+        for _ in range(20):
+            if subprocess.run(["pgrep", "-f", f"sleep {mark}"], capture_output=True, check=False).returncode == 1:
+                return
+            time.sleep(0.1)
+        self.fail("a program of the rehearsal still runs")
+
     def test_every_spelling(self):
         cases = json.loads((TESTS.parents[1] / "firewall_rules" / "tests" / "loading.json").read_text())
         for case in cases:
@@ -2552,8 +2653,21 @@ class Rehearsal(unittest.TestCase):
                 with self.subTest(case["name"]):
                     self.assertEqual(self.find(case["file"], case["line"]), (case["openings"], case.get("problems", [])))
 
+    def test_a_policy_in_a_file_of_rules(self):
+        """Some versions of UFW set their own policy after the files, and with these it opens nothing."""
+        line = ":INPUT ACCEPT [0:0]"
+        path = "/etc/ufw/before.rules"
+        files = {**self.stock, path: self.stock[path].replace("\nCOMMIT", f"\n{line}\nCOMMIT")}
+        is_open = "\n:INPUT ACCEPT " in self.rehearse(files, self.now)["load"]["ipv4"]
+        number = files[path].split("\n").index(line) + 1
+        rule = f"-P INPUT ACCEPT (in {path}, line {number}, loaded at the next start)"
+        found, problems = self.find(path, line)
+        self.assertEqual(([opening["rule"] for opening in found], problems), ([rule] if is_open else [], []))
+
     def test_a_planned_command(self):
-        for command, expected in ((["allow", "8080/tcp"], 0), (["allow", "5822/tcp"], 2), (["limit", "from", "203.0.113.7"], 1)):
+        # ufw makes no rule for IPv6 on a kernel without it.
+        families = 2 if os.path.exists("/proc/sys/net/ipv6") else 1
+        for command, expected in ((["allow", "8080/tcp"], 0), (["allow", "5822/tcp"], families), (["limit", "from", "203.0.113.7"], 1)):
             with self.subTest(command), mock.patch.dict(audit.PLANNED_UFW_CHANGE, {"commands": [command]}), self.machine(self.stock, self.now):
                 found = audit.read_saved_openings(self.now, [5822])
                 self.assertEqual([opening["widens"] for opening in found], [True] * expected)
