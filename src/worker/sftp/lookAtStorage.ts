@@ -150,7 +150,8 @@ export async function lookAtStorage(
       sftp,
     };
     // It got in, so the finding that it could not is wrong. An unknown result alone would keep it.
-    if (hasLoggedIn && isStopped(current.status)) endChecks(transaction, machineId, ['sftp_host_key', 'sftp_login']);
+    if (hasLoggedIn && isStopped(current.status))
+      endChecks(transaction, machineId, ['sftp_host_key', 'sftp_login'], 'As expected again');
     saveResults(transaction, subject, {
       keys: isStopped(status) ? sftpCheckKeys : ['sftp_host_key', 'sftp_login', ...look.checks],
     });

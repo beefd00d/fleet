@@ -20,7 +20,12 @@ export const joinLines = (lines: string[], separator: string) =>
  * For checks that do not apply any more, by what the owner or Fleet decided. Nobody knows then that something was repaired, so an event says
  * which findings were open.
  */
-export function endChecks(transaction: Transaction, machineId: string, keys: readonly CheckKey[]) {
+export function endChecks(
+  transaction: Transaction,
+  machineId: string,
+  keys: readonly CheckKey[],
+  event: 'Not checked any more' | 'As expected again' = 'Not checked any more',
+) {
   const ended = transaction
     .delete(checkResult)
     .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, [...keys])))
@@ -31,7 +36,7 @@ export function endChecks(transaction: Transaction, machineId: string, keys: rea
     recordEvent(transaction, {
       machineId,
       type: 'check_changed',
-      message: `Not checked any more, ${checkDefinitions[checkKey].title}: ${joinLines(differences.map(describeDifference), '; ')}`,
+      message: `${event}, ${checkDefinitions[checkKey].title}: ${joinLines(differences.map(describeDifference), '; ')}`,
       actor: 'fleet',
     });
   }
