@@ -2089,6 +2089,18 @@ sys.exit(plan.get("code", 0))
             [look] = self.read_log([first, second])["value"]
         self.assertEqual((look["cursor"], look["gaps"], look["messages"][0]["count"]), (second[0], [], 1))
 
+    def test_the_first_message_comes_while_the_journal_is_read(self):
+        # Nothing was read before it, so there is no last entry to go on from.
+        entry, real, starts = (self.cursor(1, 10), self.ERROR), audit.read_journal, []
+
+        def read(look, start, *rest, **more):
+            starts.append(start)
+            return None if start.startswith("--since=") and starts.count(start) == 1 else real(look, start, *rest, **more)
+
+        with mock.patch.object(audit, "read_journal", read):
+            [look] = self.read_log([entry])["value"]
+        self.assertEqual((look["cursor"], look["gaps"], look["messages"][0]["count"]), (entry[0], [], 1))
+
     def test_the_form_of_a_cursor(self):
         real = "s=03160c38edaf4fa6a0c83cfc0ebdcc7f;i=2860;b=94961fc0b8ec4de2872a0ae914fc3305;m=57d5f1a;t=663fc3b165de8;x=f8d470d2a69d6f17"
         self.assertTrue(audit.JOURNAL_CURSOR.fullmatch(real))

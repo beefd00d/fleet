@@ -111,7 +111,9 @@ export function saveResults(
     // The order is that of the list itself.
     const items = comparison.expected?.filter((entry) => !isOrder(entry)) ?? null;
     saveExpected(transaction, { key, machineId, row: expectedRow, items, isReviewedNow });
-    saveResult(transaction, { key, machineId, previous, comparison, now: subject.now });
+    // Of a rule that holds everywhere, only what the last answer showed can be accepted. In a list the whole thing is in the value.
+    const keepsItems = checkDefinitions[key].appliesFrom === 'reviewed' || !('sections' in subject.audit);
+    saveResult(transaction, { key, machineId, previous, comparison, keepsItems, now: subject.now });
     const news = listOpened(comparison.differences, before);
     opened.push(...news.map((entry) => ({ ...entry, key })));
     const gone = before.filter(({ id }) => !comparison.differences.some((entry) => entry.id === id));
@@ -170,12 +172,15 @@ function saveResult(
     machineId,
     previous,
     comparison,
+    keepsItems,
     now,
   }: {
     key: CheckKey;
     machineId: string;
     previous: ResultRow | undefined;
     comparison: ReturnType<typeof compare>;
+    /** Whether an answer that says nothing leaves the items of the one before. */
+    keepsItems: boolean;
     now: Date;
   },
 ) {
@@ -187,9 +192,9 @@ function saveResult(
   const values = {
     status,
     severity,
-    // An answer that says nothing leaves the list that the owner may be looking at.
+    // The owner may be looking at them.
     actual:
-      isUnread && actual.items.length === 0 && previous
+      keepsItems && isUnread && actual.items.length === 0 && previous
         ? {
             ...readActual(previous),
             problem: actual.problem,

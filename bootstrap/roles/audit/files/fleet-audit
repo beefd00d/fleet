@@ -4039,10 +4039,9 @@ def read_over_damage(look, after, since, stopped, end):
         if not newest or newest == last or (not last and find_moment_of_cursor(newest) < since):
             break
         # It can also have been written after the end was reached.
-        if last:
-            stopped = read_journal(look, f"--cursor={last}", end, last)
-            if stopped == TIMED_OUT or look.is_full or look.find_last_cursor() not in (None, last):
-                continue
+        stopped = read_journal(look, f"--cursor={last}" if last else f"--since=@{since}", end, last)
+        if stopped == TIMED_OUT or look.is_full or look.find_last_cursor() not in (None, last):
+            continue
         cursor = find_cursor_after_damage(last_moment, newest, end)
         gaps.append({"since": format_moment(last_moment), "until": format_moment(max(last_moment, find_moment_of_cursor(cursor)))})
         stopped = read_journal(look, f"--cursor={cursor}", end)

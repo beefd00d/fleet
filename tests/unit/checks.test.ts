@@ -381,6 +381,50 @@ describe('a machine that Fleet has set up', () => {
     expect(read('accounts_logins').state).toBe('ok');
   });
 
+  it('expects nothing of a finding about the firewall that was accepted while nobody could see it', () => {
+    const loaded = () =>
+      valueOf<{ ipv4: { active: boolean; policies: { input: string } } }>('firewall.ufw_loaded').ipv4;
+    loaded().policies.input = 'ACCEPT';
+    check();
+    const { differences } = read('firewall_defaults');
+    expect(differences).toHaveLength(1);
+    loaded().active = false;
+    check();
+    expect(read('firewall_defaults').differences).toEqual(differences);
+    expect(accept('firewall_defaults')).toEqual({ ok: true });
+    check();
+    expect(read('firewall_defaults').differences).toEqual([]);
+    const told = messages().length;
+    loaded().active = true;
+    check();
+    expect(read('firewall_defaults')).toMatchObject({ state: 'changed', differences: [{ severity: 'critical' }] });
+    expect(messages()).toHaveLength(told + 1);
+  });
+
+  it('expects nothing of a finding about updates that was accepted while nobody could see it', () => {
+    const wanted = valueOf<object>('services.automatic_updates');
+    const isOff = () => read('updates_automatic').differences.map(({ actual }) => actual);
+    set('services.automatic_updates', { ...wanted, turned_on: false });
+    check();
+    expect(isOff()).toEqual(['Turned off']);
+    setAnswer('services.automatic_updates', { status: 'unknown', reason: 'no answer' });
+    check();
+    expect(isOff()).toEqual(['Turned off']);
+    expect(accept('updates_automatic')).toEqual({ ok: true });
+    check();
+    expect(isOff()).toEqual([]);
+    set('services.automatic_updates', { ...wanted, turned_on: false });
+    check();
+    expect(isOff()).toEqual(['Turned off']);
+    // What was seen stays accepted.
+    expect(accept('updates_automatic')).toEqual({ ok: true });
+    setAnswer('services.automatic_updates', { status: 'unknown', reason: 'no answer' });
+    check();
+    set('services.automatic_updates', { ...wanted, turned_on: false });
+    check();
+    expect(isOff()).toEqual([]);
+  });
+
   it('takes a part of an answer never for the whole', () => {
     addUser('mallory');
     check();

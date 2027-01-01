@@ -101,6 +101,8 @@ const snapshotSchema = z.object({
   /** The serial numbers of disks that give no answer and that are none of the known ones. */
   strangers: z.array(z.string()),
   kernelLog: kernelLogSchema.nullable(),
+  /** Where each device is or was mounted. One that is not mounted now stays while there are messages about its filesystem. */
+  places: z.record(z.string(), z.string()),
   /** When each check of `fleet-audit` was read last. */
   readAt: z.record(z.string(), moment),
 });
@@ -117,6 +119,8 @@ export interface HardwareHistory {
   /** Whether it is lower than it was. */
   wasSetBack: (counter: string) => boolean;
   referenceOf: (kind: PartKind, name: string) => string;
+  /** Where this device is mounted, or was when Fleet saw it last. */
+  placeOf: (device: string) => string | null;
   /** Whether more than one disk has its serial number. */
   hasTwin: (part: Part) => boolean;
   /** When the machine could say this last: within the last 90 days, before that, or null for never. */
@@ -142,6 +146,7 @@ const nothingYet: HardwareSnapshot = {
   references: { disk: {}, array: {}, pool: {} },
   strangers: [],
   kernelLog: null,
+  places: {},
   readAt: {},
 };
 
@@ -621,6 +626,24 @@ function findStart({ generated_at: generatedAt }: Audit, startedAt: string, now:
   return age >= 0 ? new Date(now.getTime() - age) : new Date(startedAt);
 }
 
+/** A message of the kernel names only the device, and the owner knows its filesystem by the place. */
+function findPlaces(before: HardwareSnapshot['places'], audit: Audit, log: KernelLog | null): Record<string, string> {
+  const withErrors = new Set(
+    [...(log?.sightings ?? []), ...(log?.toReadAgain ?? [])]
+      .filter(({ kind }) => kind === 'filesystem_error')
+      .map(({ subject }) => subject),
+  );
+  const places = new Map(Object.entries(before).filter(([device]) => withErrors.has(device)));
+  // The first place of a device counts, and before it the one that its counter is shown with.
+  for (const { device, mount_point: place } of valueOf(audit, 'kernel.mounts')?.toReversed() ?? []) {
+    if (device) places.set(device, place);
+  }
+  for (const { device, type, name } of valueOf(audit, 'kernel.filesystem_errors') ?? []) {
+    if (device && type !== 'zfs') places.set(device, name);
+  }
+  return Object.fromEntries(places);
+}
+
 const isCheckName = (name: string): name is AuditCheckName => name in auditChecks;
 
 /** Adds a new answer to what is known from before. */
@@ -683,6 +706,7 @@ function addSection(
     scrubs: Object.fromEntries(Object.entries(scrubs).filter(([, at]) => isWithin(at, forgetMilliseconds))),
     ...found,
     kernelLog,
+    places: section === 'kernel' ? findPlaces(before.places, audit, kernelLog) : before.places,
     readAt: {
       ...before.readAt,
       ...Object.fromEntries(
@@ -711,7 +735,7 @@ export const findScrub = (
 ) => findOwn(scrubs, scrubReference(references, scrub));
 
 export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
-  const { counters, restarts, parts, references, readAt, kernelLog } = saved;
+  const { counters, restarts, parts, references, readAt, kernelLog, places } = saved;
   const { until = null, behindSince, lookedAt = '', lost = [], cut = {} } = kernelLog ?? {};
   const seenAt = Math.max(...[saved.kernel, saved.health].map((part) => (part ? new Date(part.seenAt).getTime() : 0)));
   return {
@@ -724,6 +748,7 @@ export const describeHistory = (saved: HardwareSnapshot): HardwareHistory => {
     },
     listParts: (kind, state) => parts.filter((part) => part.kind === kind && part.state === state),
     referenceOf: (kind, name) => findOwn(references[kind], name) ?? name,
+    placeOf: (device) => findOwn(places, device) ?? null,
     hasTwin: ({ kind, identifier }) =>
       identifier !== null && parts.filter((part) => part.kind === kind && part.identifier === identifier).length > 1,
     lastRead: (check) => {

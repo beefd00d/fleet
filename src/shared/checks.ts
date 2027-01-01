@@ -496,8 +496,14 @@ export const checkDifferenceSchema = z.object({
   expected: z.string().nullable(),
   /** Null when what was expected is missing. */
   actual: z.string().nullable(),
-  /** What is wrong, without the name of the thing, which can change. Where both have one, only it decides whether a finding is new. */
+  /**
+   * What is wrong, without the name of the thing, which can change. Where both have one, only it decides whether a finding is new. So
+   * everything that makes the finding worse must be in it: with a `state` that is always the same, each change of `actual` is silent, also
+   * for what the owner accepted.
+   */
   state: z.string().optional(),
+  /** How bad it is, beside `state`. When one of the numbers is lower than before and none is higher, it got better, which is no news. */
+  harm: z.array(z.number()).optional(),
   firstSeenAt: z.iso.datetime(),
   /** What it means, in plain words. */
   meaning: z.string(),

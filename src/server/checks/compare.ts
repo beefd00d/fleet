@@ -16,6 +16,7 @@ const expectedItemSchema = z.object({
   value: z.string(),
   /** As in `CheckDifference`. */
   state: z.string().optional(),
+  harm: z.array(z.number()).optional(),
   origin: originSchema.optional(),
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
@@ -73,6 +74,20 @@ const isSame = (first: Comparable, second: Comparable) =>
     ? first.state === second.state
     : first.actual === second.actual);
 
+type WithHarm = { id: string; harm?: number[] | undefined };
+const isBetter = (now: WithHarm, before: WithHarm) => {
+  const [harm, old] = [now.harm, before.harm];
+  return (
+    now.id === before.id &&
+    harm !== undefined &&
+    old?.length === harm.length &&
+    harm.every((value, place) => value <= (old[place] ?? 0)) &&
+    harm.some((value, place) => value < (old[place] ?? 0))
+  );
+};
+const isNoNews = (now: Comparable & WithHarm, before: Comparable & WithHarm) =>
+  isSame(before, now) || isBetter(now, before);
+
 export interface Comparison {
   differences: CheckDifference[];
   /** What is expected from now on, or null when nobody has said it yet. */
@@ -101,23 +116,38 @@ export function compare(
   if (!isReviewed) return { differences: [], expected: null, actual, hasSeenFinding: false };
 
   const known = expected ?? [];
-  const isExpected = ({ id, value, state }: Pick<ObservedItem, 'id' | 'value' | 'state'>) =>
-    known.some((entry) => isSame({ ...entry, actual: entry.value }, { id, actual: value, state }));
+  const isExpected = ({
+    id,
+    value,
+    state,
+    harm,
+    isStateUnknown,
+  }: Pick<ExpectedItem, 'id' | 'value' | 'state' | 'harm'> & Pick<ObservedItem, 'isStateUnknown'>) =>
+    known.some(
+      (entry) =>
+        entry.id === id &&
+        (isStateUnknown || isNoNews({ id, actual: value, state, harm }, { ...entry, actual: entry.value })),
+    );
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
-    .map(({ id, value, state, severity, meaning, answeredAt, expected: rule }) => ({
-      id,
-      severity,
-      meaning,
-      expected: isList ? expectedValue(id) : rule,
-      actual: value,
-      firstSeenAt: now.toISOString(),
-      ...(state && { state }),
-      ...(answeredAt && { answeredAt }),
-    }));
+    .map(({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, expected: rule }) => {
+      const before = isStateUnknown ? open.find((entry) => entry.id === id) : undefined;
+      const shown = before ?? { state, harm };
+      return {
+        id,
+        severity,
+        meaning,
+        expected: isList ? expectedValue(id) : rule,
+        actual: value,
+        firstSeenAt: now.toISOString(),
+        ...(shown.state && { state: shown.state }),
+        ...(shown.harm && { harm: shown.harm }),
+        ...(answeredAt && { answeredAt }),
+      };
+    });
   const missing: CheckDifference[] =
     problem === null
       ? known
@@ -132,7 +162,7 @@ export function compare(
           }))
       : [];
   const seen = [...found, ...missing].map((difference) => {
-    const before = open.find((entry) => isSame(entry, difference));
+    const before = open.find((entry) => isNoNews(difference, entry));
     return before ? { ...difference, firstSeenAt: before.firstSeenAt } : difference;
   });
   // What could not be read this time says nothing about what was open.
@@ -145,13 +175,18 @@ export function compare(
       !isThere(entry) &&
       !isGone({ ...entry, value: entry.actual ?? entry.expected ?? '' }) &&
       // Accepted meanwhile.
-      !(entry.actual !== null && isExpected({ id: entry.id, value: entry.actual, state: entry.state })),
+      !(entry.actual !== null && isExpected({ ...entry, value: entry.actual })),
   );
+  // An accepted fault that got better must not cover it when it gets worse again.
+  const lowerToNow = (entry: ExpectedItem): ExpectedItem => {
+    const better = items.find((item) => isBetter(item, entry));
+    return better ? { ...entry, ...toExpected(better) } : entry;
+  };
   return {
     differences: limitDifferences([...carried, ...seen], now).sort((first, second) =>
       compareSeverity(first.severity, second.severity),
     ),
-    expected: forget(key, known, { isGone, isThere, now }),
+    expected: forget(key, known.map(lowerToNow), { isGone, isThere, now }),
     actual,
     hasSeenFinding: seen.length > 0,
   };
@@ -181,12 +216,14 @@ export const toExpected = ({
   id,
   value,
   state,
+  harm,
   origin,
   answeredAt,
-}: Pick<ObservedItem, 'id' | 'value' | 'state' | 'origin' | 'answeredAt'> | ExpectedItem): ExpectedItem => ({
+}: Pick<ObservedItem, 'id' | 'value' | 'state' | 'harm' | 'origin' | 'answeredAt'> | ExpectedItem): ExpectedItem => ({
   id,
   value,
   ...(state && { state }),
+  ...(harm && { harm }),
   ...(origin && { origin }),
   ...(answeredAt && { answeredAt }),
 });
@@ -245,4 +282,4 @@ export const listNews = (opened: OpenFinding[], openBefore: OpenFinding[]) =>
   });
 
 export const listOpened = (after: CheckDifference[], before: CheckDifference[]) =>
-  after.filter((entry) => !before.some((present) => isSame(present, entry)));
+  after.filter((entry) => !before.some((present) => isNoNews(entry, present)));

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.105.0 |
+| Version | 0.106.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:39 CST |
+| Last modified | 2027-01-01 01:13 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1437,11 +1437,13 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 - After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
 - "Not checked" is shown when only the look from outside is missing.
 
-**When it is said again.** A finding is new when no open one has the same ID and value. So a second user is news while the first is open. Something accepted that goes away is forgotten: a user, a key or a sudo rule at once, a program, container or port after 24 hours, because services
+**When it is said again.** A finding is new when no open one has the same ID and value, or the same ID and `state` where both have one. So a second user is news while the first is open. Something accepted that goes away is forgotten: a user, a key or a sudo rule at once, a program, container or port after 24 hours, because services
 restart. Rules of the firewall are never forgotten: one that is missing is a finding itself. Something that only follows from what was told before is not told again: what the machine says about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. The page shows
 them all the same.
 
 **This is expected** (`acceptCheck`) gets the marks of what the page showed. A mark is a hash of ID and value, so a thing that changed or came meanwhile is refused and nothing is accepted.
+Only what the last answer showed (`actual.items`) goes into `expected_state`. A finding that is open although nobody can see it any more just ends, and is news when it comes back, because it can be worse then or about another thing. While the machine gives no answer at all, what its last answer showed
+still counts as seen.
 
 **After a job of Fleet** `adoptOwnChanges` (`src/server/checks/adoptOwnChanges.ts`) puts into the expected state what the job made, and nothing else. `listOwnChanges` says for each kind of job what that is:
 
@@ -1518,12 +1520,14 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran. The first look only sets the start. A machine that may be switched off has no finding for a restart.
 3. `judges/hardware.ts` judges the ten checks from the section and that history.
 
-- **A number that grows is not in the `value` of a finding.** The value is part of its identity, so it would be reported again each time. Counts are in `meaning`. Where a finding has a `state`, only that counts and not the value. An array has the number of its working disks in both, and a filesystem or pool that counts errors has how many digits the count has, and its state, in `state`. So an accepted "5 of 6 disks work" does not cover 4 of 6. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
+- **A number that grows is not in the `value` of a finding.** The value is part of its identity, so it would be reported again each time. Counts are in `meaning`. Where a finding has a `state`, only that counts and not the value. An array has the number of its working disks in both, and a filesystem or pool that counts errors has how many digits the count has, and its state, in `state`. So an accepted "5 of 6 disks work" does not cover 4 of 6. Beside it, `harm` says how bad it is, in numbers: when one is lower than before and none is higher, the open finding changes without an event or a message. What was accepted is then lowered too, so it is news when it gets worse again. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
 - **What disappears is a finding.** What fails completely is not in the answer at all. The snapshot has every array, every ZFS pool, and every disk **that once said something about its health** (`parts`), and one that is missing from a whole answer is reported until the owner accepts it. A disk without SMART, such as one of a virtual machine, is not kept and never reported as gone.
 - **What makes a thing the same one:** the serial number of a disk, the UUID of an array and the GUID of a pool. `assignReferences` finds the known part for each, and that `reference` is in the `id` of every finding about it. The name in Linux is in the text only: `state` of a finding says what is wrong without the name, and with the same `id` and `state` it is no new finding.
 - **Two disks with one serial number** count as two, the one with the same name first. When one of them is gone and any of them was failing, that is critical, because nobody can tell which one it is.
 - **Fleet says "cannot tell" instead of "gone"** (`unclear`) when something is there that does not say which one it is: a disk that gives no answer and has another serial number in Linux, or an array without its UUID. A disk that always was there like this (`strangers`) hides nothing. Of disks without any serial number only the count is known: while it does not grow, none of them is the lost one. When only one array is missing and only one does not say its UUID, they are the same.
 - **What could be read before and cannot be read now is unknown, never fine.** A check whose source is gone gives `notThere`. For a check with two sources, `readAgain` in `judges/hardware.ts` makes a problem of one that was there in the last 90 days (`readAt`), and after that the findings that came from it still stay open. While the messages of the kernel cannot be read, Fleet forgets none of them. A place that is not mounted any more, and a value that a disk does not give any more, end nothing either.
+- **One disk that gives no answer says nothing only about itself.** Its IDs are in `cannotTell` and the reason is in `notChecked`. As a `problem` of the whole check, a disk that can never be read would keep every finding and every acceptance of the other disks for ever. The same holds for what is `unclear`.
+- **A filesystem that is not mounted keeps its place** (`places` in the snapshot) while there are messages about it, because a message names only the device. Its counter cannot be read then, so the finding has `isStateUnknown` and keeps the `state` that it had.
 - **A command on a page has every name from a machine through `shellQuote`** (`src/shared/shellQuote.ts`), and is left out when `showText` would change the name.
 - **The messages of the kernel are read on from a position** (the cursor of the journal), from the oldest to the newest, for at most 30 seconds. What does not fit is left to the next look. Nothing counts twice and nothing is left out:
   - Fleet keeps the cursor in the snapshot, saved in one transaction with what was read, and sends it with the next look (`--kernel-after`). When an answer is lost, the next look begins at the same place. **Nothing is written on the machine for it.**

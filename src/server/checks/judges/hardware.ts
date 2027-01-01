@@ -95,15 +95,22 @@ const judgeFromEither =
       : judge(new Evidence(subject), subject);
   };
 
-/** Something is there that does not say which one it is, so nobody can say that the other one is gone. */
-function noteUnclear(evidence: Evidence, kind: Part['kind']) {
-  for (const { name } of evidence.subject.hardware?.listParts(kind, 'unclear') ?? []) {
-    evidence.problems.push(
+const goneId = (kind: Part['kind'], reference: string) => makeId(kind, reference, 'gone');
+
+/**
+ * Something is there that does not say which one it is, so nobody can say that the other one is gone. Gives the references of those that were
+ * not found. Only about them nothing is known: as a problem of the whole check it would keep the findings of all others for ever.
+ */
+function noteUnclear(evidence: Evidence, kind: Part['kind']): string[] {
+  const unclear = evidence.subject.hardware?.listParts(kind, 'unclear') ?? [];
+  evidence.notes.push(
+    ...unclear.map(({ name }) =>
       showText(
         `${name} was not found, but another ${kind} does not say which one it is, so Fleet cannot tell whether it is gone`,
       ),
-    );
-  }
+    ),
+  );
+  return unclear.map(({ reference }) => reference);
 }
 
 const describeMissing = (
@@ -112,7 +119,7 @@ const describeMissing = (
   severity: ObservedItem['severity'],
   text: string,
 ): ObservedItem => ({
-  id: makeId(part.kind, part.reference, 'gone'),
+  id: goneId(part.kind, part.reference),
   value: showText(`${title} is gone`),
   state: 'gone',
   expected: 'Still there',
@@ -248,6 +255,14 @@ const judgeDiskErrors: Judge = (subject) => {
 /** A counter that grows is told again only when it has one more digit, and not at each look. */
 const sizeOf = (count: number) => (count === 0 ? 0 : String(count).length);
 
+/** How bad the state of a filesystem is. One that is not here is worse than these. */
+const harmOfStates: ReadonlyMap<string | null, number> = new Map([
+  [null, 0],
+  ['ONLINE', 0],
+  ['DEGRADED', 1],
+]);
+const worstState = 2;
+
 const filesystemId = (place: string) => makeId('filesystem', place);
 const judgeFilesystems = judgeFrom(
   'hardware_filesystems',
@@ -255,23 +270,23 @@ const judgeFilesystems = judgeFrom(
   (filesystems, evidence, { hardware }) => {
     const mounts = evidence.readIfPresent('kernel.mounts');
     const messages = readMessages(evidence, 'filesystem_error');
-    noteUnclear(evidence, 'pool');
+    const unclear = noteUnclear(evidence, 'pool');
     const counted = filesystems.filter(
       ({ errors, lost_files: lostFiles, type, state }) =>
         errors > 0 || lostFiles > 0 || (type === 'zfs' ? state !== 'ONLINE' : state !== null),
     );
-    const placeOf = (device: string) =>
-      (Array.isArray(mounts) && mounts.find((mount) => mount.device === device)?.mount_point) || device;
+    const isMounted = ({ subject }: Message) =>
+      Array.isArray(mounts) && mounts.some(({ device }) => device === subject);
     const referenceOf = ({ type, name }: (typeof filesystems)[number]) =>
       type === 'zfs' ? (hardware?.referenceOf('pool', name) ?? name) : name;
     const create = (
       place: string,
       evidenceText: (string | null | false)[],
-      { reference = place, state = 'errors' } = {},
+      { reference = place, ...rest }: Pick<ObservedItem, 'state' | 'harm' | 'isStateUnknown'> & { reference?: string },
     ): ObservedItem => ({
       id: filesystemId(reference),
       value: showText(`Errors on ${place}`),
-      state,
+      ...rest,
       expected: 'None',
       severity: 'critical',
       meaning: joinSentences(backupBeforeRepair, 'Files there can be damaged.', ...evidenceText),
@@ -293,13 +308,26 @@ const judgeFilesystems = judgeFrom(
           {
             reference: referenceOf(filesystem),
             state: `errors ${sizeOf(errors)}, lost files ${sizeOf(lostFiles)}, ${state ?? 'no state'}`,
+            harm: [sizeOf(errors), sizeOf(lostFiles), harmOfStates.get(state) ?? worstState],
           },
         );
       }),
-      // XFS has no counter, so its messages are all that there is.
+      // XFS has no counter, so its messages are all that there is. A filesystem that is not mounted shows its counter no more.
       ...messages
         .filter(({ subject }) => !counted.some(({ device }) => device === subject))
-        .map((message) => create(placeOf(message.subject), [describeMessage(message)])),
+        .sort((first, second) => Number(isMounted(second)) - Number(isMounted(first)))
+        .map((message) => {
+          const place = hardware?.placeOf(message.subject) ?? message.subject;
+          if (!isMounted(message)) {
+            const text = showText(`${message.subject} is not mounted now.`);
+            return create(place, [text, describeMessage(message)], { state: 'not mounted', isStateUnknown: true });
+          }
+          const isCounterZero = filesystems.some(({ device }) => device === message.subject);
+          return create(place, [describeMessage(message)], {
+            state: 'errors',
+            ...(isCounterZero ? { harm: [0, 0, 0] } : { isStateUnknown: evidence.problems.length > 0 }),
+          });
+        }),
       ...(hardware?.listParts('pool', 'missing') ?? []).map((part) =>
         describeMissing(part, part.name, 'critical', 'This ZFS pool was there before. Its data cannot be reached now.'),
       ),
@@ -309,7 +337,11 @@ const judgeFilesystems = judgeFrom(
       ...(Array.isArray(mounts) ? mounts.map(({ mount_point: place }) => place) : []),
     ].map(filesystemId);
     const isMountPoint = (id: string) => id.startsWith(filesystemId('/')) && !id.startsWith(filesystemId('/dev/'));
-    return { ...found, cannotTell: ({ id }) => isMountPoint(id) && !present.includes(id) };
+    const unclearIds = unclear.flatMap((reference) => [filesystemId(reference), goneId('pool', reference)]);
+    return {
+      ...found,
+      cannotTell: ({ id }) => unclearIds.includes(id) || (isMountPoint(id) && !present.includes(id)),
+    };
   },
 );
 
@@ -573,31 +605,35 @@ const listUnsaid = ({ health }: Disk): (typeof diskFindings)[number][] =>
       ]
     : [];
 
+function describeSilence({ name, state, problem }: Disk): string {
+  const texts: Readonly<Record<string, string>> = {
+    unsupported: `${name}: it says nothing about its health any more`,
+    asleep: `${name} sleeps and was not woken`,
+    off: `SMART is switched off on ${name}`,
+  };
+  return showText(texts[state] ?? `${name}: ${problem ?? 'no answer'}`);
+}
+
 /** What is known from before stays for a disk that gives no answer now, also when its name is another one. */
 function foundOnDisks(disks: Disk[], evidence: Evidence, items: ObservedItem[]): Observation {
-  noteUnclear(evidence, 'disk');
+  const unclear = noteUnclear(evidence, 'disk');
   const hidden = evidence.subject.hardware?.listParts('disk', 'hidden') ?? [];
-  const hiddenIds = hidden.flatMap(({ reference }) => [
-    ...diskFindings.map((kind) => diskId(reference, kind)),
-    diskTestId(reference),
-  ]);
+  const unknownIds = [
+    ...[...hidden.map(({ reference }) => reference), ...unclear].flatMap((reference) => [
+      ...diskFindings.map((kind) => diskId(reference, kind)),
+      diskTestId(reference),
+    ]),
+    ...unclear.map((reference) => goneId('disk', reference)),
+  ];
   const unsaidIds = disks.flatMap((disk) =>
     listUnsaid(disk).map((kind) => diskId(referenceIn(evidence.subject.hardware, disk), kind)),
   );
-  for (const { name } of disks.filter(({ state }) => state === 'unsupported')) {
-    evidence.problems.push(showText(`${name}: it says nothing about its health any more`));
-  }
-  for (const { name, problem } of disks.filter(({ state }) => state === 'unreadable')) {
-    evidence.problems.push(showText(`${name}: ${problem ?? 'no answer'}`));
-  }
-  const silent = disks.filter(({ state }) => state === 'asleep' || state === 'off');
-  const notes = silent.map(({ name, state }) =>
-    showText(state === 'asleep' ? `${name} sleeps and was not woken` : `SMART is switched off on ${name}`),
-  );
+  // No problem of the whole check, because a disk that never answers would then keep the findings of all others for ever.
+  evidence.notes.push(...disks.filter(({ state }) => state !== 'read').map(describeSilence));
   return {
-    ...evidence.found(items, notes.join('. ') || null),
+    ...evidence.found(items),
     cannotTell: ({ id }) =>
-      hiddenIds.includes(id) ||
+      unknownIds.includes(id) ||
       unsaidIds.includes(id) ||
       disks.some(
         (disk) =>
@@ -671,14 +707,20 @@ const workTexts: Readonly<Record<string, string>> = {
 export const describeWork = (work: string, percent: number | null) =>
   `${workTexts[work] ?? work}${percent === null ? '' : `, ${percent}% done`}`;
 
+const arrayId = (reference: string) => makeId('array', reference);
+const mismatchesId = (reference: string) => makeId('mismatches', reference);
+
 /** How many disks each level can lose. RAID 1 and 10 depend on which ones, so for them only the kernel knows. */
 const spareDisks: Readonly<Record<string, number>> = { linear: 0, raid0: 0, raid4: 1, raid5: 1, raid6: 2 };
+
+/** From a disk too many that failed to one whose data nobody can reach. Within one of them the number of disks counts. */
+const harmOfArrays = { failedDisk: 0, incomplete: 1000, notStarted: 2000, lostData: 3000 };
 
 const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence, { hardware, wasThere }) => {
   const missing = hardware?.listParts('array', 'missing') ?? [];
   if (arrays.length === 0 && missing.length === 0 && !wasThere('hardware_raid')) return null;
-  noteUnclear(evidence, 'array');
-  return evidence.found([
+  const unclear = noteUnclear(evidence, 'array');
+  const found = evidence.found([
     ...missing.map((part) =>
       describeMissing(
         part,
@@ -703,6 +745,14 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
             : failed.length > 0
               ? 'has a failed disk'
               : null;
+      const kindOfHarm = hasLostData
+        ? 'lostData'
+        : !array.is_running
+          ? 'notStarted'
+          : isIncomplete
+            ? 'incomplete'
+            : 'failedDisk';
+      const lostDisks = hasLostData ? 0 : isIncomplete ? expected - working : failed.length;
       const facts = joinSentences(
         expected !== null && working !== null && `${working} of ${expected} disks work.`,
         failed.length > 0 && showText(`Failed: ${failed.join(', ')}.`),
@@ -712,10 +762,11 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
         ...(problem
           ? [
               {
-                id: makeId('array', reference),
+                id: arrayId(reference),
                 value: `${title} ${problem}`,
                 // An accepted array that loses one more disk is another finding.
                 state: hasLostData ? problem : `${problem}, ${isIncomplete ? working : failed.length}`,
+                harm: [harmOfArrays[kindOfHarm] + lostDisks],
                 expected: 'All disks work',
                 severity: 'critical' as const,
                 meaning: joinSentences(
@@ -731,7 +782,7 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
         ...(mismatches
           ? [
               {
-                id: makeId('mismatches', reference),
+                id: mismatchesId(reference),
                 value: `The disks of ${title} differ`,
                 state: 'mismatches',
                 expected: 'The same data on each',
@@ -745,6 +796,12 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
       ];
     }),
   ]);
+  const unclearIds = unclear.flatMap((reference) => [
+    arrayId(reference),
+    mismatchesId(reference),
+    goneId('array', reference),
+  ]);
+  return { ...found, cannotTell: ({ id }) => unclearIds.includes(id) };
 });
 
 /** The owner pastes it, so a name that a machine made up must stay one word of it. One that cannot be shown as it is gives no command. */

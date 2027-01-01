@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.77.0 |
+| Version | 0.78.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:39 CST |
+| Last modified | 2027-01-01 01:13 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1222,7 +1222,7 @@ How to read some of them:
 - `kernel.log` has one entry for each look at the messages of the kernel, the oldest first. A look reads on after the cursor in `--kernel-after <cursor>`, or after the last look in the file of `--go-on-from <file>`, whose looks it repeats. Without either it begins with the last 7 days.
   - It ends after 30 seconds or 100 kinds of messages. Then `is_behind` is true, and `cursor` is the last message that it read.
   - `lost_since` is set when the journal does not have the position any more. `oldest_at` is where the journal begins, for a look that began anew. It is null when the journal is empty, or when the position is gone and `journalctl` left out a file.
-  - `gaps` has the times that cannot be read because the journal is damaged there. The look goes on behind them, at most 10 times.
+  - `gaps` has the times that cannot be read because the journal is damaged there. The look goes on behind them, at most 10 times. Before that it reads once more, because a message can also have been written just after the end was reached.
   - When `journalctl` fails after some messages, the answer is `partial` and has them.
   - The program only reads the position and prints the new one. It writes nothing. On the central machine the service saves the result, as before.
 - `health.arrays[].identifier` is the UUID from `mdadm --detail`, and that of a pool in `kernel.filesystem_errors` its GUID. Null when it could not be read, and for other filesystems.

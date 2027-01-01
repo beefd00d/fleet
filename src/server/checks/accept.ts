@@ -3,7 +3,7 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { readActual, readExpected, toExpected, worstOf, type Actual, type ExpectedItem } from './compare';
+import { readActual, readExpected, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 
@@ -53,8 +53,9 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       } else {
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
         if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
-        items = acceptDifferences(known ?? [], chosen, actual);
-        if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, chosen.some(isOrder));
+        const present = actual.items.filter(isIn(chosen));
+        items = [...(known ?? []).filter(({ id }) => !chosen.some((entry) => entry.id === id)), ...present];
+        if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, present.some(isOrder));
         accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
       }
       // The owner says that it is gone. Should it come back with the same fault, that is a new finding.
@@ -110,15 +111,9 @@ const shortList = (values: string[]) =>
     ...(values.length > mostShown ? [`and ${values.length - mostShown} more`] : []),
   ].join('; ') || 'nothing is there';
 
-function acceptDifferences(known: ExpectedItem[], chosen: CheckDifference[], { items }: Actual): ExpectedItem[] {
-  const rest = known.filter(({ id }) => !chosen.some((entry) => entry.id === id));
-  const added = chosen.flatMap(({ id, actual, state, answeredAt }) => {
-    if (actual === null) return [];
-    const origin = items.find((item) => item.id === id)?.origin;
-    return [toExpected({ id, value: actual, state, origin, answeredAt })];
-  });
-  return [...rest, ...added];
-}
+/** Only these are expected from now on. What nobody can see any more just ends, and is a new finding when it comes back. */
+const isIn = (chosen: CheckDifference[]) => (item: ExpectedItem) =>
+  chosen.some(({ id, actual }) => id === item.id && actual === item.value);
 
 /** With the finding about the order the present one is accepted. Otherwise only the rules that came get a place among the others. */
 function orderAccepted(items: ExpectedItem[], known: ExpectedItem[], actual: Actual, isOrderChosen: boolean) {

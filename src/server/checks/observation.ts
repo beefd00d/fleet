@@ -30,6 +30,10 @@ export interface ObservedItem {
   value: string;
   /** As in `CheckDifference`. */
   state?: string;
+  /** As in `CheckDifference`. */
+  harm?: number[];
+  /** It is still there, but nobody can see how bad it is now. What is open or accepted keeps its `state`. */
+  isStateUnknown?: boolean;
   /** Only for a rule that holds everywhere. For a list it comes from the expected state. */
   expected: string | null;
   severity: CheckSeverity;

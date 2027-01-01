@@ -1016,7 +1016,7 @@ describe('the identity of a thing', () => {
       disks: ['critical: sda is failing'],
       disk_tests: ['critical: sda failed its self-test'],
     });
-    expect(problemOf('hardware_disks')).toMatchObject({ problem: expect.stringContaining('cannot tell') as string });
+    expect(problemOf('hardware_disks')).toMatchObject({ notChecked: expect.stringContaining('cannot tell') as string });
     expect(everythingTold()).toBe(told);
     await show('health.disks', [disk('sda', 'Y', 'sdc'), disk('sdb', 'X', 'sda')]);
     expect(findings().disks).toEqual(['critical: sdb is failing']);
@@ -1041,7 +1041,9 @@ describe('the identity of a thing', () => {
       // One more of them can be the lost one.
       await show('health.disks', disks);
       await show('health.disks', [disks[1] ?? {}, disks[2] ?? {}, disk('sdd', null, 'sdc', 'unreadable')]);
-      expect(problemOf('hardware_disks')).toMatchObject({ problem: expect.stringContaining('cannot tell') as string });
+      expect(problemOf('hardware_disks')).toMatchObject({
+        notChecked: expect.stringContaining('cannot tell') as string,
+      });
     },
   );
 
@@ -1068,6 +1070,227 @@ describe('the identity of a thing', () => {
     await show('health.arrays', [array('md0', 'A', 1)]);
     await show('health.arrays', [array('md9', 'A', 1)]);
     expect(everythingTold()).toBe(told);
+  });
+});
+
+describe('what the owner accepted, and what got better', () => {
+  const show = async (values: Record<string, unknown>) => {
+    laterBy(hour);
+    for (const [name, value] of Object.entries(values)) change(name, value);
+    await look();
+  };
+  const mountOf = (device: string, more: object = {}) => ({
+    mount_point: '/data',
+    type: 'ext4',
+    device,
+    wanted_read_only: false,
+    is_read_only: false,
+    is_stopped: false,
+    ...more,
+  });
+  const ext4 = (errors: number, device = 'sdb1') => ({
+    name: '/data',
+    identifier: null,
+    type: 'ext4',
+    device,
+    errors,
+    last_error_at: null,
+    lost_files: 0,
+    state: null,
+  });
+  const errorOn = (subject: string) => ({
+    kind: 'filesystem_error',
+    subject,
+    count: 1,
+    first_at: '2027-01-01T03:59:00Z',
+    last_at: '2027-01-01T03:59:00Z',
+    last_message: `EXT4-fs error (device ${subject})`,
+  });
+  const unmounted = { 'kernel.mounts': [], 'kernel.filesystem_errors': [] };
+  const mounted = (errors: number, device = 'sdb1') => ({
+    'kernel.mounts': [mountOf(device)],
+    'kernel.filesystem_errors': [ext4(errors, device)],
+  });
+  const messagesSent = () => database.select().from(notification).all().length;
+  beforeEach(() => {
+    audit.sections.health = {};
+    change('kernel.messages', []);
+  });
+
+  it.each([
+    { how: 'without', messages: [] },
+    { how: 'with', messages: [errorOn('sdb1')] },
+  ])('covers no errors of another disk at the same place, $how a message', async ({ messages }) => {
+    await show({ 'kernel.messages': messages, ...mounted(3) });
+    await show(unmounted);
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+    accept('hardware_filesystems');
+    await look();
+    expect(findings().filesystems).toBe('ok');
+    const sent = messagesSent();
+    await show(mounted(7, 'sdc1'));
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+    expect(messagesSent()).toBe(sent + 1);
+  });
+
+  it('covers no errors of the memory that are counted after its counter was gone', async () => {
+    await show({ 'kernel.memory_errors': { corrected: 0, uncorrected: 3 } });
+    audit.sections.kernel = { ...audit.sections.kernel, memory_errors: { status: 'absent' } };
+    await look();
+    expect(findings().memory).toHaveLength(1);
+    accept('hardware_memory');
+    const sent = messagesSent();
+    await look();
+    expect(messagesSent()).toBe(sent);
+    await show({ 'kernel.memory_errors': { corrected: 0, uncorrected: 40 } });
+    expect(findings().memory).toHaveLength(1);
+    expect(messagesSent()).toBe(sent + 1);
+  });
+
+  it('covers no new filesystem that stops itself where an old one did', async () => {
+    await show({ 'kernel.mounts': [mountOf('sdb1', { is_stopped: true })] });
+    await show({ 'kernel.mounts': [] });
+    expect(findings().read_only).toEqual(['critical: /data became read-only']);
+    accept('hardware_read_only');
+    const sent = messagesSent();
+    await show({ 'kernel.mounts': [mountOf('sdc1', { is_stopped: true })] });
+    expect(findings().read_only).toEqual(['critical: /data became read-only']);
+    expect(messagesSent()).toBe(sent + 1);
+  });
+
+  const recordedDisks = failing.sections.health?.disks?.value as (Entry & { health: object })[];
+  const [healthy] = recordedDisks.filter(({ name }) => name === 'sdc');
+  const sda = (health: object) => ({ ...healthy, name: 'sda', serial: 'A', health: { ...healthy?.health, ...health } });
+  it.each([
+    { what: 'a failing disk', bad: { passed: false }, good: { passed: true }, text: 'critical: sda is failing' },
+    {
+      what: 'a hot disk',
+      bad: { temperature: 70, temperature_limit: 60 },
+      good: { temperature: 30, temperature_limit: 60 },
+      text: 'warning: sda is too hot',
+    },
+  ])('ends $what beside one that can never be read, and tells it again', async ({ bad, good, text }) => {
+    const unreadable = { ...healthy, name: 'sdb', serial: null, state: 'unreadable', problem: 'timeout', health: null };
+    const events = () => database.select().from(event).all().length;
+    await show({ 'health.disks': [sda(bad), unreadable] });
+    expect(findings().disks).toEqual([text]);
+    await show({ 'health.disks': [sda(good), unreadable] });
+    expect(findings().disks).toBe('unknown');
+    const row = database.select().from(checkResult).where(eq(checkResult.checkKey, 'hardware_disks')).get();
+    expect(row?.actual).toMatchObject({ problem: null, notChecked: 'sdb: timeout' });
+    await show({ 'health.disks': [sda(bad), unreadable] });
+    accept('hardware_disks');
+    await show({ 'health.disks': [sda(good), unreadable] });
+    const before = events();
+    await show({ 'health.disks': [sda(bad), unreadable] });
+    expect(findings().disks).toEqual([text]);
+    expect(events()).toBe(before + 1);
+  });
+
+  const recordedArray = (damaged.sections.health?.arrays?.value as Entry[] | undefined)?.[0];
+  const raid6 = (working: number, more: object = {}) => ({
+    'health.arrays': [
+      {
+        ...recordedArray,
+        level: 'raid6',
+        name: 'md0',
+        identifier: 'u6',
+        failed: [],
+        mismatches: 0,
+        expected_members: 6,
+        working_members: working,
+        ...more,
+      },
+    ],
+  });
+  const pool = (errors: number, state: string) => ({
+    'kernel.filesystem_errors': [{ ...ext4(errors), name: 'tank', identifier: '7', type: 'zfs', device: null, state }],
+  });
+  const repairs: { what: string; key: CheckKey; worse: Record<string, unknown>; better: Record<string, unknown> }[] = [
+    { what: 'an array with one more disk', key: 'hardware_raid', worse: raid6(4), better: raid6(5) },
+    {
+      what: 'an array that starts again',
+      key: 'hardware_raid',
+      worse: raid6(5, { is_running: false }),
+      better: raid6(5),
+    },
+    {
+      what: 'a pool that is online again',
+      key: 'hardware_filesystems',
+      worse: pool(5, 'DEGRADED'),
+      better: pool(5, 'ONLINE'),
+    },
+    { what: 'ext4 with fewer errors', key: 'hardware_filesystems', worse: mounted(100), better: mounted(2) },
+  ];
+  const stateOf = (key: CheckKey) =>
+    database.select().from(checkResult).where(eq(checkResult.checkKey, key)).get()?.differences?.[0]?.state;
+
+  it.each(repairs)(
+    'does not tell $what as a new finding, only when it gets worse again',
+    async ({ key, worse, better }) => {
+      await show(worse);
+      const before = { told: everythingTold(), state: stateOf(key) };
+      await show(better);
+      expect(stateOf(key)).toBeDefined();
+      expect(stateOf(key)).not.toBe(before.state);
+      expect(everythingTold()).toBe(before.told);
+      const sent = messagesSent();
+      await show(worse);
+      expect(messagesSent()).toBe(sent + 1);
+    },
+  );
+
+  it.each(repairs)('keeps $what accepted, but not when it gets worse again', async ({ key, worse, better }) => {
+    await show(worse);
+    accept(key);
+    await show(better);
+    const name = key.replace('hardware_', '');
+    expect(findings()[name]).toBe('ok');
+    await show(worse);
+    expect(findings()[name]).toHaveLength(1);
+  });
+
+  it('tells a pool with a better state and far more errors', async () => {
+    await show(pool(5, 'DEGRADED'));
+    const sent = messagesSent();
+    await show(pool(500, 'ONLINE'));
+    expect(messagesSent()).toBe(sent + 1);
+  });
+
+  it('tells of errors once when the filesystem is unmounted, repaired and mounted again', async () => {
+    await show({ 'kernel.messages': [errorOn('sdb1')], ...mounted(3) });
+    const told = everythingTold();
+    await show(unmounted);
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+    expect(meaningOf('hardware_filesystems')).toContain('sdb1 is not mounted now.');
+    await look();
+    await show(mounted(3));
+    await show(unmounted);
+    // After fsck only the message is left.
+    await show(mounted(0));
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
+    expect(everythingTold()).toBe(told);
+    const sent = messagesSent();
+    await show(mounted(1));
+    expect(messagesSent()).toBe(sent + 1);
+  });
+
+  it('tells of the errors once when the counter could not be read for one look', async () => {
+    await show({ 'kernel.messages': [errorOn('sdb1')], ...mounted(3) });
+    const told = everythingTold();
+    audit.sections.kernel = {
+      ...audit.sections.kernel,
+      filesystem_errors: { status: 'partial', value: [], problems: ['/data: no answer'] } as never,
+    };
+    await look();
+    await show(mounted(3));
+    expect(everythingTold()).toBe(told);
+  });
+
+  it('names the place of a filesystem that had its first error just before it was unmounted', async () => {
+    await show(mounted(0));
+    await show({ 'kernel.messages': [errorOn('sdb1')], ...unmounted });
+    expect(findings().filesystems).toEqual(['critical: Errors on /data']);
   });
 });
 
