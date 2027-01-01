@@ -28,6 +28,8 @@
 # A login still works when SSH is open to everybody, so that alone must not confirm the change.
 - name: Look whether SSH is still closed
   when: fleet_is_locked_down | bool
+  vars:
+    firewall_rules_verdict: "{{ firewall_rules_verified.stdout_lines | select('match', '^{') | first | from_json }}"
   block:
     - name: Look again at what can let SSH in
       ansible.builtin.include_tasks: look.yml
@@ -48,8 +50,6 @@
       ansible.builtin.fail:
         msg: "{{ firewall_rules_verdict.refusal }}. The change was undone"
       when: firewall_rules_verdict.refusal is not none
-  vars:
-    firewall_rules_verdict: "{{ firewall_rules_verified.stdout_lines | select('match', '^{') | first | from_json }}"
 
 - name: Prove that a new connection works, then keep the changes
   when: not firewall_rules_leave_undo_armed | bool
