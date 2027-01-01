@@ -1754,7 +1754,7 @@ class HealthOfTheHardware(unittest.TestCase):
             json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": str((1_800_000_000 - number) * 1_000_000)})
             for number, message in enumerate(messages)
         ]
-        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages("\n".join(lines))]
+        return [(group["kind"], group["subject"], group["count"]) for group in audit.parse_kernel_messages(("\n".join(lines).splitlines()))]
 
     def test_a_failing_disk(self):
         disk = self.describe("made-up-sata-failing")
@@ -1933,11 +1933,50 @@ class HealthOfTheHardware(unittest.TestCase):
         )
         self.assertEqual([message[0] for message in messages], ["out_of_memory", "out_of_memory_limit"])
 
+    def read_log(self, answers):
+        """`answers` has what the journal says for each span: lines, or a failure."""
+        calls = []
+
+        def run(arguments, **_):
+            calls.append(arguments)
+            answer = answers[len(calls) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return "".join(f"{line}\n" for line in answer)
+
+        audit.try_kernel_log.cache_clear()
+        self.addCleanup(audit.try_kernel_log.cache_clear)
+        with mock.patch.multiple(audit, run_command=run, require_own_hardware=lambda: None), mock.patch.object(audit.time, "time", lambda: 1_800_000_000):
+            return audit.run_check(audit.read_kernel_messages), audit.run_check(audit.read_start_of_messages), calls
+
+    def test_a_machine_with_very_many_messages(self):
+        line = json.dumps({"MESSAGE": "EXT4-fs error (device sda1): x", "__REALTIME_TIMESTAMP": "1799999000000000"})
+        messages, start, calls = self.read_log([[line], [], [], [], []])
+        self.assertEqual((messages["status"], messages["value"][0]["count"], start["value"]["since"]), ("known", 1, "2027-01-08T08:00:00Z"))
+        # No span leaves out a time.
+        spans = [[part for part in call if part.startswith(("--since", "--until"))] for call in calls]
+        self.assertEqual(spans[0], ["--since=@1799999100", "--until=@1800000000"])
+        self.assertEqual(spans[1][1], "--until=@1799999100")
+        # What was read before the time was over counts, and it says from when on.
+        messages, start, _ = self.read_log([[line], audit.Unknown(audit.TIMED_OUT)])
+        self.assertEqual((messages["status"], len(messages["value"]), start["value"]["since"]), ("partial", 1, "2027-01-15T07:45:00Z"))
+        messages, start, calls = self.read_log([audit.Unknown(audit.TIMED_OUT)])
+        self.assertEqual((messages["status"], start["status"], len(calls)), ("unknown", "unknown", 1))
+        # A character that Python takes for the end of a line is part of a message.
+        strange = json.dumps({"MESSAGE": "EXT4-fs error (device sda1): \u2028x", "__REALTIME_TIMESTAMP": "1799999000000000"}, ensure_ascii=False)
+        messages, start, _ = self.read_log([[strange], [], [], [], []])
+        self.assertEqual((messages["status"], start["value"]["has_all_kinds"]), ("known", True))
+        with mock.patch.object(audit, "MAXIMUM_MESSAGE_GROUPS", 0):
+            self.assertFalse(self.read_log([[line], [], [], [], []])[1]["value"]["has_all_kinds"])
+        with mock.patch.object(audit, "MAXIMUM_KERNEL_MESSAGES", 1):
+            messages, start, _ = self.read_log([[line]])
+        self.assertEqual((messages["status"], start["value"]["since"]), ("partial", "2027-01-15T07:43:21Z"))
+
     def test_unusual_texts_in_the_journal(self):
         self.assertEqual(audit.decode_journal_text([72, 105, 27, 255]), "Hi \ufffd")
         self.assertEqual(audit.decode_journal_text(None), "")
         entry = {"MESSAGE": "EXT4-fs error (device sda1): password=hunter2 \u202e", "__REALTIME_TIMESTAMP": "1800000000000000"}
-        [group] = audit.parse_kernel_messages(json.dumps(entry))
+        [group] = audit.parse_kernel_messages((json.dumps(entry).splitlines()))
         self.assertEqual(group["last_at"], "2027-01-15T08:00:00Z")
         self.assertNotIn("hunter2", group["last_message"])
         self.assertNotIn("\u202e", group["last_message"])
@@ -1973,13 +2012,14 @@ class HealthOfTheHardware(unittest.TestCase):
             "\t    123  UNAVAIL      0     0     0  was /dev/sdb1",
             "2 data errors, use '-v' for a list",
         )
-        pools = audit.parse_pool_errors(good + "\n" + bad)
+        pools = audit.parse_pool_errors(good + "\n" + bad, {"tank": "123"})
+        self.assertEqual([entry["identifier"] for entry in pools], ["123", None])
         self.assertEqual(
             [(entry["name"], entry["state"], entry["errors"], entry["lost_files"]) for entry in pools],
             [("tank", "ONLINE", 0, 0), ("data", "DEGRADED", 19, 2)],
         )
         self.assertEqual([scrub["state"] for scrub in audit.parse_pool_scrubs(good + "\n" + bad)], ["never", "replaced"])
-        self.assertEqual(audit.parse_pool_errors(""), [])
+        self.assertEqual(audit.parse_pool_errors("", {}), [])
         scans = ["resilver in progress since Fri Jan  1 03:12:12 2027", "scrub paused since Fri Jan  1 03:12:12 2027", "scrub in progress since x"]
         states = [audit.parse_pool_scrubs(good.replace("none requested", scan))[0]["state"] for scan in scans]
         self.assertEqual(states, ["rebuilding", "stopped", "running"])
@@ -2001,6 +2041,11 @@ class HealthOfTheHardware(unittest.TestCase):
         self.assertEqual(audit.parse_btrfs_scrub("/x", "Scrub started: x\nStatus: aborted\nDuration: 0:0:1\n")["state"], "stopped")
 
     def test_arrays(self):
+        def run(arguments, *_):
+            if arguments[-1] == "/dev/md2":
+                raise audit.Unknown(audit.TIMED_OUT)
+            return f"MD_LEVEL=raid1\nMD_UUID=0:{arguments[-1][-1]}\nMD_NAME=x\n"
+
         text = (
             "Personalities : [raid1]\nmd0 : active raid1 sdb1[2] sda1[0](F)\n      100 blocks [2/1] [U_]\n"
             "      [>....]  recovery =  0.6% (1/100) finish=13.0min speed=384K/sec\n\nmd1 : active raid1 sdb2[1] sda2[0]\n"
@@ -2008,10 +2053,11 @@ class HealthOfTheHardware(unittest.TestCase):
             "md2 : broken raid5 sdc1[0] sdd1[1](F) sde1[2](F)\n      100 blocks [3/1] [U__]\n\nunused devices: <none>\n"
         )
         with mock.patch.multiple(
-            audit, require_own_hardware=lambda: None, is_absent=lambda path: path.endswith(("md1/md/mismatch_cnt", "md2/md/mismatch_cnt")),
+            audit, run_disk_command=run, require_own_hardware=lambda: None, is_absent=lambda path: path.endswith(("md1/md/mismatch_cnt", "md2/md/mismatch_cnt")),
             read_text=lambda path: text if path == "/proc/mdstat" else "128\n",
         ):
             arrays = audit.read_arrays()
+        self.assertEqual([array["identifier"] for array in arrays], ["0:0", "0:1", None])
         self.assertEqual(
             [(array["name"], array["failed"], array["work"], array["work_percent"], array["mismatches"]) for array in arrays],
             [("md0", ["/dev/sda1"], "recovery", 0.6, 128), ("md1", [], "resync", None, None), ("md2", ["/dev/sdd1", "/dev/sde1"], None, None, None)],

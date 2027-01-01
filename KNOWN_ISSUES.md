@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.114.0 |
+| Version | 0.115.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:40 CST |
+| Last modified | 2026-12-31 23:49 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -277,7 +277,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 433 | A restart of the machine ends its self-tests, and the disks after the one under test are left out | They are tested with the next run, up to a month later | Press **Run now** in the tab Schedules |
 | 434 | Linux can give disks other names after a start. A disk without a serial number is then taken for another one | Its counters start again, or a jump is reported that is none | Compare the model on the tab Hardware |
 | 435 | A disk that already had unreadable or replaced sectors when Fleet first saw it is no finding, as long as the disk says that it is healthy and the numbers do not grow | The spec says to watch the change and not only the number, so a large old damage is only on the tab Hardware | Look at the numbers of each disk there once |
-| 436 | The findings of a disk begin with its name in Linux. When the name changes at a start, they are reported once more, and one that was accepted comes back | One more message, and one more press | Press **This is expected** again |
+| 436 | The findings of a disk or an array begin with its name in Linux. When the name changes at a start, they are reported once more, and one that was accepted comes back | One more message, and one more press | Press **This is expected** again |
 | 437 | Messages such as "Power-on or device reset occurred" are not counted, because SAS disks say it at every start | A disk that is reset and says nothing else is not noticed | None |
 | 438 | A replacement or balance of a Btrfs filesystem does not hold back a self-test. Those of md and ZFS do | The replacement takes longer | Switch the self-tests off in the tab Schedules before it |
 | 440 | With only the central machine as a place, a fault of its own connection looks like an outage of every target | False messages. The page and the guide say so | Choose a second place |
@@ -305,3 +305,9 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 464 | One benchmark takes about 5 minutes, and they run one after the other. About 30 machines fit into the window of 3 hours | The others are skipped in that month, and the reason says so. Each machine has its own fixed time in the window, so a machine whose time is late can be skipped every month | Make the window longer, or give that machine a schedule of its own |
 | 465 | On a virtual machine the host can keep the test file in its memory, so large blocks show the speed of that memory. YABS has the same fault | The values for 512 KB and 1 MB change from run to run more than the disk does | Go by 4 KB and the response time |
 | 466 | A disk that needs more than 4 minutes for 2 GB is not measured | The values for the disk are empty, and no warning comes from them. The job says why | Measure it by hand |
+| 439 | Without `mdadm` or its answer, an array is known by its number only | A new number after a start is then reported as an array that is gone | Press **This is expected** |
+| 470 | On a machine with very many messages of the kernel, the count of a message can be a little too low, when two looks read a part of the same ones. When a time was left out, its checks stay unknown for 7 days | Messages in that time are not seen | Find what writes so many messages |
+| 471 | On such a machine with Linux 6.8 or older, a filesystem that stopped itself and was mounted again can be shown as read-only for up to 7 days | A false critical finding | Press **This is expected** |
+| 472 | When two disks with the same serial number are there and the names change at a restart, Fleet can take one for the other | It can name the wrong one as gone, or show new errors on the other one | Compare the disks with the labels |
+| 473 | A pool that got a new GUID with `zpool reguid`, or a new pool with the name of an old one, is reported as gone | A false critical finding | Press **This is expected** |
+| 474 | When a disk with an open finding disappears, the events say "As expected again" about that finding, beside the new one that the disk is gone | The list of events reads as if the disk had recovered. The message and the page are right | None |

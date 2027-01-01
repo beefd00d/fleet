@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.106.0 |
+| Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:15 CST |
+| Last modified | 2026-12-31 23:49 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -479,3 +479,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 567 | A benchmark that waits for its turn holds up no job and gives up at the end of its window. A failed run keeps the others waiting for 2 minutes more | The lock must hold also when the worker was killed while the machine still measured. It ends there by itself after 90 seconds |
 | 568 | A new baseline begins only for the values of the program that changed. A change of the plan begins none, except for all threads together when their number changes | A new `iperf3` says nothing about the disk. The owner measures before and after a change of the plan to see the difference, which a new baseline would hide |
 | 569 | The test file has no name on the disk, and the test ends by itself when Fleet does not ask any more. `trap` is not used for the cleanup of a run | No way to end it, not even a power cut, leaves a file. A `trap` does not run after `kill -9` |
+| 570 | What a machine could say before and cannot now keeps its findings and is unknown, for 90 days. After that the check goes away, with an event when it had open findings | Silence is no proof of a repair. For ever would leave a warning that nobody can end after a move to another kind of machine |
+| 571 | A disk without SMART that disappears is no finding | Nearly all of them are disks of virtual machines and USB sticks, which come and go and have names that change. Fleet would report ordinary work as a fault |
+| 572 | Arrays and pools are known by their UUID and GUID, and no longer by level and name | The level does not tell two arrays apart, so a lost one was hidden by another that only got a new number |
+| 573 | A filesystem that becomes read-only again after it was writable again is a new critical message each time, without a pause | It does not become writable by itself: somebody mounted it again, and then it failed again. That is what the owner has to know |
+| 574 | `fleet-audit` reads the messages of the kernel for at most 20 seconds, the newest first, and Fleet adds what the looks before saw | A machine can write millions of them in a week. An option with the time of the last look would not work on the central machine, where a timer runs the program |

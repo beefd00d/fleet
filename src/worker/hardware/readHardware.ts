@@ -45,15 +45,13 @@ export async function readHardware(
         return { skipped: 'A job worked on the machine meanwhile' };
       }
       const now = 'problem' in answer ? new Date() : answer.seenAt;
-      const audit = 'problem' in answer ? answer : answer.audit;
-      const hardware =
-        'problem' in answer ? undefined : saveHardware(transaction, current, section, { ...answer, now });
+      const saved =
+        'problem' in answer ? { audit: answer } : saveHardware(transaction, current, section, { ...answer, now });
       const subject = readSubject(transaction, settings, {
         machine: current,
-        audit,
         outside: noOutside,
         now,
-        ...(hardware && { hardware }),
+        ...saved,
       });
       saveResults(transaction, subject, { keys });
       return undefined;

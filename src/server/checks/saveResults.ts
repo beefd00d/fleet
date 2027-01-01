@@ -90,7 +90,10 @@ export function saveResults(
     const expectedRow = expectations.get(key);
     const found = isWithoutFirewall && isFirewallCheck(key) ? null : judges[key](subject);
     if (!found) {
-      if (previous) transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
+      if (previous) {
+        transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
+        recordEnd(transaction, { machineId, key, open: previous.differences ?? [] });
+      }
       continue;
     }
     const isReviewedNow =
@@ -214,6 +217,20 @@ function recordChange(
     recordEvent(transaction, { machineId, type: 'check_changed', message, actor: 'fleet' });
   if (news.length > 0) record(`Not as expected, ${title}: ${joinLines(news.map(describe), '; ')}`);
   if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describe), '; ')}`);
+}
+
+/** The machine has no such thing any more, or Fleet does not look for it. Nobody knows then that it was repaired. */
+function recordEnd(
+  transaction: Transaction,
+  { machineId, key, open }: { machineId: string; key: CheckKey; open: CheckDifference[] },
+) {
+  if (open.length === 0) return;
+  recordEvent(transaction, {
+    machineId,
+    type: 'check_changed',
+    message: `Not checked any more, ${checkDefinitions[key].title}: ${joinLines(open.map(describe), '; ')}`,
+    actor: 'fleet',
+  });
 }
 
 /** The key for the setup was put there by Fleet itself, and a port of the home is one of the router. */

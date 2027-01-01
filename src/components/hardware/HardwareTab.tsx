@@ -16,7 +16,8 @@ const secondsToRead = 8;
 export function HardwareTab({ machineId }: { machineId: string }) {
   const { data: hardware } = useSuspenseQuery(hardwareQuery(machineId));
   if (!hardware) return null;
-  const { owner, unseen, checks, disks, kernelReadAt, healthReadAt, providerMessage, isWatchedOnly } = hardware;
+  const { owner, unseen, checks, disks, kernelReadAt, healthReadAt, providerMessage, isWatchedOnly, skipReason } =
+    hardware;
   const lastRead = [kernelReadAt && `Errors read ${kernelReadAt}`, healthReadAt && `Disks read ${healthReadAt}`].filter(
     Boolean,
   );
@@ -26,6 +27,9 @@ export function HardwareTab({ machineId }: { machineId: string }) {
         {hardware.canRead && <ReadNowButton machineId={machineId} isReading={hardware.isReading} />}
         {lastRead.length > 0 && <span className="text-text-secondary">{lastRead.join('. ')}</span>}
       </div>
+      {skipReason && (
+        <Alert type="warning" showIcon title="The last look at the hardware was left out" description={skipReason} />
+      )}
       {owner && <Alert type="info" showIcon title={owner.title} description={owner.text} />}
       {lastRead.length === 0 && <Empty description="Fleet has not looked at the hardware of this machine yet" />}
       {checks.length > 0 && (
