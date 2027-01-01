@@ -13,6 +13,7 @@ import { writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { DnsProviderError, logProviderFailure } from './dnsProvider';
 import { connectToPorkbun } from './porkbun';
 
@@ -97,6 +98,7 @@ export async function savePorkbunKeys(
     writeSealedFile(keysFileIn(settings), JSON.stringify(keys), secretKey, () =>
       database.transaction((transaction) => {
         writeSavedSetting(transaction, checkKey, check);
+        bringItemBack(transaction, 'porkbun');
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',

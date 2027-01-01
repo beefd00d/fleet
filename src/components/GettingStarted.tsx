@@ -10,7 +10,6 @@ import { GuideLink } from './guides/GuideLink';
 import { guideLinks } from './guides/guideLinks';
 
 const stateTags: Record<GettingStartedItem['state'], { color: string; text: string }> = {
-  done: { color: 'success', text: 'Done' },
   missing: { color: 'default', text: 'Not set up' },
   untested: { color: 'warning', text: 'Not tested yet' },
   failing: { color: 'error', text: 'Not working' },
@@ -19,7 +18,6 @@ const stateTags: Record<GettingStartedItem['state'], { color: string; text: stri
 /** What is not set up yet, with a link to the page where it is entered. Gone as soon as nothing is left. */
 export function GettingStarted() {
   const { data: items } = useSuspenseQuery(gettingStartedQuery());
-  const [isSkippedShown, setIsSkippedShown] = useState(false);
   const open = items.filter(({ isSkipped }) => !isSkipped);
   const skipped = items.filter(({ isSkipped }) => isSkipped);
   if (open.length === 0) return null;
@@ -36,25 +34,32 @@ export function GettingStarted() {
           <ItemLine key={item.key} item={item} />
         ))}
       </ul>
-      {skipped.length > 0 && (
-        <Button
-          type="link"
-          size="small"
-          className="mt-2 px-0"
-          aria-expanded={isSkippedShown}
-          onClick={() => setIsSkippedShown(!isSkippedShown)}
-        >
-          {isSkippedShown ? 'Hide skipped' : 'Show skipped'}
-        </Button>
-      )}
-      {skipped.length > 0 && isSkippedShown && (
+      {skipped.length > 0 && <SkippedItems items={skipped} />}
+    </Card>
+  );
+}
+
+function SkippedItems({ items }: { items: GettingStartedItem[] }) {
+  const [isShown, setIsShown] = useState(false);
+  return (
+    <>
+      <Button
+        type="link"
+        size="small"
+        className="mt-2 px-0"
+        aria-expanded={isShown}
+        onClick={() => setIsShown(!isShown)}
+      >
+        {isShown ? 'Hide skipped' : 'Show skipped'}
+      </Button>
+      {isShown && (
         <ul className="m-0 mt-2 flex list-none flex-col gap-3 p-0" aria-label="Skipped">
-          {skipped.map((item) => (
+          {items.map((item) => (
             <ItemLine key={item.key} item={item} />
           ))}
         </ul>
       )}
-    </Card>
+    </>
   );
 }
 

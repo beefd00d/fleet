@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { describeKeys } from '../../src/server/setup/gettingStarted';
+import { changeSkipped, describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { event, setting } from '../../src/server/database/schema';
 import {
   readPorkbunAccess,
@@ -82,6 +82,20 @@ describe('the keys of Porkbun', () => {
     settings = { ...settings, FLEET_BASE_DOMAIN: 'example.dev' };
     expect(await testPorkbunKeys(database, settings)).toEqual({ ok: true, hasProblems: false });
     expect(describeKeys(readPorkbunAccess(database, settings)).state).toBe('done');
+  });
+
+  it('show in "Getting started" when they stop working, also after the item was skipped once', async () => {
+    const read = () =>
+      readGettingStarted(database, { ...settings, FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1' }).filter(
+        ({ key }) => key === 'porkbun',
+      );
+    changeSkipped(database, 'porkbun', true);
+    expect(read()).toMatchObject([{ isSkipped: true }]);
+    await save();
+    expect(read()).toEqual([]);
+    porkbun.domains = [];
+    await testPorkbunKeys(database, settings);
+    expect(read()).toMatchObject([{ state: 'failing', isSkipped: false }]);
   });
 
   it('keep the earlier result when Porkbun is away', async () => {

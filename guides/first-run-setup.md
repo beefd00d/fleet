@@ -12,7 +12,7 @@ tested_versions:
 The dashboard has a panel **Getting started** at the top. It lists what is not set up yet, and each line leads to the page where you enter it. A line goes away when its part works.
 
 - **Skip** takes a line away without doing it. **Show skipped** lists those lines again, and **Bring back** undoes it.
-- When nothing is left, the panel is gone. Everything stays on its own page, where you can enter or change it at any time.
+- When nothing is left, the panel is gone. Everything stays on its own page, where you can enter or change it at any time. The form for the Fleet host is also linked from **Add a machine** until it is registered.
 
 Dokploy is not part of Fleet yet. These are not in the panel, and each has a page of its own:
 

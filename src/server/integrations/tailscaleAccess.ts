@@ -14,6 +14,7 @@ import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { readSoon } from './integrationHealth';
 import { connectToTailscale, TailscaleError } from './tailscale';
 
@@ -130,6 +131,7 @@ export async function saveTailscaleClient(
     writeSealedFile(clientFileIn(settings), JSON.stringify(client), secretKey, () =>
       database.transaction((transaction) => {
         writeSavedSetting(transaction, checkKey, check);
+        bringItemBack(transaction, 'tailscale');
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',

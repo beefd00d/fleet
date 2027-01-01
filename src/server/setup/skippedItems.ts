@@ -17,9 +17,13 @@ export const readSkippedItems = (database: Reader): string[] =>
 export const markItemSkipped = (database: Writer, key: string) =>
   writeSavedSetting(database, skippedItemsKey, [...new Set([...readSkippedItems(database), key])]);
 
-export const bringItemBack = (database: Writer, key: string) =>
+/** Also when its keys are saved, so that an item that was skipped once still shows when it stops working later. */
+export function bringItemBack(database: Writer, key: string) {
+  const skipped = readSkippedItems(database);
+  if (!skipped.includes(key)) return;
   writeSavedSetting(
     database,
     skippedItemsKey,
-    readSkippedItems(database).filter((skipped) => skipped !== key),
+    skipped.filter((other) => other !== key),
   );
+}

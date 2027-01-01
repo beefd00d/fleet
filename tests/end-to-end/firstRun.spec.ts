@@ -212,7 +212,9 @@ test('a key that is entered takes its line away, and one that stops working show
     await card.getByRole('button', { name: 'Test the saved keys' }).click();
     await expect(page.getByTestId('porkbun-state')).toHaveText('Needs attention');
     await openPage(page, address);
-    const line = panelOf(page).getByRole('listitem').filter({ has: link });
+    const line = panelOf(page)
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { name: 'Porkbun' }) });
     await expect(line.getByText('Not working')).toBeVisible();
     await expect(line).toContainText('This key cannot see the domain example.dev');
   } finally {
@@ -249,7 +251,8 @@ test('lines can be skipped and brought back, and the panel goes with the last on
   await expect(panel).toHaveCount(0);
 
   // What was skipped can still be done. Without the installer's settings the owner types the name and chooses the place.
-  await openPage(page, `${address}/machines/fleet-host`);
+  await openPage(page, `${address}/machines/new`);
+  await page.getByRole('link', { name: 'Register the Fleet host' }).click();
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('Utrecht');

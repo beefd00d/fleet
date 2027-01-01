@@ -19,7 +19,7 @@ interface Item {
   /** Saved when the owner skips it, so it never changes. */
   key: string;
   title: string;
-  /** What it is for, in one short clause. */
+  /** What it is for, in one short clause that starts with a verb. */
   purpose: string;
   /** Where it is entered, with the ID of the card there. */
   page: { to: '/machines/fleet-host' | '/settings/general' | '/settings/integrations'; hash?: string };
@@ -51,7 +51,7 @@ const items: Item[] = [
   {
     key: 'central_machine',
     title: 'Fleet host',
-    purpose: 'puts the machine that Fleet runs on in your list',
+    purpose: 'Puts the machine that Fleet runs on in your list',
     page: { to: '/machines/fleet-host' },
     read: (database) =>
       doneWhen(Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get())),
@@ -59,28 +59,28 @@ const items: Item[] = [
   {
     key: reservedNamesItem,
     title: 'Reserved names',
-    purpose: 'keeps Fleet from giving the names that you already use to a new machine',
+    purpose: 'Keeps Fleet from giving the names that you already use to a new machine',
     page: { to: '/settings/general', hash: 'reserved-names-card' },
     read: (database) => doneWhen(listReservedNames(database).length > 0),
   },
   {
     key: 'tailscale',
     title: 'Tailscale',
-    purpose: 'adds new machines to your tailnet',
+    purpose: 'Adds new machines to your tailnet',
     page: { to: '/settings/integrations', hash: 'tailscale-card' },
     read: (database, settings) => describeKeys(readTailscaleAccess(database, settings)),
   },
   {
     key: 'porkbun',
     title: 'Porkbun',
-    purpose: 'creates the names of your machines in DNS',
+    purpose: 'Creates the names of your machines in DNS',
     page: { to: '/settings/integrations', hash: 'porkbun-card' },
     read: (database, settings) => describeKeys(readPorkbunAccess(database, settings)),
   },
   {
     key: 'heartbeat',
     title: 'Heartbeat',
-    purpose: 'lets an outside service tell you when Fleet itself is down',
+    purpose: 'Lets an outside service tell you when Fleet itself is down',
     page: { to: '/settings/integrations', hash: 'heartbeat-card' },
     read: (database, settings) => describeKeys(readHeartbeatAccess(database, settings)),
   },
@@ -91,7 +91,7 @@ export function readGettingStarted(database: Reader, settings: Settings) {
   const skipped = readSkippedItems(database);
   return items
     .map(({ read, ...item }) => ({ ...item, ...read(database, settings), isSkipped: skipped.includes(item.key) }))
-    .filter(({ state }) => state !== 'done');
+    .flatMap(({ state, ...item }) => (state === 'done' ? [] : [{ ...item, state }]));
 }
 
 export type GettingStartedItem = ReturnType<typeof readGettingStarted>[number];

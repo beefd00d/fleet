@@ -102,7 +102,7 @@ describe('the address of the heartbeat', () => {
     expect(await testHeartbeat(database, settings)).toMatchObject({ ok: false });
     expect(describeKeys(readHeartbeatAccess(database, settings)).state).not.toBe('done');
     expect(removeHeartbeat(database, settings, actor)).toEqual({ ok: true });
-    expect(readHeartbeatAccess(database, settings)).toMatchObject({ state: 'missing', check: null, problem: null });
+    expect(readHeartbeatAccess(database, settings)).toMatchObject({ state: 'missing', check: null });
   });
 
   it.each([
@@ -129,7 +129,21 @@ describe('the signal', () => {
     const poll = database.select().from(integrationState).all();
     expect(poll).toMatchObject([{ integration: 'heartbeat', problem: 'The outside service answered with HTTP 503' }]);
     expect(JSON.stringify(poll)).not.toContain(secretPart);
-    expect(readHeartbeatAccess(database, settings).problem).toContain('503');
+    expect(describeKeys(readHeartbeatAccess(database, settings))).toMatchObject({
+      state: 'failing',
+      problem: 'The outside service answered with HTTP 503',
+    });
+  });
+
+  it('counts when it arrives after a test that failed', async () => {
+    await save();
+    answer = (response) => void response.writeHead(500).end();
+    await testHeartbeat(database, settings);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('failing');
+    answer = (response) => void response.end('OK');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await runOnSchedule();
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('done');
   });
 
   it('names a refused connection without the address', async () => {

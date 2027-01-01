@@ -37,8 +37,8 @@ export function releaseReservation(
   { machineId, name, identifier }: { machineId: string; name: string; identifier: string | null },
 ) {
   const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
-  // Otherwise "Getting started" asks for names again once the last of them is in Fleet.
-  if (reservation) markItemSkipped(transaction, reservedNamesItem);
+  // The last of them is in Fleet now, so "Getting started" does not ask for names again.
+  if (reservation && !transaction.select().from(reservedLabel).get()) markItemSkipped(transaction, reservedNamesItem);
   if (!reservation?.identifier || reservation.identifier === identifier) return;
   transaction
     .insert(identifierHistory)

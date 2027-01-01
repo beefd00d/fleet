@@ -18,7 +18,7 @@ export function TailscaleRule() {
       <Command where="In the policy file" text={tailscaleSshRule} />
       <p className="m-0">
         Keep <code>accept</code>. With <code>check</code>, Tailscale waits for you to approve each login in a browser.
-        The central machine needs the tag <code>{centralTag}</code>.
+        The Fleet host needs the tag <code>{centralTag}</code>.
       </p>
     </section>
   );

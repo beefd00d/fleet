@@ -197,7 +197,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 |---|---|---|---|
 | `/` | `index.tsx` | `GettingStarted`, what is not set up yet. See "An item of Getting started". `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `gettingStarted.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
-| `/machines/fleet-host` | `machines.fleet-host.tsx` | `machines/CentralMachineForm`: registers the machine that Fleet runs on, with what the installer knows. Afterwards it only links to the page of that machine | `fleetHost.ts`, `locations.ts`, `catalog.ts`, `naming.ts` |
+| `/machines/fleet-host` | `machines.fleet-host.tsx` | `machines/CentralMachineForm`, also linked from `/machines/new` and Uptime until it is done: registers the machine that Fleet runs on, with what the installer knows. Afterwards it only links to the page of that machine | `fleetHost.ts`, `locations.ts`, `catalog.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -1717,6 +1717,7 @@ For a text on something else, follow the label of an address:
 
 - **The form is on its real page and nowhere else.** The panel only links to it. A card of `IntegrationCard` has the ID `<name>-card`.
 - **Read the state from the database and local files only,** because the dashboard waits for it. Never ask an outside service there. For keys that were tested when they were saved, `describeKeys` is enough.
+- **Call `bringItemBack` where its keys are saved.** Otherwise an item that was skipped once stays hidden when it stops working later.
 - **Never change a key.** What the owner skipped is saved under it, in `setup_skipped_items`.
 - **An installation that had nothing left to do sees the panel again** when an item is added. That is right for something new to set up, and wrong for what has a good default.
 

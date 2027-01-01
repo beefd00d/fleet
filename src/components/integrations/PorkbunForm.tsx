@@ -20,7 +20,7 @@ const fields = [
 ] as const;
 
 /** Enters, tests and removes the keys with which Fleet creates DNS records. Saved keys are never shown. */
-export function PorkbunForm() {
+function PorkbunForm() {
   const { data: access } = useSuspenseQuery(porkbunQuery());
   const { state, check, baseDomain } = access;
   const [form] = Form.useForm<PorkbunKeys>();
@@ -107,7 +107,6 @@ export function PorkbunForm() {
   );
 }
 
-/** The same form on the page of the integrations, with its state in the title bar. */
 export function PorkbunCard() {
   const {
     data: { state, check },

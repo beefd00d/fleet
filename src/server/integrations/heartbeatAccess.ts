@@ -18,6 +18,7 @@ import { readSchedule } from '../schedules/schedules';
 import type { SecretSettings } from '../secrets/queuedLogins';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { sendSignal } from './heartbeat';
 import { readOffsetMinutes } from '../timezone';
 
@@ -53,12 +54,11 @@ const describeCheck = (problem: string | null): HeartbeatCheck => ({
 
 export interface HeartbeatAccess {
   state: SavedKeysState;
+  /** The last test, with what the newer signals of the schedule have said since. */
   check: HeartbeatCheck | null;
   /** How often Fleet sends a signal, in words. Null while the schedule is off. */
   interval: string | null;
   lastSentAt: Date | null;
-  /** Why the last signal of the schedule did not arrive, or null. */
-  problem: string | null;
 }
 
 /** For the page: everything but the address. */
@@ -67,12 +67,14 @@ export function readHeartbeatAccess(database: Reader, settings: SecretSettings):
   const schedule = readSchedule(database, 'heartbeat_send');
   const poll = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
   const isSet = state === 'set';
+  const check = isSet ? readCheck(database) : null;
+  const hasArrivedSince = Boolean(check && poll?.lastSuccessAt && poll.lastSuccessAt > new Date(check.checkedAt));
+  const problems = poll?.problem ? [poll.problem] : hasArrivedSince ? [] : (check?.problems ?? []);
   return {
     state,
-    check: isSet ? readCheck(database) : null,
+    check: check && { ...check, problems },
     interval: schedule.enabled ? describeShown(schedule, readOffsetMinutes()).toLowerCase() : null,
     lastSentAt: (isSet && poll?.lastSuccessAt) || null,
-    problem: (isSet && poll?.problem) || null,
   };
 }
 
@@ -95,6 +97,7 @@ export async function saveHeartbeat(
   writeSealedFile(addressFileIn(settings), address, secretKey, () =>
     database.transaction((transaction) => {
       writeSavedSetting(transaction, checkKey, describeCheck(null));
+      bringItemBack(transaction, 'heartbeat');
       // It was about the address of before.
       transaction
         .update(integrationState)
