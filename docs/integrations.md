@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.42.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 07:46 CST |
+| Last modified | 2027-01-01 09:00 CST |
 
 | Service | Client |
 |---|---|
@@ -462,6 +462,8 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 | The user | `user.create` with `group` of `truenas_readonly_administrators` | Has exactly the role `READONLY_ADMIN`. Its key works with `password_disabled` |
 | Its key | `api_key.create` | Names are unique in the whole system |
 | Give it to Pulse | `POST /api/truenas/connections/test`, then `POST /api/truenas/connections` or `PUT .../<id>`, then `POST .../<id>/test` | A test that cannot connect answers 400. Pulse gives up after 10 seconds |
+| Send the logs | `system.advanced.config`, `system.advanced.update` | `syslogservers`: at most two of `{host: "<address>:<port>", transport: "UDP", "TCP" or "TLS", tls_certificate}`, **replaced as a whole**. `syslog_audit` adds the audit logs, for all of them. Both are empty and off at first |
+| Which session is this | `auth.sessions` with `[["current", "=", true]]` | Its `id` is `TNAUDIT.sess` in the lines of the audit log about this login |
 | Delete the temporary key | `api_key.delete`, then a new login | The number before the first `-` of a key is its ID |
 
 - `GET /api/truenas/connections` returns `fingerprint`, `insecureSkipVerify` and `username` of each connection, with the key hidden. Pulse compares the fingerprint only when `insecureSkipVerify` is true, so one that differs says nothing without it.
@@ -473,6 +475,8 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 - **`tailscale0` is in no answer about interfaces.** So Fleet proves the join by reaching TrueNAS at its Tailscale address with the same certificate.
 - A user that is deleted leaves its keys behind, revoked and without a user name.
 - About 20 logins in a short time are refused for a while (`EBUSY Rate Limit Exceeded`).
+- **Two entries with the same address are refused,** also with another transport, and so are three. A refused change leaves everything as it was. Before 25.10 there was one field `syslogserver` with a text, as its documentation says; that was not tried.
+- The change works at once, without a restart of TrueNAS. The audit log hides the secrets of a call (`"********"`).
 - The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the central machine reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
 
 ## SFTP storage
@@ -615,7 +619,19 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 |---|---|
 | `victoriametrics/victoria-logs` | `v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a` |
 | `victoriametrics/vmauth`, the gateway | `v1.159.0@sha256:67f64c6321c1703cb9c0f80e65c5ba337ff620c2b995c9feb3ccf75281ae3666` |
+| `victoriametrics/vlagent`, for syslog on a log machine | `v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1` |
 | `vlagent`, in `vlutils-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9`, arm64 `df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d` |
+
+### Syslog of TrueNAS
+
+Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
+
+- **The lines arrive from the tailnet address of TrueNAS itself.** Docker on the log machine keeps it, seen with `tcpdump` on `tailscale0` and on the bridge, on Debian 13 and Ubuntu 24.04. It is in `remote_ip`.
+- The format is RFC 5424. `hostname` is the name in TrueNAS, and `app_name` the program, such as `systemd` or `kernel`.
+- Lines of the audit log have `app_name` `TNAUDIT_MIDDLEWARE`, `TNAUDIT_SYSTEM` and so on, no message, and the fields `TNAUDIT.event`, `.event_data`, `.user`, `.addr`, `.success` and `.sess`.
+- Logs of apps do not come.
+- **A line without an end** filled the memory of VictoriaLogs 1.57.0 (1 GB) after 254 MB, and the kernel killed it. `vlagent` with 128 MiB stopped after 37 to 39 MB, three times, and was back each time within seconds, while the lines of TrueNAS went on arriving.
+- A line of 1 MB or 20 MB does not arrive in either, and the lines after it do.
 
 ### Reading
 

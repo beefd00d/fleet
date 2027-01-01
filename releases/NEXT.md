@@ -34,6 +34,8 @@
 - **Logs of all machines in one place.** Fleet installs up to two log servers on machines with the role Logs, through Dokploy, and every machine sends its logs to both. When one is away, each
   machine keeps the lines and sends them later. They are kept for 30 days or until the disk is 70% full. The guide "Log servers" has the steps, and **Settings > Integrations** the buttons.
   A page to read and search them comes later.
+- **TrueNAS sends its logs too.** The setup with a temporary key adds both log servers in TrueNAS and turns on its audit logs, after you approved it. Servers that you entered there stay. It needs TrueNAS 25.10. Run the setup again for a system that
+  you set up before. The logs of its apps stay in TrueNAS.
 - **Fleet warns when logs were lost,** because a log server was away for too long or a program wrote too much at once.
 
 - **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.

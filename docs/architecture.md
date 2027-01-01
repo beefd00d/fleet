@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 09:00 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -570,7 +570,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `look_at_truenas` | `look_at_truenas` | `lookAtTrueNas` in `src/worker/trueNas/lookAtTrueNas.ts`. Changes nothing. See "The setup of a TrueNAS system" |
-| `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
+| `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_logs`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
 | `test_dokploy_keys` | `test_dokploy_keys` | `src/worker/dokploy/testDokployKeys.ts`. Saves the keys only when both are right, and makes nothing in Dokploy. See "Dokploy" |
@@ -1263,6 +1263,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 4A, services | Built. See "What runs on the machines" | `listServices`, `readContainerReadings`, `saveDokployList` |
 | 4B, Dokploy in the setup | Built. See "Dokploy" | Jobs `test_dokploy_keys`, `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | Built. See "Sending logs" | `readLogServers`, `logServerAccess`, `readLogDelivery` |
+| 4E, logs of TrueNAS | Built. See "The setup of a TrueNAS system" | Step `truenas_logs`; `planLogs`, `findTrueNasLogsProblem` |
 | 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
 
   Both tabs are hidden in `MachinePage` until they are built. A page, a card or a column is added together with its work, never before.
@@ -1284,6 +1285,8 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 - **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It writes the tokens to `/etc/fleet/log-server/auth.yml` on the machine over SSH, and gives Dokploy a Compose file without a secret
   (`composeFile.ts`). It notes the deployments of the service before it starts one, because the answer of Dokploy does not say which one it began. **The server comes into the list only after each token was tried**, also for what it must not do,
   since `vlagent` throws away what a half-ready server refuses. A second run uses the same service and the same volume `fleet-logs-data`.
+- **Syslog has a container of its own on the log machine,** `fleet-logs-syslog`: a `vlagent` that reads port 5514 and passes everything on to the store, with at most 128 MiB of memory and its own volume for what waits. A line without an end fills the
+  memory of whoever reads it, so that must not be VictoriaLogs. A test of a log server does not stop it.
 - **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
 - **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both containers have `restart: always`, so they come back
   after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
@@ -1461,6 +1464,9 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
   A public address is never paired with the port of the web page, because a router can lead that port to another system. The ID of a connection that is changed is compared too, because its text has only the name.
 - **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The others that stay unsure, and those of this system that do not work and stay as they are, are named where the key is deleted. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
+- **The step `truenas_logs`** (`sendTrueNasLogs.ts`) adds the log servers of Fleet to those in TrueNAS. TrueNAS overwrites its whole list, so `addLogServers` reads it in the same login and sends every entry back as it was. What cannot be done is
+  in `logs.problem` of the plan: it is shown, and changes nothing about the approval. Afterwards Fleet logs in up to four times and looks on each log server for the line of the audit log with the ID of that session. **A line that does not come
+  is no failure,** because the step after it deletes the key of the administrator.
 - With nothing left to change, a setup still deletes the temporary key.
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.

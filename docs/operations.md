@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 09:00 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -477,7 +477,7 @@ Two machines with the role `log` keep the logs of all machines, each a full copy
 
 | Seen | What to do |
 |---|---|
-| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. What waits arrives afterwards by itself |
+| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. `fleet-logs-syslog` is only for TrueNAS. What waits arrives afterwards by itself |
 | A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
 | A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `curl -s 127.0.0.1:9429/metrics | grep pending_data` shows what waits |

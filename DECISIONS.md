@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:08 CST |
+| Last modified | 2027-01-01 09:00 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -373,7 +373,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 380 | Fleet reads TrueNAS through Pulse and needs no key. A key that the owner enters in Fleet is a second source that wins while it works | The first is the spec. The second goes beyond it, because Fleet then keeps a key, and waits for the owner's answer. It is apart, so that it can be deleted: see "TrueNAS" in `docs/architecture.md` |
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
 | 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |
-| 394 | Fleet sets up TrueNAS with a temporary key in one job, `set_up_truenas`, the only one that changes such a system. The step for the log servers is left out, and the page says so | The spec, sections 8 and 13. There are no log servers before phase 4 |
+| 394 | Fleet sets up TrueNAS with a temporary key in one job, `set_up_truenas`, the only one that changes such a system. The step for the log servers came with 665 | The spec, sections 8 and 13. There are no log servers before phase 4 |
 | 395 | The temporary key is sent twice: for the look and with the approval. Fleet erases it in between | Otherwise Fleet would hold a key of an administrator for as long as the owner thinks about the list |
 | 396 | The texts of the list are what is approved, and each step compares them again right before its change | Nothing can then happen that the owner has not read |
 | 397 | When a setup fails or is cancelled, Fleet leaves the temporary key on TrueNAS and says so | The owner can use it for the next try. After most failures Fleet could not delete it or prove that it did |
@@ -573,3 +573,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 637 | In a setup the step for Dokploy comes after the lockdown, and its failure does not stop the setup: a Dokploy that is down, or another program on port 80 or 443, in which case `dokploy_remote` changes nothing. The pages of the job and of the machine say why. This differs from the order in the spec. **The owner has not confirmed this.** | A Dokploy that is down must never keep public SSH open. The same was done for Pulse |
 | 638 | What the step brings is expected by exact value: the key by fingerprint, the group `docker`, and the ports of Traefik and Swarm | Otherwise each registration gave 9 critical findings about a break-in. Anything else that came at the same time still alerts |
 | 639 | The check before a move asks Dokploy itself and not the saved list | The saved list can be old, and the owner has just deployed the service |
+| 665 | The setup of TrueNAS adds the log servers of Fleet to its list over TCP and turns on its audit logs, in one change with one approval. Servers that are there already keep their place, also one of Fleet's that the owner set to UDP. With too few places it adds the first and names the other. Before 25.10 TrueNAS has one place, and the step is skipped | The spec says that servers of the owner are never replaced. TrueNAS overwrites its whole list with what it is sent, so Fleet reads it in the same login and sends it back with its own at the end |
+| 666 | The proof that logs arrive is the line of the audit log about a login of Fleet, found by the ID of its session | It is on every system at once, no other system can have it, and nothing has to be written into TrueNAS for it |
+| 667 | When nothing arrives within two minutes, the step says so and what to check, and does not fail | After a failure the temporary key of the administrator would stay on TrueNAS. TrueNAS goes on trying by itself |
+| 668 | On a log machine a container of its own, `fleet-logs-syslog`, reads port 5514 and passes the lines on to VictoriaLogs. It is `vlagent`, which is on every machine anyway. Before, VictoriaLogs read the port itself. The spec names only VictoriaLogs | A line without an end filled the memory of VictoriaLogs until the kernel killed it, with the logs of all machines. Now it can only stop the reader, which is back within seconds. The reader also keeps what comes while VictoriaLogs is away |
+| 669 | Without the Tailscale app the step for the logs is left out | The log servers answer only on the tailnet |

@@ -78,11 +78,12 @@ async function startOutside(): Promise<Outside & { stop: () => Promise<void> }> 
 function addTrueNas(database: Database, otherMachines = 0): string {
   addManyMachines(database, 1 + otherMachines);
   const trueNas = database.select().from(role).where(eq(role.code, 'nas')).get();
-  const { id: machineId } = database
+  const machineId = database.select().from(machine).get()?.id ?? '';
+  database
     .update(machine)
     .set({ name: 'granite', primaryRoleId: trueNas?.id, kind: 'dedicated', hosting: 'provider' })
-    .returning({ id: machine.id })
-    .get();
+    .where(eq(machine.id, machineId))
+    .run();
   database.delete(machineAddress).where(eq(machineAddress.machineId, machineId)).run();
   const seen = { firstSeenAt: new Date(), lastSeenAt: new Date() };
   const values = { machineId, address: loopback, family: 'ipv4', scope: 'public', source: 'entered', ...seen } as const;

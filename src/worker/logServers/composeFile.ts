@@ -25,8 +25,8 @@ const memoryShare = 0.5;
 const smallestMemory = 512 * mebibyte;
 const gatewayMemory = 128 * mebibyte;
 const syslogMemory = 128 * mebibyte;
-/** The least that the program takes. Lines wait there while the store is away. */
-const syslogBufferBytes = 512 * mebibyte;
+/** Lines wait there while the store is away. The program takes no less than a little over 512 MiB. */
+const syslogBufferBytes = 640 * mebibyte;
 
 export interface LogMachineSize {
   /** The address on the tailnet. */
