@@ -114,7 +114,7 @@ test('adds a network device, which has no role and is never set up', async ({ pa
   await expect(page.locator('.ant-page-header-heading')).toContainText('copper');
   await expect(page.getByText('Fleet never sets up a network device and never changes anything on it')).toBeVisible();
   await expect(button(page, 'Set up')).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(['Overview', 'Costs', 'Addresses', 'Events']);
+  await expect(tabs(page)).toHaveText(['Overview', 'Uptime', 'Costs', 'Addresses', 'Events']);
   await expect(detail(page, 'Product name')).toContainText('Example Router 5');
   for (const label of ['Role', 'Additional roles', 'Home gateway', 'Full hostname']) {
     await expect(detail(page, label)).toHaveCount(0);
@@ -153,7 +153,7 @@ test('adds SFTP storage with its costs, and never sets it up', async ({ page, st
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.lon');
   await expect(page.getByText('SFTP storage is only a login, so there is nothing for Fleet to set up')).toBeVisible();
   await expect(button(page, 'Set up')).toHaveCount(0);
-  await expect(tabs(page)).toHaveText(['Overview', 'Checks', 'Storage', 'Costs', 'Events']);
+  await expect(tabs(page)).toHaveText(['Overview', 'Checks', 'Storage', 'Uptime', 'Costs', 'Events']);
   await expect(detail(page, 'Provider')).toContainText('Example Hosting');
   await expectToFit(page);
   await takeScreenshot(page, 'sftp-storage');
