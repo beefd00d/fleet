@@ -414,7 +414,7 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
 new and finished machines alike. Keep it that way: the preview is a step of `guides/without-fleet.md`.
 
-These cannot be previewed before a program is installed. They say "No preview" and end: `tailscale` before Tailscale, `firewall` before UFW and
+These cannot be previewed before a program is installed. They say "No preview" and end: `tailnet_services` before Fleet, `tailscale` before Tailscale, `firewall` before UFW and
 the undo tool, `docker`, `dokploy_panel`, `dokploy_remote` and `fleet_app` before Docker. On a machine that has not joined the tailnet, or whose
 `tailscaled` is stopped, `tailscale` previews everything but the joining and the record of the addresses.
 Only in a preview, the panel's firewall check reports a missing firewall and continues.

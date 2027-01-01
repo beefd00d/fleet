@@ -26,6 +26,8 @@ export async function startFakeDokploy() {
     const answer = answers.get(path);
     if (answer) return answer(response, body);
     const known: Record<string, unknown> = key === setupKey ? recorded.setupKey : recorded.readKey;
+    // Any other key is told only that the request is not complete.
+    if (request.method === 'POST' && Object.keys(body as object).length === 0) return refuse(400);
     const found = path === 'server.all' ? known['server.withSSHKey'] : known[path];
     return found === undefined ? refuse(404) : response.end(JSON.stringify(found));
   };

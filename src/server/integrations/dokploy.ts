@@ -7,14 +7,16 @@ import { readLimitedText, TooLongError } from './limitedText';
 // never leaves this file: only the fields of the schemas below do, and every error is a sentence from here, without its cause.
 
 const answerMilliseconds = 10_000;
-/** `server.setup` answers when it is done. */
-const setupMilliseconds = 10 * 60_000;
+/** `server.setup` answers when it is done. Below the 5 minutes after which `fetch` gives up by itself. */
+const setupMilliseconds = 4 * 60_000;
 const retryPausesMilliseconds = [1000, 4000];
 /** `project.all` has about 200 bytes for each service. */
-const mostBytes = 8 * 1024 * 1024;
+const mostBytes = 2 * 1024 * 1024;
+/** Small rows cost far more time and memory than their bytes say. */
+const mostRows = 10_000;
 const longestText = 200;
-const longestDomain = 253;
 
+const badRequestStatus = 400;
 const unauthorizedStatus = 401;
 const forbiddenStatus = 403;
 const notFoundStatus = 404;
@@ -41,13 +43,20 @@ export class DokployError extends Error {
   }
 }
 
+const tooLong = () => new DokployError('The answer of Dokploy is too long for Fleet');
+
+/** Dokploy did not answer in time, so nobody knows whether it did what was asked. */
+class NoAnswerInTimeError extends DokployError {}
+
 const shownText = z.string().transform((text) => text.replace(/\p{C}/gu, '').slice(0, longestText));
 /** Dokploy makes them with `nanoid`. They go into addresses and messages, so nothing else counts as one. */
 const dokployId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** Without signs that could make another link or command of it. */
+const addressText = z.string().regex(/^[A-Za-z0-9.:-]{1,253}$/);
 /** As Docker and Dokploy allow it. Names of containers and projects are made from it. */
 const appName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
 
-const serverSchema = z.object({ serverId: dokployId, name: shownText, ipAddress: z.string().max(longestText) });
+const serverSchema = z.object({ serverId: dokployId, name: shownText, ipAddress: addressText });
 export type DokployServer = z.infer<typeof serverSchema>;
 
 /** Where `project.all` lists each kind of service, and what its ID is called there. */
@@ -75,21 +84,31 @@ export interface DokployService {
 }
 
 const projectSchema = z.object({ projectId: dokployId, name: shownText, environments: z.array(z.unknown()) });
-const environmentSchema = z.looseObject({ environmentId: dokployId, name: shownText });
+const projectEnvironmentSchema = z.object({ environmentId: dokployId, name: shownText });
+const environmentSchema = z.looseObject(projectEnvironmentSchema.shape);
 
 const domainSchema = z.object({
-  host: z.string().min(1).max(longestDomain),
+  host: z.string().regex(/^(\*\.)?[\p{L}\p{N}._-]{1,253}$/u),
   https: z.boolean(),
   certificateType: shownText,
 });
 export type DokployDomain = z.infer<typeof domainSchema>;
-const placeSchema = z.object({
+const databaseSchema = z.object({
   appName,
   // Must be there: a missing one would put the service on the central machine.
   serverId: dokployId.nullable(),
-  // A database has none.
-  domains: z.array(z.unknown()).default([]),
 });
+const placeSchema = databaseSchema.extend({
+  domains: z.array(z.unknown()),
+  deployments: z.array(z.unknown()),
+});
+const deploymentSchema = z.object({
+  deploymentId: dokployId,
+  /** `running`, `done` or `error`. */
+  status: shownText,
+  finishedAt: z.iso.datetime().nullable(),
+});
+export type DokployDeployment = z.infer<typeof deploymentSchema>;
 
 export interface DokployServicePlace {
   appName: string;
@@ -98,6 +117,8 @@ export interface DokployServicePlace {
   domains: DokployDomain[];
   /** Domains that Fleet could not read. */
   unreadable: number;
+  /** When the last deployment ended that worked. Null for a database, of which Dokploy does not say it. */
+  lastDeployedAt: string | null;
 }
 
 const toolSchema = z.object({ enabled: z.boolean() });
@@ -141,7 +162,10 @@ async function ask(
     else await response.body?.cancel();
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof TooLongError) throw new DokployError('The answer of Dokploy is too long for Fleet');
+    if (error instanceof TooLongError) throw tooLong();
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new NoAnswerInTimeError('Dokploy did not answer in time');
+    }
     throw new DokployError('Dokploy cannot be reached');
   }
   if (text !== null) return parseJson(text);
@@ -168,8 +192,16 @@ function read<Schema extends z.ZodType>(schema: Schema, answer: unknown): z.infe
   throw new DokployError(`Dokploy gave an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
 }
 
+/** All items, or an error when Fleet cannot read one. */
+function readList<Schema extends z.ZodType>(schema: Schema, answer: unknown): z.infer<Schema>[] {
+  const items = read(z.array(z.unknown()), answer);
+  if (items.length > mostRows) throw tooLong();
+  return read(z.array(schema), items);
+}
+
 /** The items that Fleet can read, and how many it cannot. One strange item must not hide all others. */
 function readEach<Schema extends z.ZodType>(schema: Schema, items: unknown[]) {
+  if (items.length > mostRows) throw tooLong();
   const found: z.infer<Schema>[] = [];
   for (const item of items) {
     const { success, data } = schema.safeParse(item);
@@ -180,20 +212,25 @@ function readEach<Schema extends z.ZodType>(schema: Schema, items: unknown[]) {
 
 function readServices(answer: unknown): { services: DokployService[]; unreadable: number } {
   const services: DokployService[] = [];
+  let rows = 0;
   const projects = readEach(projectSchema, read(z.array(z.unknown()), answer));
   let { unreadable } = projects;
   for (const project of projects.found) {
+    rows += project.environments.length;
+    if (rows > mostRows) throw tooLong();
     const environments = readEach(environmentSchema, project.environments);
     unreadable += environments.unreadable;
     for (const environment of environments.found) {
       for (const kind of serviceKinds) {
         const { list, idField, statusField } = serviceLists[kind];
         const items = z.array(z.unknown()).safeParse(environment[list]);
-        // An older Dokploy does not know every kind.
         if (!items.success) {
-          if (environment[list] !== undefined) unreadable += 1;
+          // An older Dokploy does not know this kind. Without any other list nobody knows what is missing.
+          if (kind !== 'libsql' || environment[list] !== undefined) unreadable += 1;
           continue;
         }
+        rows += items.data.length;
+        if (rows > mostRows) throw tooLong();
         const schema = z.object({ [idField]: dokployId, name: shownText, [statusField]: shownText });
         const readable = readEach(schema, items.data);
         unreadable += readable.unreadable;
@@ -229,7 +266,7 @@ export function connectToDokploy(access: DokployAccess, signal: AbortSignal, pau
     return ask(access, { path, signal });
   };
   return {
-    /** The other servers. Dokploy's own, on the central machine, is not among them. */
+    /** The other servers that have an SSH key. Dokploy's own, on the central machine, is not among them. */
     listServers: async () => {
       const { found, unreadable } = readEach(serverSchema, read(z.array(z.unknown()), await get('server.withSSHKey')));
       return { servers: found, unreadable };
@@ -239,22 +276,31 @@ export function connectToDokploy(access: DokployAccess, signal: AbortSignal, pau
     /** Throws a `DokployError` with `isGone` when there is no such service any more. */
     readPlace: async ({ kind, id }: Pick<DokployService, 'kind' | 'id'>): Promise<DokployServicePlace> => {
       const answer = await get(withQuestion(`${kind}.one`, serviceLists[kind].idField, id));
-      const { domains, ...place } = read(placeSchema, answer);
+      if (kind !== 'application' && kind !== 'compose') {
+        return { ...read(databaseSchema, answer), domains: [], unreadable: 0, lastDeployedAt: null };
+      }
+      const { domains, deployments, ...place } = read(placeSchema, answer);
       const { found, unreadable } = readEach(domainSchema, domains);
-      return { ...place, domains: found, unreadable };
+      const ends = readEach(deploymentSchema, deployments)
+        .found.filter(({ status }) => status === 'done')
+        .map(({ finishedAt }) => finishedAt ?? '');
+      return { ...place, domains: found, unreadable, lastDeployedAt: ends.sort().at(-1) || null };
     },
-    /** Whether the key can do more than look. Asks for something that only such a key may see, and changes nothing. */
+    /**
+     * Whether the key can change something. Asks for a project without a name: Dokploy refuses a key that may only look before it
+     * reads the request, and any other key because the name is missing. So nothing is made in either case.
+     */
     canChange: async () => {
       await get('project.all');
       try {
-        await get('server.all');
-        return true;
+        await ask(access, { path: 'project.create', signal, body: {} });
       } catch (error) {
-        if (error instanceof DokployError && [unauthorizedStatus, forbiddenStatus].includes(error.status ?? 0)) {
-          return false;
-        }
+        if (!(error instanceof DokployError)) throw error;
+        if (error.status === badRequestStatus) return true;
+        if (error.status === forbiddenStatus) return false;
         throw error;
       }
+      throw new DokployError('Dokploy gave an answer that Fleet does not know');
     },
   };
 }
@@ -266,9 +312,24 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
   const readOrganization = async () =>
     read(z.object({ organizationId: dokployId }), await ask(access, { path: 'user.get', signal })).organizationId;
   const composeSchema = z.object({ composeId: dokployId, appName });
+  /** For changes of which only the success matters. What is no JSON comes from something else than Dokploy. */
+  const change = async (path: string, body: object, limitMilliseconds?: number) => {
+    if ((await post(path, body, limitMilliseconds)) === null) {
+      throw new DokployError('Dokploy gave an answer that Fleet does not know');
+    }
+  };
   return {
+    /** Every other server, also one without an SSH key, which only this key can see. */
+    listServers: async (): Promise<DokployServer[]> =>
+      readList(serverSchema, await ask(access, { path: 'server.all', signal })),
+    /** Also those without a service, so that a job that was cut off finds its own again. */
+    listProjects: async () =>
+      readList(
+        z.object({ ...projectSchema.shape, environments: z.array(projectEnvironmentSchema) }),
+        await ask(access, { path: 'project.all', signal }),
+      ),
     listSshKeys: async (): Promise<DokploySshKey[]> =>
-      read(z.array(sshKeySchema), await ask(access, { path: 'sshKey.all', signal })),
+      readList(sshKeySchema, await ask(access, { path: 'sshKey.all', signal })),
     /** Dokploy makes the pair, and wants it back to save it. The private key is nowhere else. */
     createSshKey: async (name: string): Promise<DokploySshKey> => {
       const organizationId = await readOrganization();
@@ -295,9 +356,18 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
       });
       return read(serverSchema, answer);
     },
-    /** Its end says nothing: Dokploy answers the same when the setup failed. Ask `findServerProblems` afterwards. */
-    setUpServer: async (serverId: string) => {
-      await post('server.setup', { serverId }, setupMilliseconds);
+    /**
+     * `ended` says nothing about success, because Dokploy answers the same when the setup failed. After `still running` Dokploy goes
+     * on. Ask `findServerProblems` in both cases.
+     */
+    setUpServer: async (serverId: string): Promise<'ended' | 'still running'> => {
+      try {
+        await change('server.setup', { serverId }, setupMilliseconds);
+        return 'ended';
+      } catch (error) {
+        if (error instanceof NoAnswerInTimeError) return 'still running';
+        throw error;
+      }
     },
     /** What is missing on a server, as the names of the parts. Empty when it is ready. */
     findServerProblems: async (serverId: string): Promise<string[]> => {
@@ -328,17 +398,22 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
       read(composeSchema, await post('compose.create', { ...compose, composeType: 'docker-compose' })),
     saveComposeFile: async (composeId: string, composeFile: string) => {
       const source = { sourceType: 'raw', composePath: 'docker-compose.yml' };
-      await post('compose.update', { composeId, composeFile, ...source });
+      await change('compose.update', { composeId, composeFile, ...source });
     },
-    /** Only starts it. How it ended is `deployStatus` of the service. */
+    /** The newest is not always the first. */
+    listDeployments: async (composeId: string): Promise<DokployDeployment[]> => {
+      const answer = await ask(access, { path: withQuestion('compose.one', 'composeId', composeId), signal });
+      return readList(deploymentSchema, read(z.object({ deployments: z.unknown() }), answer).deployments);
+    },
+    /** Only starts it. Read `listDeployments` before: the one that is new afterwards says how it ended. */
     deployCompose: async (composeId: string) => {
-      await post('compose.deploy', { composeId });
+      await change('compose.deploy', { composeId });
     },
     stopCompose: async (composeId: string) => {
-      await post('compose.stop', { composeId }, 120_000);
+      await change('compose.stop', { composeId }, 120_000);
     },
     startCompose: async (composeId: string) => {
-      await post('compose.start', { composeId }, 120_000);
+      await change('compose.start', { composeId }, 120_000);
     },
   };
 }

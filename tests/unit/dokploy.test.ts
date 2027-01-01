@@ -46,9 +46,16 @@ describe('what Fleet reads from Dokploy', () => {
         serverId: copper?.serverId,
         domains: [{ host: 'shop.example.dev', https: true, certificateType: 'none' }],
         unreadable: 0,
+        lastDeployedAt: application.deployments[0]?.finishedAt,
       },
-      { appName: compose.appName, serverId: copper?.serverId, domains: [], unreadable: 0 },
-      { appName: postgres.appName, serverId: null, domains: [], unreadable: 0 },
+      {
+        appName: compose.appName,
+        serverId: copper?.serverId,
+        domains: [],
+        unreadable: 0,
+        lastDeployedAt: compose.deployments[0]?.finishedAt,
+      },
+      { appName: postgres.appName, serverId: null, domains: [], unreadable: 0, lastDeployedAt: null },
     ]);
   });
 
@@ -62,6 +69,39 @@ describe('what Fleet reads from Dokploy', () => {
     const answer = await look().listServices();
     expect(answer.services.map(({ kind }) => kind)).toEqual(['application', 'postgres']);
     expect(answer.unreadable).toBe(3);
+  });
+
+  it('never takes a list that is missing for an empty one', async () => {
+    const [project] = structuredClone(dokployAnswers.readKey['project.all']);
+    const environment: Record<string, unknown> = { ...project?.environments[0] };
+    delete environment.compose;
+    delete environment.libsql;
+    dokploy.answerWith('project.all', [{ ...project, environments: [environment] }]);
+    expect((await look().listServices()).unreadable).toBe(1);
+    dokploy.answerWith('application.one', { ...application, domains: undefined });
+    await expect(look().readPlace({ kind: 'application', id: 'web' })).rejects.toThrow('at domains');
+  });
+
+  it('is refused when it has more rows or bytes than Fleet can hold', async () => {
+    const tooLong = 'The answer of Dokploy is too long for Fleet';
+    for (const rows of [10_001, 1_000_000]) {
+      const items = `[${'{},'.repeat(rows - 1)}{}]`;
+      dokploy.answerWith('server.withSSHKey', items);
+      await expect(look().listServers()).rejects.toThrow(tooLong);
+      const environment = `{"environmentId":"e","name":"e","redis":${items}}`;
+      dokploy.answerWith('project.all', `[{"projectId":"p","name":"p","environments":[${environment}]}]`);
+      await expect(look().listServices()).rejects.toThrow(tooLong);
+      dokploy.answerWith('server.all', items);
+      await expect(change().listServers()).rejects.toThrow(tooLong);
+    }
+  });
+
+  it('has no domain that could become another link', async () => {
+    const hosts = ['javascript:alert(1)', 'a.example.dev/x', 'b.example.dev\u202e', '*.example.dev'];
+    const domains = hosts.map((host) => ({ host, https: true, certificateType: 'none' }));
+    dokploy.answerWith('application.one', { ...application, domains });
+    const place = await look().readPlace({ kind: 'application', id: 'web' });
+    expect([place.domains.map(({ host }) => host), place.unreadable]).toEqual([['*.example.dev'], 3]);
   });
 
   it('never takes a service without a server for one on the central machine', async () => {
@@ -87,6 +127,9 @@ describe('what Fleet reads from Dokploy', () => {
   it('knows which key can change something', async () => {
     expect(await look().canChange()).toBe(false);
     expect(await connectToDokploy(dokploy.setupAccess, signal, noPauses).canChange()).toBe(true);
+    // Both are refused, so no project was made.
+    const tries = dokploy.requests.filter(({ path }) => path === 'project.create');
+    expect(tries.map(({ body }) => body)).toEqual([{}, {}]);
     const wrong = connectToDokploy({ ...dokploy.readAccess, key: 'not-a-key-of-dokploy' }, signal, noPauses);
     await expect(wrong.canChange()).rejects.toThrow('Dokploy does not accept the key of Fleet for this');
   });
@@ -111,6 +154,32 @@ describe('what Fleet changes in Dokploy', () => {
     dokploy.answers.set('compose.deploy', (response) => response.destroy());
     await expect(change().deployCompose('compose-1')).rejects.toThrow('Dokploy cannot be reached');
     expect(dokploy.requests.map(({ path }) => path)).toEqual(['compose.deploy']);
+  });
+
+  it('only counts when Dokploy itself answers', async () => {
+    dokploy.answerWith('compose.deploy', '<html>Sign in</html>');
+    await expect(change().deployCompose('compose-1')).rejects.toThrow('an answer that Fleet does not know');
+  });
+
+  it('is found again by a job that was cut off', async () => {
+    const project = { projectId: 'p', name: 'Fleet', environments: [{ environmentId: 'e', name: 'production' }] };
+    dokploy.answerWith('project.all', [project]);
+    expect(await change().listProjects()).toEqual([project]);
+    const [deployment] = compose.deployments;
+    expect(await change().listDeployments('tools')).toEqual([
+      { deploymentId: deployment?.deploymentId, status: 'done', finishedAt: deployment?.finishedAt },
+    ]);
+  });
+
+  it('goes on in Dokploy when a setup takes longer than Fleet waits', async () => {
+    dokploy.answerWith('server.setup', true);
+    expect(await change().setUpServer('server-1')).toBe('ended');
+    const late = AbortSignal.abort(new DOMException('late', 'TimeoutError'));
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(late);
+    onTestFinished(() => timeout.mockRestore());
+    expect(await change().setUpServer('server-1')).toBe('still running');
+    dokploy.answers.set('server.setup', (response) => response.destroy());
+    await expect(change().setUpServer('server-1')).rejects.toThrow('Dokploy cannot be reached');
   });
 
   it('adds a server without the cleanup that deletes images', async () => {
@@ -154,6 +223,11 @@ describe('a secret in an answer of Dokploy', () => {
     const isKept = /Id$|^(appName|name|host|https|certificateType|ipAddress|publicKey|\w*Status)$/.test(field);
     return isKept || typeof value === 'number' || typeof value === 'boolean' ? value : mark;
   }
+  const replaceValues = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(replaceValues);
+    if (typeof value !== 'object' || value === null) return `${mark} /`;
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, replaceValues(item)]));
+  };
   const full = dokployAnswers.setupKey;
   const calls: [string, unknown, () => Promise<unknown>][] = [
     ['server.withSSHKey', full['server.withSSHKey'], () => look().listServers()],
@@ -161,6 +235,17 @@ describe('a secret in an answer of Dokploy', () => {
     ['application.one', full['application.one'], () => look().readPlace({ kind: 'application', id: 'web' })],
     ['compose.one', full['compose.one'], () => look().readPlace({ kind: 'compose', id: 'tools' })],
     ['postgres.one', full['postgres.one'], () => look().readPlace({ kind: 'postgres', id: 'store' })],
+    ['project.create', { message: mark }, () => look().canChange()],
+    ['user.get', { organizationId: 'o', user: { email: mark } }, () => change().createSshKey('fleet')],
+    ['sshKey.generate', { privateKey: mark, publicKey: 'ssh-ed25519 AAAA' }, () => change().createSshKey('fleet')],
+    [
+      'sshKey.create',
+      { sshKeyId: 'k', name: 'fleet', publicKey: 'ssh-ed25519 AAAA', privateKey: mark },
+      () => change().createSshKey('fleet'),
+    ],
+    ['server.all', full['server.withSSHKey'], () => change().listServers()],
+    ['project.all', full['project.all'], () => change().listProjects()],
+    ['compose.one', full['compose.one'], () => change().listDeployments('tools')],
     [
       'sshKey.all',
       [{ sshKeyId: 'key-1', name: 'fleet', publicKey: 'ssh-ed25519 AAAA', privateKey: mark }],
@@ -207,6 +292,7 @@ describe('a secret in an answer of Dokploy', () => {
           { serverId: `${mark} !`, projectId: { mark }, sshKeyId: [mark], environments: mark },
         ]),
     ],
+    ['has the secret in the place of every value', (path, answer) => dokploy.answerWith(path, replaceValues(answer))],
     [
       'is a refusal',
       (path) => dokploy.answers.set(path, (response) => response.writeHead(400, mark, { 'x-error': mark }).end(mark)),
@@ -246,6 +332,9 @@ describe('a secret in an answer of Dokploy', () => {
     const database = await createDatabase(directory);
     addMissingSchedules(database);
     for (const [path, answer, call] of calls) {
+      dokploy.answers.clear();
+      dokploy.answerWith('user.get', { organizationId: 'organization-1' });
+      dokploy.answerWith('sshKey.generate', { privateKey: mark, publicKey: 'ssh-ed25519 AAAA' });
       prepare(path, fillWithSecrets(answer));
       const outcome = await call().catch((error: unknown) => {
         expect(error, path).toBeInstanceOf(DokployError);

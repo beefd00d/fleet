@@ -64,7 +64,7 @@ export const tailscaleCheckSchema = z.object({
 export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;
 
 const serviceAddressSchema = z
-  .url({ protocol: /^https?$/, error: 'Enter an address such as https://pulse.example.ts.net' })
+  .url({ protocol: /^https?$/, error: 'Enter an address such as https://harbor.example.ts.net:8444' })
   .max(longestKey)
   .refine((address) => {
     const { pathname, search, hash, username } = new URL(address);

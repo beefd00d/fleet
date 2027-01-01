@@ -536,7 +536,8 @@ when working on it:
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
   step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:
   Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.
-- `server.setup` answers only when it is done: 36 seconds here with Docker already installed.
+- `server.setup` answers only when it is done: 17 to 36 seconds here with Docker already installed. Node's `fetch` gives up after 5 minutes without an answer, so Fleet waits 4, and then asks `server.validate` while Dokploy goes on.
+- A service keeps the status of the deployment before until the new one begins. Compare the `deploymentId`s from before and after (`listDeployments`).
 - `enableDockerCleanup` defaults to true, which schedules image cleanup on the machine.
 - The first request after a deploy can get "Bad Gateway" for a second or two.
 
@@ -546,7 +547,7 @@ A key with `access:{"type":"readOnly","resources":null}` cannot write, but it al
 `server.getServices`** ("You are not allowed to access resource: server"). The spec polls those with a read-only
 key. What such a key can read:
 
-- `server.withSSHKey`: ID, name and address of each server
+- `server.withSSHKey`: ID, name and address of each server **that has an SSH key**. One without a key is only in `server.all`, which needs a full key. Ask that before you add a server, or an address can be there twice
 - `project.all`: services with their status, without the server
 - `application.one`, `compose.one` and the same for each kind of database: `serverId` (null for Dokploy's own server), `appName`, and `domains`, which databases do not have
 
@@ -556,7 +557,7 @@ we wrote that the read-only key gets them too. Fleet does not rely on the differ
 So the read-only key is enough for all reading. `tests/recorded/dokploy.json` has the answers to both keys, and `tests/fakeDokploy.ts` plays them.
 
 - `project.all` has no `appName`, no server and no domains, so each new service needs a question of its own.
-- Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. Fleet asks `server.all` to learn whether a key can do more than look, because that changes nothing.
+- Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. To learn whether a key can change something, Fleet sends `project.create` with `{}`: a read-only key gets 403 before the request is read, a full one 400 because the name is missing. Nothing is made.
 - A service that is gone answers 404. A wrong key answers 401.
 - Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
 
