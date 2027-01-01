@@ -125,7 +125,7 @@ class FakeNetwork(benchmark.Network):
         if self.refusals:
             self.refusals -= 1
             self.total += 1000
-            return "iperf3: error - the server is busy running a test. try again later"
+            return "iperf3: error - the server is busy running a test. try again later", 1000, 0
         is_probe = end[0] == "--bytes"
         wanted = int(end[1])
         moved = elapsed = 0
@@ -152,9 +152,7 @@ class FakeNetwork(benchmark.Network):
         elapsed = wanted if was_ended and not is_probe else max(elapsed, 0.1)
         if was_ended:
             lines.append(f"[SUM]  0.00-{elapsed:.2f}  sec  1 MBytes  {moved / elapsed / 125:.0f} Kbits/sec    receiver")
-        elif is_probe and not lines:
-            lines.append(f"[SUM]  0.00-{elapsed:.2f}  sec  1 MBytes  {moved / elapsed / 125:.0f} Kbits/sec    0")
-        return "\n".join(lines)
+        return "\n".join(lines), moved, elapsed
 
 
 GIGABIT = 125_000_000
@@ -207,7 +205,7 @@ class KeepsTheLimit(unittest.TestCase):
     def test_hardly_any_traffic_is_used_when_no_result_is_possible(self):
         network = FakeNetwork(2_000_000_000, 20 * GIGABIT)
         found = self.measure(network)
-        self.assertEqual({problem for place in found["places"] for problem in place["problems"].values()}, {"limit"})
+        self.assertEqual({problem for place in found["places"] for problem in place["problems"].values()}, {"limit", "other"})
         self.assertLessEqual(network.total, 3 * 155_000_000)
         self.assertEqual({end for end, _, _ in network.tests}, {"--bytes"})
 
@@ -259,18 +257,28 @@ class KeepsTheLimit(unittest.TestCase):
         found = self.measure(FakeNetwork(10_000_000_000, 1, refusals=1000))
         self.assertEqual([place["problems"]["out"] for place in found["places"]], ["unavailable"] * 3)
 
-    def test_a_program_that_must_not_go_on_is_killed(self):
-        network = FakeNetwork(1000, 0)
+    def test_far_away_the_time_counts_from_the_first_data(self):
+        network = FakeNetwork(1_000_000_000, 0)
         with tempfile.TemporaryDirectory() as folder:
             program = pathlib.Path(folder, "iperf3")
             program.write_text("#!/bin/sh\nexec sleep 30\n")
             program.chmod(0o755)
+            path = f"{folder}:/usr/bin:/bin"
             began = time.monotonic()
-            with mock.patch.dict(benchmark.ENVIRONMENT, PATH=f"{folder}:/usr/bin:/bin"), mock.patch.dict(
-                os.environ, PATH=f"{folder}:/usr/bin:/bin"
-            ):
+            network.count = lambda: 500_000 if time.monotonic() - began > 1 else 0
+            with mock.patch.dict(benchmark.ENVIRONMENT, PATH=path), mock.patch.dict(os.environ, PATH=path):
                 place = network.plan["places"][0]
-                benchmark.Network.transfer(network, place, 5201, False, ["--time", "10"], 15, lambda elapsed: elapsed < 0.2)
+                _, moved, elapsed = benchmark.Network.transfer(
+                    network, place, 5201, False, ["--time", "10"], 0.5, lambda _: True
+                )
+                self.assertEqual(moved, 500_000)
+                self.assertLess(elapsed, 0.8)
+                self.assertGreater(time.monotonic() - began, 1.4)
+                with mock.patch.object(benchmark, "NETWORK_CONNECT_SECONDS", 0.2):
+                    _, moved, elapsed = benchmark.Network.transfer(
+                        network, place, 5201, False, ["--time", "10"], 15, lambda _: True
+                    )
+            self.assertEqual((moved, elapsed), (0, 0))
             self.assertLess(time.monotonic() - began, 5)
 
 

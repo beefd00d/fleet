@@ -22,8 +22,10 @@ export const slowerPercent = 25;
 export const leastDiskSeconds = 2;
 /** The program on the machine has the same number as NETWORK_LEAST_SECONDS. */
 export const leastNetworkSeconds = 3;
-/** How long the worker waits for one run at most. */
+/** How long the worker waits for the test of one machine at most. */
 export const longestRunMinutes = 16;
+/** With the looks before the test, an installation and the quiet time after a failure. */
+export const longestTurnMinutes = 20;
 
 const portProblem = `Enter a port from 1 to ${largestPort}`;
 const portSchema = z.int(portProblem).min(1, portProblem).max(largestPort, portProblem);
@@ -119,6 +121,7 @@ const versionSchema = z
 export const networkProblemLabels = {
   unavailable: 'Unavailable: the server was busy or gave no answer',
   limit: 'Too fast for what is left of the traffic limit',
+  other: 'Not tried: at the speed of the other direction it would not fit into the traffic limit',
   time: 'No time was left',
   route: 'The traffic could not be counted',
 } as const;

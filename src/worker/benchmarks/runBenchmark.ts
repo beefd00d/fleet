@@ -28,7 +28,13 @@ import { interruptedNote, stoppedNote, type Job } from '../../server/jobs/claimJ
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { readMainRoleCode } from '../../server/machines/mainRole';
 import { findMachineOfRun } from '../../server/updatesOfMachines/updateRun';
-import { benchmarkCheckKey, isProxmoxNode, longestRunMinutes, type BenchmarkAnswer } from '../../shared';
+import {
+  benchmarkCheckKey,
+  isProxmoxNode,
+  longestRunMinutes,
+  longestTurnMinutes,
+  type BenchmarkAnswer,
+} from '../../shared';
 import { runPlaybook } from '../ansible';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
@@ -58,7 +64,7 @@ const networkOfRepetition: NetworkPlan = {
 };
 
 /** One that gives no result holds the place until its time is over. */
-const explainWaiting = `Fleet measures one machine at a time, which takes about 5 minutes and at most ${longestRunMinutes}`;
+const explainWaiting = `Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}`;
 
 type Beginning =
   | { state: 'started'; runId: string; network: NetworkPlan; isRepetition: boolean }
@@ -95,7 +101,8 @@ function begin({ database, settings, job, startedAt }: JobContext): Beginning {
           `Its time was over at ${formatMoment(new Date(until))}${obstacle ? `. It waited for ${obstacle}` : ''}`,
         );
       }
-      if (obstacle) return { state: 'waiting', note: `Waiting for ${obstacle}. ${explainWaiting}` };
+      if (obstacle)
+        return { state: 'waiting', note: `Waiting for ${obstacle}${underWay ? `. ${explainWaiting}` : ''}` };
       const runId = beginRun(transaction, target, trigger);
       saveJobParameters(transaction, job.id, { benchmark: { ...benchmark, trigger, until, runId } });
       const isRepetition = benchmark?.isRepetition ?? false;

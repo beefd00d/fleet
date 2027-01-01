@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 01:57 CST |
+| Last modified | 2027-01-01 02:13 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1521,7 +1521,7 @@ Installs `fio`, `iperf3` and `openssl`, and nothing else. It has the tag `never`
 | Network | `iperf3` with 8 connections, 3 to 10 seconds out and as long in for each location, and `ping` |
 
 - **The test file has no name.** It is made in `/var/lib` without one (`O_TMPFILE`), and `fio` gets it as an open file. Where the filesystem cannot do that, its name is removed before the first byte is written, and the service deletes that name too. Its content is random, because some disks do not store what they can compress.
-- **The traffic limit** is measured at the interfaces with a default route, every 0.05 seconds, in and out together and with the traffic of all other programs. A first test of 50 MB shows how fast the connection is, and is made larger until its time can be measured. When 3 seconds at that speed do not fit into what is left, nothing more is used for that direction. Otherwise the test gets an equal share of what is left, and more only to reach 3 seconds. It is stopped as soon as it is clear that 3 seconds do not fit after all. When the default route moves or a counter begins again, the whole network test ends, because nobody knows any more what was used.
+- **The traffic limit** is measured at the interfaces with a default route, every 0.05 seconds, in and out together and with the traffic of all other programs. A first test of 50 MB shows how fast the connection is, and is made larger until its time can be measured. When 3 seconds at that speed do not fit into what is left, nothing more is used for that direction. Otherwise the test gets an equal share of what is left, and more only to reach 3 seconds. It is stopped as soon as it is clear that 3 seconds do not fit after all. Time counts from the first data, because with a response time of 230 ms `iperf3` needs 3 seconds to connect. When one direction was too fast, the other one of that location is not tried. When the default route moves or a counter begins again, the whole network test ends, because nobody knows any more what was used.
 
 ## Proxmox nodes
 

@@ -29,7 +29,8 @@ import {
 import { cancelJob, startRestart } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
-import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { addMissingSchedules, readSchedule } from '../../src/server/schedules/schedules';
+import { findNextRun, spreadOf } from '../../src/server/schedules/timing';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import {
@@ -480,7 +481,7 @@ describe('a run', () => {
     start(other);
     expect(await work()).toMatchObject({
       status: 'pending',
-      error: expect.stringMatching(/the benchmark of atlas\. .* at most 16/) as string,
+      error: expect.stringMatching(/the benchmark of atlas\. .* rarely up to 20/) as string,
     });
     expect(has('started')).toBe(false);
     expect(first.machineId).toBe(machineId);
@@ -634,6 +635,17 @@ describe('a run', () => {
     });
     await work();
     expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('"limitBytes"');
+  });
+
+  it('measures the network as well when a slow run ends in the open window before the time of the schedule', async () => {
+    saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
+    for (const speed of [400, 410, 420]) await measure(speed, 30);
+    const timing = readSchedule(database, 'benchmark', machineId);
+    const planned = findNextRun(timing, new Date(2027, 4, 31), spreadOf('benchmark', machineId));
+    expect(planned?.toDateString()).toBe(new Date(2027, 5, 1).toDateString());
+    vi.setSystemTime((planned?.getTime() ?? 0) - 60_000);
+    await measure(250, 0);
+    expect(findBenchmarkJob(database, machineId)?.parameters).toMatchObject({ benchmark: { isRepetition: false } });
   });
 
   it('gives up when the machine does not answer any more', async () => {

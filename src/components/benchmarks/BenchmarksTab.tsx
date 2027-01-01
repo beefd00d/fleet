@@ -4,7 +4,7 @@ import { Alert, Button, Modal, Segmented, Switch, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { benchmarksQuery, chooseForBenchmarks, startBenchmark } from '../../functions/benchmarks';
 import type { BenchmarkMetric, Benchmarks } from '../../server/benchmarks/readBenchmarks';
-import { formatGigabytes, leastDiskSeconds, longestRunMinutes, type BenchmarkChoice } from '../../shared';
+import { formatGigabytes, leastDiskSeconds, longestTurnMinutes, type BenchmarkChoice } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useStartJob } from '../machineUpdates/useStartJob';
 import { formatValue, MetricChart } from './MetricChart';
@@ -53,7 +53,7 @@ function Controls({ machineId, data }: { machineId: string; data: Benchmarks }) 
                 ? 'A benchmark is running.'
                 : waiting.at
                   ? `The next benchmark begins at ${waiting.at}.`
-                  : `A benchmark waits for its turn. Fleet measures one machine at a time, which takes about 5 minutes and at most ${longestRunMinutes}. The job says what it waits for.`}{' '}
+                  : `A benchmark waits for its turn. Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}. The job says what it waits for.`}{' '}
               <Link to="/jobs/$jobId" params={{ jobId: waiting.jobId }}>
                 Open the job
               </Link>

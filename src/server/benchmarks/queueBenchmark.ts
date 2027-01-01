@@ -99,7 +99,7 @@ export function queueNextNight(
   const timing = readSchedule(transaction, 'benchmark', machineId);
   const { notBefore, until } = findTimeNextDay(timing, machineId, now);
   // The schedule is skipped while this one waits. When it comes before the end of that night, this one takes its place.
-  const planned = findNextRun(timing, now, spreadOf('benchmark', machineId));
+  const planned = findPlannedRun(timing, machineId, now);
   const isInPlaceOfSchedule = planned !== null && planned.getTime() <= until;
   const benchmark = {
     trigger: 'schedule' as const,
@@ -108,6 +108,13 @@ export function queueNextNight(
     isRepetition: isRepetition && !isInPlaceOfSchedule,
   };
   queueBenchmark(transaction, machineId, benchmark, settings);
+}
+
+/** Also the one that is due later in a window that is open already. */
+function findPlannedRun(timing: Timing, machineId: string, now: Date) {
+  const spread = spreadOf('benchmark', machineId);
+  const dueNow = timing.windowStart === null ? null : findNextRun(timing, new Date(now.getTime() - day), spread);
+  return dueNow && dueNow > now ? dueNow : findNextRun(timing, now, spread);
 }
 
 function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, now: Date) {

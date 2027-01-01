@@ -1,8 +1,8 @@
 ---
 title: Choosing what to buy
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-29 19:00 CST
-modified: 2027-01-01 01:57 CST
+modified: 2027-01-01 02:13 CST
 tested:
 tested_versions:
 ---

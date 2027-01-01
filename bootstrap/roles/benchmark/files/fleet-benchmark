@@ -59,6 +59,10 @@ NETWORK_LEAST_SECONDS = 3
 # Shows how fast the connection is, before anything more is used.
 NETWORK_PROBE_BYTES = 50_000_000
 NETWORK_PROBE_SECONDS = 2.5
+# iperf3 opens one connection after the other, which needs about 13 round trips.
+NETWORK_CONNECT_SECONDS = 8
+# More than connecting uses.
+NETWORK_DATA_BYTES = 200_000
 # A test of iperf3 ends with its interval, which is 0.1 seconds here. What ends within one can be much faster than it says.
 NETWORK_CLOCK_SECONDS = 0.15
 NETWORK_TRIES = 3
@@ -68,13 +72,14 @@ NETWORK_POLL_SECONDS = 0.05
 NETWORK_RATE_SECONDS = 0.2
 # What is under way when a test is stopped still arrives.
 NETWORK_STOP_SECONDS = 0.4
-# For connecting, and for the first second, which does not count when a test is stopped.
+# The first second does not count when a test is stopped.
 NETWORK_START_SECONDS = 1.5
 # No network test begins later than this, so that the service, which ends after 900 seconds, never cuts off what was measured.
-NETWORK_LAST_START_SECONDS = 800
+NETWORK_LAST_START_SECONDS = 780
 NETWORK_PROBLEMS = {
     "unavailable": "unavailable, because the server was busy or gave no answer",
     "limit": f"not measured, because {NETWORK_LEAST_SECONDS} seconds at this speed do not fit into the traffic limit",
+    "other": "not tried, because at the speed of the other direction it would not fit into the traffic limit",
     "time": "not measured, because no time was left",
 }
 
@@ -454,6 +459,10 @@ def read_rate(output):
     return (speed * 125, float(found[-1][1])) if speed else None
 
 
+class OtherTooFast(Exception):
+    """The other direction of the same location was so fast that this one is not tried."""
+
+
 class LimitReached(Exception):
     """The rest of the limit is not enough for a test that says something on this connection."""
 
@@ -486,13 +495,19 @@ class Network:
         return count - self.start
 
     def transfer(self, place, port, is_inward, end, seconds, may_go_on):
-        """The output of one connection of iperf3. It is stopped when `may_go_on` refuses, or when it takes too long."""
+        """
+        The output of one connection of iperf3, the bytes that went through and how long. It is stopped when `may_go_on`
+        refuses, or when it takes too long. Time counts from the first data, because far away connecting takes seconds.
+        """
         command = [
             "iperf3", self.family, "--client", place["host"], "--port", str(port), "--parallel", str(NETWORK_STREAMS),
             *end, "--format", "k", "--forceflush", "--connect-timeout", "3000",
             *(["--reverse"] if is_inward else []),
         ]
+        start = self.used()
         began = time.monotonic()
+        data_began = None
+        elapsed = 0
         with subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=ENVIRONMENT,
             text=True, errors="replace",
@@ -500,12 +515,19 @@ class Network:
             try:
                 while client.poll() is None:
                     time.sleep(NETWORK_POLL_SECONDS)
-                    elapsed = time.monotonic() - began
+                    now = time.monotonic()
+                    if data_began is None:
+                        if self.used() - start < NETWORK_DATA_BYTES:
+                            if now - began > NETWORK_CONNECT_SECONDS:
+                                break
+                            continue
+                        data_began = now - NETWORK_POLL_SECONDS
+                    elapsed = now - data_began
                     if not may_go_on(elapsed) or elapsed > seconds:
                         break
             finally:
                 client.kill()
-            return client.communicate()[0]
+            return client.communicate()[0], self.used() - start, elapsed
 
     def probe(self, place, port, is_inward):
         """How fast the connection is, in bytes per second, or None. Takes more bytes until the time can be measured."""
@@ -515,11 +537,14 @@ class Network:
             if most > self.plan["limitBytes"]:
                 raise LimitReached()
             end = ["--bytes", str(size), "--interval", "0.1"]
-            output = self.transfer(
+            output, moved, elapsed = self.transfer(
                 place, port, is_inward, end, NETWORK_PROBE_SECONDS, lambda _, most=most: self.used() < most
             )
             time.sleep(1)
             found = read_rate(output)
+            if not found and moved >= size:
+                # Stopped before its first line, so it is the limit and not the server.
+                found = moved / max(elapsed, NETWORK_POLL_SECONDS), elapsed
             if not found:
                 return None
             rate, seconds = found
@@ -556,7 +581,7 @@ class Network:
                 ending = "limit"
             return ending is None
 
-        output = self.transfer(
+        output, _, _ = self.transfer(
             place, port, is_inward, ["--time", str(seconds)], seconds + NETWORK_GRACE_SECONDS, may_go_on
         )
         found = read_network_speed(output, ending is not None)
@@ -572,7 +597,8 @@ class Network:
         ports = random.sample(ports, min(NETWORK_TRIES, len(ports)))
         for attempt in range(NETWORK_TRIES):
             port = ports[attempt % len(ports)]
-            self.refuse_too_fast(self.fastest)
+            if not self.fits(self.fastest):
+                raise OtherTooFast()
             rate = self.probe(place, port, is_inward)
             if not rate:
                 continue
@@ -589,8 +615,11 @@ class Network:
     def refuse_too_fast(self, rate):
         """Also for the other direction of the same location, which then uses nothing."""
         self.fastest = max(self.fastest, rate)
-        if self.used() + self.least_bytes(rate) > self.plan["limitBytes"]:
+        if not self.fits(rate):
             raise LimitReached()
+
+    def fits(self, rate):
+        return self.used() + self.least_bytes(rate) <= self.plan["limitBytes"]
 
     def measure(self):
         """Every location is in the result, with the reason for each direction that has no speed."""
@@ -626,6 +655,8 @@ class Network:
                         problem = None if found[key] else "unavailable"
                     except LimitReached:
                         problem = "limit"
+                    except OtherTooFast:
+                        problem = "other"
                 found["problems"][key] = problem
                 if problem:
                     self.say(f"{place['name']}, {key}: {NETWORK_PROBLEMS[problem]}")
