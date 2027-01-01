@@ -194,9 +194,9 @@ test('draws which work takes time, how much runs at once and when one became slo
   await expect(typical.getByRole('button').first()).toContainText('Set up the machine');
   await expect(typical.getByRole('button').first()).toContainText('only 1 run');
 
-  const onMachines = page.getByRole('figure', { name: 'Machines with a scheduled task' });
+  const onMachines = page.getByRole('figure', { name: 'Scheduled tasks on machines' });
   await expect(onMachines.getByRole('img')).toHaveAccessibleName(
-    /At most 4 at once, with a limit of 4\. The limit was reached for .+ of the time\. Up to \d waited for a free place/,
+    /At most 4 at once, with a limit of 4\. The limit was reached for .+ of the time\. Up to \d+ tasks? waited for a free place/,
   );
   await expect(onMachines.getByText('Limit 4', { exact: true })).toBeVisible();
   const jobs = page.getByRole('figure', { name: 'Jobs', exact: true });

@@ -28,34 +28,33 @@ function PointsChart({ data }: { data: RunPoints }) {
   const longestWait = Math.max(0, ...waits.map(({ waited }) => waited));
   const durations = makeDurationScale(slowest.duration);
   const waitScale = makeDurationScale(longestWait);
-  const moments = [...new Set([...points, ...waits].map(({ at }) => at))].toSorted((first, second) => first - second);
-  const describe = (index: number) => {
-    const at = moments[index];
-    const [runs, waited] = [points, waits].map((list) => list.filter((one) => one.at === at)) as [
-      RunPoints['points'],
-      RunPoints['waits'],
-    ];
-    return {
-      title: (runs[0] ?? waited[0])?.text ?? '',
-      lines: [
-        ...runs.map(
-          ({ duration, hasFailed, machineName }) =>
-            `Took ${formatDuration(duration)}${hasFailed ? ', failed' : ''}${machineName ? `, ${machineName}` : ''}`,
-        ),
-        ...waited.map(
-          ({ waited: time, machineName }) =>
-            `Waited ${formatDuration(time)}${machineName && runs.length === 0 ? `, ${machineName}` : ''}`,
-        ),
-      ],
-    };
+  // When only some of a part are drawn, they are shown together. They are too close to point at one of them.
+  const keyOf = ({ at }: { at: number }) => (partMilliseconds === null ? at : Math.floor(at / partMilliseconds));
+  const together = new Map<number, { at: number; text: string; lines: string[] }>();
+  const add = (one: { at: number; text: string; machineName: string | null }, words: string) => {
+    const line = [words, one.machineName, ...(partMilliseconds === null ? [] : [one.text])].filter(Boolean).join(', ');
+    const key = keyOf(one);
+    const present = together.get(key);
+    if (present) present.lines.push(line);
+    else together.set(key, { at: one.at, text: one.text, lines: [line] });
   };
+  for (const point of points)
+    add(point, `Took ${formatDuration(point.duration)}${point.hasFailed ? ' and failed' : ''}`);
+  for (const wait of waits) add(wait, `Waited ${formatDuration(wait.waited)}`);
+  const stops = [...together.values()].toSorted((first, second) => first.at - second.at);
   return (
     <TimeChart
       title="Duration over time"
       summary={`${countOf(measured, 'finished run')}, ${failed} failed. Slowest: ${formatDuration(slowest.duration)} on ${slowest.text}`}
       axis={axis}
-      moments={moments}
-      describe={describe}
+      moments={stops.map(({ at }) => at)}
+      describe={(index) => ({
+        title:
+          partMilliseconds === null
+            ? (stops[index]?.text ?? '')
+            : `The most within ${formatDuration(partMilliseconds)}`,
+        lines: stops[index]?.lines ?? [],
+      })}
       panels={[
         {
           title: `Duration (${durations.unit})`,

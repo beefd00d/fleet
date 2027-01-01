@@ -104,7 +104,8 @@ const startsWithLink = (text: string, before: string) =>
 
 describe('the texts in src', () => {
   // Names of an outside service. Whoever adds one adds it to `phrases` in `pageReferences.ts` too.
-  const elsewhere = ['Settings > API Tokens'];
+  // The page General comes with the change that moves the limits there. Take it out of here then.
+  const elsewhere = ['Settings > API Tokens', 'Settings > General'];
   // Of the page Domains, which shows these texts itself.
   const tabsOfDomains = ['tab History'];
 

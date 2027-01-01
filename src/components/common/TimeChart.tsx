@@ -108,8 +108,8 @@ export function TimeChart({ title, summary, axis, panels, moments, describe, chi
                     className="pointer-events-none absolute top-5 z-10 mx-2 w-max max-w-3/5 rounded-lg border border-border bg-container px-2 py-1 text-xs shadow-md"
                     style={shownPlace < 0.5 ? { left: percent(shownPlace) } : { right: percent(1 - shownPlace) }}
                   >
-                    {shown.lines.map((line) => (
-                      <div key={line} className="font-semibold">
+                    {shown.lines.map((line, position) => (
+                      <div key={position} className="font-semibold">
                         {line}
                       </div>
                     ))}

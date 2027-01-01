@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:16 CST |
+| Last modified | 2027-01-01 17:26 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start

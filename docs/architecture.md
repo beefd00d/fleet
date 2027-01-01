@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:16 CST |
+| Last modified | 2027-01-01 17:26 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1162,14 +1162,14 @@ What the stored data cannot show, and the page says:
 - **Polls** (a task with `integration`) leave no rows, so they are in no graph, also those that run every 30 seconds.
 - **Jobs that pause** (`hasJobPaused`): one that looks again later leaves its place, and only its first start and its end are kept. So they have no total and no typical run, and do not count as running. That is every benchmark, each name that is pointed, each update of several
   machines and some restarts. Their times in the columns under Took include the pauses.
-- **Interrupted runs** have the next start of the worker as their end, so they count as running only at their start, and in no time.
-- **Waiting of a task** is only the part of `timings.waits.limit`, because no other reason goes away with a higher limit. Only its sum is kept. The limit is the last thing that the worker asks, so it is drawn right before the start. What waits now is only in the memory of the worker.
+- **Interrupted runs** have the next start of the worker as their end when it was killed, and nothing tells that from a stop in good order. So they count as running only at their start, and in no time.
+- **Waiting of a task** is only the part of `timings.waits.limit`, because no other reason goes away with a higher limit. Only its sum is kept, so it is drawn right before the start. When the task also waited for another task or a job on its machine, the wait for a place can have been earlier. What waits now is only in the memory of the worker.
 - **Waiting of a job** is all its time in the queue from 3 seconds on, because its reason is not kept.
-- **The line of a limit** is the limit of now. The page says when one was changed in the period.
+- **The line of a limit** is the limit of now. After a change in the period, how long it was reached counts from that change.
 - **The time before the first record** is empty and not zero. So is the waiting before the first version that measured it.
 - Work goes away with its machine, and a job that was run again has only its last try.
 
-The period is cut into about 300 parts (5 minutes, 30 minutes, 2 hours or 6 hours: `partMilliseconds`), one for each pixel of a phone. Each has the **highest** number of its time, because an average would hide that a limit was reached for some seconds. `countAtOnce` goes through all starts
+The period is cut into about 300 parts (5 minutes, 30 minutes, 2 hours or 6 hours: `partMilliseconds`), one for each pixel of a phone. Each has the **highest** number of its time, because an average would hide that a limit was reached for some seconds. The average is drawn in it in full color, because with work in every part the highest alone looks as if the limit were always reached. `countAtOnce` goes through all starts
 and ends in order. What ends at the moment when something else starts does not count beside it. A row with more than 500 runs shows for each part only the slowest run, the slowest failed one and the longest wait, so that it still covers the whole period.
 
 The graphs are our own SVG and HTML: `TimeChart` and `chartScale.ts` in `src/components/common/` for values over time, `RankingChart` for bars. The drawing is stretched to its room, so text, points and marks are HTML over it. Each has its summary in words, and the arrow keys
@@ -1179,11 +1179,10 @@ move through the values. The times of the axis come from `readTimeAxis`.
 
 | | 24 hours | 7 days | 30 days | 90 days |
 |---|---|---|---|---|
-| Totals and typical runs | 3 | 16 | 71 | 212 |
-| Running at once | 54 | 61 | 94 | 171 |
-| The runs of `quick_check` on all machines | 4 | 16 | 61 | 183 |
-| The table of all tasks | 7 | 47 | 202 | 614 |
-
+| Totals and typical runs | 3 | 16 | 72 | 212 |
+| Running at once | 49 | 60 | 96 | 186 |
+| The runs of `quick_check` on all machines | 4 | 16 | 58 | 185 |
+| The table of all tasks | 7 | 46 | 207 | 620 |
 An index with all columns was tried and made none of them faster, because the results and waits are in `timings`.
 
 ### The updates of a machine

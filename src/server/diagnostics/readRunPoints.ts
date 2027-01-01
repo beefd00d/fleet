@@ -3,8 +3,8 @@ import type { RunPoints, RunPointsRequest } from '../../shared';
 import type { Database } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { describeView, measuredStates, readMachineNames, unnamed } from './readDiagnostics';
-import { listOf, parseList } from './readWorkTimes';
+import { describeView, readMachineNames, unnamed } from './readDiagnostics';
+import { listOf, measuredDuration, parseList } from './readWorkTimes';
 import { partMilliseconds, readTimeAxis } from './timeAxis';
 
 /** More points than this cannot be told apart. */
@@ -30,11 +30,10 @@ function keepHighest<Kept extends Value>(values: Kept[], part: number | null): K
 /** The runs of one row of the table over time. */
 export function readRunPoints(database: Database, request: RunPointsRequest, now = Date.now()): RunPoints {
   const view = describeView(database, request);
-  const duration = sql`iif(${view.state} in ${[...measuredStates]}, max(0, ${view.finishedAt} - ${view.startedAt}), null)`;
   const fields = {
     moments: listOf(view.startedAt),
     machines: listOf(view.machineId),
-    durations: listOf(duration),
+    durations: listOf(measuredDuration(view)),
     failures: listOf(sql`${view.state} = 'failed'`),
     waits: listOf(view.waited),
     hasPauses: sql<number | null>`max(${view.hasPaused})`,

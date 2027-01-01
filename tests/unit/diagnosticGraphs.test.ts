@@ -116,6 +116,7 @@ describe('the total times', () => {
   it('leave out what has no time of its own, and say which jobs pause', () => {
     addRun({ took: null, result: 'running' });
     addRun({ took: hour, result: 'skipped' });
+    addJob({ type: 'fix_check', took: hour, status: 'cancelled' });
     addRun({ took: hour, result: 'failed', timings: { isCutOff: true } });
     addJob({ type: 'run_benchmark', took: 5 * hour, hasPaused: true });
     addJob({ type: 'restart_machine', took: minute });
@@ -238,6 +239,8 @@ describe('counting what runs at once', () => {
       ]),
     ).toEqual({
       highestOfParts: [0, 3, 1, 2],
+      // 23 + 2 + 3 + 1 of the spans, in parts of 5, 10, 10 and 10.
+      meanOfParts: [0, 1.3, 1, 0.6],
       highest: 3,
       timeAtLimit: 4 + 1,
     });
@@ -249,7 +252,7 @@ describe('counting what runs at once', () => {
         [110, 120],
         [120, 130],
       ]),
-    ).toEqual({ highestOfParts: [0, 1, 1, 0], highest: 1, timeAtLimit: 0 });
+    ).toMatchObject({ highestOfParts: [0, 1, 1, 0], highest: 1, timeAtLimit: 0 });
   });
 
   it('cuts off what is outside the period, and counts what spans all of it', () => {
@@ -260,7 +263,7 @@ describe('counting what runs at once', () => {
         [90, 106],
         [140, 150],
       ]),
-    ).toEqual({
+    ).toMatchObject({
       highestOfParts: [2, 1, 1, 1],
       highest: 2,
       timeAtLimit: 1,
@@ -278,7 +281,7 @@ describe('counting what runs at once', () => {
   });
 
   it('is zero without anything', () => {
-    expect(count([])).toEqual({ highestOfParts: [0, 0, 0, 0], highest: 0, timeAtLimit: 0 });
+    expect(count([])).toMatchObject({ highestOfParts: [0, 0, 0, 0], meanOfParts: [0, 0, 0, 0], highest: 0 });
   });
 });
 
@@ -292,11 +295,29 @@ describe('running at once', () => {
     addRun({ taskKey: 'fleet_backup', machineId: null, ago: 2 * hour, took: hour });
     addJob({ ago: 2 * hour, took: 20 * minute });
     const { machines, jobs, limitsChanged } = read();
-    expect(machines).toMatchObject({ limit: 2, highestRunning: 2, timeAtLimit: 5 * minute });
-    // The records begin two hours ago.
-    expect(machines.shareAtLimit).toBeCloseTo(5 / 120);
+    expect(machines).toMatchObject({ limit: 2, highestRunning: 2 });
     expect(jobs).toMatchObject({ limit: 3, highestRunning: 1, timeAtLimit: 0 });
     expect(limitsChanged).not.toBeNull();
+  });
+
+  const changeLimitsAt = (moment: number) => {
+    vi.useFakeTimers({ now: moment, toFake: ['Date'] });
+    saveWorkLimits(database, { machinesAtOnce: 1, jobsAtOnce: 2 }, 'owner@example.dev');
+    vi.useRealTimers();
+  };
+
+  it('judges a limit only since it was changed', () => {
+    changeLimitsAt(now - hour);
+    addRun({ ago: 2 * hour, took: 30 * minute });
+    expect(read().machines).toMatchObject({ limit: 1, highestRunning: 1, timeAtLimit: 0 });
+    addRun({ ago: 30 * minute, took: 15 * minute });
+    expect(read().machines).toMatchObject({ timeAtLimit: 15 * minute, shareAtLimit: 0.25 });
+  });
+
+  it('says nothing about a change from before the period', () => {
+    changeLimitsAt(now - 2 * day);
+    addRun({ ago: 2 * hour, took: 30 * minute });
+    expect(read()).toMatchObject({ limitsChanged: null, machines: { timeAtLimit: 30 * minute } });
   });
 
   it('counts a run that still goes on until now, and one that began before the period', () => {
@@ -323,11 +344,12 @@ describe('running at once', () => {
   it('has only the waits for a free place, right before the start', () => {
     addRun({ ago: 2 * hour, timings: { waited: 20 * minute, waits: { limit: 10 * minute, job: 10 * minute } } });
     addRun({ ago: 4 * hour, timings: { waited: 20 * minute, waits: { window: 20 * minute } } });
-    const { waiting, highestWaiting } = read().machines;
-    expect(highestWaiting).toBe(1);
-    const parts = waiting.filter((count) => count === 1).length;
-    expect(parts).toBeGreaterThanOrEqual(2);
-    expect(parts).toBeLessThanOrEqual(3);
+    const { machines, parts } = read();
+    expect(machines.highestWaiting).toBe(1);
+    const waitingAt = parts.filter((_, index) => machines.waiting[index] === 1).map(({ at }) => at);
+    expect(waitingAt[0]).toBeGreaterThan(now - 2 * hour - 15 * minute);
+    expect(waitingAt[0]).toBeLessThanOrEqual(now - 2 * hour - 10 * minute);
+    expect(waitingAt.at(-1)).toBeLessThan(now - 2 * hour);
   });
 
   it('has the jobs in the queue, also one that still waits and not one that waited for a second', () => {
@@ -344,6 +366,7 @@ describe('running at once', () => {
 
   it('leaves out jobs that paused, and the time before a job that waits to run again', () => {
     addJob({ type: 'update_machines', took: 3 * hour, ago: 4 * hour, hasPaused: true });
+    expect(read().pausedJobs).toBe(1);
     const again = { type: 'fix_check', queuedAt: new Date(now - minute), startedAt: new Date(now - 9 * hour) };
     database.insert(job).values(again).run();
     expect(read().jobs).toMatchObject({ highestRunning: 0, highestWaiting: 1 });
@@ -458,7 +481,7 @@ describe('the axes', () => {
       '9 PM',
     ]);
     expect(ticks.find(({ label }) => label === 'Jan 15')?.at).toBe(Date.parse('2027-01-14T15:00:00Z'));
-    expect(readTimeAxis('quarter', until).ticks.length).toBeLessThan(15);
+    expect(readTimeAxis('quarter', until).ticks.length).toBeLessThanOrEqual(7);
     vi.unstubAllEnvs();
   });
 

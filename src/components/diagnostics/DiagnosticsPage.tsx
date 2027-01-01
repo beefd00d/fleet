@@ -71,7 +71,7 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
         times={times}
         chosen={request}
         onChoose={(chosen) => {
-          if (chosen.view === view && chosen.work === work) {
+          if (machine === null && chosen.view === view && chosen.work === work) {
             onSearch({ work: undefined });
             return;
           }
@@ -122,9 +122,9 @@ export function DiagnosticsPage({ search, onSearch }: DiagnosticsPageProps) {
       <DiagnosticsList rows={rows} perMachine={perMachine} hasWaiting={view !== 'steps'} onOpen={setOpened} />
       <Typography.Paragraph type="secondary">
         A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the value
-        under 95%. Runs that were skipped, that still go on or that ended because Fleet was stopped count as runs, but
-        not in the times. A job that was run again counts once, with its last try. The total time leaves out jobs that
-        pause, because Fleet does not record for how long. Runs of scheduled tasks are kept for 90 days.
+        under 95%. Runs that were skipped or cancelled, that still go on or that ended because Fleet was stopped count
+        as runs, but not in the times. A job that was run again counts once, with its last try. The total time leaves
+        out jobs that pause, because Fleet does not record for how long. Runs of scheduled tasks are kept for 90 days.
       </Typography.Paragraph>
       <RunDrawer row={opened} request={request} onClose={() => setOpened(null)} />
     </div>

@@ -1,25 +1,27 @@
 import { Card, Empty, Typography } from 'antd';
 import type { RunningAtOnce, RunningGroup, TimeAxis } from '../../../shared';
 import { makeScale } from '../../common/chartScale';
+import { LinkedText } from '../../common/LinkedText';
 import { drawingHeight, drawingWidth, placeTime, TimeChart } from '../../common/TimeChart';
 import { formatDuration } from '../diagnosticsText';
+import { countOf } from './chartParts';
 
 const groups = [
   {
     key: 'machines',
-    title: 'Machines with a scheduled task',
+    title: 'Scheduled tasks on machines',
     nothingRan: 'No scheduled task ran on a machine',
     waiting: 'Waiting for a free place',
-    nobodyWaited: 'None waited for a free place',
-    describeWaiting: (count: number) => `Up to ${count} waited for a free place`,
+    nobodyWaited: 'No task waited for a free place',
+    describeWaiting: (count: number) => `Up to ${countOf(count, 'task')} waited for a free place`,
   },
   {
     key: 'jobs',
     title: 'Jobs',
     nothingRan: 'No job ran',
     waiting: 'Waiting in the queue, for any reason',
-    nobodyWaited: 'None waited in the queue',
-    describeWaiting: (count: number) => `Up to ${count} waited in the queue`,
+    nobodyWaited: 'No job waited in the queue',
+    describeWaiting: (count: number) => `Up to ${countOf(count, 'job')} waited in the queue`,
   },
 ] as const;
 
@@ -33,8 +35,9 @@ export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
       {hasRecords ? (
         <>
           <div className="mb-4">
-            The most at the same moment within each {formatDuration(partMilliseconds)}, against the limits under
-            Settings &gt; General. When work often waits while the limit is reached, a higher limit helps.
+            <LinkedText
+              text={`The pale area is the most at the same moment within each ${formatDuration(partMilliseconds)}, and the strong one the average. The line is the limit under Settings > General. A high pale area over a low strong one means that the peaks were short. When work often waits while the limit is reached for long, a higher limit helps.`}
+            />
           </div>
           <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
             {groups.map((group) => (
@@ -43,10 +46,11 @@ export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
           </div>
           <Typography.Paragraph type="secondary" className="mt-6 mb-0">
             {recordedSince && `There are no records from before ${recordedSince}. `}
-            {limitsChanged && `The limits were last changed on ${limitsChanged}. The lines show those of now. `}
+            {limitsChanged && `The limits were last changed on ${limitsChanged}. The lines show the current ones. `}
             Left out: tasks of Fleet itself, which count against no limit, jobs that pause, such as benchmarks and
-            pointing a name, because Fleet does not record when they had a place, and work that still waits for its
-            first start on a machine. A run that was interrupted counts only at its start.
+            pointing a name, because Fleet does not record when they had a place, and tasks that are waiting now. Fleet
+            records how long a task waited for a place but not when, so the wait is drawn right before the start, and
+            can have been earlier. A run that was interrupted counts only at its start.
           </Typography.Paragraph>
         </>
       ) : (
@@ -62,23 +66,29 @@ interface GroupChartProps {
   running: RunningAtOnce;
 }
 
-function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds } }: GroupChartProps) {
+function GroupChart({ group, numbers, running }: GroupChartProps) {
+  const { axis, parts, partMilliseconds, limitsChanged } = running;
+  const pausedJobs = group.key === 'jobs' ? running.pausedJobs : 0;
   const { limit, highestRunning, highestWaiting, timeAtLimit, shareAtLimit, waitingKnownSince } = numbers;
   const describeWaiting = () => {
     if (!isWaitingKnown) return 'Waiting was not recorded in this time';
     return highestWaiting > 0 ? group.describeWaiting(highestWaiting) : group.nobodyWaited;
   };
   const isWaitingKnown = numbers.waiting.some((count) => count !== null);
-  const summary =
-    highestRunning === 0 && highestWaiting === 0
-      ? group.nothingRan
+  const reached =
+    timeAtLimit > 0
+      ? `was reached for ${formatDuration(timeAtLimit)} in total, ${describeShare(shareAtLimit)} of the time`
+      : 'was never reached';
+  const summary = [
+    ...(highestRunning === 0 && highestWaiting === 0
+      ? [group.nothingRan]
       : [
           `At most ${highestRunning} at once, with a limit of ${limit}`,
-          timeAtLimit > 0
-            ? `The limit was reached for ${formatDuration(timeAtLimit)} in total, ${describeShare(shareAtLimit)} of the time`
-            : 'The limit was never reached',
+          limitsChanged ? `Since the change on ${limitsChanged}, it ${reached}` : `The limit ${reached}`,
           describeWaiting(),
-        ].join('. ');
+        ]),
+    ...(pausedJobs > 0 ? [`Not counted: ${countOf(pausedJobs, 'job')} with pauses`] : []),
+  ].join('. ');
   const endOfPart = (index: number) => parts[index + 1]?.at ?? axis.until;
   const runningScale = makeScale(Math.max(limit, highestRunning), { isWhole: true });
   const waitingScale = makeScale(Math.max(1, highestWaiting), { isWhole: true });
@@ -95,8 +105,16 @@ function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds }
         return {
           title: `${formatDuration(partMilliseconds)} from ${parts[index]?.text}`,
           lines: [
-            ran === null ? 'No records' : describeMost(ran, 'running'),
-            ...(ran === null ? [] : [waited === null ? 'Waiting not recorded' : describeMost(waited, 'waiting')]),
+            ran === null
+              ? 'No records'
+              : `${describeMost(ran, 'running')}, ${describeMean(numbers.meanRunning[index])} on average`,
+            ...(ran === null
+              ? []
+              : [
+                  waited === null
+                    ? 'Waiting not recorded'
+                    : `${describeMost(waited, 'waiting')}, ${describeMean(numbers.meanWaiting[index])} on average`,
+                ]),
             `Limit: ${limit}`,
           ],
         };
@@ -105,7 +123,13 @@ function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds }
         {
           title: 'Running (number at once)',
           scale: runningScale,
-          drawing: <Steps path={draw(numbers.running, runningScale.top)} color="var(--ant-color-primary)" />,
+          drawing: (
+            <Steps
+              highest={draw(numbers.running, runningScale.top)}
+              mean={draw(numbers.meanRunning, runningScale.top)}
+              color="var(--ant-color-primary)"
+            />
+          ),
           marks: (
             <div
               className="absolute inset-x-0 border-t-2 border-dashed border-text"
@@ -118,7 +142,13 @@ function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds }
         {
           title: `${group.waiting} (number at once)`,
           scale: waitingScale,
-          drawing: <Steps path={draw(numbers.waiting, waitingScale.top)} color="var(--ant-color-text-secondary)" />,
+          drawing: (
+            <Steps
+              highest={draw(numbers.waiting, waitingScale.top)}
+              mean={draw(numbers.meanWaiting, waitingScale.top)}
+              color="var(--ant-color-text-secondary)"
+            />
+          ),
           isLow: true,
         },
       ]}
@@ -129,6 +159,9 @@ function GroupChart({ group, numbers, running: { axis, parts, partMilliseconds }
 }
 
 const describeMost = (count: number, what: string) => (count === 0 ? `None ${what}` : `At most ${count} ${what}`);
+
+const means = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
+const describeMean = (mean: number | null | undefined) => means.format(mean ?? 0);
 
 const describeShare = (share: number) => (share < 0.01 ? 'less than 1%' : `${Math.round(share * 100)}%`);
 
@@ -154,12 +187,26 @@ function stepsOf(values: (number | null)[], { axis, top, parts, endOfPart }: Ste
   return { line, area: `${line} L${drawingWidth},${drawingHeight} L${begin},${drawingHeight} Z` };
 }
 
-function Steps({ path: { line, area }, color }: { path: { line: string; area: string }; color: string }) {
+interface StepsProps {
+  highest: ReturnType<typeof stepsOf>;
+  mean: ReturnType<typeof stepsOf>;
+  color: string;
+}
+
+function Steps({ highest, mean, color }: StepsProps) {
   return (
     <>
-      <path d={area} fill={color} fillOpacity="0.2" />
+      <path d={highest.area} fill={color} fillOpacity="0.2" />
       {/* Of the same width in every size, so that a part with a single run is seen on a phone too. */}
-      <path d={line} fill="none" stroke={color} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <path
+        d={highest.line}
+        fill="none"
+        stroke={color}
+        strokeOpacity="0.4"
+        strokeWidth="1"
+        vectorEffect="non-scaling-stroke"
+      />
+      <path d={mean.area} fill={color} />
     </>
   );
 }

@@ -13,6 +13,8 @@ const polls = Object.values(taskDefinitions)
   .map(({ title }) => title);
 
 interface Chosen {
+  /** A table of one machine has other numbers than the bars. */
+  machine?: string | null;
   view: DiagnosticView;
   work: string | null;
 }
@@ -33,8 +35,8 @@ export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProp
         <TypicalRuns {...{ times, chosen, onChoose }} />
       </div>
       <Typography.Paragraph type="secondary" className="mt-6 mb-0">
-        For all machines together. Press a bar to see its work in the table. Not counted: runs that were skipped or
-        interrupted, and those that still go on.
+        For all machines together. Press a bar to see its work in the table. Not counted: runs that were skipped,
+        cancelled or interrupted, and those that still go on.
         {paused.length > 0 &&
           ` Left out, because they pause and Fleet does not record for how long: ${paused
             .map(({ title, runs }) => `${title} (${countOf(runs, 'run')})`)
@@ -45,7 +47,8 @@ export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProp
   );
 }
 
-const isChosen = (chosen: Chosen, { view, work }: Chosen) => chosen.view === view && chosen.work === work;
+const isChosen = (chosen: Chosen, { view, work }: Chosen) =>
+  !chosen.machine && chosen.view === view && chosen.work === work;
 
 function TotalTimes({ times: { totals, rest }, chosen, onChoose }: WorkTimesChartsProps) {
   const first = totals[0];

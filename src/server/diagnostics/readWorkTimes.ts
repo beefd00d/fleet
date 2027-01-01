@@ -1,5 +1,5 @@
 import { sql, type SQLWrapper } from 'drizzle-orm';
-import type { DiagnosticsRow, GraphRequest, TimeSpent, WorkTimes } from '../../shared';
+import type { GraphRequest, TimeSpent, WorkTimes } from '../../shared';
 import type { Database } from '../database/connection';
 import { describeView, measuredStates, titleOf } from './readDiagnostics';
 import { describeSpread } from './spread';
@@ -12,6 +12,10 @@ const mostKinds = 10;
  */
 export const listOf = (value: SQLWrapper) => sql<string>`json_group_array(${value})`;
 export const parseList = <Value>(text: string | undefined) => JSON.parse(text ?? '[]') as Value[];
+
+/** Null for a run that did not come to its own end. */
+export const measuredDuration = ({ state, startedAt, finishedAt }: ReturnType<typeof describeView>) =>
+  sql`iif(${state} in ${[...measuredStates]}, max(0, ${finishedAt} - ${startedAt}), null)`;
 
 interface Kind {
   view: 'tasks' | 'jobs';
@@ -71,15 +75,15 @@ function readKinds(database: Database, name: Kind['view'], period: GraphRequest[
   const lists = database
     .select({
       works: listOf(view.work),
-      states: listOf(view.state),
-      durations: listOf(sql`${view.finishedAt} - ${view.startedAt}`),
+      durations: listOf(measuredDuration(view)),
+      failures: listOf(sql`${view.state} = 'failed'`),
       pauses: listOf(view.hasPaused),
     })
     .from(view.from)
     .where(view.where)
     .get();
-  const states = parseList<DiagnosticsRow['lastState']>(lists?.states);
   const durations = parseList<number | null>(lists?.durations);
+  const failures = parseList<number>(lists?.failures);
   const pauses = parseList<number>(lists?.pauses);
   const kinds = new Map<string, Kind>();
   for (const [index, work] of parseList<string>(lists?.works).entries()) {
@@ -93,11 +97,10 @@ function readKinds(database: Database, name: Kind['view'], period: GraphRequest[
       kind.pausedRuns += 1;
       continue;
     }
-    const state = states[index];
-    const duration = Math.max(0, durations[index] ?? 0);
-    if (!state || !measuredStates.includes(state) || durations[index] === null) continue;
+    const duration = durations[index] ?? null;
+    if (duration === null) continue;
     kind.spent.runs += 1;
-    if (state === 'failed') {
+    if (failures[index]) {
       kind.spent.failedRuns += 1;
       kind.spent.failedTime += duration;
     } else {

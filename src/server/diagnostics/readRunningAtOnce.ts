@@ -1,4 +1,4 @@
-import { and, asc, desc, gte, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, gte, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import type { GraphRequest, RunningAtOnce, RunningGroup, TimeAxis } from '../../shared';
 import type { Database } from '../database/connection';
 import { event, job, scheduleRun } from '../database/schema';
@@ -42,21 +42,29 @@ export function countAtOnce(
   const firstPart = Math.floor(since / part);
   const partOf = (moment: number) => Math.floor(moment / part) - firstPart;
   const highestOfParts = Array.from({ length: partOf(until - 1) + 1 }, () => 0);
+  const sumsOfParts = highestOfParts.map(() => 0);
   let [begun, ended, highest, timeAtLimit] = [0, 0, 0, 0];
   while (ended < inside) {
     const moment = Math.min(nextOf(sortedBegins, begun), nextOf(sortedEnds, ended));
     while (nextOf(sortedEnds, ended) === moment) ended += 1;
     while (nextOf(sortedBegins, begun) === moment) begun += 1;
-    const count = begun - ended;
-    if (count === 0) continue;
+    const atOnce = begun - ended;
+    if (atOnce === 0) continue;
     const next = Math.min(nextOf(sortedBegins, begun), nextOf(sortedEnds, ended));
     for (let index = partOf(moment); index <= partOf(next - 1); index += 1) {
-      highestOfParts[index] = Math.max(highestOfParts[index] ?? 0, count);
+      highestOfParts[index] = Math.max(highestOfParts[index] ?? 0, atOnce);
+      const begin = (firstPart + index) * part;
+      const overlap = Math.min(next, begin + part) - Math.max(moment, begin);
+      sumsOfParts[index] = (sumsOfParts[index] ?? 0) + atOnce * overlap;
     }
-    highest = Math.max(highest, count);
-    if (count >= limit) timeAtLimit += next - moment;
+    highest = Math.max(highest, atOnce);
+    if (atOnce >= limit) timeAtLimit += next - moment;
   }
-  return { highestOfParts, highest, timeAtLimit };
+  const meanOfParts = sumsOfParts.map((sum, index) => {
+    const begin = (firstPart + index) * part;
+    return sum / (Math.min(begin + part, until) - Math.max(begin, since));
+  });
+  return { highestOfParts, meanOfParts, highest, timeAtLimit };
 }
 
 /** How much ran and waited at once, for each of the two limits. Tasks of Fleet itself count against none. */
@@ -69,27 +77,6 @@ export function readRunningAtOnce(database: Database, { period }: GraphRequest, 
   const limits = readWorkLimits(database);
   const recordedSince = findFirstRecord(database);
 
-  const describe = (
-    limit: number,
-    { running, waiting, waitingSince }: { running: Spans; waiting: Spans; waitingSince: number },
-  ): RunningGroup => {
-    const ran = countAtOnce(running, { since, until, part, limit });
-    const waited = countAtOnce(waiting, { since, until, part, limit: Infinity });
-    // Nothing is known about a part that ended before the first record, which is not the same as zero.
-    const hideBefore = (numbers: number[], first: number | null) =>
-      numbers.map((number, index) => ((begins[index + 1] ?? until) <= (first ?? Infinity) ? null : number));
-    const isLater = Number.isFinite(waitingSince) && waitingSince > since;
-    return {
-      limit,
-      running: hideBefore(ran.highestOfParts, recordedSince),
-      waiting: hideBefore(waited.highestOfParts, Math.max(waitingSince, recordedSince ?? Infinity)),
-      highestRunning: ran.highest,
-      highestWaiting: waited.highest,
-      timeAtLimit: ran.timeAtLimit,
-      shareAtLimit: ran.timeAtLimit / (until - Math.max(since, Math.min(recordedSince ?? since, until - 1))),
-      waitingKnownSince: isLater ? formatMoment(new Date(waitingSince)) : null,
-    };
-  };
   const limitsChange = database
     .select({ at: event.createdAt })
     .from(event)
@@ -97,12 +84,41 @@ export function readRunningAtOnce(database: Database, { period }: GraphRequest, 
     .orderBy(desc(event.createdAt))
     .limit(1)
     .get();
+  // What ran before says nothing about the limit of now. A change of this moment leaves no time at all.
+  const judgedSince = Math.min(Math.max(since, recordedSince ?? since, limitsChange?.at.getTime() ?? since), until - 1);
+
+  const describe = (
+    limit: number,
+    { running, waiting, waitingSince }: { running: Spans; waiting: Spans; waitingSince: number },
+  ): RunningGroup => {
+    const ran = countAtOnce(running, { since, until, part, limit });
+    const waited = countAtOnce(waiting, { since, until, part, limit: Infinity });
+    const { timeAtLimit } = limitsChange ? countAtOnce(running, { since: judgedSince, until, part, limit }) : ran;
+    // Nothing is known about a part that ended before the first record, which is not the same as zero.
+    const hideBefore = (numbers: number[], first: number | null) =>
+      numbers.map((number, index) => ((begins[index + 1] ?? until) <= (first ?? Infinity) ? null : number));
+    const waitsKnownFrom = Math.max(waitingSince, recordedSince ?? Infinity);
+    const isLater = Number.isFinite(waitingSince) && waitingSince > since;
+    return {
+      limit,
+      running: hideBefore(ran.highestOfParts, recordedSince),
+      waiting: hideBefore(waited.highestOfParts, waitsKnownFrom),
+      meanRunning: hideBefore(ran.meanOfParts, recordedSince),
+      meanWaiting: hideBefore(waited.meanOfParts, waitsKnownFrom),
+      highestRunning: ran.highest,
+      highestWaiting: waited.highest,
+      timeAtLimit,
+      shareAtLimit: timeAtLimit / (until - judgedSince),
+      waitingKnownSince: isLater ? formatMoment(new Date(waitingSince)) : null,
+    };
+  };
   return {
     axis,
     parts: begins.map((at) => ({ at, text: formatMoment(new Date(at)) })),
     partMilliseconds: part,
     machines: describe(limits.machinesAtOnce, readTasksOnMachines(database, since, now)),
     jobs: describe(limits.jobsAtOnce, readJobs(database, since, now)),
+    pausedJobs: countPausedJobs(database, since, now),
     recordedSince: recordedSince !== null && recordedSince > since ? formatMoment(new Date(recordedSince)) : null,
     limitsChanged: limitsChange ? formatMoment(limitsChange.at) : null,
   };
@@ -121,7 +137,7 @@ function findFirstRecord(database: Database): number | null {
   return moments.length > 0 ? Math.min(...moments) : null;
 }
 
-/** When Fleet was stopped during a run, its end is the next start of the worker. So only that it began is known. */
+/** When the worker was killed during a run, its end is the next start, and nothing tells this from a stop in good order. So only the start is sure. */
 const endOf = (isCutOff: ReturnType<typeof sql>, columns: typeof scheduleRun | typeof job, now: number) =>
   sql`case when ${isCutOff} then ${columns.startedAt} else coalesce(${columns.finishedAt}, ${now}) end`;
 
@@ -131,7 +147,7 @@ function readTasksOnMachines(database: Database, since: number, now: number) {
   const waitedForPlace = sql`json_extract(${timings}, '$.waits.limit')`;
   // Most runs started on time, and to compare two columns takes much less time than to parse.
   const hasWaited = sql`${scheduleRun.startedAt} - ${scheduleRun.dueAt} >= ${shortestWaitMilliseconds} and ${waitedForPlace} > 0`;
-  // Only the sum is kept. The limit is asked last, so this is the part of the wait right before the start.
+  // Only the sum is kept and not when it was. With other reasons too, the wait for a place can have been earlier. The page says so.
   const waitBegin = sql`${scheduleRun.startedAt} - ${waitedForPlace}`;
   const isCutOff = sql`${scheduleRun.result} = 'failed' and json_extract(${timings}, '$.isCutOff') is not null`;
   const lists = database
@@ -161,12 +177,21 @@ function readTasksOnMachines(database: Database, since: number, now: number) {
   };
 }
 
-/** Without the jobs that paused, because nobody knows when they had a place. */
+const isJobOfPeriod = (since: number, now: number) => sql`coalesce(${job.finishedAt}, ${now}) > ${since}`;
+
+const countPausedJobs = (database: Database, since: number, now: number) =>
+  database
+    .select({ count: count() })
+    .from(job)
+    .where(and(hasJobPaused, isNotNull(job.startedAt), isJobOfPeriod(since, now)))
+    .get()?.count ?? 0;
+
+/** Without the jobs that paused. */
 function readJobs(database: Database, since: number, now: number) {
   const view = describeView(database, { view: 'jobs', period: 'day', machine: null, work: null });
   // Before that it is the time of an earlier try.
   const hasBegun = or(isNull(job.queuedAt), sql`${job.startedAt} >= ${job.queuedAt}`);
-  const isOfPeriod = and(sql`not ${hasJobPaused}`, sql`coalesce(${job.finishedAt}, ${now}) > ${since}`);
+  const isOfPeriod = and(sql`not ${hasJobPaused}`, isJobOfPeriod(since, now));
   const ran = database
     .select({
       begins: listOf(job.startedAt),

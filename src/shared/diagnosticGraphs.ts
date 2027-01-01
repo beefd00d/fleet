@@ -11,7 +11,7 @@ interface KindOfWork {
   title: string;
 }
 
-/** In milliseconds. Of runs that were skipped, interrupted or paused, and of those that still go on, nothing is in it. */
+/** In milliseconds. Of runs that were skipped, cancelled, interrupted or paused, and of those that still go on, nothing is in it. */
 export interface TimeSpent {
   runs: number;
   failedRuns: number;
@@ -57,11 +57,14 @@ export interface RunningGroup {
   /** The most in each part of the period. Null before the first record. */
   running: (number | null)[];
   waiting: (number | null)[];
+  /** The mean of each part, beside which a moment at the limit does not look like hours. */
+  meanRunning: (number | null)[];
+  meanWaiting: (number | null)[];
   highestRunning: number;
   highestWaiting: number;
-  /** In milliseconds: how long as many ran as the limit of now allows, or more. */
+  /** In milliseconds: how long as many ran as the limit allows, or more. Only since the last change of the limits. */
   timeAtLimit: number;
-  /** The same as a part, from 0 to 1, of the time of which there are records. */
+  /** The same as a part, from 0 to 1, of the time of which there are records, since the last change of the limits. */
   shareAtLimit: number;
   /** The first wait that was measured, when it is within the period. Older versions of Fleet kept none. */
   waitingKnownSince: string | null;
@@ -74,6 +77,8 @@ export interface RunningAtOnce {
   partMilliseconds: number;
   machines: RunningGroup;
   jobs: RunningGroup;
+  /** Jobs of the period that are not counted, because nobody knows when they had a place: see `hasJobPaused`. */
+  pausedJobs: number;
   /** The first record, when it is within the period. */
   recordedSince: string | null;
   /** When the owner last changed a limit, when that was within the period. */
