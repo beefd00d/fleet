@@ -364,6 +364,13 @@ class Program(unittest.TestCase):
                 wanted = request(remove=rules.parse_rules(web, "ipv4"), openings=openings)
                 refusal = self.run_program(web, self.LOADED, wanted, has_guard=has_guard, default_accept=True)["refusal"]
                 self.assertEqual(refusal is not None, is_refused, refusal)
+        # Open for one family only.
+        wanted = request(remove=rules.parse_rules(web, "ipv4"), openings=[open_now, {**in_file, "family": "ipv6"}])
+        self.assertIsNotNone(self.run_program(web, self.LOADED, wanted, ipv6="yes", default_accept=True)["refusal"])
+        # Nothing is closed, and the default still lets the home network in.
+        ssh = "### tuple ### allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
+        wanted = request(remove=rules.parse_rules(ssh, "ipv4"), is_locked=False, home_network="192.168.1.0/24")
+        self.assertIsNone(self.run_program(ssh, self.LOADED, wanted, default_accept=True)["refusal"])
 
     def test_verify_answers_with_a_refusal(self):
         opening = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT", "source": None, "ports": [22]}

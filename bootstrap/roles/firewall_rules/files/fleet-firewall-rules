@@ -798,7 +798,9 @@ def main():
         elif sys.argv[1] == "judge":
             judge_own(request, existing, has_ipv6)
         if sys.argv[1] in ("plan", "apply"):
-            is_open_now = not guarded and "ipv4" in list_open_defaults(request)
+            families = {"ipv4", "ipv6"} if has_ipv6 else {"ipv4"}
+            # fleet-audit names nothing that lets SSH in on a machine where public SSH is not closed.
+            is_open_now = not request["is_locked"] or (not guarded and families <= set(list_open_defaults(request)))
             removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6, guarded), is_open_now)
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
