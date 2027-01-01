@@ -1,1 +1,12 @@
 ---
+# Also without a log server: after a crash the journal says what happened before.
+- name: Save the journal to disk, within a limit
+  ansible.builtin.import_tasks: journal.yml
+
+- name: Send nothing while there is no log server
+  ansible.builtin.import_tasks: stop.yml
+  when: fleet_log_servers | length == 0
+
+- name: Send the journal to the log servers
+  ansible.builtin.import_tasks: send.yml
+  when: fleet_log_servers | length > 0

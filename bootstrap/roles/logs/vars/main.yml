@@ -1,0 +1,30 @@
+---
+# Each in its order, without a slash at the end.
+logs_servers: "{{ fleet_log_servers | map('regex_replace', '/+$', '') | list }}"
+logs_version: v1.57.0
+# Of the archives of the releases, and of the program in them.
+logs_archives:
+  x86_64:
+    name: amd64
+    checksum: sha256:67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9
+    program: 90e84229b66198bc187dce9c0f8e7f4b482b094954972d1727a3730ea8f5e022
+  aarch64:
+    name: arm64
+    checksum: sha256:df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d
+    program: 139ae9ae7f31ca8102144bde482280cb7f1a048dd002b15df0b6410417b35f25
+logs_program: /usr/local/bin/vlagent
+logs_archive_folder: /var/lib/fleet/logs/download
+logs_token_folder: /etc/vlagent
+logs_journal_limit: 1G
+# Docker sends the lines of all containers as one service, and by default one noisy container silences the others.
+logs_docker_burst: 100000
+logs_docker_interval_seconds: 30
+# A share of the disk for each server, between the least that vlagent can do and what is enough on a large disk.
+logs_buffer_percent: 5
+logs_smallest_buffer: 536871040
+logs_largest_buffer: 2147483648
+logs_disk: >-
+  {{ ansible_facts['mounts'] | selectattr('mount', 'in', ['/', '/var', '/var/lib']) | sort(attribute='mount') | last }}
+logs_buffer: >-
+  {{ [logs_largest_buffer, [logs_smallest_buffer, (logs_disk.size_total * logs_buffer_percent / 100) | int] | max] | min }}
+logs_units: [vlagent.service, systemd-journal-upload.service, fleet-log-sign.timer]

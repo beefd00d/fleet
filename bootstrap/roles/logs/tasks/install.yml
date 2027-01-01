@@ -1,0 +1,44 @@
+---
+- name: Create the folder for the download
+  ansible.builtin.file:
+    path: "{{ logs_archive_folder }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Get vlagent
+  ansible.builtin.get_url:
+    url: "https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/{{ logs_version }}/vlutils-linux-{{
+      logs_archives[ansible_facts['architecture']].name }}-{{ logs_version }}.tar.gz"
+    dest: "{{ logs_archive_folder }}/vlutils.tar.gz"
+    checksum: "{{ logs_archives[ansible_facts['architecture']].checksum }}"
+    mode: "0600"
+  register: logs_download
+  until: logs_download is succeeded
+  retries: 3
+  delay: 10
+
+- name: Unpack it
+  ansible.builtin.unarchive:
+    src: "{{ logs_archive_folder }}/vlutils.tar.gz"
+    dest: "{{ logs_archive_folder }}"
+    include: [vlagent-prod]
+    remote_src: true
+  when: not ansible_check_mode
+
+- name: Put it in its place
+  ansible.builtin.copy:
+    src: "{{ logs_archive_folder }}/vlagent-prod"
+    dest: "{{ logs_program }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: not ansible_check_mode
+  notify: Restart vlagent
+
+- name: Remove the download
+  ansible.builtin.file:
+    path: "{{ logs_archive_folder }}"
+    state: absent

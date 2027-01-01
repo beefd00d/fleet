@@ -1,0 +1,39 @@
+---
+- name: Create the folders of the settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/journald.conf.d
+    - /etc/systemd/system/docker.service.d
+
+- name: Write the settings of the journal
+  ansible.builtin.copy:
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ logs_journal_limit }}
+    dest: /etc/systemd/journald.conf.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the journal
+
+# Before Docker is installed too, because it does no harm there.
+- name: Let containers write more lines
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      LogRateLimitIntervalSec={{ logs_docker_interval_seconds }}s
+      LogRateLimitBurst={{ logs_docker_burst }}
+    dest: /etc/systemd/system/docker.service.d/50-fleet-logs.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Use the new limit of Docker
+
+- name: Use what is new
+  ansible.builtin.meta: flush_handlers

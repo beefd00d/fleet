@@ -1,0 +1,43 @@
+[Unit]
+Description=Sends the logs of this machine to the log servers
+Documentation=https://docs.victoriametrics.com/victorialogs/vlagent/
+Wants=network-online.target
+After=network-online.target tailscaled.service
+# It must never give up, whatever goes wrong.
+StartLimitIntervalSec=0
+
+[Service]
+User=vlagent
+Group=vlagent
+StateDirectory=vlagent
+StateDirectoryMode=0700
+ExecStartPre=-+/usr/local/sbin/fleet-logs prepare {{ logs_buffer }}{% for server in logs_servers %} {{ server }}/insert/native{% endfor %}
+
+# The order of the servers must stay. fleet-logs looks after what waits when it changes all the same.
+ExecStart={{ logs_program }} \
+  -httpListenAddr=127.0.0.1:9429 \
+  -remoteWrite.tmpDataPath=/var/lib/vlagent \
+{% for server in logs_servers %}
+  -remoteWrite.url={{ server }}/insert/native \
+  -remoteWrite.bearerTokenFile={{ logs_token_folder }}/token \
+{% endfor %}
+  -remoteWrite.maxDiskUsagePerURL={{ logs_buffer }} \
+  -memory.allowedBytes=128MiB
+ExecStop=-+/usr/local/sbin/fleet-logs look
+ExecStopPost=-+/usr/local/sbin/fleet-logs ended
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

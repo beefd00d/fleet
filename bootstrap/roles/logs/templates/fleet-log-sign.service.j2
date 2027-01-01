@@ -1,0 +1,8 @@
+[Unit]
+Description=Writes a line that shows that the logs arrive, and looks whether any were lost
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet-logs sign
+SyslogIdentifier=fleet-log-sign
+TimeoutStartSec=5min

@@ -1,0 +1,219 @@
+---
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - logs_servers | length <= 2
+      - logs_servers | unique | length == logs_servers | length
+      - logs_servers | reject('match', '^http://[A-Za-z0-9.-]+:[0-9]{1,5}$') | length == 0
+      - ansible_facts['architecture'] in logs_archives
+    fail_msg: >-
+      fleet_log_servers must be one or two different addresses such as http://192.0.2.10:9427, and the machine x86_64 or aarch64
+    quiet: true
+
+- name: Look for the token and the program
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop:
+    - "{{ logs_token_folder }}/token"
+    - "{{ fleet_log_write_token_file | default('/nonexistent', true) }}"
+    - "{{ logs_program }}"
+    - /etc/systemd/system/vlagent.service
+  register: logs_found
+
+- name: Keep what was found
+  ansible.builtin.set_fact:
+    logs_has_token: "{{ logs_found.results[0].stat.exists }}"
+    logs_has_new_token: "{{ logs_found.results[1].stat.exists }}"
+    logs_was_sending: "{{ logs_found.results[3].stat.exists }}"
+    logs_has_program: "{{ logs_found.results[2].stat.checksum | default('') == logs_archives[ansible_facts['architecture']].program }}"
+
+- name: Stop without a token
+  ansible.builtin.assert:
+    that: logs_has_token or logs_has_new_token
+    fail_msg: "fleet_log_write_token_file must be a file on the machine with the token that may only send logs"
+    quiet: true
+
+- name: Read the token
+  ansible.builtin.slurp:
+    src: "{{ fleet_log_write_token_file if logs_has_new_token else logs_token_folder ~ '/token' }}"
+  register: logs_token
+  no_log: true
+
+# Nothing is sent. The gateway reads the token before anything else.
+- name: Ask each log server from this machine
+  ansible.builtin.uri:
+    url: "{{ item }}/insert/native?version=v1"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ logs_token.content | b64decode | trim }}"
+    timeout: 15
+    follow_redirects: none
+  loop: "{{ logs_servers }}"
+  register: logs_answers
+  failed_when: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Judge the answers
+  ansible.builtin.set_fact:
+    logs_ready: "{{ logs_servers | zip(logs_statuses) | selectattr(1, 'eq', 200) | map('first') | list }}"
+    logs_silent: "{{ logs_servers | zip(logs_statuses) | selectattr(1, 'in', [-1, 502, 503, 504]) | map('first') | list }}"
+  vars:
+    logs_statuses: "{{ logs_answers.results | map(attribute='status', default=-1) | list }}"
+
+# vlagent throws away what is refused with 400 and 404, so nothing may be sent to such a server.
+- name: Stop when a log server refuses
+  ansible.builtin.assert:
+    that: logs_ready | length + logs_silent | length == logs_servers | length
+    fail_msg: >-
+      {{ logs_servers | difference(logs_ready + logs_silent) | join(' and ') }} answers, but does not accept logs with this token. Set up the
+      log server first. Nothing was changed
+    quiet: true
+
+# A machine that sent its logs before keeps what waits, so an outage must not stop a run that is about something else.
+- name: Stop when no log server answers
+  ansible.builtin.assert:
+    that: logs_ready | length > 0 or logs_was_sending
+    fail_msg: >-
+      This machine cannot reach {{ logs_servers | join(' or ') }}. The log servers must run, and the Tailscale policy must let tag:server
+      reach tag:server on tcp:9427: see "The log servers" in docs/security.md. Nothing was changed
+    quiet: true
+
+- name: Say which one does not answer
+  ansible.builtin.debug:
+    msg: "{{ logs_silent | join(' and ') }} does not answer now. Its copy waits on this machine until it does"
+  when: logs_silent | length > 0
+
+- name: Install the program that reads the journal
+  ansible.builtin.apt:
+    name: systemd-journal-remote
+    state: present
+    cache_valid_time: 3600
+  register: logs_package
+  until: logs_package is succeeded
+  retries: 3
+  delay: 10
+
+# The same package has a program that takes the journals of other machines. Nothing here needs it.
+- name: Keep the receivers of that package off
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [systemd-journal-remote.socket, systemd-journal-gatewayd.socket]
+  when: not ansible_check_mode
+
+- name: Create the user of vlagent
+  ansible.builtin.user:
+    name: vlagent
+    system: true
+    create_home: false
+    home: /var/lib/vlagent
+    shell: /usr/sbin/nologin
+
+- name: Create the folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/fleet, group: root, mode: "0755" }
+    - { path: /var/lib/fleet/logs, group: root, mode: "0700" }
+    - { path: "{{ logs_token_folder }}", group: vlagent, mode: "0750" }
+    - { path: /etc/systemd/journal-upload.conf.d, group: root, mode: "0755" }
+    - { path: /etc/systemd/system/systemd-journal-upload.service.d, group: root, mode: "0755" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Install vlagent
+  ansible.builtin.include_tasks: install.yml
+  when: not logs_has_program
+
+- name: Give vlagent its token
+  ansible.builtin.copy:
+    src: "{{ fleet_log_write_token_file }}"
+    dest: "{{ logs_token_folder }}/token"
+    remote_src: true
+    owner: root
+    group: vlagent
+    mode: "0640"
+  when: logs_has_new_token
+  diff: false
+  no_log: true
+  notify: Restart vlagent
+
+- name: Install the program that looks after the logs
+  ansible.builtin.copy:
+    src: fleet-logs
+    dest: /usr/local/sbin/fleet-logs
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write where the journal goes
+  ansible.builtin.copy:
+    content: |
+      [Upload]
+      URL=http://127.0.0.1:9429/insert/journald
+    dest: /etc/systemd/journal-upload.conf.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the upload of the journal
+
+- name: Write the units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: vlagent.service.j2, dest: vlagent.service }
+  notify: Restart vlagent
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Let the upload never give up
+  ansible.builtin.template:
+    src: journal-upload.conf.j2
+    dest: /etc/systemd/system/systemd-journal-upload.service.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the upload of the journal
+
+- name: Write the units of the sign
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [fleet-log-sign.service, fleet-log-sign.timer]
+  register: logs_sign_units
+
+- name: Use what is new
+  ansible.builtin.meta: flush_handlers
+
+- name: Turn everything on
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ logs_sign_units is changed }}"
+  loop: "{{ logs_units }}"
+  when: not ansible_check_mode
+
+- name: Check that vlagent stays up
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9429/health
+  register: logs_health
+  until: logs_health.status == 200
+  retries: 12
+  delay: 5
+  when: not ansible_check_mode

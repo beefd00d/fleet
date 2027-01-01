@@ -1,0 +1,9 @@
+[Unit]
+After=vlagent.service
+# Without this, systemd gives up after some fast failures, and the logs stop without a word.
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=5
+RestartSteps=0
