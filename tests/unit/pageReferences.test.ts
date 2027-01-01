@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { mainPages, settingsPages, splitPageReferences } from '../../src/shared';
+import { machineTabNames, mainPages, settingsPages, splitPageReferences } from '../../src/shared';
 
 /** The links of a text, with where each leads. */
 const linksOf = (text: string) =>
@@ -128,6 +128,23 @@ describe('the texts in src', () => {
         ({ found, before }) => !startsWithLink(found, before) && !tabsOfDomains.some((name) => found.startsWith(name)),
       ),
     ).toEqual([]);
+  });
+
+  it('name a tab or page after "from" or "under" only in a way that is on the list', () => {
+    const names = [...new Set([mainPages, settingsPages, machineTabNames].flatMap((list) => Object.values(list)))];
+    const named = findNamed(new RegExp(`\\b(?:from|under) (?:${names.join('|')})\\b`, 'g'));
+    expect(named.length).toBeGreaterThan(5);
+    // The first two are TrueNAS itself, and the last is the tab of a machine that the text cannot know.
+    const withoutLink = ['from TrueNAS', 'under System', 'under Schedules'];
+    expect(
+      named.filter(({ found }) => !startsWithLink(found, `${found.split(' ')[0]} `) && !withoutLink.includes(found)),
+    ).toEqual([]);
+  });
+
+  it('have a tab on the page of a machine for every name on the list', () => {
+    const page = readFileSync('src/components/machines/MachinePage.tsx', 'utf8');
+    const shown = [...page.matchAll(/\bkey: '(\w+)'/g)].map(([, key]) => key);
+    expect(new Set(shown)).toEqual(new Set(Object.keys(machineTabNames)));
   });
 
   it('have a route for every page on the list', () => {

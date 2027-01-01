@@ -73,9 +73,9 @@ const phrases: readonly Phrase[] = [
     reference: { path },
   })),
   ...entriesOf(machineTabNames).map(([tab, name]) => ({ before: 'tab ', name, reference: { tab } })),
-  { before: 'from ', name: 'Jobs', reference: { tab: 'jobs' } },
-  { before: 'under ', name: 'Addresses', reference: { tab: 'addresses' } },
-  { before: 'under ', name: 'Hardware', reference: { tab: 'hardware' } },
+  { before: 'from ', name: machineTabNames.jobs, reference: { tab: 'jobs' } },
+  { before: 'under ', name: machineTabNames.addresses, reference: { tab: 'addresses' } },
+  { before: 'under ', name: machineTabNames.hardware, reference: { tab: 'hardware' } },
   { before: '', name: 'page of the machine', reference: { tab: 'overview' } },
   { before: '', name: 'finding about public SSH', reference: { tab: 'checks' } },
 ];

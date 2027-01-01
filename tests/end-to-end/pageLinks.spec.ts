@@ -118,11 +118,25 @@ test('a job links to the tabs of its machine, and never to a page of Pulse', asy
   );
   await page.getByRole('link', { name: 'Jobs', exact: true }).click();
   await expect(output).toBeVisible();
+  // The rest of the note still does.
+  const note = page.getByText('Fleet has no login that works on this machine');
+  await note.click({ position: { x: 5, y: 5 } });
+  await expect(output).toBeHidden();
+  await note.click({ position: { x: 5, y: 5 } });
+  await expect(output).toBeVisible();
   await follow(
     page,
     page.getByRole('link', { name: 'Jobs', exact: true }),
     new RegExp(`/machines/${machineId}\\?tab=jobs$`),
   );
+});
+
+test('a guide links to the pages of Settings, and not to those of Tailscale or Pulse', async ({ page }) => {
+  await openPage(page, '/guides/truenas');
+  await expect(page.getByText('Settings > Keys')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Settings > (Keys|Infrastructure)/ })).toHaveCount(0);
+  const link = page.getByRole('link', { name: 'Settings > Integrations' }).first();
+  await follow(page, link, /\/settings\/integrations$/);
 });
 
 function addMachineAtHome(database: Database): string {

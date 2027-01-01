@@ -1651,7 +1651,8 @@ does, and add it to the navigation in `AppShell.tsx` and to `src/shared/pageRefe
 - **A text about another machine** must not name the tab in this way, or the link leads to the wrong machine. Write "on its page under Schedules".
 - **A page of an outside service** that is written as `Settings > ...` goes into `phrases` with `reference: null`, and into `elsewhere` in the test. It must not have the name of a page of Fleet.
 - **In a dialog over the page of a machine,** pass `onFollow` to close it, or it stays in front of the tab. `useChange({ onFollow })` does that for the message of a refusal.
-- `tests/unit/pageReferences.test.ts` reads all of `src` and fails when a text names a page that is not on the list, or when the page has no route. It cannot see that a screen shows a text without `LinkedText`.
+- `tests/unit/pageReferences.test.ts` reads all of `src` and fails when `Settings > ...`, `page ...`, `tab ...`, or a known name after `from` or `under` is not on the list, or when the page has no route or the tab is gone. It cannot see other ways to name a page, or that a screen shows a text without `LinkedText`.
+- **In a guide,** a page of Settings in bold, such as `**Settings > Integrations**`, is a link by itself. The names of other pages and of tabs stay bold text there.
 
 **A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
 Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use

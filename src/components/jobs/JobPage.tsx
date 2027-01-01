@@ -147,7 +147,10 @@ function StepList({ steps, lines }: { steps: JobStepView[]; lines: JobLogLine[] 
   );
 }
 
-const stopEvent = (event: SyntheticEvent) => event.stopPropagation();
+/** The whole label opens and closes the step, and a link in it must not do that too. */
+const stopAtLink = (event: SyntheticEvent) => {
+  if (event.target instanceof Element && event.target.closest('a')) event.stopPropagation();
+};
 
 function StepLabel({ step: { title, state, note, finishedAt } }: { step: JobStepView }) {
   return (
@@ -159,8 +162,7 @@ function StepLabel({ step: { title, state, note, finishedAt } }: { step: JobStep
       </div>
       {note && (
         <div className="break-words text-text-secondary">
-          {/* The whole label opens and closes the step, and a link in it must not do that too. */}
-          <span onClick={stopEvent} onKeyDown={stopEvent}>
+          <span onClick={stopAtLink} onKeyDown={stopAtLink}>
             <LinkedText text={note} />
           </span>
         </div>
