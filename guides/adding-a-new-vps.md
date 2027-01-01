@@ -87,7 +87,7 @@ Fleet erases every password after the test and again after the setup.
    ```sh On the new machine
    sudo passwd alex
    ```
-3. **You:** if you started with a user such as `ubuntu`, turn it off: [Turn off the first login](closing-public-ssh.md#turn-off-the-first-login).
+3. **You:** if you started with a user such as `ubuntu`, turn it off: [Turn off the initial user](closing-public-ssh.md#turn-off-the-initial-user).
 4. **You:** close ports 22 and 5822 in the provider's firewall, if it has one. Add the price and the renewal date on the machine's page.
 
 ## If something goes wrong

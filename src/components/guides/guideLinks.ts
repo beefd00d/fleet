@@ -30,7 +30,7 @@ export const guideLinks = {
   closeSsh: { guide: 'closing-public-ssh', heading: 'a-machine-that-fleet-set-up' },
   closeCentralSsh: { guide: 'closing-public-ssh', heading: 'the-fleet-host' },
   closeSshProblems: { guide: 'closing-public-ssh', heading: 'if-it-fails' },
-  firstLogin: { guide: 'closing-public-ssh', heading: 'turn-off-the-first-login' },
+  firstLogin: { guide: 'closing-public-ssh', heading: 'turn-off-the-initial-user' },
   lockedOut: { guide: 'locked-out' },
   updating: { guide: 'updating-fleet' },
   goingBack: { guide: 'updating-fleet', heading: 'going-back' },

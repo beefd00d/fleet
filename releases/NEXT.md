@@ -41,10 +41,11 @@
 - **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".
 - **Schedules run in the timezone that the pages show,** also when the containers have no `TZ`. Before, "at 02:00" was then 02:00 in UTC.
 - **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
+- **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
 
 ## To do by hand
 
-- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Updates of packages cannot open SSH" names these machines.
+- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Package updates cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

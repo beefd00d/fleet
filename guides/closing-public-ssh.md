@@ -1,5 +1,5 @@
 ---
-title: Closing public SSH and turning off the first login
+title: Closing public SSH and turning off the initial user
 version: 1.11.0
 created: 2026-12-30 06:45 CST
 modified: 2027-01-01 16:27 CST
@@ -75,9 +75,9 @@ Fleet cannot do this for the machine it runs on. Your workstation does it.
 
 The page says when Fleet last checked the machine. Anyone with root on it can open SSH again afterwards. Every hour, Fleet logs in, reads whether the firewall lets SSH in over IPv4 or IPv6, and tries SSH from outside. Over IPv4 it does that itself. Over IPv6 it needs the machine that you choose in **Settings > Checks**. The Fleet host is tried only from there, over IPv4 too, and its settings are read on the machine itself. If something is open, the **Checks** tab says so and you get a message. After a change to the firewall or to SSH on the machine, press **Check it now**.
 
-## Turn off the first login
+## Turn off the initial user
 
-If a setup started with a user such as `ubuntu`, that user can still log in with its key and use sudo. Fleet does not turn it off unless you ask.
+The initial user is the one a setup started with, such as `ubuntu`. That user can still log in with its key and use sudo. Fleet does not turn it off unless you ask.
 
 1. **You:** log in as your own user once.
 2. **You:** press **Turn off ubuntu** on the machine's page, and confirm. For the Fleet host, run this on it:

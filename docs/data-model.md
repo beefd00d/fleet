@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:46 CST |
+| Last modified | 2027-01-01 16:30 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -316,7 +316,7 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
 - **When a row goes,** with everything that only Fleet knew about it:
   - A record of others: Managed is turned off, or it was deleted at Porkbun and the next reading sees that. One with a deletion that has no answer yet stays when Managed is turned off.
   - Any record that Fleet deletes at Porkbun, and a new one whose creation was refused or never arrived.
-  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Put the value of Fleet back** makes the record again in the same row. A name of a machine
+  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Restore Fleet's version** makes the record again in the same row. A name of a machine
     goes already when `publishMachineNames` finds it gone, and is made again as a new row.
   - **Undo of a deletion makes a new row** with a new ID. It has what is in `SavedRecord` and nothing else. The history of the old row has no `dns_record_id` any more.
 - A deleted record of Fleet that is being made again has no `external_id` and keeps `outside`, so that the owner is asked again when it is never made.

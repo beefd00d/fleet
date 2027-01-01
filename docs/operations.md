@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:13 CST |
+| Last modified | 2027-01-01 16:30 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -282,13 +282,13 @@ write new settings.
 - **Machines at home:** the first one joins the tailnet with a command. Turn on **Home gateway** on its page after its setup, and Fleet reaches the others at the same location through it. The guide is
   `guides/machines-at-home.md`. Turn off the expiry of the gateway's key in Tailscale: without the gateway, Fleet reaches nothing behind it.
 - **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
-- **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
+- **DNS names** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
 - **Pulse never stops a setup.** When the machine cannot be connected to it, public SSH is closed all the same, the setup ends as done, and the page of the machine warns until it is connected. Repair what the warning says, then press **Install the Pulse agent again** there, or **Add to Pulse again** for a Proxmox node.
 
 **If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
-SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
+SSH keys, and the first step fails with "Fleet's own SSH key cannot be decrypted". Put the old line back into
 `/opt/fleet/settings.env` in place of the one there, with nothing before it, delete `/etc/fleet/private/secret-key.env`, which has the new one, and run `install.sh` again. The role
 keeps the key in both files and stops when they differ. Keep a copy of that line and of
 `/var/lib/fleet/app/data/keys/` outside the machine: without them a new installation makes new keys, and the machines set up
@@ -302,9 +302,9 @@ Fleet can be read with no byte free, also after a restart of the machine. Nothin
 | | While the disk is full |
 |---|---|
 | Pages | Work, with a notice at the top. The notice first appears below 3 GB of free space |
-| Saving, Back up now | "The disk of the central machine is full, so nothing was saved" |
+| Saving, Back up now | "The disk of the Fleet host is full, so nothing was saved" |
 | Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
-| A job that runs | Goes on. A step that must save something fails with "The disk of the central machine is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
+| A job that runs | Goes on. A step that must save something fails with "The disk of the Fleet host is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
 | Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
 | A backup of Pulse | Left out below 3 GB of free space. When the disk becomes full in the middle, Pulse is started again and what was copied is removed |
 | A change during which the disk becomes full | Undone. The page may get the result only when there is space |
@@ -332,7 +332,7 @@ What does not work:
 
 | Seen | Meaning |
 |---|---|
-| "The updater on the machine did not react" | `systemctl status fleet-updater.path`. Run `install.sh` again to repair it |
+| "The updater on the Fleet host did not react" | `systemctl status fleet-updater.path`. Run `install.sh` again to repair it |
 | "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
@@ -341,7 +341,7 @@ What does not work:
 | "Fleet is not started completely", "Docker did not start ..." | A container of Fleet is stopped, damaged or left over from a change that was cut off. `sudo systemctl restart fleet-updater` makes it again. The data is not in the containers |
 | "Docker cannot remove ..." | Docker holds on to a damaged container. Restart the machine. The updater then goes on by itself |
 | "Putting back ... failed too: Fleet was not healthy after 120 seconds. its log has no reason", "container is marked for removal and cannot be started", or "RWLayer of container ... is unexpectedly nil", on a machine that was last set up with 0.1.2 or older | A fault of the older updater, when it was killed or the power failed in the second in which the containers were replaced. Restarting its service does not help. See "Repairing Fleet with an older updater" |
-| "The disk of this machine is too full", "The disk of the central machine is full" | Free some space: see "A full disk" |
+| "The disk of this machine is too full", "The disk of the Fleet host is full" | Free some space: see "A full disk" |
 | "Removing the container ... It is made again" in the log | Nothing to do. This is part of every change. It also repairs a container that Docker lost track of on a full disk |
 | The machine lost power during an update | Nothing to do, with an updater of 0.1.3 or newer. It undoes the change at the next start, in whatever state the containers are. With an older one, look at `sudo fleet status` and see "Repairing Fleet with an older updater". During the download nothing had changed yet, so the page only says that it was cut off, and you can try again. If that fails too, see the next row |
 | After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again, while Fleet is stopped. **Go back to a version made with `--build` no longer works after it**, because no registry has those images |
@@ -357,7 +357,7 @@ What does not work:
 | `A server function failed` | Has the reason that the browser does not show |
 | "The home gateway ... does not answer over Tailscale" | It is off, or its key in Tailscale has expired. The machine behind it can be fine, and what Fleet knows about its login stays. After that, use **Run again** |
 | "The home gateway ... shows another fingerprint" | It was installed again, or something else has its address. Fleet connects to nothing behind it until its own login works: test it on the page of the gateway |
-| "does not pass connections on" | The SSH server of the gateway has `AllowTcpForwarding no`. Fleet needs `yes`, which is the default |
+| "does not forward connections" | The SSH server of the gateway has `AllowTcpForwarding no`. Fleet needs `yes`, which is the default |
 | The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
