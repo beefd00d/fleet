@@ -57,6 +57,7 @@ type Judged = Omit<Live, 'seenAt'> & { seenAt: Date | null };
 
 /** The dashboard only counts the states of all services. Writing out the rest, such as a thousand moments, takes longer than finding them. */
 interface FoundService {
+  name: string;
   live: Judged;
   describe: () => Omit<ShownService, keyof Live>;
 }
@@ -173,6 +174,7 @@ function describeMachine(
       for (const container of containers) taken.add(container);
       const since = row.lastDeployedAt ?? row.createdAt;
       return {
+        name: row.name,
         live: judge(containers, reading, since),
         describe: () => ({ ...describeRow(row, machineName), keeper: 'dokploy' }),
       };
@@ -185,6 +187,7 @@ function describeMachine(
         ? { ...nothingKnown, state: trueNasStates[row.runningState ?? ''] ?? 'unknown' }
         : { ...nothingKnown, seenAt: readAt };
       return {
+        name: row.name,
         live,
         describe: () => ({
           ...describeRow(row, machineName),
@@ -212,6 +215,7 @@ function describeMachine(
     if (!first) return [];
     return [
       {
+        name: first.swarmService ?? first.name,
         live: judge(containers, reading, new Date(0)),
         describe: () => ({
           id: `${machineId} ${key}`,
@@ -393,9 +397,7 @@ export function listServices(
   const reading = machineId === null ? undefined : described[0]?.reading;
   const isChecked = machineId !== null && listCheckedMachines(database).some(({ id }) => id === machineId);
   return {
-    services: described.flatMap(({ services }) =>
-      services.map(showService).toSorted((first, second) => first.name.localeCompare(second.name)),
-    ),
+    services: described.flatMap(({ services }) => services.map(showService).toSorted(compareNames)),
     own: described.flatMap(({ own }) => own ?? []),
     notes: [
       ...describeDokploy(dokploy),
@@ -413,13 +415,22 @@ export function listServices(
   };
 }
 
+const compareNames = (first: { name: string }, second: { name: string }) => first.name.localeCompare(second.name);
+
+/** By name, as the page Services lists them. */
+const findFirst = (services: FoundService[]) =>
+  services.reduce<FoundService | null>(
+    (first, one) => (first === null || compareNames(one, first) < 0 ? one : first),
+    null,
+  );
+
 /** For the dashboard: how many run on each machine. */
 export function countApps(database: Reader, now = new Date()): Map<string, AppCount> {
   const { described } = describeMachines(database, { machineId: null, settings: null, now });
   return new Map(
     described.flatMap(({ id, services: shown, reading, notShown }) => {
       const services = [...shown, ...notShown].map(({ live }) => live);
-      const seenAt = services.find((one) => one.seenAt !== null)?.seenAt ?? null;
+      const seenAt = findFirst(shown.filter(({ live }) => live.seenAt !== null))?.live.seenAt ?? null;
       const unknown = services.filter(({ state }) => state === 'unknown');
       const running = services.filter(({ state }) => state === 'running' || state === 'partly').length;
       // Nothing is known about the machine, which is not the same as nothing running there.

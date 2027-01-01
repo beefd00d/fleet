@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, Popover, Spin } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { servicesQuery } from '../../functions/services';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { isServer, type AppCount } from '../../shared';
@@ -24,6 +24,12 @@ function countText({ total, running, unknown }: AppCount) {
 export function AppsText({ machine: { id, kind, name, apps } }: { machine: MachineSummary }) {
   const [isOpen, setIsOpen] = useState(false);
   const [wasOpened, setWasOpened] = useState(false);
+  const buttonElement = useRef<HTMLButtonElement>(null);
+  // The button is made again for the list, and would lose the focus. Only then, and not with `autoFocus`: a button that comes back later,
+  // after a moment without apps, must not take the focus from somewhere else.
+  useEffect(() => {
+    if (wasOpened) buttonElement.current?.focus({ preventScroll: true });
+  }, [wasOpened]);
   if (!isServer(kind)) return notApplicableText;
   if (!apps) return unknownText;
   if (apps.total === 0) return countText(apps);
@@ -37,8 +43,7 @@ export function AppsText({ machine: { id, kind, name, apps } }: { machine: Machi
       size="small"
       className="h-auto p-0 text-start whitespace-normal"
       aria-label={`${countText(apps)}. Show the apps of ${name ?? 'this machine'}`}
-      // The button is made again inside the list, and would lose the focus.
-      autoFocus={wasOpened}
+      ref={buttonElement}
       onClick={wasOpened ? undefined : open}
     >
       {countText(apps)}

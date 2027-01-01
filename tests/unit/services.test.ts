@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
   integrationLink,
+  machine,
   integrationState,
   machineAddress,
   monitor,
@@ -311,6 +312,20 @@ describe('reading Dokploy', () => {
     expect(list().services.map(({ name }) => name)).not.toContain('web');
   });
 
+  it('hides the services beside Dokploy itself when no machine is the central one, and counts no link of another service', async () => {
+    await readAll();
+    const [link] = database.select().from(integrationLink).all();
+    database.update(integrationLink).set({ integration: 'pulse' }).run();
+    expect(listDokployServices(database).map(({ name }) => name)).toEqual(['store']);
+    database
+      .update(integrationLink)
+      .set({ integration: link?.integration ?? '' })
+      .run();
+    database.update(machine).set({ isCentral: false }).run();
+    expect(listDokployServices(database).map(({ name }) => name)).not.toContain('store');
+    expect(listDokployServices(database)).toHaveLength(2);
+  });
+
   it('asks again for the names of a service while its server is not linked', async () => {
     await readAll();
     const [link] = database.select().from(integrationLink).all();
@@ -523,6 +538,12 @@ describe('what runs', () => {
       .run();
     // Nothing says that the reading is still right.
     expect(find('photos')).toMatchObject({ state: 'unknown', keeper: 'truenas', seenAt: expect.any(String) });
+    // The dashboard gives the moment of the one that is first on the page.
+    audit(id, [{ name: 'adguard', state: 'running' }], new Date(Date.now() - hour));
+    const [first, second] = list(id).services;
+    expect([first?.name, second?.name]).toEqual(['adguard', 'photos']);
+    expect(first?.seenAt).not.toBe(second?.seenAt);
+    expect(listMachines(database).find((one) => one.id === id)?.apps?.seenAt).toBe(first?.seenAt);
   });
 
   it('shows strange names as text and only some of very many containers', async () => {
