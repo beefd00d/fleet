@@ -8,7 +8,7 @@ import { isServer, type JobSummary } from '../../shared';
 import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
-import { MachineInDokploy } from '../dokploy/MachineInDokploy';
+import { DokployWarning, MachineInDokploy } from '../dokploy/MachineInDokploy';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
@@ -183,6 +183,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     >
       {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
       {machine.roleNote && <Alert className="mb-4" type="warning" showIcon title={machine.roleNote} />}
+      <DokployWarning machineId={machine.id} />
       <PulseWarning machineId={machine.id} />
       <Card size="small">
         <Tabs

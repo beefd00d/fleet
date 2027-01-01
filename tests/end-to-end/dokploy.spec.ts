@@ -167,6 +167,37 @@ test('a machine is prepared for Dokploy from its page, and again after it got an
   await takeScreenshot(page, 'machine-dokploy');
 });
 
+test('a setup that ended without Dokploy says so on its page and on that of the machine', async ({
+  page,
+  startOwnFleet,
+}) => {
+  let copper = '';
+  let jobId = '';
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      [copper = ''] = addMachines(database);
+      const parameters = { optionalStepProblems: { dokploy: 'Dokploy cannot be reached' } };
+      jobId = database
+        .insert(job)
+        .values({ type: 'set_up_machine', machineId: copper, status: 'succeeded', finishedAt: new Date(), parameters })
+        .returning()
+        .get().id;
+    },
+  });
+  await openPage(page, `${address}/jobs/${jobId}`);
+  const note = page
+    .getByRole('alert')
+    .filter({ hasText: 'Done, but without this step: Prepare the machine for Dokploy' });
+  await expect(note).toContainText('Dokploy cannot be reached');
+  await expectReadableText(page);
+  await note.getByRole('link').click();
+  const warning = page.getByRole('alert').filter({ hasText: 'The setup could not prepare this machine for Dokploy' });
+  await expect(warning).toContainText('Dokploy cannot be reached');
+  await expect(warning.getByRole('link', { name: 'Open Integrations' })).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+});
+
 test('records and monitors are suggested for the domains in Dokploy, and nothing is made by itself', async ({
   page,
   startOwnFleet,

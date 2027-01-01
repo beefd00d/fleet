@@ -6,20 +6,59 @@ import { dokployOfMachineQuery, prepareForDokploy } from '../../functions/dokplo
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 
-/** Whether the machine is a server of Dokploy, and the button that makes it one. Nothing for a machine that never is. */
-export function MachineInDokploy({ machineId }: { machineId: string }) {
-  const { data } = useQuery(dokployOfMachineQuery(machineId));
+function PrepareButton({ machineId, isAgain, isMain }: { machineId: string; isAgain: boolean; isMain: boolean }) {
   const change = useChange();
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
-  if (!data) return null;
-  const { registeredAt, newAddress, problem } = data;
   const start = async () => {
     setIsStarting(true);
     const result = await change(() => prepareForDokploy({ data: { machineId } }), 'The job is in the queue');
     setIsStarting(false);
     if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
   };
+  return (
+    <Button type={isMain ? 'primary' : 'default'} loading={isStarting} onClick={() => void start()}>
+      {isAgain ? 'Prepare it again' : 'Prepare for Dokploy'}
+    </Button>
+  );
+}
+
+/** Why the button is not there. */
+const Problem = ({ problem }: { problem: string }) => (
+  <p className="m-0 text-text-secondary">
+    {problem}. {problem.includes('Integrations') && <Link to="/settings/integrations">Open Integrations</Link>}
+  </p>
+);
+
+/** Above the tabs, for a machine whose setup ended without Dokploy. */
+export function DokployWarning({ machineId }: { machineId: string }) {
+  const { data } = useQuery(dokployOfMachineQuery(machineId));
+  if (!data?.setupProblem) return null;
+  return (
+    <Alert
+      className="mb-4"
+      type="warning"
+      showIcon
+      title="The setup could not prepare this machine for Dokploy"
+      description={
+        <>
+          <p className="mt-0 mb-2 break-words">{data.setupProblem}.</p>
+          {data.problem ? (
+            <Problem problem={data.problem} />
+          ) : (
+            <PrepareButton machineId={machineId} isAgain={data.registeredAt !== null} isMain={false} />
+          )}
+        </>
+      }
+    />
+  );
+}
+
+/** Whether the machine is a server of Dokploy, and the button that makes it one. Nothing for a machine that never is. */
+export function MachineInDokploy({ machineId }: { machineId: string }) {
+  const { data } = useQuery(dokployOfMachineQuery(machineId));
+  if (!data) return null;
+  const { registeredAt, newAddress, problem } = data;
   return (
     <section aria-label="Dokploy" className="mt-6">
       <h3 className="mt-0 mb-2 text-base font-semibold">Dokploy</h3>
@@ -45,18 +84,14 @@ export function MachineInDokploy({ machineId }: { machineId: string }) {
         />
       )}
       {problem ? (
-        <p className="m-0 text-text-secondary">
-          {problem}. {problem.includes('Integrations') && <Link to="/settings/integrations">Open Integrations</Link>}
-        </p>
+        <Problem problem={problem} />
       ) : (
         <>
-          <Button
-            type={registeredAt && !newAddress ? 'default' : 'primary'}
-            loading={isStarting}
-            onClick={() => void start()}
-          >
-            {registeredAt ? 'Prepare it again' : 'Prepare for Dokploy'}
-          </Button>
+          <PrepareButton
+            machineId={machineId}
+            isAgain={registeredAt !== null}
+            isMain={registeredAt === null || newAddress !== null}
+          />
           <p className="mt-2 mb-0 text-text-secondary">
             Dokploy gets an SSH key for your user, who can use sudo, so it can do everything on this machine. It starts
             Docker Swarm, and Traefik on the ports 80 and 443. The firewall stays as it is.

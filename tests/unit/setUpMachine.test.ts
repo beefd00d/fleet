@@ -1895,9 +1895,9 @@ describe('preparing a machine for Dokploy', () => {
       'tailscale',
       'firewall',
       'docker',
-      'dokploy_remote',
       'audit',
       'lockdown',
+      'dokploy_remote',
     ]);
     expect(dokploy.state.servers).toMatchObject([
       { name: 'atlas', ipAddress: '100.64.0.9', port: 5822, username: adminUser, enableDockerCleanup: false },
@@ -1908,6 +1908,7 @@ describe('preparing a machine for Dokploy', () => {
       registeredAt: '100.64.0.9',
       newAddress: null,
       problem: null,
+      setupProblem: null,
     });
     const stored = JSON.stringify([
       database.select().from(job).all(),
@@ -1933,6 +1934,34 @@ describe('preparing a machine for Dokploy', () => {
     expect(read(second)?.state).toBe('succeeded');
     expect(logOf(second)).toContain('Dokploy has the machine already');
     expect(dokploy.state).toMatchObject({ servers: { length: 1 }, keys: { length: 1 }, setups: 1 });
+  });
+
+  it('closes public SSH and ends the setup also when Dokploy is down, and says so until it is done', async () => {
+    connect();
+    dokploy.stop();
+    const id = await setUp(passwordLogin);
+    const page = read(id);
+    expect(page?.state).toBe('succeeded');
+    expect(stateOf(id)).toMatchObject({ lockdown: { state: 'succeeded' }, finalize: { state: 'succeeded' } });
+    expect(stateOf(id).dokploy).toMatchObject({ state: 'skipped' });
+    expect(page?.withoutSteps).toEqual([
+      { key: 'dokploy', title: 'Prepare the machine for Dokploy', problem: 'Dokploy cannot be reached' },
+    ]);
+    const problem = () => readDokployOfMachine(database, machineId, settings)?.setupProblem;
+    expect(problem()).toBe('Dokploy cannot be reached');
+
+    await prepare();
+    expect(problem()).toBe('Dokploy cannot be reached');
+    dokploy = await startDokployWithServers();
+    onTestFinished(() => dokploy.stop());
+    connect();
+    expect(read(await prepare())?.state).toBe('succeeded');
+    expect(problem()).toBeNull();
+  }, 30_000);
+
+  it('asks Dokploy only after public SSH is closed', () => {
+    const { set_up_machine: steps } = jobStepKeys;
+    expect(steps.indexOf('dokploy')).toBeGreaterThan(steps.indexOf('lockdown'));
   });
 
   it('goes on with the server of a job that was cut off after it had added it', async () => {

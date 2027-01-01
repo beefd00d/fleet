@@ -23,7 +23,7 @@
   The limit is in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
-- **Dokploy is connected.** Enter two keys of Dokploy in **Settings > Integrations**. A setup then also prepares the machine for Dokploy, and **Prepare for Dokploy** on the page of a machine does it later. Ports 80 and 443 stay closed
+- **Dokploy is connected.** Enter two keys of Dokploy in **Settings > Integrations**. A setup then also prepares the machine for Dokploy, and **Prepare for Dokploy** on the page of a machine does it later. When Dokploy is down, the setup still closes public SSH, and both pages say what is missing. Ports 80 and 443 stay closed
   from outside on machines without the role Applications or Proxy.
 - **Fleet suggests records and monitors** for the domains of your apps in Dokploy, and the check before a move says whether Dokploy has the domain on the new machine. Nothing is made without your click.
 

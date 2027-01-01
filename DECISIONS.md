@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.118.0 |
+| Version | 0.119.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:21 CST |
+| Last modified | 2027-01-01 04:42 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -541,6 +541,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 634 | Two servers for a machine stop the job, and so does one of the owner with another user, port, key or address of the same machine. Fleet changes only what it registered itself, and gives a key to a server without one | Apps hang on a server, and only the owner knows which one is right |
 | 635 | Dokploy's own setup runs only when `server.validate` says that a part is missing | It restarts the agent each time, and a second run has to change nothing |
 | 636 | `server.update` always gets back the saved value of `enableDockerCleanup` | Without it, Dokploy v0.32.1 turns the cleanup on, which deletes images |
-| 637 | `dokploy_remote` changes nothing when something other than Dokploy's Traefik uses port 80 or 443. In a setup the step is then skipped with the name of the program. In the job of its own it fails | Traefik could not start. In a setup the steps after it, such as closing public SSH, are worth more |
+| 637 | In a setup the step for Dokploy comes after the lockdown, and its failure does not stop the setup: a Dokploy that is down, or another program on port 80 or 443, in which case `dokploy_remote` changes nothing. The pages of the job and of the machine say why. This differs from the order in the spec. **The owner has not confirmed this.** | A Dokploy that is down must never keep public SSH open. The same was done for Pulse |
 | 638 | What the step brings is expected by exact value: the key by fingerprint, the group `docker`, and the ports of Traefik and Swarm | Otherwise each registration gave 9 critical findings about a break-in. Anything else that came at the same time still alerts |
 | 639 | The check before a move asks Dokploy itself and not the saved list | The saved list can be old, and the owner has just deployed the service |

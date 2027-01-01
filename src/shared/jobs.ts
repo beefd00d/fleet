@@ -89,10 +89,10 @@ export const jobStepKeys = {
     'firewall',
     'docker',
     'logs',
-    'dokploy',
     'facts',
     'lockdown',
-    // Pulse must never keep public SSH open.
+    // Neither Dokploy nor Pulse may ever keep public SSH open.
+    'dokploy',
     'pulse',
     'finalize',
   ],
@@ -412,6 +412,8 @@ export interface JobPage extends JobSummary {
   failureReason: FailureReason | null;
   /** Refused logins to this machine in the last `refusedLoginMinutes`. */
   refusedLogins: number;
+  /** The steps that a job which succeeded went on without, and why. */
+  withoutSteps: { key: string; title: string; problem: string }[];
   /** Whether the temporary key of a setup of TrueNAS still exists there. Null for other jobs, and while the job is active. */
   temporaryKey: { isGone: boolean; text: string } | null;
 }

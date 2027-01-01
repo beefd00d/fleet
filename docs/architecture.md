@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.113.0 |
+| Version | 0.114.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 04:21 CST |
+| Last modified | 2027-01-01 04:42 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -490,8 +490,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
   - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
     the SSH server that is installed later keeps the fingerprint.
-- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. A failure of the `optionalStep` of a definition is saved as skipped, with the
-  reason in `parameters.optionalStepProblem`, and the job goes on: `pulse` in both setups. After another failure the later
+- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. A failure of one of the `optionalSteps` of a definition is saved as skipped, with the
+  reason in `parameters.optionalStepProblems`, and the job goes on: `dokploy` and `pulse` in the setups. The page of the job says above the steps what it went on without (`withoutSteps`). After another failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
 
@@ -542,7 +542,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 |---|---|---|
 | `read_host_key` | `read_host_key` | `readHostKey` in `src/worker/readHostKey.ts` |
 | `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
-| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `dokploy`, `facts`, `lockdown`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
+| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `facts`, `lockdown`, `dokploy`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
 | `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
 | `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
 | `preview_change` | `preview_change` | `lookAtMachine` in `src/worker/fixes/previewChange.ts`. Changes nothing. See "Fixes" |
@@ -1424,12 +1424,12 @@ Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it
 
 1. Looks with the setup key for servers with any public or tailnet address of the machine, now or earlier, with one of its names, or with the saved ID. Two or more stop it, because Dokploy accepts an address twice. So does one that logs in as another user or on another port, or that the owner added with another address than the one on the tailnet. The message says what to change there.
 2. Takes the SSH key of that server, else the one with the name `Fleet`, else makes that one. Fleet keeps only the public half.
-3. Runs the role `dokploy_remote`, which adds the key to the admin user. When another program has port 80 or 443, the role changes nothing. In a setup the step is then skipped, and in the job it fails.
+3. Runs the role `dokploy_remote`, which adds the key to the admin user. When another program has port 80 or 443, the role changes nothing and the step fails with its name.
 4. Looks again with the same rules, then creates the server, or changes its address or key. So a job that was cut off after this goes on with the same server.
 5. Asks `server.validate`, and runs Dokploy's own setup **only when a part is missing**, because that restarts Dokploy's agent. What `server.setup` answers does not count. Only `server.validate` decides.
 6. Saves the ID, the address, and the fingerprint of the key.
 
-- It comes before the lockdown, as in the spec. When it fails, the setup stops with public SSH still open, until **Run again**. See `KNOWN_ISSUES.md` 520.
+- **In a setup it comes after the lockdown, and its failure does not stop the setup,** as with Pulse. This differs from the spec, see `DECISIONS.md` 637. The page of the job and the page of the machine then say why, with the button (`setupProblem` in `readDokployOfMachine`), until such a job or a new setup succeeds.
 - **After a change of the address on the tailnet** the page of the machine says so, and **Prepare it again** brings the new one to Dokploy. Nothing does it by itself.
 - **Suggestions make nothing.** They are links to the form for a record or a monitor.
 - A record is suggested only in a managed domain that Fleet has read, when the name has none or leads to another machine of Fleet. Wildcards and aliases are followed as DNS does. A name of which one record leads to another machine counts too. Nothing is said below a name with NS records, in a domain of its own that Fleet does not manage, when an address belongs to nobody in Fleet, such as a CDN, or when `runsOnMachineId` names the machine.

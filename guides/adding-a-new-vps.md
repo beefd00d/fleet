@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.7.0
+version: 1.8.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 09:53 CST
+modified: 2027-01-01 04:42 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04, Debian 13 and Ubuntu 26.04
 tested_limits: The machines were virtual ones on a private network with made-up public addresses, and nothing was ordered at a provider. IPv6 was not tested. The way in which public SSH opens again by itself was changed after this test.
@@ -75,7 +75,10 @@ Fleet erases every password after the test and again after the setup.
    - turns on the firewall, and installs Docker
    - reads the hardware and the addresses
    - closes public SSH and restarts once. It opens again by itself when Fleet cannot log in
+   - makes the machine a server of Dokploy, when the keys of Dokploy are in Fleet
    - installs the agent of Pulse, when Pulse is connected to Fleet
+
+   When only one of the last two fails, the setup is done all the same. The page of the machine then says why, with a button to try it again.
 
 ## Afterwards
 

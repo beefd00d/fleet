@@ -4,6 +4,7 @@ import { findSetupExclusion, idSchema, isProxmoxNode } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { machine, machineAddress, role } from '../database/schema';
 import type { AccessSettings } from '../integrations/sealedAccess';
+import { readOptionalStepProblem } from '../jobs/jobParameters';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { describeKeys, unreadableKeysProblem } from './dokployKeys';
 import { notConnectedNote } from './findDokploySkip';
@@ -108,5 +109,9 @@ export function readDokployOfMachine(database: Reader, machineId: string, settin
     /** The address that the machine has now, when Dokploy still has another one. */
     newAddress: registration && address !== null && registration.address !== address ? address : null,
     problem: findRegistrationProblem(database, machineId, settings),
+    /** Why the last setup went on without it. */
+    setupProblem:
+      readOptionalStepProblem(database, machineId, { stepKey: 'dokploy', ownType: 'register_in_dokploy' })?.problem ??
+      null,
   };
 }

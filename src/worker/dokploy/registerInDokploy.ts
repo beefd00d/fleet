@@ -167,8 +167,7 @@ async function setUp({ log, signal }: JobContext, dokploy: Dokploy, { serverId, 
   }
 }
 
-/** Why the machine was left alone, or null when it is a server of Dokploy. */
-async function register(context: JobContext, dokploy: Dokploy, address: string): Promise<string | null> {
+async function register(context: JobContext, dokploy: Dokploy, address: string) {
   const { database, settings, job, log } = context;
   const { FLEET_ADMIN_USER: username } = settings;
   const machineId = job.machineId ?? '';
@@ -182,7 +181,7 @@ async function register(context: JobContext, dokploy: Dokploy, address: string):
   const { sshKeyId, publicKey } = await chooseKey(dokploy, present, log);
   const roleVariables: Variables = { ...variables, fleet_dokploy_public_key: publicKey };
   const { skipNote } = await runPlaybook(context, { ...wayIn, tags: ['dokploy_remote'], variables: roleVariables });
-  if (skipNote) return skipNote;
+  if (skipNote) throw new StepFailure(skipNote);
 
   // Asked again, because the role takes minutes.
   let server = findServer(context, await dokploy.listServers(), target);
@@ -217,7 +216,6 @@ async function register(context: JobContext, dokploy: Dokploy, address: string):
     loginKey: `${publicKey.split(' ')[0]} ${fingerprintOf(publicKey)}`,
   });
   log('Dokploy has everything that it needs on the machine');
-  return null;
 }
 
 /** Makes the machine a server of Dokploy. Runs again without a change, also after it was cut off anywhere. */
@@ -232,11 +230,8 @@ export const registerInDokploy: Step = async (context) => {
   if (saved.state !== 'set') throw new StepFailure(unreadableKeysProblem);
   protectSecret(saved.access.key);
   try {
-    const leftAlone = await register(context, changeDokploy(saved.access, signal), address);
-    if (leftAlone === null) return succeeded;
-    // In a setup the steps after this one are worth more, such as the one that closes public SSH.
-    if (job.type === 'set_up_machine') return skipped(leftAlone);
-    throw new StepFailure(leftAlone);
+    await register(context, changeDokploy(saved.access, signal), address);
+    return succeeded;
   } catch (error) {
     if (error instanceof DokployError) throw new StepFailure(error.message);
     throw error;
