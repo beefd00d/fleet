@@ -23,6 +23,6 @@ logs_docker_interval_seconds: 30
 logs_buffer_percent: 5
 logs_buffer_steps: [536871040, 1073741824, 2147483648]
 logs_wanted_buffer: >-
-  {{ logs_buffer_steps | select('le', (logs_sizes.stdout_lines[1] | int) * logs_buffer_percent / 100) | max(default=logs_buffer_steps[0]) }}
+  {{ (logs_buffer_steps | select('le', (logs_sizes.stdout_lines[1] | int) * logs_buffer_percent / 100) | list + logs_buffer_steps[:1]) | max }}
 logs_buffer: "{{ [logs_wanted_buffer | int, logs_sizes.stdout_lines[2] | default(0) | int] | max }}"
 logs_units: [vlagent.service, systemd-journal-upload.service, fleet-log-sign.timer]

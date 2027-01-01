@@ -640,8 +640,9 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 3. Compare the **set of numbers** on both servers, not how many lines there are: after a crash some arrive twice.
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
-- Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case.
-- For a full buffer: `-e '{"logs_largest_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
+- Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
+- Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut.
+- For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage
 
