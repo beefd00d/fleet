@@ -9,7 +9,12 @@ import {
 } from '../../server/integrations/dokploy';
 import { writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
-import { dokployKey, saveDokployList, saveDokployPlace } from '../../server/services/saveDokployServices';
+import {
+  dokployKey,
+  notConnectedProblem,
+  saveDokployList,
+  saveDokployPlace,
+} from '../../server/services/saveDokployServices';
 import type { DokployAccess } from '../../shared';
 import type { FleetTask } from '../tasks/task';
 
@@ -100,7 +105,7 @@ async function readPlaces(database: Database, { access, services, servers, panel
  */
 export const readDokploy: FleetTask = async (database, settings, signal) => {
   const saved = dokployReadAccess.read(settings);
-  if (saved.state === 'missing') return { skipped: 'Dokploy is not connected to Fleet' };
+  if (saved.state === 'missing') return { skipped: notConnectedProblem };
   if (saved.state === 'unreadable') throw new Error('The read-only key of Dokploy cannot be opened. Enter it again');
 
   const { access } = saved;

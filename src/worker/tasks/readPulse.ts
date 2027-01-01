@@ -67,18 +67,22 @@ async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promi
   }
 }
 
+/** They are many, and the use of all machines waits for them. */
+const containersMilliseconds = 20_000;
+
 let lastContainersProblem: string | null = null;
 
 /** As with the parts of TrueNAS: what was read before stays and gets old. A lasting problem is in the log once and not with every poll. */
 async function readContainers(access: PulseAccess, signal: AbortSignal): Promise<Map<string, PulseContainers>> {
+  const limit = AbortSignal.timeout(containersMilliseconds);
   try {
-    const containers = await readContainersOfPulse(access, signal);
+    const containers = await readContainersOfPulse(access, AbortSignal.any([signal, limit]));
     lastContainersProblem = null;
     return containers;
   } catch (error) {
     signal.throwIfAborted();
-    if (!(error instanceof PulseError)) throw error;
-    const problem = describeError(error);
+    if (!(error instanceof PulseError) && !limit.aborted) throw error;
+    const problem = limit.aborted ? 'The list took too long' : describeError(error);
     if (problem !== lastContainersProblem)
       writeLog('error', 'Pulse did not say which containers run', { error: problem });
     lastContainersProblem = problem;

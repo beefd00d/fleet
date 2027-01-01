@@ -146,7 +146,8 @@ test('answers in under 500 ms with 100 machines that are monitored and 1000 serv
     prepare: (database) => {
       addManyMachines(database, 100);
       addMonitoring(database);
-      addServices(database, 10);
+      // Every seventh machine is not in use.
+      addServices(database, 12);
     },
   });
   await openPage(page, address);

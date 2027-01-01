@@ -9,7 +9,7 @@ import { readOldestAcceptable } from '../schedules/schedules';
 import { idOf } from '../systemDetails/parts';
 
 /** The containers that Pulse saw have a row of their own in `snapshot`, because they are many and the dashboard reads the others. */
-const containersKey = 'containers';
+export const containersKey = 'containers';
 
 const amount = z.number().nullable();
 const pulseSchema = z.object({
@@ -75,9 +75,6 @@ const auditSchema = z.object({
     .optional(),
 });
 
-/** `<stack>_<service>` is how Docker names a service of a stack. */
-const stackOf = (swarmService: string) => (swarmService.includes('_') ? (swarmService.split('_')[0] ?? null) : null);
-
 function describeAudit(data: unknown): Pick<ContainerReading, 'isComplete' | 'containers'> | null {
   const found = auditSchema.safeParse(data).data;
   if (!found || found.now?.unread?.containers) return null;
@@ -89,7 +86,7 @@ function describeAudit(data: unknown): Pick<ContainerReading, 'isComplete' | 'co
       .filter(({ name }) => !kept.has(idOf(name)))
       .map(({ name, composeProject, isSwarmService, now }) => ({
         name,
-        project: isSwarmService ? stackOf(name) : composeProject,
+        project: composeProject,
         swarmService: isSwarmService ? name : null,
         isRunning: now?.state === 'running',
         cpuPercent: null,

@@ -115,8 +115,8 @@ export function ServicesView({ machineId, search, onSearch }: ServicesViewProps)
         <div className="flex flex-wrap items-center gap-2">
           <CheckNowButton machineId={machineId} isChecking={isChecking} label="Look now" />
           <span className="text-text-secondary">
-            Pulse does not show the containers of this machine now, so the states are from the last check of the
-            machine.
+            Pulse does not show the containers of this machine now. Fleet can look at the machine itself to see which of
+            them run.
           </span>
         </div>
       )}
@@ -287,7 +287,7 @@ function Deployment({ service: { deployStatus, deployedAt, keeper } }: { service
   return (
     <>
       {source} says {deployStatus}
-      {deployedAt && <div className="text-xs text-text-secondary">{deployedAt}</div>}
+      {deployedAt && <div className="text-xs text-text-secondary">Last success {deployedAt}</div>}
     </>
   );
 }

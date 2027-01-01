@@ -17,7 +17,7 @@ import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import type { SeenContainer } from '../../src/server/integrations/pulseContainers';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { listWarnings } from '../../src/server/machines/warnings';
-import { readDiscovered } from '../../src/server/matching/discovered';
+import { readDiscovered, unlinkItem } from '../../src/server/matching/discovered';
 import { addMissingSchedules, runScheduledTask } from '../../src/server/schedules/schedules';
 import { saveContainers } from '../../src/server/services/containerReadings';
 import { listServices } from '../../src/server/services/listServices';
@@ -265,6 +265,23 @@ describe('reading Dokploy', () => {
     expect(find('by-hand')?.keeper).toBe('nobody');
   });
 
+  it('keeps the row of a service whose server was unlinked, and shows it again afterwards', async () => {
+    await readAll();
+    const before = rows().find(({ name }) => name === 'web');
+    const [server] = dokployAnswers.readKey['server.withSSHKey'];
+    dokploy.answerWith('server.withSSHKey', [{ ...server, name: 'iron' }]);
+    database.delete(integrationLink).run();
+    await readAll();
+    expect(find('web')).toBeUndefined();
+    expect(list().notes.join()).toContain('2 services are not listed');
+    wait(2 * hour);
+    await readAll();
+    dokploy.answerWith('server.withSSHKey', [server]);
+    await readAll();
+    expect(find('web')?.id).toBe(before?.id);
+    expect(list().notes).toEqual([]);
+  });
+
   it('moves a service with its server to another machine', async () => {
     await readAll();
     const before = rows().find(({ name }) => name === 'web');
@@ -427,6 +444,20 @@ describe('what runs', () => {
     expect(list(copperId).services).toHaveLength(2);
   });
 
+  it('sees the part of a stack that does not run', async () => {
+    await readAll();
+    see(copperId, [ofSwarm(`${toolsApp}_web`), ofSwarm(`${toolsApp}_db`, { isRunning: false })]);
+    expect(find('tools')).toMatchObject({ state: 'partly', containers: { running: 1, total: 2 } });
+    expect(list(copperId).services).toHaveLength(2);
+  });
+
+  it('says that containers can be missing', async () => {
+    await readAll();
+    see(copperId, [ofProject(toolsApp, 'web')], false);
+    expect(find('tools')).toMatchObject({ state: 'running', isUsageIncomplete: true });
+    expect(list().notes.join()).toContain('could not see all containers of copper');
+  });
+
   it('shows the apps of TrueNAS by what TrueNAS says', () => {
     const { id } = machines.addMachine({ name: 'granite', lifecycle: 'active', primaryRoleId: machines.trueNas.id });
     const values = { machineId: id, source: 'truenas' as const, type: 'application' as const, lastSeenAt: new Date() };
@@ -447,7 +478,11 @@ describe('what runs', () => {
     expect(performance.now() - startedAt).toBeLessThan(500);
     expect(page.services).toHaveLength(502);
     expect(page.notes.join()).toContain('4501 more containers on copper');
-    expect(listMachines(database).find(({ id }) => id === copperId)?.apps).toMatchObject({ total: 5003 });
+    expect(listMachines(database).find(({ id }) => id === copperId)?.apps).toMatchObject({
+      total: 5003,
+      running: 5002,
+      unknown: 0,
+    });
   });
 });
 
@@ -462,6 +497,11 @@ describe('warnings and the dashboard', () => {
     expect(listWarnings(database).get(copperId)).toEqual(['Dokploy app in error: web']);
     database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'dokploy_read')).run();
     expect(listWarnings(database).get(copperId)).toBeUndefined();
+    database.update(schedule).set({ enabled: true }).where(eq(schedule.taskKey, 'dokploy_read')).run();
+    dokployReadAccess.remove(settings);
+    await readAll();
+    expect(listWarnings(database).get(copperId)).toBeUndefined();
+    expect(list().notes.join()).toContain('does not read Dokploy now');
   });
 
   it('counts the apps of each machine', async () => {
@@ -565,6 +605,14 @@ describe('the containers of Pulse', () => {
     await poll();
     expect(saved()).toEqual(before);
     expect(database.select().from(integrationState).all()).toMatchObject([{ integration: 'pulse', problem: null }]);
+  });
+
+  it('go when the machine is no longer linked', async () => {
+    await poll();
+    const [link] = readDiscovered(database).links;
+    unlinkItem(database, link?.id ?? '', actor);
+    await poll();
+    expect(saved()).toBeUndefined();
   });
 
   it('say when the machine reported them, and not when Pulse was asked', async () => {

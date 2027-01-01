@@ -8,6 +8,8 @@ import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 
 /** Its key in `integration_state`, `integration_link` and `discovered_item`. */
 export const dokployKey = 'dokploy';
+/** Why the poll does nothing, as it is kept in `integration_state`. */
+export const notConnectedProblem = 'Dokploy is not connected to Fleet';
 const readingKey = 'dokploy_reading';
 
 const elsewhereSchema = z.object({
@@ -22,7 +24,7 @@ const readingSchema = z.object({
   unreadable: z.number(),
   /** Services of which Fleet does not know yet where they run. */
   waiting: z.number(),
-  /** Services on a server that is no machine in Fleet. They have no row, because each row belongs to a machine. */
+  /** Services on a server that is no machine in Fleet. One that was on a machine before keeps its row, for what points at it, and no page shows it. */
   elsewhere: z.array(elsewhereSchema),
 });
 export type DokployReading = z.infer<typeof readingSchema>;
@@ -97,7 +99,6 @@ export function saveDokployList(
     const machineId = machines.get(row.dokployServerId);
     const placedAt = row.placedAt ?? row.createdAt;
     if (!machineId) {
-      transaction.delete(service).where(isThis).run();
       elsewhere.set(row.externalId, {
         id: row.externalId,
         serverId: row.dokployServerId,
@@ -152,7 +153,7 @@ export function saveDokployPlace(transaction: Transaction, { listed, place, pane
   const waiting = Math.max(0, reading.waiting - Number(wasUnknown));
   const machineId = readMachinesOfServers(transaction).get(place.serverId);
   if (!machineId) {
-    transaction.delete(service).where(isThis).run();
+    transaction.update(service).set({ dokployServerId: place.serverId, placedAt: askedAt }).where(isThis).run();
     const serverName = servers.find(({ serverId }) => serverId === place.serverId)?.name ?? null;
     const entry = { id: listed.id, serverId: place.serverId, serverName, askedAt: askedAt.toISOString() };
     writeSavedSetting(transaction, readingKey, { ...reading, waiting, elsewhere: [...others, entry] });
