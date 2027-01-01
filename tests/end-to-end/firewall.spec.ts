@@ -122,6 +122,13 @@ function addMachines(database: Database) {
       loaded.rules.push('-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT');
     }
   }
+  const openings = valueOf<object[]>(audit, 'firewall.ssh_openings');
+  openings.splice(0, openings.length, {
+    family: 'ipv4',
+    rule: '-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT',
+    source: null,
+    ports: [5822],
+  });
   valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
   save(cobalt, true);
   audit.sections = ofAtlas;
