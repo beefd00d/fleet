@@ -13,7 +13,7 @@
     that: firewall_rules_found.status == 'known'
     fail_msg: >-
       It could not be read what can let SSH in on this machine, so nobody knows whether this change would open it:
-      {{ firewall_rules_found.detail | default(firewall_rules_found.reason) }}
+      {{ firewall_rules_found.detail | default(firewall_rules_found.reason | default('')) }}
     quiet: true
 
 - name: Keep what was there before the change

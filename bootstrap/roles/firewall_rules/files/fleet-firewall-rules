@@ -68,9 +68,9 @@ def parse_rules(text, family):
     """The "### tuple ###" lines, as fleet-audit reads them."""
     rules = []
     for line in text.splitlines():
-        if not line.startswith("### tuple ### "):
+        if not line.startswith("### tuple ###"):
             continue
-        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        line, _, comment = line.removeprefix("### tuple ###").partition(" comment=")
         fields = line.split()
         action, protocol, to_port, to_address, from_port, from_address = fields[:6]
         applications = [None, None]
@@ -99,9 +99,12 @@ def parse_rules(text, family):
     return rules
 
 
-def read_rules():
+def read_rules(has_ipv6):
+    """Without IPv6 UFW neither reads nor loads the file for it, and drops all of it."""
     rules = []
     for family, path in RULE_FILES.items():
+        if family == "ipv6" and not has_ipv6:
+            continue
         with open(path, encoding="utf-8", errors="replace") as file:
             rules += parse_rules(file.read(), family)
     return rules
@@ -375,10 +378,9 @@ LINE_OPTIONS = {
 # They decide nothing.
 ADDITIONS = {"--reject-with", "--comment"}
 PLAIN_MODULES = ("tcp", "udp", "multiport", "comment")
-# How fleet-audit ends an opening that is only in the files.
-LATER_MARK = "loaded at the next start"
-# UFW loads these two with a change of a rule, and the others only with a reload or at a start.
-FROM_RULE_FILES = re.compile(rf"\(in [^()]*/etc/ufw/user6?\.rules[^()]*, {LATER_MARK}\)$")
+# How fleet-audit ends an opening that is only in the files. A comment in the rule can hold the same words, but not at the end.
+ONLY_IN_FILES = re.compile(r"\(in ([^()]+), loaded at the next start\)$")
+DEFAULTS_FILE = "/etc/default/ufw"
 
 
 def read_line(line):
@@ -438,10 +440,12 @@ def read_loaded_ways(family, lines):
     return rules
 
 
-def read_loaded():
+def read_loaded(has_ipv6):
     """None when UFW has no chain for its rules, because then it is off."""
     rules = []
     for family, command in LOADED_RULES.items():
+        if family == "ipv6" and not has_ipv6:
+            continue
         result = subprocess.run(
             command, capture_output=True, encoding="utf-8", errors="replace", timeout=COMMAND_SECONDS, check=False,
             stdin=subprocess.DEVNULL, env=COMMAND_ENVIRONMENT,
@@ -481,8 +485,8 @@ def is_from_known_source(opening, request):
 def refuse_loading(loaded, before, after, request, lets_in_by_default=False):
     """
     Refuses when the files open SSH once UFW loads them, and it is closed now. `after` has the rules of UFW. A line that somebody put into
-    a file is none, so fleet-audit names it. Nobody knows its place among the rules, so it counts as the first one. The web app judges
-    the same way, and both have the cases in tests/loading.json as their test.
+    a file is none, so fleet-audit names it. Nobody knows its place among the rules, so it counts as the first one. The other files of UFW
+    count too, because the undo loads them all. The web app judges the same way, and both have the cases in tests/loading.json as their test.
     """
     try:
         refuse_result(loaded, after, request, lets_in_by_default)
@@ -495,8 +499,9 @@ def refuse_loading(loaded, before, after, request, lets_in_by_default=False):
         ) from None
     taken_away = [rule for rule in before if rule not in after]
     for opening in request["openings"]:
-        if LATER_MARK in opening["rule"]:
-            counts = FROM_RULE_FILES.search(opening["rule"]) and not any(belongs_to(rule, opening) for rule in taken_away)
+        only_in_files = ONLY_IN_FILES.search(opening["rule"])
+        if only_in_files:
+            counts = not any(belongs_to(rule, opening) for rule in taken_away)
         else:
             counts = f"-A {RULE_CHAINS[opening['family']]} " in opening["rule"] and not any(belongs_to(rule, opening) for rule in before)
         if not counts:
@@ -507,10 +512,14 @@ def refuse_loading(loaded, before, after, request, lets_in_by_default=False):
         try:
             refuse_result(loaded, [*line, *after], {**request, "ssh_ports": sorted({*request["ssh_ports"], *ports})}, lets_in_by_default)
         except OpensSsh:
+            files = only_in_files[1] if only_in_files else RULE_FILES[opening["family"]]
+            way_out = (
+                f'Set DEFAULT_INPUT_POLICY to "DROP" in {DEFAULTS_FILE} first' if files == DEFAULTS_FILE
+                else f'Take it out of {files} first, with the line "### tuple ###" before it if that one is for the same port'
+            )
             raise Refusal(
-                "UFW loads all its rules from its files again with a change, and this line would then open SSH to the internet: "
-                f"{show(opening['rule'])}. Take it out of {RULE_FILES[opening['family']]} on the machine first, with the line "
-                '"### tuple ###" before it if that one is for the same port. After that, press "Check now"'
+                "UFW loads its files again with a change or its undo, and this in them would then open SSH to the internet: "
+                f'{show(opening["rule"])}. {way_out}. After that, press "Check now"'
             ) from None
 
 
@@ -519,7 +528,7 @@ def refuse_new_openings(request):
     def list_loaded(openings):
         return [
             {name: opening[name] for name in ("family", "rule", "source")} for opening in openings
-            if LATER_MARK not in opening["rule"] and not is_from_known_source(opening, request)
+            if not ONLY_IN_FILES.search(opening["rule"]) and not is_from_known_source(opening, request)
         ]
 
     before = list_loaded(request["openings"])
@@ -552,8 +561,17 @@ def plan(request, existing, has_ipv6, lets_in_by_default=False, loaded=None):
     removed, added = compare(request, existing, has_ipv6)
     after = list_after(existing, removed, added)
     refuse_result(existing, after, request, lets_in_by_default)
-    if loaded is not None and (removed or added):
-        refuse_loading(loaded, existing, after, request, lets_in_by_default)
+    # Taking away comes first, and each command takes effect at once.
+    steps = [list_after(existing, removed, []), after] if removed and added else [after]
+    for step in steps:
+        try:
+            refuse_result(existing, step, request, lets_in_by_default)
+        except OpensSsh as refusal:
+            if step is after:
+                raise
+            raise Refusal(f"This change first takes the old rule away. {refusal}") from None
+        if loaded is not None and (removed or added):
+            refuse_loading(loaded, existing, step, request, lets_in_by_default)
     return removed, added
 
 
@@ -697,15 +715,15 @@ def main():
             refuse_new_openings(request)
         else:
             has_ipv6, lets_in_by_default = read_settings()
-            existing = read_rules()
+            existing = read_rules(has_ipv6)
         if sys.argv[1] == "judge":
             judge_own(request, existing, has_ipv6)
         if sys.argv[1] in ("plan", "apply"):
-            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded())
+            removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6))
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
             apply(removed, added)
-            present = read_rules()
+            present = read_rules(has_ipv6)
             left, missing = compare(request, present, has_ipv6)
             if left or missing:
                 raise Refusal(f"UFW did not do all of it. Still to do: {'. '.join(describe_changes(left, missing))}")

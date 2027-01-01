@@ -956,6 +956,31 @@ class Firewall(unittest.TestCase):
                 found = self.find_saved({f"/etc/ufw/{path}.rules": line})
                 self.assertEqual([opening["rule"] for opening in found], [f"{shown or line} (in /etc/ufw/{path}.rules, loaded at the next start)"])
 
+    def test_a_line_that_nobody_understands_is_not_taken_for_harmless(self):
+        path = "/etc/ufw/user6.rules"
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + "\n[0:0] --append ufw6-user-input -j DROP\n  -I ufw6-user-input 1 -j DROP\n")
+        for line in (
+            ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
+            "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
+        ):
+            with self.subTest(line), self.assertRaises(audit.Unknown):
+                audit.require_plain_rule_file(path, f"*filter\n{line}\nCOMMIT\n")
+
+    def test_protocols_have_other_names(self):
+        for name, expected in (("TCP", True), ("6", True), ("0", True), ("all", True), ("17", False), ("UDP", False)):
+            with self.subTest(name):
+                options = audit.read_rule_options(f"-A ufw-user-input -p {name} --dport 22 -j ACCEPT")
+                self.assertEqual(audit.can_let_in(options, 22), expected)
+
+    def test_files_are_read_while_ufw_does_not_start_with_the_machine(self):
+        line = "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT"
+        files = {**self.UFW_FILES, "/etc/ufw/user6.rules": f"*filter\n{line}\nCOMMIT\n", "/etc/default/ufw": "IPV6=yes\n"}
+        for enabled, expected in (("yes", 2), ("no", 1)):
+            with self.subTest(enabled), mock.patch.object(audit, "is_absent", return_value=False), \
+                    mock.patch.object(audit, "read_ufw_settings", return_value={"starts_at_boot": False}), \
+                    mock.patch.object(audit, "read_text", side_effect={**files, "/etc/ufw/ufw.conf": f"ENABLED={enabled}\n"}.get):
+                self.assertEqual(len(audit.read_saved_openings("ipv6", [], [22])), expected)
+
     def test_saved_rule_that_is_loaded_is_named_once(self):
         line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
         loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]

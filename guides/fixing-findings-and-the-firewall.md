@@ -1,8 +1,8 @@
 ---
 title: Fixing findings and changing the firewall
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-31 13:32 CST
-modified: 2026-12-31 19:05 CST
+modified: 2026-12-31 21:08 CST
 tested:
 tested_versions:
 ---
@@ -30,7 +30,7 @@ For others Fleet shows commands instead. It says why, such as that the machine i
 
 Fleet refuses a change after which SSH would be open to the internet on a machine where you closed it, or after which Fleet or your tailnet could not get in. That also counts for removing a rule: one that drops port 5822 can be all that stands between the internet and a wide rule behind it. Fleet names that wide rule. Remove it first, and then the other one.
 
-On the machine that Fleet runs on, Fleet changes nothing. After the same check you get commands to run there yourself, or the reason why not. They go by what the machine said last, and the window has the time. When you changed a rule since then, run this on it and press **Check now** first:
+On the machine that Fleet runs on, Fleet changes nothing. After the same check you get commands to run there yourself, or the reason why not. They go by what the machine said last, so Fleet shows them only when it looked at itself in the last 10 minutes. Run this on it and press **Check now** first, and again after each change of a rule:
 
 ```sh On the central machine
 sudo systemctl start fleet-audit

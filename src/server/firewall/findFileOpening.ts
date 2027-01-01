@@ -5,13 +5,12 @@ import { everywhereOf, isLettingIn } from './rules';
 
 export type Opening = AuditValue<'firewall.ssh_openings'>[number];
 
-/** How `fleet-audit` ends an opening that is only in the files. */
-const laterMark = 'loaded at the next start';
-/** UFW loads these two files with many a change of a rule. The others only with a reload, or at a start. */
-const fromRuleFiles = new RegExp(`\\(in [^()]*/etc/ufw/user6?\\.rules[^()]*, ${laterMark}\\)$`);
+/** How `fleet-audit` ends an opening that is only in the files. A comment in the rule can hold the same words, but not at the end. */
+const onlyInFiles = /\(in ([^()]+), loaded at the next start\)$/;
 const isInRuleChain = (line: string) => /-A ufw6?-user-input /.test(line);
 
-export const isLoadedLater = ({ rule }: Opening) => rule.includes(laterMark);
+/** The files that hold an opening which is not loaded, or null for one that is. */
+export const readFilesOf = ({ rule }: Opening): string | null => onlyInFiles.exec(rule)?.[1] ?? null;
 
 const readPorts = ({ ports }: Opening): number[] =>
   Array.isArray(ports) ? ports.filter((port) => typeof port === 'number') : [];
@@ -37,7 +36,8 @@ const toRules = ({ family, source }: Opening, ports: readonly number[]): UfwRule
 /**
  * What opens SSH once UFW loads its two files of rules, and that no rule of UFW explains, or null. UFW writes only the file of the address
  * family that it changes, and then loads both. So a line that somebody put into the other file is loaded with it. Nobody knows the place of
- * such a line among the rules, so it counts as the first one. `fleet-firewall-rules` judges the same way on the machine, and both have the
+ * such a line among the rules, so it counts as the first one. The other files count too, because the undo of a machine loads them all, and on
+ * the central machine a start does. `fleet-firewall-rules` judges the same way on the machine, and both have the
  * cases in `bootstrap/roles/firewall_rules/tests/loading.json` as their test.
  */
 export function findFileOpening(
@@ -56,8 +56,8 @@ export function findFileOpening(
   const isExplained = ({ family, rule: line }: Opening, rules: readonly UfwRule[]) =>
     rules.some((rule) => isLettingIn(rule) && mayBelongTo(rule, family, line));
   const counts = (opening: Opening) =>
-    isLoadedLater(opening)
-      ? fromRuleFiles.test(opening.rule) && !isExplained(opening, takenAway)
+    readFilesOf(opening)
+      ? !isExplained(opening, takenAway)
       : isInRuleChain(opening.rule) && !isExplained(opening, before);
   const opens = (opening: Opening) => {
     const own = readPorts(opening);

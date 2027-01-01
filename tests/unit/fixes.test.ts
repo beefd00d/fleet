@@ -896,10 +896,9 @@ describe('the tab Firewall', () => {
         expect(result).toMatchObject(refuses(fileLine));
         expect(result).toMatchObject(refuses('Take it out of /etc/ufw/user.rules first'));
       }
-      // Only a start or a reload of everything reads this one.
-      setOpenings(inFile('/etc/ufw/before.rules'));
+      setOpenings('-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)');
       check();
-      expect(remove(six).ok && addRule(dropSix).ok).toBe(true);
+      expect(remove(six)).toMatchObject(refuses('Set DEFAULT_INPUT_POLICY to "DROP"'));
 
       // The rule that made the line may go, when the delete of its twin does not load it first.
       const opening = ruleOnMachine({ to_port: '5822', comment: '' });
@@ -908,6 +907,13 @@ describe('the tab Firewall', () => {
       setOpenings(inFile('/etc/ufw/user.rules'));
       check();
       expect(remove(opening).ok).toBe(true);
+      // An edit adds first, and that loads the rule which goes only afterwards.
+      const edited = startFirewallChange(
+        database,
+        { machineId, add: { ...dropSix, source: '203.0.113.7' }, remove: markOfRule(opening) },
+        options(),
+      );
+      expect(edited).toMatchObject(refuses('has to be added before the old one is deleted'));
       const twin = { ...opening, family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
       setRules(shield, opening, twin);
       setLoaded([...fromSetup, shield, twin]);
@@ -939,6 +945,23 @@ describe('the tab Firewall', () => {
       expect(order(first, second)).toBeNull();
       setOpenings('-A ufw6-user-input --dport 22 -j ACCEPT (in /etc/ufw/user6.rules, loaded at the next start)');
       expect(order(first, second)).toContain('would then open SSH to the internet');
+    });
+
+    it('leaves out the rules of IPv6 while UFW does not use it', () => {
+      const six = ruleOnMachine({
+        family: 'ipv6',
+        to_address: '::/0',
+        from_address: '::/0',
+        to_port: '5822',
+        comment: '',
+      });
+      setRules(other, six);
+      setLoaded([...fromSetup, other]);
+      check();
+      expect(remove(other).ok).toBe(false);
+      valueOf<{ ipv6: boolean }>(audit, 'firewall.ufw_settings').ipv6 = false;
+      check();
+      expect(remove(other).ok).toBe(true);
     });
 
     it('gives no command to delete what may be all that protects the loaded rules', () => {

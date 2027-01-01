@@ -1,11 +1,17 @@
 """Tests for what fleet-firewall-rules refuses and which commands it gives to UFW. They change no firewall."""
 
+import base64
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import pathlib
 import sys
+import tempfile
+import types
 import unittest
+from unittest import mock
 
 PROGRAM = pathlib.Path(__file__).parents[1] / "files" / "fleet-firewall-rules"
 sys.dont_write_bytecode = True
@@ -219,7 +225,7 @@ def read_loaded(lines):
 class Loading(unittest.TestCase):
     """What UFW loads from its files with a change. The web app has the same table."""
 
-    REASONS = {"line": "this line would then open SSH", "internet": "remove that one first", "tailnet": "closed to your tailnet"}
+    REASONS = {"line": "this in them would then open SSH", "internet": "remove that one first", "tailnet": "closed to your tailnet"}
 
     def judge(self, case):
         machine = {"is_locked": case.get("is_locked", True), "home_network": case.get("home_network", "")}
@@ -252,8 +258,58 @@ class Loading(unittest.TestCase):
         later = {**opening, "rule": f"{opening['rule']} (in /etc/ufw/user.rules, loaded at the next start)"}
         with self.assertRaises(rules.Refusal):
             rules.refuse_new_openings(request(openings=[later], openings_now=[opening]))
+        named = {**opening, "rule": opening["rule"].replace("-j", '-m comment --comment "(in x, loaded at the next start)" -j')}
+        with self.assertRaises(rules.Refusal):
+            rules.refuse_new_openings(request(openings_now=[named]))
         rules.refuse_new_openings(request(openings=[opening], openings_now=[opening]))
         rules.refuse_new_openings(request(openings=[], openings_now=[later, {**opening, "source": "100.64.0.0/10"}]))
+
+
+class Program(unittest.TestCase):
+    """The whole program, with files and answers of a machine."""
+
+    USER_RULES = "### tuple ### allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ###\tallow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in\n"
+    LOADED = "*filter\n:ufw-user-input - [0:0]\n-A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT\nCOMMIT\n"
+
+    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules=""):
+        answer = types.SimpleNamespace(returncode=0, stdout=loaded, stderr="")
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {family: str(pathlib.Path(folder, family)) for family in rules.RULE_FILES}
+            pathlib.Path(paths["ipv4"]).write_text(user_rules)
+            pathlib.Path(paths["ipv6"]).write_text(user6_rules)
+            arguments = ["fleet-firewall-rules", "plan", base64.b64encode(json.dumps(wanted).encode()).decode()]
+            output = io.StringIO()
+            with mock.patch.object(rules, "RULE_FILES", paths), mock.patch.object(rules, "read_settings", return_value=(ipv6 == "yes", False)), \
+                    mock.patch.object(rules.subprocess, "run", return_value=answer), mock.patch.object(sys, "argv", arguments), \
+                    contextlib.redirect_stdout(output):
+                rules.main()
+        return json.loads(output.getvalue())
+
+    def test_reads_what_is_loaded(self):
+        web = rules.parse_rules(self.USER_RULES, "ipv4")[0]
+        wanted = request(remove=[web])
+        self.assertIn("port 5822", self.run_program(self.USER_RULES, self.LOADED, wanted)["refusal"])
+        both = self.LOADED.replace("COMMIT", "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT\nCOMMIT")
+        self.assertIsNone(self.run_program(self.USER_RULES, both, wanted)["refusal"])
+        # Without a chain of its own UFW is off, and loads nothing.
+        self.assertIsNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted)["refusal"])
+
+    def test_leaves_out_the_rules_of_ipv6_while_ufw_does_not_use_it(self):
+        first = self.USER_RULES.splitlines()[0]
+        wanted = request(remove=rules.parse_rules(first, "ipv4"))
+        opening = "### tuple ### allow tcp 5822 ::/0 any ::/0 in\n"
+        self.assertIsNone(self.run_program(first, self.LOADED, wanted, user6_rules=opening)["refusal"])
+        self.assertIsNotNone(self.run_program(first, self.LOADED, wanted, ipv6="yes", user6_rules=opening)["refusal"])
+
+    def test_an_edit_opens_nothing_between_its_two_commands(self):
+        shield, single = read_case([
+            f"ipv4 deny any any 0.0.0.0/0 any 203.0.113.0/24 in comment={rules.OWNER_COMMENT.encode().hex()}",
+            "ipv4 allow tcp 5822 0.0.0.0/0 any 203.0.113.9 in",
+        ])
+        edit = request([rule("deny", port="1:9000", source="203.0.113.0/24")], [shield])
+        with self.assertRaises(rules.Refusal) as caught:
+            rules.plan(edit, [shield, single], True)
+        self.assertIn("first takes the old rule away", str(caught.exception))
 
 
 class Commands(unittest.TestCase):

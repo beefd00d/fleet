@@ -11,28 +11,27 @@
   ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall_rules
   changed_when: true
 
-- name: Remove and add the rules
-  ansible.builtin.script:
-    cmd: "fleet-firewall-rules apply {{ firewall_rules_request | to_json | b64encode }}"
-    executable: /usr/bin/python3 -I
-  register: firewall_rules_applied
-  changed_when: true
-
-- name: Stop when that failed, and leave the undo armed
-  ansible.builtin.fail:
-    msg: "{{ firewall_rules_done.refusal }}. The machine undoes the change by itself"
-  when: firewall_rules_done.refusal is not none
+- name: Change the rules, and take that back at once when something is not right
   vars:
     firewall_rules_done: "{{ firewall_rules_applied.stdout_lines | select('match', '^{') | first | from_json }}"
-
-# A login still works when SSH is open to everybody, so that alone must not confirm the change.
-- name: Look whether SSH is still closed
-  when: fleet_is_locked_down | bool
-  vars:
     firewall_rules_verdict: "{{ firewall_rules_verified.stdout_lines | select('match', '^{') | first | from_json }}"
   block:
+    - name: Remove and add the rules
+      ansible.builtin.script:
+        cmd: "fleet-firewall-rules apply {{ firewall_rules_request | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_rules_applied
+      changed_when: true
+
+    - name: Stop when that failed
+      ansible.builtin.fail:
+        msg: "{{ firewall_rules_done.refusal }}"
+      when: firewall_rules_done.refusal is not none
+
+    # A login still works when SSH is open to everybody, so that alone must not confirm the change.
     - name: Look again at what can let SSH in
       ansible.builtin.include_tasks: look.yml
+      when: fleet_is_locked_down | bool
 
     - name: Compare that with what it was before
       ansible.builtin.script:
@@ -40,16 +39,28 @@
         executable: /usr/bin/python3 -I
       register: firewall_rules_verified
       changed_when: false
+      when: fleet_is_locked_down | bool
 
-    - name: Undo the change at once when it has opened SSH
+    - name: Stop when something new lets SSH in
+      ansible.builtin.fail:
+        msg: "{{ firewall_rules_verdict.refusal }}"
+      when:
+        - fleet_is_locked_down | bool
+        - firewall_rules_verdict.refusal is not none
+  rescue:
+    - name: Keep the reason
+      ansible.builtin.set_fact:
+        firewall_rules_reason: "{{ ansible_failed_result.msg | default('A step of the change failed') }}"
+
+    # When this does not work, the undo stays armed and tries again by itself.
+    - name: Undo the change
       ansible.builtin.command: fleet-rollback run
       changed_when: true
-      when: firewall_rules_verdict.refusal is not none
+      failed_when: false
 
-    - name: Stop then
+    - name: Stop after the undo
       ansible.builtin.fail:
-        msg: "{{ firewall_rules_verdict.refusal }}. The change was undone"
-      when: firewall_rules_verdict.refusal is not none
+        msg: "{{ firewall_rules_reason }}. The undo of the machine was started"
 
 - name: Prove that a new connection works, then keep the changes
   when: not firewall_rules_leave_undo_armed | bool

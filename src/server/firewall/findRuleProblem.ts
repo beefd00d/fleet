@@ -24,7 +24,7 @@ import {
   type Difference,
   type MachineOfRules,
 } from './compareWaysIn';
-import { findFileOpening, isLoadedLater, type Opening } from './findFileOpening';
+import { findFileOpening, readFilesOf, type Opening } from './findFileOpening';
 import { readFleetRules } from './fleetRules';
 import { leaveOut, mayBelongTo, readLoadedWays } from './loadedRules';
 import {
@@ -116,6 +116,16 @@ export interface KnownRules {
   changedFiles: readonly string[];
 }
 
+/** While UFW has IPv6 turned off it neither reads nor loads the rules for it, and drops all of it. */
+function isUnused(audit: Audit | null, family: AddressFamily): boolean {
+  const settings = audit && readAuditCheck(audit, 'firewall.ufw_settings');
+  return Boolean(family === 'ipv6' && settings && 'value' in settings && !settings.value.ipv6);
+}
+const leaveOutUnused = (known: KnownRules): KnownRules => ({
+  ...known,
+  rules: known.rules.filter(({ family }) => !isUnused(known.audit, family)),
+});
+
 type Target = { id: string; hosting: HostingKind; isCentral: boolean };
 
 /** Loads the files of UFW, so it is only shown when what is in them may count. */
@@ -190,9 +200,19 @@ const fileOf: Readonly<Record<AddressFamily, string>> = {
   ipv6: '/etc/ufw/user6.rules',
 };
 
-const describeFileOpening = ({ family, rule }: Opening, target: Target) =>
-  `This change can make UFW load all its rules from its files again, and this line would then open SSH to the internet: ${showText(rule)}. ` +
-  `Take it out of ${fileOf[family]} first, with the line "### tuple ###" before it if that one is for the same port. After that, ${adviceFor(target)}`;
+const defaultsFile = '/etc/default/ufw';
+
+function describeFileOpening(opening: Opening, target: Target): string {
+  const files = readFilesOf(opening) ?? fileOf[opening.family];
+  const wayOut =
+    files === defaultsFile
+      ? `Set DEFAULT_INPUT_POLICY to "DROP" in ${defaultsFile} first`
+      : `Take it out of ${files} first, with the line "### tuple ###" before it if that one is for the same port`;
+  return (
+    `UFW loads its files again with such a change or with the next start, and this in them would then open SSH to the internet: ` +
+    `${showText(opening.rule)}. ${wayOut}. After that, ${adviceFor(target)}`
+  );
+}
 
 /** The same for lines in the files that are no rules of UFW. */
 function findProblemOfOtherLines(
@@ -234,8 +254,9 @@ function readMachineOfRules(database: Reader, { id, hosting, isCentral }: Target
 export function findRuleProblem(
   database: Reader,
   target: Target,
-  { change, ...known }: { change: RuleChange } & KnownRules,
+  { change, ...answer }: { change: RuleChange } & KnownRules,
 ): string | null {
+  const known = leaveOutUnused(answer);
   const { rules, audit } = known;
   const unknown = target.isCentral ? findUnknownFact(database, target, audit) : null;
   if (unknown) return unknown;
@@ -256,17 +277,37 @@ export function findRuleProblem(
   // What a delete can load is judged against what is loaded now. Otherwise nobody could take away the second of two rules that open SSH.
   if (problem || !target.isCentral || change.add.length === 0) return problem;
   return (
-    findProblemOfLoading(after, machine) ?? findProblemOfOtherLines(target, after, refuseEverything, { machine, known })
+    findProblemBeforeDeleting(target, change, { machine, known }) ??
+    findProblemOfLoading(after, machine) ??
+    findProblemOfOtherLines(target, after, refuseEverything, { machine, known })
   );
+}
+
+/** The commands add first, so UFW loads its files while the rule that an edit replaces is still in them. */
+function findProblemBeforeDeleting(
+  target: Target,
+  change: RuleChange,
+  { machine, known }: { machine: MachineOfRules; known: KnownRules },
+): string | null {
+  if (change.remove.length === 0) return null;
+  const loaded = readLoadedRules(known.audit);
+  const between = applyChange({ ...change, remove: [] }, known.rules);
+  const problem = describeDifference(loaded, between, machine);
+  return problem
+    ? `The new rule has to be added before the old one is deleted, and that can make UFW load all its rules from its files again. ${problem}`
+    : findProblemOfOtherLines(target, between, loaded, { machine, known });
 }
 
 const isAboutSsh = (rule: UfwRule, { sshPorts }: MachineOfRules) =>
   rule.direction === 'in' && ['any', 'tcp'].includes(rule.protocol) && sshPorts.some((port) => fitsPort(rule, port));
 
 function readLoadedLines(audit: Audit | null, family: AddressFamily): string[] {
-  const loaded = audit && readAuditCheck(audit, 'firewall.ufw_loaded');
+  const loaded = audit && !isUnused(audit, family) && readAuditCheck(audit, 'firewall.ufw_loaded');
   return loaded && 'value' in loaded ? (loaded.value[family]?.rules ?? []) : [];
 }
+
+const readLoadedRules = (audit: Audit | null): UfwRule[] =>
+  addressFamilies.flatMap((family) => readLoadedWays(family, readLoadedLines(audit, family)).atLeast);
 
 /** Two rules that are only in the files would each have to go before the other one. */
 const wayOutOfTwo = `. If Fleet refuses that too, take the lines of both out of ${fileOf.ipv4} and ${fileOf.ipv6}`;
@@ -294,9 +335,7 @@ function findProblemOfDeleting(
   }: Record<'removed' | 'after', readonly UfwRule[]> & { machine: MachineOfRules; known: KnownRules },
 ): string | null {
   if (removed.length === 0) return null;
-  const loaded = addressFamilies.flatMap(
-    (family) => readLoadedWays(family, readLoadedLines(known.audit, family)).atLeast,
-  );
+  const loaded = readLoadedRules(known.audit);
   const problemOfFiles = describeDifference(loaded, after, machine);
   if (problemOfFiles) {
     const wayOut = compareWaysIn(loaded, after, machine)?.kind === 'opened' ? wayOutOfTwo : '';
@@ -411,7 +450,7 @@ export function findReloadProblem(
     return `Do not load the files of UFW again before the findings about ${changedFiles.join(' and ')} are right. Fleet does not know what is in there, and it can open SSH`;
   }
   const machine = readMachineOfRules(database, target, audit);
-  const atNextStart = readOpenings(audit, machine).find(isLoadedLater);
+  const atNextStart = readOpenings(audit, machine).find((opening) => readFilesOf(opening) !== null);
   if (machine.isLocked && atNextStart) {
     return `Do not load the files of UFW again, because they open SSH. Put this right first: ${showText(atNextStart.rule)}`;
   }

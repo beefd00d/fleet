@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 19:05 CST |
+| Last modified | 2026-12-31 21:08 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -896,6 +896,10 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 - With `fleet_hosting: home` it also refuses to keep the home network from SSH. One address in it can be refused.
 - All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
 - A rule that refuses is put in front, because the first one that fits decides.
+- On a machine whose public SSH is closed it asks `fleet-audit` what can let SSH in, and passes that on. UFW loads its files with most changes, so a change is refused while they hold something that opens SSH and is not loaded, except the removal of that rule itself. That counts for the other files of UFW too, because the undo loads them. The refusal names the line and the file.
+- After the change it asks `fleet-audit` again. When something new lets SSH in, or a step fails after the rules were touched, it runs the undo at once and fails.
+- An edit takes the old rule away first, so the rules in between must not open SSH either.
+- While IPv6 is off in UFW, the rules for it do not count, because UFW neither reads nor loads them.
 - `fleet-rollback` is armed under the name `firewall_rules` and confirmed only after a new connection.
 - **Do not name a variable of it `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
 
@@ -1244,6 +1248,7 @@ How to read some of them:
   and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
+- `ssh_openings` is unknown when `user.rules` or `user6.rules` has a line that UFW does not write, because such a line can open SSH in a way that the program does not read.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.

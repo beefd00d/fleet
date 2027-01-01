@@ -26,7 +26,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.7.1"
+SCRIPT_VERSION = "1.7.2"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2021,6 +2021,9 @@ def read_rule_options(rule):
     return options
 
 
+PROTOCOL_NUMBERS = {"6": "tcp", "0": "all"}
+
+
 def can_let_in(options, port):
     """Whether a new TCP connection to this port can match, from anywhere but this machine, the tailnet and containers.
     What is not understood counts as a match, so that a rule is rather named too often than overlooked."""
@@ -2028,6 +2031,7 @@ def can_let_in(options, port):
     if not is_not_interface and re.fullmatch(rf"lo|tailscale0|{DOCKER_NETWORK}", interface):
         return False
     protocol, is_not_protocol = options.get("-p", ("tcp", False))
+    protocol = PROTOCOL_NUMBERS.get(protocol, protocol.lower())
     if (protocol in ("tcp", "all")) == is_not_protocol:
         return False
     for name in ("--dport", "--dports"):
@@ -2203,6 +2207,19 @@ def parse_saved_rules(text):
     return parse_iptables_save(text)
 
 
+# What UFW writes into its two files of rules, and the spellings that parse_saved_rules knows.
+RULE_FILE_LINE = re.compile(
+    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ - .*|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s.*)?)?", re.ASCII
+)
+
+
+def require_plain_rule_file(path, text):
+    """iptables-restore takes more than this program reads, and a line that nobody understands must not count as harmless."""
+    for line in text.splitlines():
+        if not RULE_FILE_LINE.fullmatch(line):
+            raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
+
+
 def compose_ufw(family, files, default_settings):
     """What UFW loads when the machine starts: its own chains and jumps, and the rules of its files. Gives the policies, the
     rules, and the file of each rule."""
@@ -2252,13 +2269,21 @@ def read_saved_openings(family, loaded_rules, ports):
             return []
         rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
         return [{"rule": rule, "source": None, "ports": ports}]
+    openings = []
     if not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
-        return [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        openings = [{"rule": rule, "source": None, "ports": ports}] if ports else []
+        # While it is turned on in its own settings, a change of a rule still loads its files.
+        if parse_shell_settings(read_text("/etc/ufw/ufw.conf")).get("ENABLED", "").lower() != "yes":
+            return openings
     suffix = "" if family == "ipv4" else "6"
     paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
     files = {path: read_text(path) for path in paths if not is_absent(path)}
-    return find_saved_openings(compose_ufw(family, files, parse_shell_settings(read_text("/etc/default/ufw"))), loaded_rules, ports)
+    default_settings = parse_shell_settings(read_text("/etc/default/ufw"))
+    rule_file = f"/etc/ufw/user{suffix}.rules"
+    if rule_file in files and (family == "ipv4" or default_settings.get("IPV6", "").lower() == "yes"):
+        require_plain_rule_file(rule_file, files[rule_file])
+    return openings + find_saved_openings(compose_ufw(family, files, default_settings), loaded_rules, ports)
 
 
 def read_ssh_openings():
@@ -2310,9 +2335,9 @@ def parse_ufw_rules(text, family):
     """Reads the "### tuple ###" lines, which is also where "ufw status" gets its rules."""
     rules = []
     for line in text.splitlines():
-        if not line.startswith("### tuple ### "):
+        if not line.startswith("### tuple ###"):
             continue
-        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        line, _, comment = line.removeprefix("### tuple ###").partition(" comment=")
         fields = line.split()
         action, protocol, to_port, to_address, from_port, from_address = fields[:6]
         applications = [name.replace("%20", " ") if name != "-" else None for name in fields[6:8]]
