@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.112.0 |
+| Version | 0.116.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:51 CST |
+| Last modified | 2027-01-01 05:34 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -406,8 +406,9 @@ With `coversNames` the job also stops when a record was added to the entry after
 
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
-- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: Dokploy and the certificate on the new machine are always `unchecked`, because the check does not ask for them, and so is
+- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the certificate on the new machine is always `unchecked`, because the check does not ask for it, and so is
   IPv6 when the central machine has none.
+- **One line says whether Dokploy has the name on the machine** that the service runs on (`findDomainInDokploy`). It asks Dokploy at that moment, for at most 60 seconds and 300 services. A wildcard counts for the names below it, and a single name never for a wildcard. When a service or a server could not be read, the line is `unchecked` and never says that the name is missing.
 - **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason, and with why nobody knows whether it is online now, such as only old data. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
   When the service runs on another machine than the one that visitors reach, that one has a line too.
   These lines have `isAboutMachine`, because a healthy machine does not mean that Fleet looked at the service: the button then still says **Move without the check** when nothing else could be looked at.
@@ -490,8 +491,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
   - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
     the SSH server that is installed later keeps the fingerprint.
-- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. A failure of the `optionalStep` of a definition is saved as skipped, with the
-  reason in `parameters.optionalStepProblem`, and the job goes on: `pulse` in both setups. After another failure the later
+- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. A failure of one of the `optionalSteps` of a definition is saved as skipped, with the
+  reason in `parameters.optionalStepProblems`, and the job goes on: `dokploy` and `pulse` in the setups. The page of the job says above the steps what it went on without (`withoutSteps`). After another failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
 
@@ -542,7 +543,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 |---|---|---|
 | `read_host_key` | `read_host_key` | `readHostKey` in `src/worker/readHostKey.ts` |
 | `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
-| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `dokploy`, `facts`, `lockdown`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
+| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `facts`, `lockdown`, `dokploy`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
 | `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
 | `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
 | `preview_change` | `preview_change` | `lookAtMachine` in `src/worker/fixes/previewChange.ts`. Changes nothing. See "Fixes" |
@@ -558,7 +559,9 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_truenas` | `truenas_check`, `truenas_tailscale`, `truenas_user`, `truenas_pulse`, `truenas_temporary_key` | `src/worker/trueNas/setUpTrueNas.ts` |
 | `read_sftp_host_key` | `read_sftp_host_key` | `src/worker/sftp/readSftpHostKey.ts`. No login. See "SFTP storage" |
 | `test_sftp_login` | `test_sftp_login` | `src/worker/sftp/testSftpLogin.ts`. Lists the folder and changes nothing |
-| `register_in_dokploy`, `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `dokploy` and `logs` for the first two, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
+| `test_dokploy_keys` | `test_dokploy_keys` | `src/worker/dokploy/testDokployKeys.ts`. Saves the keys only when both are right, and makes nothing in Dokploy. See "Dokploy" |
+| `register_in_dokploy` | `dokploy` | `registerInDokploy` in `src/worker/dokploy/registerInDokploy.ts`, the same as in a setup |
+| `send_logs`, `deploy_log_server`, `test_log_servers`, `read_log_errors` | `logs` for the first one, else the same name | Not built, and nothing starts them. See "Where each package plugs in" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
@@ -580,7 +583,7 @@ added a step, **Run again** does this:
 | Had succeeded | A new job with the steps of today, so the new step runs |
 | Had failed, was cancelled or interrupted | The same job goes on with its old rows. The new step is not added, not run and not shown, and the job can still end as `succeeded`. Run it once more after that, which makes a new job |
 | Has a step that no longer exists | That step fails with "There is no step ..." |
-| A failed setup from 0.2.0 or older | It runs `pulse` before `lockdown`, as it was queued. A failure of `pulse` still goes on to `lockdown`, but cancelling the job during `pulse` leaves public SSH open until it is run again |
+| A failed setup that was queued before `pulse` or `dokploy` came after `lockdown` | It runs that step before `lockdown`, as it was queued. A failure of it still goes on to `lockdown`, but cancelling the job during that step leaves public SSH open until it is run again |
 
 ### Running a command on a machine
 
@@ -641,7 +644,8 @@ copy in `/app/bootstrap`.
 | `finalize` | Makes the machine active |
 | `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
 | `pulse` | Installs the agent, or adds the Proxmox node to Pulse. Skipped until Pulse is connected to Fleet and Tailscale is set up. See "Pulse and traffic" |
-| `logs`, `dokploy` | Always skipped with a note. Not built yet |
+| `dokploy` | Makes the machine a server of Dokploy. Skipped without its keys and without the tailnet. See "Dokploy" |
+| `logs` | Always skipped with a note. Not built yet |
 
 **A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
 machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
@@ -1007,7 +1011,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 - **Without an answer the state is "Cannot tell", and never "Stopped".** A service without containers is stopped only when the list is complete and was made after the last deployment that Fleet knows of.
 - **"Not managed by Dokploy" needs a complete and current answer of Dokploy,** and a machine of which Fleet knows which server of Dokploy it is. Otherwise the page says that it cannot tell.
 - A row goes only when Fleet could read the whole list and the service is not in it. Rows are changed in place, because monitors and DNS records point at them.
-- The setting `dokploy_reading` has what has no row: how much could not be read, how many wait for their place, and services on a server that is no machine in Fleet. Such a service keeps the row that it had before, and no page shows it. The page says each of them. The servers of Dokploy are matched like the devices of Pulse, and the others wait on Discovered.
+- The setting `dokploy_reading` has what has no row: how much could not be read, how many wait for their place, and services on a server that is no machine in Fleet. Such a service keeps the row that it had before, and no page shows it. So ask `listDokployServices` for the services and not the table: it leaves those out, and gives none once the keys are removed. The page says each of them. The servers of Dokploy are matched like the devices of Pulse, and the others wait on Discovered.
 - The containers of Dokploy, its Traefik and, on the central machine, of Fleet are in a line of their own, with what they use. Of other containers at most 500 for each machine are listed, and the number of the rest is given.
 - CPU is in percent of the whole machine. When a container that runs gives no number, the sum says so.
 - An app that Dokploy calls `error` is a warning of its machine (`serviceWarnings.ts`). One that does not run while Dokploy says `done` is shown and is no warning, because the owner can have stopped it.
@@ -1241,7 +1245,7 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | Package | Where its work goes | Keys and types |
 |---|---|---|
 | 4A, services | Built. See "What runs on the machines" | `listServices`, `readContainerReadings`, `saveDokployList` |
-| 4B, Dokploy in the setup | `worker/dokploy/registerInDokploy.ts`, `server/dokploy/findDokploySkip.ts` | Job `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
+| 4B, Dokploy in the setup | Built. See "Dokploy" | Jobs `test_dokploy_keys`, `register_in_dokploy`; step `dokploy`; `changeDokploy`, `dokploySetupAccess`, `readDokployPlace` |
 | 4C, sending logs | `worker/logServers/`, `server/logServers/findLogsSkip.ts` | Task `log_space`; jobs `send_logs`, `deploy_log_server`, `test_log_servers`; step `logs`; checks `services_vlagent`, `services_journal_upload`; `logServers.ts` |
 | 4D, reading logs | `worker/logs/`, `server/checks/judges/logs.ts`, `components/logs/ErrorsTab` | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent` with `logSilenceCheckKey`; tab `errors`; `queryFirstLogs`, `logSignText` |
 
@@ -1425,6 +1429,33 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 
 **To be without the direct reader**, delete `readTrueNas.ts` and `readTrueNasData.ts` in `src/worker/trueNas/` (the other files belong to the setup), what saves, trusts and removes a key in `src/server/trueNas/trueNasAccess.ts`, its server functions in `src/functions/trueNas.ts`, `TrueNasAccessForm.tsx`, the task `truenas_read`, the check `truenas_access`, `tests/unit/trueNas.test.ts`, and the source `truenas` in `trueNasSources`. The compiler names what still uses them. Keep `listTrueNasMachines`.
 
+## Dokploy
+
+Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it, and shows what is saved.
+
+| File | Does |
+|---|---|
+| `src/server/dokploy/dokployKeys.ts` | The two keys: read, save, remove, and what their last test found |
+| `src/worker/dokploy/testDokployKeys.ts` | The job `test_dokploy_keys`. New keys travel in the sealed queue of logins and are saved only when the first cannot write and the second can. A saved pair stays when Dokploy does not answer |
+| `src/worker/dokploy/registerInDokploy.ts` | The step `dokploy` |
+| `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the central one, Proxmox nodes, and kinds without Docker |
+| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest |
+| `src/worker/dokploy/findDomainInDokploy.ts` | The line about Dokploy in the check before a move |
+
+**The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
+
+1. Looks with the setup key for servers with any public or tailnet address of the machine, now or earlier, with one of its names, or with the saved ID. Two or more stop it, because Dokploy accepts an address twice. So does one that logs in as another user or on another port, or that the owner added with another address than the one on the tailnet. The message says what to change there.
+2. Takes the SSH key of that server, else the one with the name `Fleet`, else makes that one. Fleet keeps only the public half.
+3. Runs the role `dokploy_remote`, which adds the key to the admin user. When another program has port 80 or 443, the role changes nothing and the step fails with its name.
+4. Looks again with the same rules, then creates the server, or changes its address or key. So a job that was cut off after this goes on with the same server.
+5. Asks `server.validate`, and runs Dokploy's own setup **only when a part is missing**, because that restarts Dokploy's agent. What `server.setup` answers does not count. Only `server.validate` decides.
+6. Saves the ID, the address, and the fingerprint of the key.
+
+- **In a setup it comes after the lockdown, and its failure does not stop the setup,** as with Pulse. This differs from the spec, see `DECISIONS.md` 637. The page of the job and the page of the machine then say why, with the button (`setupProblem` in `readDokployOfMachine`), until such a job or a new setup succeeds.
+- **After a change of the address on the tailnet** the page of the machine says so, and **Prepare it again** brings the new one to Dokploy. Nothing does it by itself.
+- **Suggestions make nothing.** They are links to the form for a record or a monitor.
+- A record is suggested only in a managed domain that Fleet has read, when the name has none or leads to another machine of Fleet. Wildcards and aliases are followed as DNS does. A name of which one record leads to another machine counts too. Nothing is said below a name with NS records, in a domain of its own that Fleet does not manage, when an address belongs to nobody in Fleet, such as a CDN, or when `runsOnMachineId` names the machine.
+
 ## SFTP storage
 
 A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/` keeps the login, `src/worker/sftp/` looks, `src/components/sftp/` is the tab Storage.
@@ -1516,6 +1547,7 @@ still counts as seen.
 | `lock_down_machine`, a fix with the role `firewall` | The rules that the role `firewall` wants |
 | `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
 | `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
+| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik`, and the ports of Docker Swarm |
 | Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
 
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.

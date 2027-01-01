@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ServiceType } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
-import { integrationLink, machine, service } from '../database/schema';
-import type { DokployServer, DokployService, DokployServiceKind, DokployServicePlace } from '../integrations/dokploy';
+import { integrationLink, integrationState, machine, service } from '../database/schema';
+import type { DokployService, DokployServiceKind, DokployServicePlace, ListedServer } from '../integrations/dokploy';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 
 /** Its key in `integration_state`, `integration_link` and `discovered_item`. */
@@ -33,6 +33,27 @@ export type DokployReading = z.infer<typeof readingSchema>;
 export const readDokployReading = (database: Reader) => readSavedSetting(database, readingKey, readingSchema);
 
 const isOfDokploy = eq(service.source, 'dokploy');
+
+/**
+ * The services in Dokploy that run on a machine of Fleet as far as it knows. Use this in place of a question to the table, which also has
+ * those that moved to a server without a machine, and all of them after the keys were removed.
+ */
+export function listDokployServices(database: Reader): (typeof service.$inferSelect)[] {
+  const state = database
+    .select({ problem: integrationState.problem })
+    .from(integrationState)
+    .where(eq(integrationState.integration, dokployKey))
+    .get();
+  if (state?.problem === notConnectedProblem) return [];
+  const elsewhere = new Set(readDokployReading(database)?.elsewhere.map(({ id }) => id));
+  return database
+    .select()
+    .from(service)
+    .where(isOfDokploy)
+    .orderBy(asc(service.name))
+    .all()
+    .filter(({ externalId }) => !elsewhere.has(externalId));
+}
 const typeOf = (kind: DokployServiceKind): ServiceType =>
   kind === 'application' || kind === 'compose' ? kind : 'database';
 
@@ -64,7 +85,7 @@ interface Listed {
   services: DokployService[];
   unreadable: number;
   panelAddress: string | null;
-  servers: DokployServer[];
+  servers: ListedServer[];
   seenAt: Date;
 }
 
@@ -139,7 +160,7 @@ interface Placed {
   listed: DokployService;
   place: DokployServicePlace;
   panelAddress: string | null;
-  servers: DokployServer[];
+  servers: ListedServer[];
   askedAt: Date;
 }
 

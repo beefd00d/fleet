@@ -1,7 +1,7 @@
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
 import { defaultSshPort, readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRule } from '../../shared';
 import type { Transaction } from '../database/connection';
-import { job, type checkResult } from '../database/schema';
+import { job, jobStep, type checkResult } from '../database/schema';
 import { readFleetRules } from '../firewall/fleetRules';
 import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo, readRulesOfLoaded } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
@@ -9,13 +9,15 @@ import { readActual, toExpected, type ExpectedItem } from './compare';
 import { itemOfRule, readLoadedText } from './judges/firewall';
 import type { ItemOrigin, Observation, ObservedItem, Subject } from './observation';
 import { isRuleOfUfw, isSame, placeRules } from './orderOfRules';
+import { listDokployChanges } from './dokployChanges';
 import { adoptOwnFiles } from './ownFirewallFiles';
 
 type ResultRow = typeof checkResult.$inferSelect;
 
 interface OwnChange {
   key: CheckKey;
-  origin: ItemOrigin;
+  /** None for what anybody could have made. Then `values` has to name it. */
+  origin: ItemOrigin | undefined;
   startedAt: Date;
   /** For rules: which ones are its work. Others with the same comment are not. */
   values?: ReadonlySet<string> | undefined;
@@ -91,6 +93,14 @@ function readSshPort({ audit, machine }: Subject): number | undefined {
   return 'value' in answer ? answer.value.port.find((port) => port !== defaultSshPort) : undefined;
 }
 
+/** Whether the job made the machine a server of Dokploy. A setup can have skipped that step. */
+const hasPrepared = (transaction: Transaction, jobId: string): boolean =>
+  transaction
+    .select({ id: jobStep.id })
+    .from(jobStep)
+    .where(and(eq(jobStep.jobId, jobId), eq(jobStep.key, 'dokploy'), eq(jobStep.status, 'succeeded')))
+    .get() !== undefined;
+
 /** A thing that a job of Fleet made or took away since the last check is expected. */
 export function adoptOwnChanges(
   transaction: Transaction,
@@ -116,7 +126,7 @@ export function adoptOwnChanges(
       ? readFleetRules(transaction, subject.machine, isLocked(subject)).map((rule) => itemOfRule(rule).value)
       : [];
   const changes = transaction
-    .select({ type: job.type, parameters: job.parameters, startedAt: job.startedAt })
+    .select({ id: job.id, type: job.type, parameters: job.parameters, startedAt: job.startedAt })
     .from(job)
     .where(
       and(
@@ -128,7 +138,15 @@ export function adoptOwnChanges(
       ),
     )
     .all()
-    .flatMap(({ startedAt, ...row }) => (startedAt ? listOwnChanges({ ...row, startedAt }, new Set(fleetRules)) : []))
+    .flatMap(({ id, startedAt, ...row }): OwnChange[] => {
+      if (!startedAt) return [];
+      const ofDokploy = hasPrepared(transaction, id) ? listDokployChanges(transaction, subject) : [];
+      return [
+        ...listOwnChanges({ ...row, startedAt }, new Set(fleetRules)),
+        // `removed` is empty, so that nothing else without an origin counts as taken away by it.
+        ...ofDokploy.map((change): OwnChange => ({ ...change, origin: undefined, startedAt, removed: [] })),
+      ];
+    })
     .filter((change) => change.key === key);
   if (changes.length === 0) return expected;
   const { items, problem } = observation;

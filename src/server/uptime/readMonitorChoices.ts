@@ -10,6 +10,8 @@ import { listPortsThatAnswered } from '../checks/portsThatAnswered';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain, location, machine, machineAddress, monitor } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
+import { isWildcardHost, normalizeHost } from '../dokploy/hostNames';
+import { listDokployServices } from '../services/saveDokployServices';
 import { machineNamePurpose } from '../dns/machineNames';
 import { wholeName } from '../dns/planRecords';
 import { listCheckedMachines } from '../machines/checkedMachines';
@@ -83,12 +85,45 @@ function listSuggestions(database: Reader): MonitorSuggestion[] {
       .all()
       .map(({ target, port }) => `${target} ${port ?? ''}`),
   );
-  const names = listWebNames(database);
+  const inDns = listWebNames(database);
+  const watchedHosts = new Set([...existing.keys(), ...inDns.map(({ target }) => target)].map(readHost));
+  const names = [...inDns, ...listDokployNames(database).filter(({ target }) => !watchedHosts.has(readHost(target)))];
   const withWebsite = new Set(names.map(({ machineId }) => machineId));
   const ports = listOpenPorts(database).filter(
     ({ machineId, port }) => !withWebsite.has(machineId) || port === null || !webPorts.includes(port),
   );
   return [...names, ...ports].filter(({ target, port }) => !existing.has(`${target} ${port ?? ''}`));
+}
+
+/** Null for a target that is no website. */
+const readHost = (target: string) =>
+  /^https?:/.test(target) && URL.canParse(target) ? new URL(target).hostname : null;
+
+/** The domains in Dokploy, also those whose records Fleet does not have. Of a name on two machines the first one. */
+function listDokployNames(database: Reader): MonitorSuggestion[] {
+  const names = new Map<string, MonitorSuggestion>();
+  const machineNames = new Map(
+    database
+      .select({ id: machine.id, name: machine.name })
+      .from(machine)
+      .all()
+      .map(({ id, name }) => [id, name]),
+  );
+  for (const { domains, machineId } of listDokployServices(database)) {
+    for (const name of domains.map(normalizeHost)) {
+      if (names.has(name) || isWildcardHost(name)) continue;
+      names.set(name, {
+        name,
+        type: 'http',
+        target: `https://${name}/`,
+        port: null,
+        reach: 'internet',
+        machineId,
+        machineName: machineNames.get(machineId) ?? 'A machine without a name',
+      });
+    }
+  }
+  return [...names.values()].sort((first, second) => first.name.localeCompare(second.name));
 }
 
 /** The names that were pointed at a machine. Not those that every machine has for itself. */

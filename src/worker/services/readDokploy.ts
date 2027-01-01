@@ -4,8 +4,8 @@ import { dokployReadAccess, readDokployPlace } from '../../server/dokploy/dokplo
 import {
   connectToDokploy,
   DokployError,
-  type DokployServer,
   type DokployService,
+  type ListedServer,
 } from '../../server/integrations/dokploy';
 import { writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
@@ -39,7 +39,7 @@ function readFailures(database: Database) {
 const immediate = { behavior: 'immediate' } as const;
 
 /** A server that is in Dokploy and no machine in Fleet waits on the page Discovered. */
-const describeServer = ({ serverId, name, ipAddress }: DokployServer) => ({
+const describeServer = ({ serverId, name, ipAddress }: ListedServer) => ({
   externalId: serverId,
   name: name.toLowerCase(),
   addresses: isIP(ipAddress) > 0 ? [ipAddress] : [],
@@ -49,7 +49,7 @@ const describeServer = ({ serverId, name, ipAddress }: DokployServer) => ({
 interface Places {
   access: DokployAccess;
   services: DokployService[];
-  servers: DokployServer[];
+  servers: ListedServer[];
   panelAddress: string | null;
   signal: AbortSignal;
 }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2027-01-01 02:43 CST |
+| Last modified | 2027-01-01 04:42 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -36,5 +36,6 @@ Work continues with the stated choice until the owner says otherwise.
 | 19 | 2027-01-01 | May Fleet put certificates into the Dokploy of the central machine? It is a change inside Dokploy, not on the machine itself | Yes, in Phase 4b (714) |
 | 20 | 2027-01-01 | Do you want one wildcard certificate for the names that only the tailnet can open? | No. Fleet suggests it and you choose (715) |
 | 21 | 2027-01-01 | Shall Fleet back up the database of Dokploy? | Not in Phase 4 (717). Turn on the backup in Dokploy until then |
+| 22 | 2027-01-01 | May a setup prepare the machine for Dokploy after it has closed public SSH, and go on when that fails? The spec has it before, where a Dokploy that is down leaves public SSH open | Yes, as with Pulse (637) |
 
 - To know, nothing to do: Fleet now logs in to every managed machine every 6 hours and runs a check there with sudo that only reads. The lead decided it because the spec requires it (`DECISIONS.md` 262). It finds a rule that only a restart loads, and IPv6 openings. To stop it, tell the lead.

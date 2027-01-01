@@ -22,7 +22,7 @@ import { readDiscovered, unlinkItem } from '../../src/server/matching/discovered
 import { addMissingSchedules, runScheduledTask } from '../../src/server/schedules/schedules';
 import { saveContainers } from '../../src/server/services/containerReadings';
 import { listServices } from '../../src/server/services/listServices';
-import { readDokployReading } from '../../src/server/services/saveDokployServices';
+import { listDokployServices, readDokployReading } from '../../src/server/services/saveDokployServices';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import type { TaskKey } from '../../src/shared';
 import { readDokploy } from '../../src/worker/services/readDokploy';
@@ -287,6 +287,8 @@ describe('reading Dokploy', () => {
     await readAll();
     expect(find('web')).toBeUndefined();
     expect(list().notes.join()).toContain('2 services are not listed');
+    // Also not as a name that needs a record or a monitor.
+    expect(listDokployServices(database)).toEqual([]);
     wait(2 * hour);
     await readAll();
     dokploy.answerWith('server.withSSHKey', [server]);
@@ -515,6 +517,7 @@ describe('warnings and the dashboard', () => {
     await readAll();
     expect(listWarnings(database).get(copperId)).toBeUndefined();
     expect(list().notes.join()).toContain('does not read Dokploy now');
+    expect(listDokployServices(database)).toEqual([]);
   });
 
   it('counts the apps of each machine', async () => {

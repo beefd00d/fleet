@@ -136,7 +136,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       ? 'Adds the node to Pulse, which reads it and its guests through the account that can only look. Installs nothing.'
       : 'Installs the agent that reports load, memory, disks, traffic and containers to Pulse. It takes no commands. It is in the group of Docker, which could do as much as root.',
     logs: 'Installs the agent that sends the log of the machine to the log servers.',
-    dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
+    dokploy: `Registers the machine in Dokploy at its Tailscale address and prepares it for apps: gives ${user} the SSH key of Dokploy, which can then do everything there, and starts Docker Swarm and Traefik.`,
     facts: isNode
       ? 'Installs fleet-audit and saves the hardware, the system, the addresses, the storage and the guests in the inventory.'
       : 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',

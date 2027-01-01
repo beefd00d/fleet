@@ -147,7 +147,7 @@ test('warns when the setup ended without Pulse, and installs the agent again', a
         .insert(sshAccess)
         .values({ machineId: id, host, port: 5822, username: 'fleet', method: 'fleet_key', hostKey, status: 'working' })
         .run();
-      const parameters = { optionalStepProblem: 'This machine cannot reach Pulse' };
+      const parameters = { optionalStepProblems: { pulse: 'This machine cannot reach Pulse' } };
       database
         .insert(job)
         .values({ type: 'set_up_machine', machineId: id, status: 'succeeded', finishedAt: seenAt, parameters })

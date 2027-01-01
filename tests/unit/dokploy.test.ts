@@ -183,7 +183,7 @@ describe('what Fleet changes in Dokploy', () => {
   });
 
   it('adds a server without the cleanup that deletes images', async () => {
-    dokploy.answerWith('server.create', { ...copper, ipAddress: '100.64.0.7' });
+    dokploy.answerWith('server.create', dokployAnswers.setupKey['server.withSSHKey'][0]);
     const wanted = { name: 'copper', address: '100.64.0.7', port: 5822, username: 'admin', sshKeyId: 'key-1' };
     expect(await change().createServer(wanted)).toMatchObject({ name: 'copper', ipAddress: '100.64.0.7' });
     expect(dokploy.requests[0]?.body).toMatchObject({
@@ -220,7 +220,8 @@ describe('a secret in an answer of Dokploy', () => {
       const filled = Object.entries(value).map(([name, item]) => [name, fillWithSecrets(item, name)]);
       return { ...Object.fromEntries(filled), newField: mark, [mark]: mark };
     }
-    const isKept = /Id$|^(appName|name|host|https|certificateType|ipAddress|publicKey|\w*Status)$/.test(field);
+    const isKept =
+      /Id$|^(appName|name|host|https|certificateType|ipAddress|username|serverType|publicKey|\w*Status)$/.test(field);
     return isKept || typeof value === 'number' || typeof value === 'boolean' ? value : mark;
   }
   const replaceValues = (value: unknown): unknown => {
@@ -262,6 +263,15 @@ describe('a secret in an answer of Dokploy', () => {
           username: 'admin',
           sshKeyId: 'key-1',
         }),
+    ],
+    [
+      'server.update',
+      full['server.withSSHKey'][0],
+      async () => {
+        const [server] = await change().listServers();
+        if (!server) throw new Error('There is no server');
+        return change().changeServer(server, { address: '100.64.0.8' });
+      },
     ],
     ['server.setup', { log: mark }, () => change().setUpServer('server-1')],
     ['server.validate', { docker: { enabled: true, version: mark } }, () => change().findServerProblems('server-1')],

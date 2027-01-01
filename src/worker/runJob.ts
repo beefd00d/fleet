@@ -6,7 +6,7 @@ import type { Database, Transaction } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { isDiskFull } from '../server/disk';
 import { cancelledNote, interruptedNote, settleInterruptedJob, stoppedNote, type Job } from '../server/jobs/claimJob';
-import { saveJobParameters } from '../server/jobs/jobParameters';
+import { saveJobParameters, saveOptionalStepProblem } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
 import { eraseQueuedLogin } from '../server/secrets/queuedLogins';
@@ -67,7 +67,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
         secrets,
         stopping,
         cancelled: cancelled.signal,
-        isOptional: row.key === definition.optionalStep,
+        isOptional: definition.optionalSteps?.includes(row.key) ?? false,
         isLast: row === steps.at(-1),
       });
       hasFailed = status === 'failed';
@@ -188,7 +188,8 @@ async function runStep(
             .where(eq(jobStep.id, row.id))
             .run();
           if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
-          if (isOptional) saveJobParameters(transaction, job.id, { optionalStepProblem });
+          if (isOptional)
+            saveOptionalStepProblem(transaction, job.id, { stepKey: row.key, problem: optionalStepProblem });
           if (until && !putBackInQueue(transaction, job.id, until)) {
             transaction
               .update(jobStep)

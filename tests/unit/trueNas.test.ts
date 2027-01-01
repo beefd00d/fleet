@@ -25,6 +25,7 @@ import {
   startLoginTest,
   startMachineChange,
   startPulseInstallation,
+  startRegistration,
   startRestart,
   startSetup,
   startUpdates,
@@ -648,7 +649,7 @@ describe('jobs', () => {
   ];
 
   /** Nothing starts these yet. The one that builds a job takes it out of here. */
-  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers', 'read_log_errors'];
+  const notBuilt = ['send_logs', 'deploy_log_server', 'test_log_servers', 'read_log_errors'];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
@@ -668,6 +669,7 @@ describe('jobs', () => {
       lock_down_machine: () => startLockdown(database, { machineId, mayRestart: true, homeNetwork: null }, options),
       turn_off_first_login: () => turnOffFirstLogin(database, { machineId, username: 'ubuntu' }, options),
       install_pulse_agent: () => startPulseInstallation(database, machineId, options),
+      register_in_dokploy: () => startRegistration(database, machineId, options),
       install_updates: () => startUpdates(database, { machineId, scope: 'all' }, options),
       apply_update_schedule: () => startUpdateSchedule(database, machineId, options),
       restart_machine: () => startRestart(database, machineId, options),
@@ -687,6 +689,8 @@ describe('jobs', () => {
       // Only for the login of SFTP storage. A test in `sftp.test.ts` shows that every other machine is refused.
       'read_sftp_host_key',
       'test_sftp_login',
+      // Asks only Dokploy.
+      'test_dokploy_keys',
       ...notBuilt,
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);

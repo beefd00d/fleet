@@ -94,12 +94,12 @@ const work: Record<SetupStepKey, Step> = {
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
   logs: sendLogs,
-  dokploy: registerInDokploy,
   facts: async (context) => {
     await detectMachine(context, await runRoles(context, 'audit'));
     return succeeded;
   },
   lockdown: lockDownNewMachine,
+  dokploy: registerInDokploy,
   pulse: connectToPulse,
   finalize: finishSetup,
 };
@@ -120,7 +120,7 @@ export const defineSetup = <Key extends JobStepKey<SetupJobType>>(
   steps: Object.fromEntries(
     Object.entries<Step>(steps).map(([key, step]) => [key, withSkipRule(key as Key, step)]),
   ) as Record<Key, Step>,
-  optionalStep: 'pulse' satisfies JobStepKey<SetupJobType>,
+  optionalSteps: ['dokploy', 'pulse'] satisfies JobStepKey<SetupJobType>[],
   // A machine that is set up already stays active while the job runs again.
   begin: ({ database, job }) => {
     database
