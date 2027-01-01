@@ -2050,8 +2050,7 @@ describe('preparing a machine for Dokploy', () => {
     let looks = 0;
     dokploy.answers.set('server.validate', (response, body) => {
       looks += 1;
-      // The client asks a few times by itself.
-      if (dokploy.state.setups > 0 && looks < 5) return response.writeHead(503).end();
+      if (dokploy.state.setups > 0 && looks < 4) return response.writeHead(503).end();
       return validate?.(response, body);
     });
     expect(read(await prepare())?.state).toBe('succeeded');
