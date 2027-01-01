@@ -959,9 +959,21 @@ class Firewall(unittest.TestCase):
     def test_a_line_that_nobody_understands_is_not_taken_for_harmless(self):
         path = "/etc/ufw/user6.rules"
         audit.require_plain_rule_file(path, self.UFW_FILES[path] + "\n[0:0] --append ufw6-user-input -j DROP\n  -I ufw6-user-input 1 -j DROP\n")
+        # As UFW writes a rule with a limit, a log and the name of an application.
+        audit.require_plain_rule_file(path, self.UFW_FILES[path] + """
+:ufw6-user-limit - [0:0]
+-A ufw6-user-input -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -m recent --set -m comment --comment 'dapp_Nginx%20Full'
+-A ufw6-user-input -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 -j ufw6-user-limit
+-A ufw6-user-input -p udp --sport 53 -d 2001:db8::1 -j REJECT --reject-with icmp6-port-unreachable
+-A ufw6-user-limit -m limit --limit 3/minute -j LOG --log-prefix "[UFW LIMIT BLOCK] "
+""")
         for line in (
             ":INPUT ACCEPT [0:0]", "-P INPUT ACCEPT", "-p tcp -A ufw6-user-input --dport 5822 -j ACCEPT", '-A "ufw6-user-input" -j ACCEPT',
             "-Aufw6-user-input -j ACCEPT", "--append=ufw6-user-input -j ACCEPT", "-R ufw6-user-input 1 -j ACCEPT", "-F ufw6-user-input", "*nat",
+            "-A ufw6-user-input -p tcp --dport 22 -m recent --set --jump=ACCEPT", "-A ufw6-user-input -m recent --set -jACCEPT",
+            "-A ufw6-user-input -m recent --set --jum ACCEPT", "-A ufw6-user-input -m comment --commen -p -j ACCEPT", "-A ufw6-user-input -j mine",
+            "-A ufw6-user-input -m recent --set -m comment --comment 'a -p tcp -j ACCEPT -m comment --comment b'",
+            "-A ufw6-user-input -m comment --comment a\f# -j ACCEPT", "-A ufw6-user-input -m comment --comment a\r# -j ACCEPT",
         ):
             with self.subTest(line), self.assertRaises(audit.Unknown):
                 audit.require_plain_rule_file(path, f"*filter\n{line}\nCOMMIT\n")

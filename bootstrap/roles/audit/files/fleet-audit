@@ -2207,16 +2207,30 @@ def parse_saved_rules(text):
     return parse_iptables_save(text)
 
 
-# What UFW writes into its two files of rules, and the spellings that parse_saved_rules knows.
+# What UFW writes into its two files of rules, and the other spellings that read_rule_options knows.
+RULE_FILE_OPTIONS = {
+    *SHORT_OPTIONS, *SHORT_OPTIONS.values(), "--dport", "--dports", "--sport", "--sports", "--ctstate", "--state", "--comment", "--reject-with",
+    "--limit", "--limit-burst", "--log-prefix", "--log-level", "--seconds", "--hitcount", "--name", "--mask",
+}
+RULE_FILE_WORD = r"""(?:"[^"\\]*"|'[ds]app_[^\s'"\\]*'|[^\s'"\\!-][^\s'"\\]*)"""
 RULE_FILE_LINE = re.compile(
-    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ - .*|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s.*)?)?", re.ASCII
+    r"\s*(?:#.*|\*filter|COMMIT|:[\w.+-]+ -(?:\s.*)?|(?:\[\d+:\d+\]\s*)?(?:-A|--append|-I|--insert)\s+[\w.+-]+(?:\s+\d+)?"
+    rf"(?:\s+(?:!\s+)?(?:(?:{'|'.join(sorted(RULE_FILE_OPTIONS, key=len, reverse=True))})\s+{RULE_FILE_WORD}|--set|--update|--rsource))*\s*)?",
+    re.ASCII,
 )
+KNOWN_TARGETS = {"ACCEPT", "DROP", "REJECT", "LOG", "RETURN", "NFQUEUE"}
 
 
 def require_plain_rule_file(path, text):
     """iptables-restore takes more than this program reads, and a line that nobody understands must not count as harmless."""
-    for line in text.splitlines():
-        if not RULE_FILE_LINE.fullmatch(line):
+    chains = set(re.findall(r"^:(\S+)", text, re.MULTILINE))
+    for line in text.split("\n"):
+        is_plain = line.replace("\t", " ").isprintable() and RULE_FILE_LINE.fullmatch(line)
+        if is_plain and line.lstrip().startswith(("-", "[")):
+            options = read_rule_options(line)
+            target = options.get("-j", options.get("-g", ("", False)))[0]
+            is_plain = not target or target in KNOWN_TARGETS or target in chains
+        if not is_plain:
             raise Unknown(UNEXPECTED_OUTPUT, f"{path} has a line that UFW does not write: {hide_secrets(line)}")
 
 

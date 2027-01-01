@@ -28,6 +28,11 @@
   ansible.builtin.include_tasks: look.yml
   when: fleet_is_locked_down | bool
 
+- name: Keep that for the comparison
+  ansible.builtin.set_fact:
+    firewall_rules_openings: "{{ firewall_rules_found.value }}"
+  when: fleet_is_locked_down | bool
+
 - name: Compare the rules with what is wanted
   ansible.builtin.script:
     cmd: "fleet-firewall-rules plan {{ firewall_rules_request | to_json | b64encode }}"

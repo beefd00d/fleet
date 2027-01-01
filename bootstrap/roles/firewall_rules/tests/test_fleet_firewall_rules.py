@@ -271,15 +271,18 @@ class Program(unittest.TestCase):
     USER_RULES = "### tuple ### allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in\n### tuple ###\tallow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in\n"
     LOADED = "*filter\n:ufw-user-input - [0:0]\n-A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT\nCOMMIT\n"
 
-    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules=""):
+    def run_program(self, user_rules, loaded, wanted, ipv6="no", user6_rules="", verb="plan", enabled="yes"):
         answer = types.SimpleNamespace(returncode=0, stdout=loaded, stderr="")
         with tempfile.TemporaryDirectory() as folder:
             paths = {family: str(pathlib.Path(folder, family)) for family in rules.RULE_FILES}
             pathlib.Path(paths["ipv4"]).write_text(user_rules)
             pathlib.Path(paths["ipv6"]).write_text(user6_rules)
-            arguments = ["fleet-firewall-rules", "plan", base64.b64encode(json.dumps(wanted).encode()).decode()]
+            arguments = ["fleet-firewall-rules", verb, base64.b64encode(json.dumps(wanted).encode()).decode()]
             output = io.StringIO()
-            with mock.patch.object(rules, "RULE_FILES", paths), mock.patch.object(rules, "read_settings", return_value=(ipv6 == "yes", False)), \
+            settings = pathlib.Path(folder, "ufw.conf")
+            settings.write_text(f"ENABLED={enabled}\n")
+            with mock.patch.object(rules, "RULE_FILES", paths), mock.patch.object(rules, "UFW_SETTINGS", str(settings)), \
+                    mock.patch.object(rules, "read_settings", return_value=(ipv6 == "yes", False)), \
                     mock.patch.object(rules.subprocess, "run", return_value=answer), mock.patch.object(sys, "argv", arguments), \
                     contextlib.redirect_stdout(output):
                 rules.main()
@@ -291,8 +294,21 @@ class Program(unittest.TestCase):
         self.assertIn("port 5822", self.run_program(self.USER_RULES, self.LOADED, wanted)["refusal"])
         both = self.LOADED.replace("COMMIT", "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT\nCOMMIT")
         self.assertIsNone(self.run_program(self.USER_RULES, both, wanted)["refusal"])
-        # Without a chain of its own UFW is off, and loads nothing.
-        self.assertIsNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted)["refusal"])
+        self.assertIsNone(self.run_program(self.USER_RULES, self.LOADED, wanted, enabled="no")["refusal"])
+        self.assertIsNotNone(self.run_program(self.USER_RULES, "*filter\nCOMMIT\n", wanted)["refusal"])
+
+    def test_verify_answers_with_a_refusal(self):
+        opening = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT", "source": None, "ports": [22]}
+        self.assertIsNotNone(self.run_program("", "", request(openings_now=[opening]), verb="verify")["refusal"])
+        self.assertIsNone(self.run_program("", "", request(openings=[opening], openings_now=[opening]), verb="verify")["refusal"])
+
+    def test_says_whether_it_has_touched_anything(self):
+        wanted = request(remove=rules.parse_rules(self.USER_RULES, "ipv4")[:1])
+        self.assertFalse(self.run_program(self.USER_RULES, self.LOADED, wanted, verb="apply")["has_run_ufw"])
+        # The ufw of the test answers and changes nothing.
+        answer = self.run_program(self.USER_RULES.splitlines()[0], self.LOADED, wanted, verb="apply")
+        self.assertTrue(answer["has_run_ufw"])
+        self.assertIn("UFW did not do all of it", answer["refusal"])
 
     def test_leaves_out_the_rules_of_ipv6_while_ufw_does_not_use_it(self):
         first = self.USER_RULES.splitlines()[0]

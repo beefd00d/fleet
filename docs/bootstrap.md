@@ -897,7 +897,7 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 - All rules of one application of UFW go together, because `ufw delete` takes them together. An edit that changes nothing does nothing.
 - A rule that refuses is put in front, because the first one that fits decides.
 - On a machine whose public SSH is closed it asks `fleet-audit` what can let SSH in, and passes that on. UFW loads its files with most changes, so a change is refused while they hold something that opens SSH and is not loaded, except the removal of that rule itself. That counts for the other files of UFW too, because the undo loads them. The refusal names the line and the file.
-- After the change it asks `fleet-audit` again. When something new lets SSH in, or a step fails after the rules were touched, it runs the undo at once and fails.
+- After the change it asks `fleet-audit` again. When something new lets SSH in, or a step fails after the rules were touched, it runs the undo at once, looks once more and fails. When nothing was touched yet, it disarms the undo instead, because an undo loads the files of UFW.
 - An edit takes the old rule away first, so the rules in between must not open SSH either.
 - While IPv6 is off in UFW, the rules for it do not count, because UFW neither reads nor loads them.
 - `fleet-rollback` is armed under the name `firewall_rules` and confirmed only after a new connection.

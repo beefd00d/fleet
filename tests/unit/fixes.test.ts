@@ -861,6 +861,9 @@ describe('the tab Firewall', () => {
       check();
       expect(remove(other)).toMatchObject(refuses(`it did that at ${formatMoment(generatedAt)}`));
       expect(remove(other)).toMatchObject(refuses('sudo systemctl start fleet-audit'));
+      generatedAt = new Date(Date.now() + 3 * 24 * 60 * 60_000);
+      check();
+      expect(remove(other).ok).toBe(false);
       generatedAt = new Date(Date.now() - 9 * 60_000);
       check();
       expect(remove(other).ok).toBe(true);
@@ -1292,6 +1295,9 @@ describe('the tab Firewall', () => {
       const added = { ...rule, action: 'deny', source: '203.0.113.7' } as const;
       const addIt = () => startFirewallChange(database, { machineId, add: added, remove: null }, options());
       expect(addIt()).toMatchObject(refuses('Remove that one first: IPv4: allow in tcp to anywhere port 8080'));
+      // The command for the new rule would do nothing while the old one is there.
+      const edit = { machineId, add: added, remove: markOfRule(same) };
+      expect(startFirewallChange(database, edit, options())).toMatchObject(refuses('Remove that one first'));
       setRules(ruleOnMachine({ to_port: '5822', from_address: '10.0.0.1/255.0.255.0', comment: '' }));
       check();
       expect(addIt()).toMatchObject(refuses('cannot read an address'));

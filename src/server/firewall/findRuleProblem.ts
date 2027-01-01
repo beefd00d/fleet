@@ -150,7 +150,8 @@ const freshMinutes = 10;
 /** The central machine looks at itself once an hour, and a rule can have changed since. */
 function findOldAnswer(audit: Audit | null): string | null {
   const seenAt = audit?.generated_at ? new Date(audit.generated_at) : null;
-  if (seenAt && Date.now() - seenAt.getTime() <= freshMinutes * minuteMilliseconds) return null;
+  // A time that is still to come says nothing about the age.
+  if (seenAt && Math.abs(Date.now() - seenAt.getTime()) <= freshMinutes * minuteMilliseconds) return null;
   return (
     `Nothing on this machine judges a command again, so Fleet shows one only when the machine has looked at itself in the last ${freshMinutes} minutes` +
     `${seenAt ? `, and it did that at ${formatMoment(seenAt)}` : ''}. First ${newAuditAdvice}`
@@ -204,10 +205,14 @@ const defaultsFile = '/etc/default/ufw';
 
 function describeFileOpening(opening: Opening, target: Target): string {
   const files = readFilesOf(opening) ?? fileOf[opening.family];
+  // It can be in the file or not, and only the loaded one is known.
+  const loadedToo = readFilesOf(opening)
+    ? ''
+    : ` when it is there, and out of the loaded rules with ${opening.family === 'ipv4' ? 'iptables' : 'ip6tables'} -D`;
   const wayOut =
     files === defaultsFile
       ? `Set DEFAULT_INPUT_POLICY to "DROP" in ${defaultsFile} first`
-      : `Take it out of ${files} first, with the line "### tuple ###" before it if that one is for the same port`;
+      : `Take it out of ${files} first, with the line "### tuple ###" before it if that one is for the same port${loadedToo}`;
   return (
     `UFW loads its files again with such a change or with the next start, and this in them would then open SSH to the internet: ` +
     `${showText(opening.rule)}. ${wayOut}. After that, ${adviceFor(target)}`
@@ -402,13 +407,10 @@ const readOpenings = (audit: Audit | null, { homeNetwork }: MachineOfRules) => {
 
 /** UFW keeps a rule in its place when only the action is another one, or changes nothing at all. */
 function findProblemOfReplacing(change: RuleChange, rules: readonly UfwRule[]): string | null {
-  const removed = new Set(change.remove.map(markOfRule));
   const keyOf = (rule: UfwRule) => markOfRule({ ...rule, action: '', comment: '' });
   const added = change.add.flatMap(toUfwRules);
-  const other = rules.find(
-    (rule) =>
-      !removed.has(markOfRule(rule)) && added.some((one) => keyOf(one) === keyOf(rule) && one.action !== rule.action),
-  );
+  // Also the one that an edit replaces, because the commands add first.
+  const other = rules.find((rule) => added.some((one) => keyOf(one) === keyOf(rule) && one.action !== rule.action));
   return other
     ? `There is a rule for the same port and sender that does something else, and UFW would not put this one before it. Remove that one first: ${describeRule(other)}`
     : null;
@@ -418,14 +420,13 @@ function findProblemOfReplacing(change: RuleChange, rules: readonly UfwRule[]): 
 export function findOrderProblem(
   database: Reader,
   target: Target,
-  {
-    between,
-    after,
-    moved,
-    ...known
-  }: Record<'between' | 'after', readonly UfwRule[]> & { moved: UfwRule } & KnownRules,
+  { moved, ...answer }: Record<'between' | 'after', readonly UfwRule[]> & { moved: UfwRule } & KnownRules,
 ): string | null {
+  const known = leaveOutUnused(answer);
   const { rules, audit } = known;
+  const [between, after] = [answer.between, answer.after].map(
+    (list) => leaveOutUnused({ ...answer, rules: list }).rules,
+  ) as [readonly UfwRule[], readonly UfwRule[]];
   const unknown = findUnknownFact(database, target, audit) ?? findUnreadable(rules);
   if (unknown) return unknown;
   const machine = readMachineOfRules(database, target, audit);
@@ -439,11 +440,8 @@ export function findOrderProblem(
 }
 
 /** Why the owner must not load the files of UFW again, or null. */
-export function findReloadProblem(
-  database: Reader,
-  target: Target,
-  { rules, audit, changedFiles }: KnownRules,
-): string | null {
+export function findReloadProblem(database: Reader, target: Target, known: KnownRules): string | null {
+  const { rules, audit, changedFiles } = leaveOutUnused(known);
   const unknown = findUnknownFact(database, target, audit) ?? findUnreadable(rules);
   if (unknown) return unknown;
   if (changedFiles.length > 0) {

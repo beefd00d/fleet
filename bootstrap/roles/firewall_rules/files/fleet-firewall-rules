@@ -14,7 +14,7 @@ The request is JSON in base64, so that nothing in it is ever read by a shell:
   openings   what fleet-audit said before the change about what can let SSH in. Empty when public SSH is not closed
   openings_now   the same after it, only for verify
   judge needs only ssh_ports, is_locked, home_network and its rules
-Prints one line of JSON: changes, notes, refusal.
+Prints one line of JSON: changes, notes, refusal, and has_run_ufw, which is false when nothing was touched.
 """
 import base64
 import ipaddress
@@ -28,6 +28,7 @@ import sys
 OWNER_COMMENT = "fleet owner"
 FLEET_COMMENT = "fleet"
 RULE_FILES = {"ipv4": "/etc/ufw/user.rules", "ipv6": "/etc/ufw/user6.rules"}
+UFW_SETTINGS = "/etc/ufw/ufw.conf"
 RULE_CHAINS = {"ipv4": "ufw-user-input", "ipv6": "ufw6-user-input"}
 LOADED_RULES = {"ipv4": ["iptables-save", "-t", "filter"], "ipv6": ["ip6tables-save", "-t", "filter"]}
 ANYWHERE = {"ipv4": "0.0.0.0/0", "ipv6": "::/0"}
@@ -441,7 +442,10 @@ def read_loaded_ways(family, lines):
 
 
 def read_loaded(has_ipv6):
-    """None when UFW has no chain for its rules, because then it is off."""
+    """None when UFW is off in its own settings, because then it loads nothing."""
+    with open(UFW_SETTINGS, encoding="utf-8", errors="replace") as file:
+        if not re.search(r"^ENABLED=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE):
+            return None
     rules = []
     for family, command in LOADED_RULES.items():
         if family == "ipv6" and not has_ipv6:
@@ -452,10 +456,7 @@ def read_loaded(has_ipv6):
         )
         if result.returncode != 0:
             raise Refusal(f"The loaded rules could not be read: {show(result.stderr or result.stdout)}")
-        lines = result.stdout.splitlines()
-        if family == "ipv4" and not any(line.startswith(f":{RULE_CHAINS[family]} ") for line in lines):
-            return None
-        rules += read_loaded_ways(family, lines)
+        rules += read_loaded_ways(family, result.stdout.splitlines())
     return rules
 
 
@@ -513,9 +514,13 @@ def refuse_loading(loaded, before, after, request, lets_in_by_default=False):
             refuse_result(loaded, [*line, *after], {**request, "ssh_ports": sorted({*request["ssh_ports"], *ports})}, lets_in_by_default)
         except OpensSsh:
             files = only_in_files[1] if only_in_files else RULE_FILES[opening["family"]]
+            # It can be in the file or not, and only the loaded one is known.
+            loaded_too = "" if only_in_files else (
+                f" when it is there, and out of the loaded rules with {'iptables' if opening['family'] == 'ipv4' else 'ip6tables'} -D"
+            )
             way_out = (
                 f'Set DEFAULT_INPUT_POLICY to "DROP" in {DEFAULTS_FILE} first' if files == DEFAULTS_FILE
-                else f'Take it out of {files} first, with the line "### tuple ###" before it if that one is for the same port'
+                else f'Take it out of {files} first, with the line "### tuple ###" before it if that one is for the same port{loaded_too}'
             )
             raise Refusal(
                 "UFW loads its files again with a change or its undo, and this in them would then open SSH to the internet: "
@@ -709,7 +714,7 @@ def main():
     if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply", "judge", "verify"):
         sys.exit(__doc__)
     request = json.loads(base64.b64decode(sys.argv[2], validate=True))
-    answer = {"changes": [], "notes": [], "refusal": None}
+    answer = {"changes": [], "notes": [], "refusal": None, "has_run_ufw": False}
     try:
         if sys.argv[1] == "verify":
             refuse_new_openings(request)
@@ -722,6 +727,7 @@ def main():
             removed, added = plan(request, existing, has_ipv6, lets_in_by_default, read_loaded(has_ipv6))
             answer["changes"] = describe_changes(removed, added)
         if sys.argv[1] == "apply" and answer["changes"]:
+            answer["has_run_ufw"] = True
             apply(removed, added)
             present = read_rules(has_ipv6)
             left, missing = compare(request, present, has_ipv6)
