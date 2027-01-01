@@ -26,7 +26,7 @@ import {
   proxyCommandOf,
 } from './home/gatewayConnection';
 import { StepFailure, type JobContext } from './jobContext';
-import { runCommand, type CommandResult } from './runCommand';
+import { runCommand, type CommandOptions, type CommandResult } from './runCommand';
 import { saveFinding } from './saveFinding';
 
 const portWaitMilliseconds = 30_000;
@@ -45,6 +45,7 @@ const refusedConnection = 'refused the connection';
 const tailscaleRefusal = /tailnet policy does not permit/i;
 /** Tailscale then waits until somebody approves the login in a browser. */
 const tailscaleCheck = /requires an additional check/i;
+const refusedLogin = /Permission denied|Too many authentication failures/i;
 const expiredPassword = /password change required|password has expired/i;
 
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
@@ -310,7 +311,7 @@ function optionsFor(loginWith: LoginWith, { keyFiles }: SshFiles): string[] {
 
 interface MachineCommand {
   command: string;
-  input?: string;
+  input?: CommandOptions['input'];
   loginWith: LoginWith;
   timeoutMilliseconds?: number;
   /** A file for a connection that stays open for the next commands. Only for what is asked every minute and changes nothing. */
@@ -447,9 +448,26 @@ export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>)
   LC_ALL: 'C.UTF-8',
 });
 
+type FindingContext = Pick<JobContext, 'database' | 'signal' | 'log'>;
+
+/**
+ * For a login outside of a job that is tried again and again: remembers a refusal as a job does, so that nothing logs in there until the owner has
+ * repaired it. Gives what is wrong. Null, with nothing remembered, when the machine refused nothing and may only be away for a moment.
+ */
+export async function rememberRefusal(
+  context: FindingContext,
+  access: Access,
+  problems: string,
+  loginWith: LoginWith,
+): Promise<string | null> {
+  const refusals = [refusedLogin, changedHostKey, expiredPassword, tailscaleRefusal, tailscaleCheck];
+  if (!refusals.some((refusal) => refusal.test(problems))) return null;
+  return (await explainLoginFailure(context, access, { problems, loginWith, isRefused: true })).message;
+}
+
 /** Finds out why a login failed, remembers it, and counts a refused one. */
 async function explainLoginFailure(
-  context: JobContext,
+  context: FindingContext,
   access: Access,
   { problems, loginWith, isRefused }: { problems: string; loginWith: LoginWith; isRefused: boolean },
 ): Promise<StepFailure> {

@@ -1,7 +1,7 @@
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { addressFamilyLabels } from '../../shared';
 import { StepFailure, succeeded, type Step } from '../jobContext';
-import { checkFromAll, notRegistered } from './checkMonitors';
+import { checkFromAll, logFault, notRegistered } from './checkMonitors';
 import { openPlaces } from './openPlaces';
 
 /** Checks once what the owner has entered and not saved. Changes nothing but the job itself. */
@@ -13,9 +13,10 @@ const tryOnce: Step = async ({ database, job, log, settings, signal }) => {
   const { check } = monitorTry;
   const places = openPlaces(database, new Set(check.placeIds), settings);
   if (!places) throw new StepFailure(notRegistered);
-  const results = await checkFromAll(places, [places.central.machineId, ...check.placeIds], check, signal).finally(
-    places.close,
-  );
+  const results = await checkFromAll(places, [places.central.machineId, ...check.placeIds], check, {
+    signal,
+    onFault: logFault,
+  }).finally(places.close);
   results.forEach(({ placeName, family, ok, statusCode, error }) =>
     log(`${placeName}, ${addressFamilyLabels[family]}: ${ok ? `works${statusCode ? ` (${statusCode})` : ''}` : error}`),
   );

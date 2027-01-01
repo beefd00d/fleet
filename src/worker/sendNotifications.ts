@@ -1,5 +1,10 @@
 import type { Database } from '../server/database/connection';
-import { settleInterrupted, settleMessage, takeMessage } from '../server/notifications/outbox';
+import {
+  longestPauseMilliseconds,
+  settleInterrupted,
+  settleMessage,
+  takeMessage,
+} from '../server/notifications/outbox';
 import { sendMessage, type SendOutcome } from '../server/notifications/sendMessage';
 import {
   readTargets,
@@ -13,8 +18,6 @@ import { notificationFormatLabels, type NotificationFormat, type NotificationTar
 import type { FleetTask } from './tasks/task';
 
 const firstPauseMilliseconds = 60_000;
-/** Short enough that a new critical finding does not wait for long once the target is back. */
-const longestPauseMilliseconds = 15 * 60_000;
 /** A target can ask for a longer pause than Fleet's own. */
 const longestAskedPauseMilliseconds = 3_600_000;
 
@@ -67,11 +70,9 @@ async function sendWaiting(
     const message = target && takeMessage(database, format);
     if (!message) return target ? (readTargetState(database, format)?.problem ?? null) : null;
     const outcome = await sendMessage(target, message, { discordAddress: settings.FLEET_DISCORD_ADDRESS, signal });
-    const problem = await saveWhenPossible(
-      () => saveOutcome({ database, settings, target, id: message.id, outcome }),
-      signal,
-    );
-    if (problem) return problem;
+    const problem = await saveWhenPossible(() => saveOutcome({ database, settings, target, message, outcome }), signal);
+    // The target takes the others, so they need not wait for the one that it refuses.
+    if (problem && !isMessageRefused(outcome)) return problem;
   }
   return null;
 }
@@ -80,30 +81,39 @@ interface SentMessage {
   database: Database;
   settings: WorkerSettings;
   target: NotificationTarget;
-  id: string;
+  message: { id: string; attempts: number };
   outcome: SendOutcome;
 }
 
 /** Gives the problem of the target. Null as well when the owner replaced it meanwhile, because the new one has nothing to do with it. */
-function saveOutcome({ database, settings, target, id, outcome }: SentMessage): string | null {
+function saveOutcome({ database, settings, target, message: { id, attempts }, outcome }: SentMessage): string | null {
   const { format, address } = target;
   const targets = listTargets(settings);
   const isInUse = targets.some((one) => one.format === format && one.address === address);
   // With no target left the message stays in the outbox, unless it arrived.
   const formats = targets.length > 0 ? targets.map((one) => one.format) : [format];
-  const failures = outcome.status === 'delivered' ? 0 : (readTargetState(database, format)?.failures ?? 0) + 1;
-  const retryAt = outcome.status === 'delivered' ? null : new Date(Date.now() + findPause(outcome, failures));
+  // An answer about the message shows that the target works.
+  const isTargetFine = outcome.status === 'delivered' || isMessageRefused(outcome);
+  const failures = isTargetFine ? 0 : (readTargetState(database, format)?.failures ?? 0) + 1;
+  const pause = findPause(outcome, isMessageRefused(outcome) ? attempts + 1 : failures);
+  const retryAt = outcome.status === 'delivered' ? null : new Date(Date.now() + pause);
   const problem = outcome.status === 'delivered' ? null : outcome.problem;
   database.transaction(
     (transaction) => {
       settleMessage(transaction, { id, format, formats, outcome, retryAt });
       if (isInUse)
-        writeTargetState(transaction, format, { problem, failures, retryAt: retryAt?.toISOString() ?? null });
+        writeTargetState(transaction, format, {
+          problem,
+          failures,
+          retryAt: isTargetFine ? null : (retryAt?.toISOString() ?? null),
+        });
     },
     { behavior: 'immediate' },
   );
   return isInUse ? problem : null;
 }
+
+const isMessageRefused = (outcome: SendOutcome) => outcome.status === 'failed' && outcome.isMessageRefused === true;
 
 /** A pause that is longer than any can be comes from a clock that was set back. */
 function isPaused(retryAt: string | null): boolean {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.107.0 |
+| Version | 0.108.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:13 CST |
+| Last modified | 2027-01-01 02:15 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1227,7 +1227,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 
 1. `checkDueMonitors` takes the monitors whose interval is over. After a failure the monitor, and all others of its machine, are due at every look until it is known whether it is down.
 2. `openPlaces` opens the places: the central machine always, and the machines that the owner chose.
-3. `checkFrom` asks for the addresses of the name, asks `findAddressProblem` about **each** of them, and sends the request to that address and not to the name. A redirect starts this again. A failure is repeated once at once.
+3. `checkFrom` lets the place look up the name, asks `findAddressProblem` about **each** of them, and sends the request to that address and not to the name. A redirect starts this again. A failure is repeated once at once.
 4. `judgeMonitor` makes one state for each address family out of the places, and `saveRound` saves it with the results.
 5. `announceOutages` decides about messages.
 6. `rollUp` adds up every hour that is over, and removes single results after 7 days and hours after a year.
@@ -1236,25 +1236,42 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 |---|---|
 | `up` | It works from every place that could check |
 | `partial` | It fails from some, at most half. Also when it fails from the only one that could check while others could not |
-| `down` | More than half failed, as often in a row as `failuresBeforeAlert`, at first 2 |
+| `down` | More than half of those that could check failed, as often in a row as `failuresBeforeAlert`, at first 2 |
 | `unknown` | No place could check. It changes nothing about an open outage and counts for no percentage |
 
 **Places.**
 
 - **The central machine** (`centralPlace.ts`) asks with Node, and with `ping` of its image. It has no IPv6 inside its container, so IPv6 is checked only from other machines.
 - **Another machine** (`remotePlace.ts`) gets one fixed script (`batchScript.ts`) over one SSH connection for the round. It uses the `bash`, `curl`, `ping`, `getent` and `ip` that are there. Nothing is installed or left behind. **Targets go in through its input as checked lines,** never into the command.
+  The script reads its input until the round is over, so one SSH session has all questions, however many monitors hang: a server allows only 10 sessions at once. `curl` gets at most 100 websites at a time and opens all of them at once, which it does not do by itself above 50.
   A program that is missing there leaves the place out, with the reason on the page. So does a login that is gone for good.
+- **A refused login is saved at once,** as a job does it (`rememberRefusal` in `src/worker/ssh.ts`): the login is `refused`, a wrong key gives one event, and nothing logs in there again until the owner has tested it. From that round on the place does not count. A machine that is only away changes nothing about its login.
+- **What counts as an answer is the same everywhere:** the status, all headers (at most 256 KB), and the first part of the page or its end. `curl` says more than that, so `readAnswerLine` looks at its exit code and at what came.
 - **A machine never checks its own address,** because that says nothing about visitors. It is left out, with the reason on the page (`exclusions.ts`).
 - Machines at home are offered last and never suggested.
 
-**Messages** (`announcements.ts`). One when it is down and one when it works again, kept under a key for the outage, so a restart of the worker sends none twice. When all monitors of a machine fail, there is one for the machine. For that the first one waits up to 75 seconds.
+**A name without an address** can have three reasons, and only the name server says which. `getent` does not, so the script sends a question of its own to the server in `/etc/resolv.conf`. The central machine uses `Resolver` of Node, and `lookup` only for a name that this does not find, which knows search domains and `/etc/hosts`:
+
+| The name server of the place | The result |
+|---|---|
+| Says that there is no address | It fails |
+| Gives no answer for this name, and one for a name that nobody has and that no server can remember | It fails: visitors cannot find the website either. Enough places that agree make it `down` |
+| Gives no answer for both | The place could not check |
+
+A port that should be closed is `unknown` in the first two cases, because nobody tried it. With both address families, IPv6 is then `unknown` and not left out, which would end an outage over IPv6.
+
+**A fault of Fleet is never shown as a place that could not check.** A place throws a `PlaceProblem` when the machine is the reason. Every other error goes to `onFault`: into the log with its place in the code, to the owner as one message a day, and the task `monitors_check` fails, which the page shows. Do not catch errors in a place without looking at their code.
+
+**The time of a round.** One try from one place may take the time limit of the monitor and 13 seconds more: 9 for a name server without an answer, and the rest for the login and a slow machine. A connection on which nothing came for 14 seconds is given up, and the next question logs in again.
+
+**Messages** (`announcements.ts`). One when it is down and one when it works again, kept under a key for the outage, so a restart of the worker sends none twice. When all monitors of a machine fail, there is one for the machine. For that the first one waits up to 75 seconds. A port that should be closed does not count there, because it is fine on a machine that is gone, and its own message says that it is open (`wordOutage`).
 While alerts are paused, a job or an update runs on the machine, for 2 minutes after a job, or when the machine is not in use, nothing is sent. What is still down afterwards is told then. A certificate that ends within 14 days goes into the daily summary.
 
 **Trying a monitor** before it is saved is the job `try_monitor`, because `web` asks nobody anything. It writes only into the parameters of the job.
 
 **An update of several machines** asks the monitors too (`listDownMonitors` in `advanceRun.ts`). Meanwhile they are checked every 30 seconds. Each must have been checked after the installation, and one that was up before may take 4 minutes to come back, or the run stops.
 
-**The page** reads hours and not single results for everything before the last full hour. Its queries use `crossJoin`, because SQLite then keeps their order: without it they go through a whole year. With 50 monitors on 3 machines and a full year the page needs a quarter of a second.
+**The page** reads hours and not single results for everything before the last full hour. Its queries use `crossJoin`, because SQLite then keeps their order: without it they go through a whole year. With 53 monitors on 3 places and 330 days (1.26 million hours) the whole page takes about 1 second on a virtual machine with 2 slow cores, 1.5 the first time, and reading alone a quarter of a second on a fast computer. Most of it is the sum over 90 days.
 
 ## Benchmarks
 
@@ -1411,7 +1428,7 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 - **Before each attempt a mark is saved** (`notification.deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
   Marks that are left are settled at the start of a run, so a run ends only when every address has ended.
   The addresses are read again before each message, because the owner can change them meanwhile. When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
-- **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. One message that an address always refuses goes last, so others pass it. After 24 hours Fleet gives a message up.
+- **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. The oldest message goes first. One that an address itself refuses (400, 413 or 422) is marked `refused` in `deliveries`, goes behind the others, and has a pause of its own (`next_attempt_at`) while the address gets the others. After 24 hours Fleet gives a message up.
 - **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
 
 ## Checks

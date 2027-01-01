@@ -9,10 +9,13 @@ import {
   type MonitorCheck,
   type PlaceResult,
 } from '../../shared';
-import { PlaceProblem, type Place, type Probe, type ProbeAnswer, type SeenAddress } from './place';
+import { PlaceProblem, type Lookup, type Place, type Probe, type ProbeAnswer } from './place';
 
 const mostRedirects = 5;
 const shortestQuestionMilliseconds = 500;
+/** Never said of an answer of the world, so that a fault of Fleet does not look like a place that could not ask. */
+export const faultOfFleet =
+  'Fleet itself failed during this check, so it says nothing about the target. See the log of the worker';
 const redirectStatuses: readonly number[] = [301, 302, 303, 307, 308];
 
 type Found = Pick<PlaceResult, 'ok' | 'isExcluded' | 'error'> & Partial<PlaceResult>;
@@ -37,13 +40,15 @@ export interface CheckOptions {
   resolver: Pick<Place, 'resolve'>;
   /** When this place has to be done. After that it counts as one that could not check. */
   limit: AbortSignal;
+  /** Gets every error that no answer of the world explains, also one after the limit. */
+  onFault: (error: unknown) => void;
 }
 
 /** Checks a target once from one place, each address family for itself. Never throws, unless the work has to stop. */
 export async function checkFrom(
   place: Place,
   target: CheckedTarget,
-  { signal, resolver, limit }: CheckOptions,
+  { signal, resolver, limit, onFault }: CheckOptions,
 ): Promise<PlaceResult[]> {
   const families = familiesOf(target);
   const describe = (family: AddressFamily, found: Found): PlaceResult => ({
@@ -65,10 +70,16 @@ export async function checkFrom(
     );
   };
   try {
-    return await Promise.race([check(), endWith(limit)]);
+    return await Promise.race([
+      check().catch((error: unknown) => {
+        if (!(error instanceof PlaceProblem) && !signal.aborted) onFault(error);
+        throw error;
+      }),
+      endWith(limit),
+    ]);
   } catch (error) {
     signal.throwIfAborted();
-    const problem = error instanceof PlaceProblem ? error.message : 'This machine could not check';
+    const problem = error instanceof PlaceProblem ? error.message : faultOfFleet;
     const say = error instanceof PlaceProblem && error.isLasting ? excluded : unknown;
     return families.map((family) => describe(family, say(problem)));
   }
@@ -86,40 +97,47 @@ async function lookUp(
   host: string,
   { reach }: CheckedTarget,
   { signal, resolver }: Pick<CheckOptions, 'signal' | 'resolver'>,
-): Promise<SeenAddress[]> {
+): Promise<Lookup> {
   if (reach === 'internet') return place.resolve(host, signal);
   const known = await resolver.resolve(host, signal);
   if (resolver === place) return known;
   // The machine of Fleet alone may have lost the names of the tailnet.
-  if (known.length === 0) return place.resolve(host, signal);
+  if (known.addresses.length === 0) return place.resolve(host, signal);
   // The place only says how it gets to each of them. One that is refused is never sent there.
   const seen = await Promise.all(
-    known.map(async (entry) =>
-      findAddressProblem(entry.address, reach) === null ? place.resolve(entry.address, signal) : [entry],
+    known.addresses.map(async (entry) =>
+      findAddressProblem(entry.address, reach) === null
+        ? (await place.resolve(entry.address, signal)).addresses
+        : [entry],
     ),
   );
-  return seen.flat();
+  return { addresses: seen.flat(), isAnswered: true };
 }
 
 interface FamilyOptions extends Pick<CheckOptions, 'signal' | 'resolver'> {
   family: AddressFamily;
-  seen: SeenAddress[];
+  seen: Lookup;
 }
+
+const withoutIpv6 = 'This machine has no IPv6';
+const describeMissing = (host: string, family: AddressFamily, { isAnswered }: Lookup) =>
+  isAnswered ? `${host} has no ${addressFamilyLabels[family]} address` : `The name servers of ${host} give no answer`;
 
 /** The address to ask, or what there is to say without asking. */
 function chooseAddress(
   place: Place,
   { reach, addressFamily }: CheckedTarget,
-  { family, seen, host }: { family: AddressFamily; seen: SeenAddress[]; host: string },
+  { family, seen, host }: { family: AddressFamily; seen: Lookup; host: string },
 ): { address: string } | Found {
-  const label = addressFamilyLabels[family];
-  const own = seen.filter((entry) => entry.family === family);
+  const own = seen.addresses.filter((entry) => entry.family === family);
   if (own.length === 0) {
     // With both families, a name that has only one of them is normal. One with neither counts as one failure.
-    const isOther = seen.length > 0 || family === 'ipv6';
-    return addressFamily === 'both' && isOther
-      ? excluded(`${host} has no ${label} address`)
-      : failed(`${host} has no ${label} address`);
+    const text = describeMissing(host, family, seen);
+    if (family === 'ipv6' && seen.isWithoutIpv6) return excluded(withoutIpv6);
+    if (addressFamily !== 'both') return failed(text);
+    if (seen.addresses.length > 0) return excluded(text);
+    // Not left out, because that would end an outage over IPv6 as if the name had never had such an address.
+    return family === 'ipv6' ? unknown(text) : failed(text);
   }
   const problem = own.map(({ address }) => findAddressProblem(address, reach)).find((text) => text !== null);
   if (problem) return failed(problem);
@@ -128,9 +146,7 @@ function chooseAddress(
   }
   const usable = own.find(({ route }) => route === 'usable');
   if (usable) return { address: usable.address };
-  return family === 'ipv6'
-    ? excluded('This machine has no IPv6')
-    : unknown('This machine has no connection to this network');
+  return family === 'ipv6' ? excluded(withoutIpv6) : unknown('This machine has no connection to this network');
 }
 
 async function checkFamily(place: Place, target: CheckedTarget, options: FamilyOptions): Promise<Found> {
@@ -144,8 +160,12 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
   for (let redirects = 0; ; redirects += 1) {
     const host = url ? hostOf(url) : target.target;
     const chosen = chooseAddress(place, target, { family, seen, host });
-    if (!('address' in chosen)) return { ...chosen, certificateExpiresAt };
-    const timeoutMilliseconds = redirects === 0 ? timeoutSeconds * 1000 : until - performance.now();
+    if (!('address' in chosen)) {
+      // Without an address nothing says whether the port is closed, and least of all that it is open.
+      if (target.expect === 'closed' && chosen.ok === false) return unknown(chosen.error ?? '');
+      return { ...chosen, certificateExpiresAt };
+    }
+    const timeoutMilliseconds = redirects === 0 ? timeoutSeconds * 1000 : Math.floor(until - performance.now());
     if (timeoutMilliseconds < shortestQuestionMilliseconds)
       return failed('No answer in time', { certificateExpiresAt });
     const { address } = chosen;
@@ -175,8 +195,8 @@ async function checkFamily(place: Place, target: CheckedTarget, options: FamilyO
     url = next;
     seen = await lookUp(place, hostOf(next), target, { signal, resolver });
     // A name without an address in a redirect is a broken site, for each family.
-    if (!seen.some((entry) => entry.family === family)) {
-      return failed(`It leads to ${hostOf(next)}, which has no ${addressFamilyLabels[family]} address`, found);
+    if (!seen.addresses.some((entry) => entry.family === family)) {
+      return failed(`It leads to another address. ${describeMissing(hostOf(next), family, seen)}`, found);
     }
   }
 }

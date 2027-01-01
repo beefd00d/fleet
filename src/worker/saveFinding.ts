@@ -10,7 +10,10 @@ const retryMilliseconds = 1000;
  * When the job is stopped meanwhile, it is tried a last time. What was saved never fails because of the stop, so that a
  * second finding that belongs to the first is saved too.
  */
-export async function saveFinding({ database, signal }: JobContext, save: (transaction: Transaction) => void) {
+export async function saveFinding(
+  { database, signal }: Pick<JobContext, 'database' | 'signal'>,
+  save: (transaction: Transaction) => void,
+) {
   const saveNow = () => {
     database.transaction(save, { behavior: 'immediate' });
     return true;

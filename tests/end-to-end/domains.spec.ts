@@ -428,11 +428,16 @@ const choose = async (page: Page, label: string, option: string) => {
   await page.getByRole('combobox', { name: new RegExp(`^(\\* ?)?${label}$`) }).click();
   await page.locator('.ant-select-item-option', { hasText: option }).locator('visible=true').click();
 };
+/**
+ * Looks at the state of the job beside its end. A step can say Done a moment before, and only after the end does the page
+ * of a job throw away what other pages read.
+ */
+const expectJobDone = (page: Page) => expect(page.getByText(/^Ended /).locator('..')).toContainText('Done', jobTime);
 /** From the page of a job that was just queued back to the domain, after the worker did it. */
 async function finishJob(page: Page, fleet: RunningFleet) {
   await expect(page).toHaveURL(/\/jobs\//);
   await runJob(fleet);
-  await expect(page.getByText('Done', { exact: true }).first()).toBeVisible(jobTime);
+  await expectJobDone(page);
   await expectReadableText(page);
   await page.getByRole('link', { name: 'example.com', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Names' })).toBeVisible();
@@ -557,7 +562,7 @@ test('fills the form with what a job has just changed, after going back to it', 
   await button(page, 'Move').click();
   await expect(page).toHaveURL(/\/jobs\//);
   await runJob(fleet);
-  await expect(page.getByText('Done', { exact: true }).first()).toBeVisible(jobTime);
+  await expectJobDone(page);
   await page.goBack();
   await expect(page.getByText('Where can it be reached?')).toBeVisible();
   // It must not have been filled from the old records, because nothing fills it again.
