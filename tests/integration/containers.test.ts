@@ -142,9 +142,11 @@ function addMachine(database: Database, name: string) {
 
 /** Storage whose login is refused a connection too. */
 function addStorage(database: Database) {
+  const { id: primaryRoleId } = database.select().from(role).where(eq(role.code, 'sto')).get() ?? {};
+  const { id: locationId } = database.select().from(location).where(eq(location.code, 'nyc')).get() ?? {};
   const { id: machineId } = database
     .insert(machine)
-    .values({ kind: 'sftp', name: 'vault', lifecycle: 'active' })
+    .values({ kind: 'sftp', name: 'vault', lifecycle: 'active', primaryRoleId, locationId })
     .returning()
     .get();
   const login = { host: '127.0.0.1', port: 1, username: 'backup', hostKey: 'ssh-ed25519 AAAAexample', basePath: '.' };
