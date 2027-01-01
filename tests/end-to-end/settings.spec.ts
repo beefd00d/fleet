@@ -90,7 +90,7 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
       ['ntfy', 'ntfy'],
       ['discord', 'Discord'],
     ].map(([name = '', label = '']) =>
-      textForm(page.getByTestId(name), 'Test and save', `Address for ${label}`, 'https://example.dev/x'),
+      textForm(page.getByTestId(name), 'Save', `Address for ${label}`, 'https://example.dev/x'),
     ),
   health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
   benchmarks: (page) => [textForm(page, 'Save', 'Most traffic of one run', '4', '10')],
@@ -260,10 +260,12 @@ test('a choice and a schedule are refused when they were changed on another page
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
-  for (const name of ['checks', 'schedules', 'health', 'benchmarks', 'diagnostics']) {
+  for (const name of ['checks', 'schedules', 'notifications', 'health', 'benchmarks', 'diagnostics']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
-      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      const buttons = await page.getByRole('button', { name: 'Save', exact: true }).all();
+      expect(buttons).not.toEqual([]);
+      for (const button of buttons) await expect(button).toBeDisabled();
     });
   }
 });

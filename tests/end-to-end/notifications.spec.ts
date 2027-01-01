@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { openDatabase } from '../../src/server/database/connection';
 import { notify } from '../../src/server/notifications/notify';
 import { databaseFileIn } from '../../src/server/settings';
@@ -18,32 +19,45 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => receiver.stop());
 
-test('addresses are tested, saved, never shown and removed', async ({ page, startOwnFleet }) => {
-  const { address, dataDirectory, output } = await startOwnFleet({
-    environment: { FLEET_SECRET_KEY: 'a'.repeat(64), FLEET_DISCORD_ADDRESS: receiver.address },
-  });
-  await openPage(page, `${address}/settings/notifications`);
+const environment = () => ({ FLEET_SECRET_KEY: 'a'.repeat(64), FLEET_DISCORD_ADDRESS: receiver.address });
+const fieldOf = (page: Page, format: string) => page.getByTestId(format).getByRole('textbox');
+const buttonOf = (page: Page, format: string, name: string) =>
+  page.getByTestId(format).getByRole('button', { name, exact: true });
+const testButton = 'Send a test message';
+
+async function save(page: Page, format: string, address: string) {
+  await fieldOf(page, format).fill(address);
+  await buttonOf(page, format, 'Save').click();
+}
+
+test('addresses are saved, shown, tested, changed and removed', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory, output } = await startOwnFleet({ environment: environment() });
+  const settings = `${address}/settings/notifications`;
+  await openPage(page, settings);
   await expect(page.getByText('Fleet sends no messages until')).toBeVisible();
-  const secrets = [`${receiver.address}/hook/very-secret`, `${receiver.address}/example-topic`, exampleDiscordAddress];
-  const enter = async (format: string, label: string, secret: string) => {
-    const card = page.getByTestId(format);
-    await card.getByLabel(`Address for ${label}`).fill(secret);
-    await card.getByRole('button', { name: 'Test and save' }).click();
+  await save(page, 'discord', 'https://example.dev/api/webhooks/1/x');
+  await expect(page.getByText('Enter an address like https://discord.com')).toBeVisible();
+  await expect(page.getByTestId('discord-state')).toHaveText('Not set');
+
+  const addresses = {
+    // Far longer than a phone is wide.
+    webhook: `${receiver.address}/hook/very-secret-${'x'.repeat(300)}`,
+    ntfy: `${receiver.address}/example-topic`,
+    discord: exampleDiscordAddress,
   };
-  await enter('discord', 'Discord', 'https://example.dev/api/webhooks/1/x');
-  await expect(page.getByText('Has the form https://discord.com')).toBeVisible();
-  receiver.answer = answerWith(500);
-  await enter('webhook', 'Webhook', secrets[0] ?? '');
-  await expect(page.getByText('The server answered with HTTP 500')).toBeVisible();
-  await expect(page.getByTestId('webhook-state')).toHaveText('Not set');
-  receiver.answer = answerWith(200);
-  receiver.received.length = 0;
-  await enter('webhook', 'Webhook', secrets[0] ?? '');
-  await expect(page.getByTestId('webhook-state')).toHaveText('Working');
-  await enter('ntfy', 'ntfy', secrets[1] ?? '');
-  await expect(page.getByTestId('ntfy-state')).toHaveText('Working');
-  await enter('discord', 'Discord', secrets[2] ?? '');
-  await expect(page.getByTestId('discord-state')).toHaveText('Working');
+  for (const [format, entered] of Object.entries(addresses)) {
+    await save(page, format, entered);
+    await expect(page.getByTestId(`${format}-state`)).toHaveText('Not tested');
+    await expect(buttonOf(page, format, 'Save')).toBeDisabled();
+  }
+  expect(receiver.received).toEqual([]);
+  await openPage(page, settings);
+  for (const [format, entered] of Object.entries(addresses)) {
+    await expect(fieldOf(page, format)).toHaveValue(entered);
+    await expect(buttonOf(page, format, 'Save')).toBeDisabled();
+    await buttonOf(page, format, testButton).click();
+    await expect(page.getByTestId(`${format}-state`)).toHaveText('Working');
+  }
   expect(receiver.received.map(({ content }) => Object.keys(content))).toEqual([
     ['id', 'kind', 'severity', 'machine', 'title', 'body', 'createdAt'],
     ['topic', 'title', 'message', 'priority'],
@@ -54,22 +68,71 @@ test('addresses are tested, saved, never shown and removed', async ({ page, star
   const title = 'SSH of atlas is public <img src=x>';
   notify(database, { dedupeKey: 'x', kind: 'finding', severity: 'critical', machineId: null, title, body: 'y' });
   database.$client.close();
-  await openPage(page, `${address}/settings/notifications`);
+  receiver.answer = answerWith(500);
+  await buttonOf(page, 'ntfy', testButton).click();
+  await expect(page.getByTestId('ntfy-state')).toHaveText('Needs attention');
+  await openPage(page, settings);
+  await expect(page.getByTestId('ntfy').getByText('The server answered with HTTP 500')).toBeVisible();
   await expect(page.getByTestId('messages').getByText(title)).toBeVisible();
   await expect(page.getByTestId('messages').getByText('Waiting')).toBeVisible();
-  const shown = (await page.content()) + output();
-  for (const secret of ['very-secret', 'example-topic', 'example-Token_1']) expect(shown).not.toContain(secret);
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await expectReadableText(page);
   await takeScreenshot(page, 'notifications');
 
-  const webhook = page.getByTestId('webhook');
-  await webhook.getByRole('button', { name: 'Send a test message' }).click();
-  await expect(page.getByText('The test message is sent', { exact: true })).toBeVisible();
-  expect(receiver.received).toHaveLength(4);
-  await webhook.getByRole('button', { name: 'Remove' }).click();
+  // The tested address is the saved one, so what is typed has to be saved first.
+  const edited = `${receiver.address}/hook/edited`;
+  await fieldOf(page, 'webhook').fill(edited);
+  await expect(buttonOf(page, 'webhook', testButton)).toBeDisabled();
+  await expect(page.getByText('Save the address before you send a test message to it')).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await buttonOf(page, 'webhook', 'Save').click();
+  await expect(page.getByTestId('webhook-state')).toHaveText('Not tested');
+  receiver.answer = answerWith(200);
+  await buttonOf(page, 'webhook', testButton).click();
+  await expect(page.getByTestId('webhook-state')).toHaveText('Working');
+  expect(receiver.received.at(-1)?.path).toBe('/hook/edited');
+
+  // What was typed goes too, and a new address can be saved at once.
+  await fieldOf(page, 'webhook').fill(`${edited}-not-saved`);
+  await buttonOf(page, 'webhook', 'Remove').click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByTestId('webhook-state')).toHaveText('Not set');
-  await expect(page.getByTestId('discord-state')).toHaveText('Working');
+  await expect(fieldOf(page, 'webhook')).toHaveValue('');
+  await expect(buttonOf(page, 'webhook', 'Save')).toBeDisabled();
+  await expect(fieldOf(page, 'discord')).toHaveValue(exampleDiscordAddress);
+  await save(page, 'webhook', edited);
+  await expect(page.getByTestId('webhook-state')).toHaveText('Not tested');
+
+  const answers: Promise<string>[] = [];
+  page.on('response', (response) => answers.push(response.text().catch(() => '')));
+  for (const path of [
+    '/',
+    '/checks',
+    '/settings/setup',
+    '/settings/integrations',
+    '/settings/schedules',
+    '/settings/diagnostics',
+  ])
+    await openPage(page, `${address}${path}`);
+  const elsewhere = [...(await Promise.all(answers)), output()].join('\n');
+  expect(elsewhere).toContain('Notifications');
+  for (const secret of ['very-secret', 'hook/edited', 'example-topic', 'example-Token_1'])
+    expect(elsewhere).not.toContain(secret);
+});
+
+test('an address is refused when another one was saved on another page', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ environment: environment() });
+  const settings = `${address}/settings/notifications`;
+  const other = await page.context().newPage();
+  await openPage(page, settings);
+  await openPage(other, settings);
+  const first = `${receiver.address}/first`;
+  await save(page, 'webhook', first);
+  await expect(page.getByTestId('webhook-state')).toHaveText('Not tested');
+  await save(other, 'webhook', `${receiver.address}/second`);
+  await expect(other.getByText('This was changed after you opened the page')).toBeVisible();
+  await openPage(other, settings);
+  await expect(fieldOf(other, 'webhook')).toHaveValue(first);
+  await other.close();
 });

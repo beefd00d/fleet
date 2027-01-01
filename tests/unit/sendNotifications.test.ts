@@ -13,6 +13,7 @@ import {
   scheduleRun,
   taskRequest,
 } from '../../src/server/database/schema';
+import { describeError } from '../../src/server/log';
 import { notify } from '../../src/server/notifications/notify';
 import { listMessages, takeMessage } from '../../src/server/notifications/outbox';
 import { sendMessage, type Message } from '../../src/server/notifications/sendMessage';
@@ -25,7 +26,12 @@ import {
 } from '../../src/server/notifications/targets';
 import { addMissingSchedules, findDueTasks } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
-import { notificationAddressSchemas, type CheckDifference, type NotificationTarget } from '../../src/shared';
+import {
+  notificationAddressSchemas,
+  notificationFormats,
+  type CheckDifference,
+  type NotificationTarget,
+} from '../../src/shared';
 import { runDueTasks, type RunningTasks } from '../../src/worker/scheduledTasks';
 import { sendNotifications } from '../../src/worker/sendNotifications';
 import { sendDailySummary } from '../../src/worker/tasks/sendDailySummary';
@@ -74,11 +80,11 @@ const targets = (): Record<NotificationTarget['format'], NotificationTarget> => 
   discord: { format: 'discord', address: exampleDiscordAddress },
 });
 
-/** Saves the addresses, and forgets the test messages that this sends. */
-async function useTargets(...formats: NotificationTarget['format'][]) {
-  for (const format of formats)
-    expect(await saveTarget(database, settings, targets()[format], actor)).toEqual({ ok: true });
-  receiver.received.length = 0;
+const save = (target: NotificationTarget, seen = '', use = settings) =>
+  saveTarget(database, use, { seen, target }, actor);
+
+function useTargets(...formats: NotificationTarget['format'][]) {
+  for (const format of formats) expect(save(targets()[format])).toEqual({ ok: true });
 }
 
 let messageCount = 0;
@@ -101,15 +107,23 @@ const rows = () => database.select().from(notification).all();
 const passTime = (milliseconds: number) => vi.useFakeTimers({ now: Date.now() + milliseconds, toFake: ['Date'] });
 
 describe('the addresses', () => {
-  it('are saved in a locked file after a test message, and are nowhere else', async () => {
-    await saveTarget(database, settings, targets().webhook, actor);
-    await saveTarget(database, settings, targets().ntfy, actor);
-    await saveTarget(database, settings, targets().discord, actor);
-    expect(receiver.received.map(({ path }) => path)).toEqual([secretPath, '/', `${exampleDiscordPath}?wait=true`]);
+  it('are saved in a locked file without a message, and are nowhere else', async () => {
+    const answers: unknown[] = [save(targets().webhook), save(targets().ntfy), save(targets().discord)];
+    expect(receiver.received).toEqual([]);
+    // Every way in which sending writes something down: a failure, a doubt, a test and what was refused.
     addFinding();
-    receiver.answer = answerWith(500);
-    await expect(send()).rejects.toThrow('Webhook: The server answered with HTTP 500');
-    await testTarget(database, settings, 'discord');
+    for (const answer of [answerWith(500), answerWith(504), answerWith(307, { Location: receiver.address })]) {
+      receiver.answer = answer;
+      answers.push(await send().catch(describeError));
+      for (const format of notificationFormats) answers.push(await testTarget(database, settings, format));
+      passTime(hour);
+    }
+    addFinding({ severity: 'warning' });
+    answers.push(await sendDailySummary(database, settings, signal, []));
+    answers.push(save({ format: 'webhook', address: `${receiver.address}${secretPath}-new` }, 'something else'));
+    removeTarget(database, settings, 'ntfy', actor);
+    await expect(send()).rejects.toThrow('Webhook: The server answered with a redirect');
+    answers.push(listMessages(database));
 
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['notifications']);
@@ -117,26 +131,82 @@ describe('the addresses', () => {
     const files = readdirSync(settings.FLEET_DATA_DIRECTORY, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'latin1'));
-    const everything = [...files, JSON.stringify([log.mock.calls, readTargetAccess(database, settings)])].join('\n');
-    expect(everything).toContain('HTTP 500');
+    const everything = [...files, JSON.stringify([log.mock.calls, answers])].join('\n');
+    for (const part of ['HTTP 500', 'HTTP 504', 'HTTP 307', 'Removed the address', 'This was changed after'])
+      expect(everything).toContain(part);
     for (const secret of ['secret-part', 'example-topic', 'example-Token_1', receiver.address]) {
       expect(everything).not.toContain(secret);
     }
   });
 
-  it('are not saved when the test message does not arrive', async () => {
-    receiver.answer = answerWith(404);
-    expect(await saveTarget(database, settings, targets().webhook, actor)).toEqual({
-      ok: false,
-      problem: 'The server answered with HTTP 404',
-    });
-    const keyless = { ...settings, FLEET_SECRET_KEY: undefined };
-    expect(await saveTarget(database, keyless, targets().webhook, actor)).toMatchObject({ ok: false });
+  it('are read only by the page where the owner edits them, and by what sends', () => {
+    useTargets('webhook', 'discord');
+    expect(readTargetAccess(database, settings)).toEqual([
+      { format: 'webhook', state: 'set', address: targets().webhook.address, check: null },
+      { format: 'ntfy', state: 'missing', address: '', check: null },
+      { format: 'discord', state: 'set', address: exampleDiscordAddress, check: null },
+    ]);
+    const source = join(import.meta.dirname, '../../src');
+    const readers = (name: string) =>
+      readdirSync(source, { recursive: true, encoding: 'utf8' })
+        .filter((file) => /\.tsx?$/.test(file) && readFileSync(join(source, file), 'utf8').includes(name))
+        .toSorted();
+    expect(readers('readTargetAccess')).toEqual(['functions/notifications.ts', 'server/notifications/targets.ts']);
+    expect(readers('readTargets')).toEqual([
+      'server/notifications/targets.ts',
+      'worker/sendNotifications.ts',
+      'worker/tasks/sendDailySummary.ts',
+    ]);
+    expect(readers('fetchNotifications')).toEqual(['functions/notifications.ts']);
+    expect(readers('notificationsQuery')).toEqual([
+      'components/notifications/NotificationsPage.tsx',
+      'functions/notifications.ts',
+      'routes/settings/notifications.tsx',
+    ]);
+  });
+
+  it('are not saved without a key to lock them, or when another one was saved meanwhile', () => {
+    const { webhook } = targets();
+    expect(save(webhook, '', { ...settings, FLEET_SECRET_KEY: undefined })).toMatchObject({ ok: false });
     expect(readTargetAccess(database, settings).map(({ state }) => state)).toEqual(['missing', 'missing', 'missing']);
+
+    const other: NotificationTarget = { format: 'webhook', address: `${webhook.address}-other` };
+    const savedAddress = () => readTargetAccess(database, settings)[0]?.address;
+    expect(save(webhook)).toEqual({ ok: true });
+    expect(save(other)).toMatchObject({ ok: false, problem: expect.stringContaining('was changed') as string });
+    expect(savedAddress()).toBe(webhook.address);
+    expect(save(other, webhook.address)).toEqual({ ok: true });
+    expect(savedAddress()).toBe(other.address);
+    removeTarget(database, settings, 'webhook', actor);
+    expect(save(webhook, other.address)).toMatchObject({ ok: false });
+    expect(savedAddress()).toBe('');
+  });
+
+  it('start without the problems and the pause of the one before', async () => {
+    useTargets('webhook');
+    receiver.answer = answerWith(500);
+    addFinding();
+    await expect(send()).rejects.toThrow('HTTP 500');
+    expect(readTargetAccess(database, settings)[0]?.check?.problem).toContain('HTTP 500');
+    const { address } = targets().webhook;
+    save({ format: 'webhook', address: `${address}-new` }, address);
+    expect(readTargetAccess(database, settings)[0]?.check).toBeNull();
+    expect(readTargetState(database, 'webhook')).toBeNull();
+  });
+
+  it('do not get the result of a test of the one before', async () => {
+    useTargets('webhook');
+    const { address } = targets().webhook;
+    receiver.answer = (response) => {
+      save({ format: 'webhook', address: `${address}-new` }, address);
+      answerWith(200)(response);
+    };
+    expect(await testTarget(database, settings, 'webhook')).toEqual({ ok: true });
+    expect(readTargetState(database, 'webhook')).toBeNull();
   });
 
   it('are removed one by one, and say when nobody can open them', async () => {
-    await useTargets('webhook', 'discord');
+    useTargets('webhook', 'discord');
     const states = (use = settings) => readTargetAccess(database, use).map(({ state }) => state);
     expect(states()).toEqual(['set', 'missing', 'set']);
     const otherKey = { ...settings, FLEET_SECRET_KEY: 'b'.repeat(64) };
@@ -166,7 +236,7 @@ describe('the addresses', () => {
 
 describe('the three formats', () => {
   it('have the same message', async () => {
-    await useTargets('webhook', 'ntfy', 'discord');
+    useTargets('webhook', 'ntfy', 'discord');
     addFinding({ title: 'The firewall of atlas is off' });
     await send();
     const contents = new Map(receiver.received.map(({ path, content }) => [path, content]));
@@ -192,7 +262,7 @@ describe('the three formats', () => {
   });
 
   it('let nothing from a machine mention, link or format in Discord', async () => {
-    await useTargets('discord');
+    useTargets('discord');
     const hostile = '@everyone <@123> <#1> [here](https://example.dev) **bold** `code` ||x|| # y \u202Eevil\u0007';
     addFinding({ title: hostile, body: `The user ${hostile} can log in` });
     await send();
@@ -207,7 +277,7 @@ describe('the three formats', () => {
   });
 
   it('stay within the limits of the services with the longest text', async () => {
-    await useTargets('ntfy', 'discord');
+    useTargets('ntfy', 'discord');
     addFinding({ title: '@'.repeat(5000), body: '🚨*'.repeat(5000) });
     await send();
     const ntfy = receiver.received.find(({ path }) => path === '/')?.content;
@@ -222,7 +292,7 @@ describe('the three formats', () => {
 
 describe('a message that cannot be sent', () => {
   it('is tried again after a growing pause, and is sent once', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     addFinding();
     const pauses: number[] = [];
@@ -247,7 +317,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('is not sent again where it arrived already', async () => {
-    await useTargets('webhook', 'ntfy');
+    useTargets('webhook', 'ntfy');
     receiver.answer = (response) => answerWith(receiver.received.at(-1)?.path === secretPath ? 503 : 200)(response);
     addFinding();
     await expect(send()).rejects.toThrow('Webhook');
@@ -262,7 +332,7 @@ describe('a message that cannot be sent', () => {
   it('does not follow a redirect', async () => {
     const other = await startReceiver();
     onTestFinished(() => other.stop());
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(307, { Location: `${other.address}/elsewhere` });
     addFinding();
     await expect(send()).rejects.toThrow('redirect (HTTP 307)');
@@ -271,7 +341,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('waits as long as the target asks', async () => {
-    await useTargets('discord');
+    useTargets('discord');
     receiver.answer = answerWith(429, { 'Retry-After': '1800' });
     addFinding();
     await expect(send()).rejects.toThrow('HTTP 429');
@@ -279,7 +349,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('lets another one pass that the target takes', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding({ title: 'refused' });
     receiver.answer = (response) =>
       answerWith(receiver.received.at(-1)?.content.title === 'refused' ? 400 : 200)(response);
@@ -291,7 +361,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('holds up no other one when it is refused again and again', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding({ title: 'refused' });
     receiver.answer = (response) =>
       answerWith(receiver.received.at(-1)?.content.title === 'refused' ? 400 : 200)(response);
@@ -323,7 +393,7 @@ describe('a message that cannot be sent', () => {
     };
 
     it('holds up the others only until one of them has arrived', async () => {
-      await useTargets('webhook');
+      useTargets('webhook');
       for (const title of ['bad', 'Shop is down', 'Shop works again']) {
         addFinding({ title });
         passTime(second);
@@ -336,7 +406,7 @@ describe('a message that cannot be sent', () => {
     });
 
     it('does not hide a good one behind two bad ones', async () => {
-      await useTargets('webhook');
+      useTargets('webhook');
       for (const title of ['bad 1', 'bad 2', 'bad 3', 'Shop is down']) {
         addFinding({ title });
         passTime(second);
@@ -347,7 +417,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('does not hold up a good one for hours behind 20 bad ones', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     for (let count = 0; count < 20; count += 1) {
       addFinding({ title: 'bad' });
       passTime(second);
@@ -368,7 +438,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('comes right after the other one when the target came back between the two', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding({ title: 'is down' });
     passTime(second);
     addFinding({ title: 'works again' });
@@ -382,7 +452,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('keeps the order when the target failed on all of them for hours', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     const titles = ['is down', 'works again', 'another is down'];
     for (const title of titles) {
@@ -400,7 +470,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('goes before a later one when the target was away', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(503);
     addFinding({ title: 'is down' });
     await expect(send()).rejects.toThrow('HTTP 503');
@@ -415,7 +485,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('is given up after a day', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     addFinding();
     await expect(send()).rejects.toThrow('HTTP 500');
@@ -429,7 +499,7 @@ describe('a message that cannot be sent', () => {
   });
 
   it('is tried again when nobody listens at the address, also after the port was open for the test', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     await receiver.stop();
     addFinding();
     await expect(send()).rejects.toThrow('refuses the connection');
@@ -440,7 +510,7 @@ describe('a message that cannot be sent', () => {
 
 describe('a message that can have arrived', () => {
   it('is not sent again when only a proxy gave up waiting', async () => {
-    await useTargets('ntfy');
+    useTargets('ntfy');
     receiver.answer = answerWith(504);
     addFinding();
     await expect(send()).rejects.toThrow('HTTP 504');
@@ -458,7 +528,7 @@ describe('a message that can have arrived', () => {
   ])(
     'is not sent again when %s, and holds up no other target',
     async (_case, fail) => {
-      await useTargets('webhook', 'ntfy');
+      useTargets('webhook', 'ntfy');
       let ntfyAnsweredAt = Infinity;
       receiver.answer = (response) => {
         if (receiver.received.at(-1)?.path === secretPath) {
@@ -486,7 +556,7 @@ describe('a message that can have arrived', () => {
   );
 
   it('is not sent again when the worker was killed in the middle', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding();
     addFinding({ title: 'after it' });
     // What a killed worker leaves.
@@ -501,7 +571,7 @@ describe('a message that can have arrived', () => {
   });
 
   it('is given up after a day, also when one address has it and another one was removed since', async () => {
-    await useTargets('webhook', 'ntfy');
+    useTargets('webhook', 'ntfy');
     addFinding();
     takeMessage(database, 'webhook');
     passTime(25 * hour);
@@ -517,7 +587,7 @@ describe('a message that can have arrived', () => {
   });
 
   it('gets some seconds for its answer when the worker stops', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding();
     addFinding();
     const stopping = new AbortController();
@@ -554,7 +624,7 @@ it('knows that nothing was sent when the connection never opens or has no encryp
 
 describe('a change of the address while messages are sent', () => {
   it('holds from the next message', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding();
     addFinding();
     receiver.answer = (response) => {
@@ -567,19 +637,17 @@ describe('a change of the address while messages are sent', () => {
   });
 
   it('does not give the new address the failure of the old one', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addFinding();
     const { address } = targets().webhook;
     receiver.answer = (response) => {
       receiver.answer = answerWith(200);
-      void saveTarget(database, settings, { format: 'webhook', address: `${address}-new` }, actor).then(() =>
-        answerWith(500)(response),
-      );
+      save({ format: 'webhook', address: `${address}-new` }, address);
+      answerWith(500)(response);
     };
     await send();
     expect(receiver.received.map(({ path, content }) => [path, content.kind])).toEqual([
       [secretPath, 'finding'],
-      [`${secretPath}-new`, 'test'],
       [`${secretPath}-new`, 'finding'],
     ]);
     expect(readTargetState(database, 'webhook')).toMatchObject({ problem: null, failures: 0 });
@@ -587,7 +655,7 @@ describe('a change of the address while messages are sent', () => {
 });
 
 it('ends a run only when every target has ended, also when the database fails for one', async () => {
-  await useTargets('webhook', 'ntfy');
+  useTargets('webhook', 'ntfy');
   addFinding();
   let hasWebhookAnswered = false;
   receiver.answer = (response) => {
@@ -634,7 +702,7 @@ describe('the outbox', () => {
   it('is emptied by the worker, which logs a problem only once', async () => {
     // Other tasks can become due in the minutes that pass, such as the first check of the machine, whose time depends on its ID.
     database.update(schedule).set({ enabled: false }).where(ne(schedule.taskKey, 'notifications_send')).run();
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     const run = async () => {
       const besideLoop: RunningTasks = new Map();
@@ -686,7 +754,7 @@ describe('the daily summary', () => {
   };
 
   it('has what is open, the worst first, and not what was sent alone in the last day', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     addResult({
       differences: [
         difference({ severity: 'critical', meaning: 'New since today.' }),
@@ -730,14 +798,14 @@ describe('the daily summary', () => {
     expect(await sendDailySummary(database, settings, signal, [])).toEqual({
       skipped: 'No address for notifications is set',
     });
-    await useTargets('webhook');
+    useTargets('webhook');
     database.delete(checkResult).run();
     expect((await summarize()).outcome).toEqual({ skipped: 'There was nothing to report' });
     expect(rows()).toEqual([]);
   });
 
   it('names a critical message that may not have arrived', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = (response) => void response.socket?.destroy();
     addFinding({ title: 'SSH of atlas is public' });
     await expect(send()).rejects.toThrow();
@@ -750,7 +818,7 @@ describe('the daily summary', () => {
   });
 
   it('takes a warning again when its summary was given up, and one that had no room', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     for (let index = 0; index < 40; index += 1)
       addFinding({ severity: 'warning', title: `${index} ${'x'.repeat(90)}` });
@@ -770,7 +838,7 @@ describe('the daily summary', () => {
   });
 
   it('counts the day of a critical finding from its message, and has it once', async () => {
-    await useTargets('webhook');
+    useTargets('webhook');
     receiver.answer = answerWith(500);
     addFinding();
     const firstSeenAt = rows()[0]?.createdAt ?? new Date();
@@ -792,7 +860,7 @@ describe('the daily summary', () => {
   });
 
   it('says how much had no room', async () => {
-    await useTargets('discord');
+    useTargets('discord');
     const differences = Array.from({ length: 100 }, (_, index) =>
       difference({ id: `user:${index}`, meaning: '*'.repeat(400) }),
     );
