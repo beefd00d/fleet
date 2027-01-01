@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.90.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:29 CST |
+| Last modified | 2027-01-01 13:22 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -939,6 +939,7 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
 | `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
+| The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk |
 | The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
 - **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.

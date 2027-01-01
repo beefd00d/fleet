@@ -14,6 +14,7 @@ import contextlib
 import datetime
 import email.utils
 import fcntl
+import glob
 import http.client
 import json
 import os
@@ -36,6 +37,7 @@ QUEUE_FOLDER = "/var/lib/vlagent/persistent-queue"
 UPLOAD_STATE_FILE = "/run/private/systemd-journal-upload/state"
 UPLOAD_STATE_COPY = "/var/lib/fleet/logs/upload-state"
 UPLOAD_UNIT = "systemd-journal-upload.service"
+JOURNAL_IN_MEMORY = "/run/log/journal/*/system.journal"
 # Only root and vlagent reach it. Otherwise every user of the machine could write lines in the name of any service.
 VLAGENT_SOCKET = "/run/vlagent/http.sock"
 JOURNAL_PATH = "/insert/journald/upload"
@@ -472,6 +474,9 @@ def check():
     next one has the next number."""
     if not os.path.exists(UPLOAD_STATE_FILE) and (saved := read_upload_state()):
         write_upload_state(UPLOAD_STATE_FILE, saved)
+        # The user of the upload exists only while it runs, and has to read and change it. systemd has just given it the folder.
+        folder = os.stat(os.path.dirname(UPLOAD_STATE_FILE))
+        os.chown(UPLOAD_STATE_FILE, folder.st_uid, folder.st_gid)
     place = CURSOR_NUMBER.search(read_upload_cursor() or "")
     if not place:
         return
@@ -524,6 +529,12 @@ def look_at_journal(delivery, now):
     oldest = find_oldest_entry()
     if uploaded and oldest and oldest > uploaded:
         delivery["journal_gap_at"] = describe_moment(now)
+
+
+def bring_journal_back():
+    """On a full disk journald goes on in memory, where far fewer lines have room, and it stays there until it is told that the disk has space."""
+    if glob.glob(JOURNAL_IN_MEMORY):
+        run("systemctl", "kill", "--signal=USR1", "systemd-journald.service")
 
 
 def add_suppressed(delivery, since, now):
@@ -598,6 +609,7 @@ def look_alone(sends_again):
     with open(ROOM_FILE, "w"):
         pass
     keep()
+    bring_journal_back()
 
 
 def main():

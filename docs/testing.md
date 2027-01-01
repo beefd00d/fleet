@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 10:24 CST |
+| Last modified | 2027-01-01 12:37 CST |
 
 ## The web app
 
@@ -675,6 +675,11 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
 - Done on 2027-01-01 with an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 160,000 lines each. One log server was stopped for 30 minutes, and then the other machine turned off for 30. In between `vlagent` was killed on both senders and one sender restarted. Nothing was missing on the one that was stopped. The one without power missed 39 and 37 lines of one sender, all from the last seconds before the cut. **These runs used the role before the fixes of its review** (`KNOWN_ISSUES.md` 530).
+- **Both log machines without power at once** (`qm stop`, 2 seconds apart, while a machine writes 50 lines a second). Compare right after they are back, and again after the next two looks of `fleet-log-sign`. Done on 2027-01-01: 234 of 6,000 lines were on neither, and then none was missing on either.
+- **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.
+- **A clock that is 3 days ahead** on the sender, without time synchronisation. `clock_ahead_seconds` must be in the state, and the lines are on no server. Then 1 hour back, 2 hours ahead and 30 days ahead between two runs of the role, with a changed unit: it must restart what runs with old files.
+- **On a log machine with the log server stopped,** try as `nobody` to listen on 9427 and 9428. Both must say "Address already in use". 5514 is free (`KNOWN_ISSUES.md` 543).
+- **Tailscale that comes late:** `ExecStartPre=/bin/sleep 25` for `tailscaled`, five restarts, while another machine dials the public address all the time. Dial 5822 too, to see that the address answers at all. Done: 379 rounds, and only 5822 answered.
 - For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage

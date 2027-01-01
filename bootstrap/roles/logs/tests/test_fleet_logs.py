@@ -323,8 +323,11 @@ class PlaceOfTheUpload(WithFolders):
         logs.keep()
         self.cursor_file.unlink()
         self.assertEqual(logs.read_upload_cursor(), "later")
-        logs.check()
+        folder = self.folder.stat()
+        with mock.patch.object(logs.os, "chown") as chown:
+            logs.check()
         self.assertEqual(self.cursor_file.read_text(), "LAST_CURSOR=later\n")
+        chown.assert_called_once_with(str(self.cursor_file), folder.st_uid, folder.st_gid)
 
     def test_the_one_of_the_running_upload_counts(self):
         self.copy.write_text("LAST_CURSOR=old\n")
@@ -458,6 +461,12 @@ class Looking(WithFolders):
         told = self.look(METRICS % 0, now=12_000)["journal_gap_at"]
         self.assertEqual(told, "1970-01-01T03:20:00Z")
         self.assertEqual(self.look(METRICS % 0, now=13_000)["journal_gap_at"], told)
+
+    def test_a_journal_in_memory_goes_back_to_the_disk(self):
+        for found, calls in (([], 0), (["/run/log/journal/x/system.journal"], 1)):
+            with self.subTest(found=found), mock.patch.object(logs.glob, "glob", return_value=found), mock.patch.object(logs, "run") as run:
+                logs.bring_journal_back()
+                self.assertEqual(run.call_count, calls)
 
     def test_how_much_a_day_makes(self):
         soon_after_a_start = (METRICS % 0).replace("seconds 1000", "seconds 86000")
