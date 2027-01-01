@@ -86,7 +86,8 @@ export function isMadeOf(rule: UfwRule, family: AddressFamily, line: string): bo
 }
 
 const refusingTargets = ['DROP', 'REJECT'];
-const rejectKind = / --reject-with \S+/;
+/** They decide nothing. UFW writes the name of an application as a comment. */
+const additions = / --reject-with \S+| -m comment --comment (?:"(?:\\[\s\S]|[^"\\])*"|[^\s"]+)/g;
 
 interface LoadedWays {
   /** Nobody gets in who does not get in by these. */
@@ -98,17 +99,23 @@ interface LoadedWays {
 /** What the loaded lines of UFW's own chain decide about TCP. A line that says more than a rule can is left out or made wider. */
 export function readLoadedWays(family: AddressFamily, lines: readonly string[]): LoadedWays {
   const ways: LoadedWays = { atMost: [], atLeast: [] };
-  for (const line of lines) {
-    const { isPlain, ...parts } = readParts(line.replace(rejectKind, ''));
+  const [acceptLimited, refuseLimited, log] = ['limit-accept', 'limit', 'logging-input'].map(
+    (name) => `${prefixOf[family]}-user-${name}`,
+  );
+  for (const original of lines) {
+    const line = original.replace(additions, '');
+    const { isPlain, ...parts } = readParts(line);
     const { target } = parts;
     if (parts.chain !== `${prefixOf[family]}-user-input` || !target || isLogging(line)) continue;
-    if (target === `${prefixOf[family]}-user-logging-input`) continue;
+    // Whoever tries too often is refused only for a while.
+    if (target === log || target === refuseLimited) continue;
     // What comes after a "!" means the opposite.
     const isReadable =
       !line.includes(' ! ') &&
       [parts.source, parts.destination].every((address) => address === undefined || isNetwork(address));
     if (isReadable && !['tcp', 'all', undefined].includes(parts.protocol)) continue;
-    const isRefusing = refusingTargets.includes(target) || target === `${prefixOf[family]}-user-limit`;
+    const isRefusing = refusingTargets.includes(target);
+    const isAccepting = target === 'ACCEPT' || target === acceptLimited;
     const rule: UfwRule = {
       family,
       action: isRefusing ? 'deny' : 'allow',
@@ -127,10 +134,14 @@ export function readLoadedWays(family: AddressFamily, lines: readonly string[]):
     };
     const isExact = isPlain && isReadable;
     if (isExact || !isRefusing) ways.atMost.push(rule);
-    if (isExact || isRefusing) ways.atLeast.push(rule);
+    if (isRefusing || (isExact && isAccepting)) ways.atLeast.push(rule);
   }
   return ways;
 }
+
+/** Whether `ufw delete` takes this line away with the rule. A rule that refuses leaves the line of one for the same that lets in. */
+export const goesWith = (rule: UfwRule, family: AddressFamily, line: string) =>
+  mayBelongTo(rule, family, line) && (isLettingIn(rule) || refusingTargets.includes(readParts(line).target ?? ''));
 
 /** Whether this loaded rule can go when the rule goes. One with a limit or a log has more lines, and other targets. */
 export const mayBelongTo = (rule: UfwRule, family: AddressFamily, line: string) =>

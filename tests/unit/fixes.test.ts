@@ -971,6 +971,56 @@ describe('the tab Firewall', () => {
       expect(remove(logged)).toMatchObject(deleted);
     });
 
+    it('reads what a loaded line decides, and not more', () => {
+      const linesNow = () => valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules;
+      const second = ruleOnMachine({ action: 'deny', to_port: '5800:5900', comment: '' });
+      const twin = ruleOnMachine({ to_port: '5822', comment: '' });
+      const forAll = ruleOnMachine({ action: 'deny', protocol: 'any', to_port: '5822', comment: '' });
+      setRules(forAll, second, twin);
+      setLoaded([...fromSetup, { ...forAll, protocol: 'tcp' }, twin]);
+      setOpenings('-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT');
+      check();
+      expect(remove(forAll)).toMatchObject(refuses('would be open to the internet again'));
+
+      setOpenings();
+      for (const target of ['custom', 'RETURN']) {
+        setRules(shield, second, wide);
+        linesNow().unshift(`-A ufw-user-input -j ${target}`);
+        linesNow().splice(
+          linesNow().findIndex((text) => text.includes('5800:5900')),
+          1,
+        );
+        check();
+        expect(remove(shield), target).toMatchObject(refuses('would be open to the internet again'));
+        linesNow().splice(linesNow().indexOf(`-A ufw-user-input -j ${target}`), 1);
+      }
+
+      const named = ruleOnMachine({ action: 'deny', to_port: '22', to_application: 'OpenSSH', comment: '' });
+      const range = ruleOnMachine({ to_port: '20:30', comment: '' });
+      setRules(named, range, shield);
+      const place = linesNow().findIndex((text) => text.includes('--dport 22 '));
+      linesNow()[place] =
+        `-A ufw-user-input -p tcp -m tcp --dport 22 -m comment --comment "\\'dapp_OpenSSH\\'" -j DROP`;
+      check();
+      expect(remove(shield)).toMatchObject(deleted);
+    });
+
+    it('takes a rule with a limit for one that lets in', () => {
+      const home = moveHome();
+      const limited = ruleOnMachine({ action: 'limit', to_port: '22', from_address: '192.168.0.0/16', comment: '' });
+      const own = ruleOnMachine({ to_port: '5822', from_address: '192.168.1.7', comment: '' });
+      setRules(limited, ...home, own);
+      setLoaded([...fromSetup, ...home, own]);
+      const limitedLine = '-A ufw-user-input -s 192.168.0.0/16 -p tcp -m tcp --dport 22';
+      valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.unshift(
+        `${limitedLine} -m conntrack --ctstate NEW -m recent --set --name DEFAULT --mask 255.255.255.255 --rsource`,
+        `${limitedLine} -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 --name DEFAULT --mask 255.255.255.255 --rsource -j ufw-user-limit`,
+        `${limitedLine} -j ufw-user-limit-accept`,
+      );
+      check();
+      expect(remove(own)).toMatchObject(deleted);
+    });
+
     it('says that the rule is gone when only its loaded line was expected', () => {
       setRules(ruleOnMachine({ to_port: '9000', comment: '' }));
       check(true);

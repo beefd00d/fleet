@@ -24,7 +24,7 @@ import {
   type MachineOfRules,
 } from './compareWaysIn';
 import { readFleetRules } from './fleetRules';
-import { mayBelongTo, readLoadedWays } from './loadedRules';
+import { goesWith, mayBelongTo, readLoadedWays } from './loadedRules';
 import {
   everywhereOf,
   fitsPort,
@@ -252,16 +252,19 @@ function findProblemOfDeleting(
     const present = readLoadedWays(family, lines);
     const left = readLoadedWays(
       family,
-      lines.filter((line) => !ofSsh.some((rule) => mayBelongTo(rule, family, line))),
+      lines.filter((line) => !ofSsh.some((rule) => goesWith(rule, family, line))),
     );
     const opened = isOpening ? describeDifference(present.atLeast, left.atMost, machine) : null;
     if (opened) return `${opened}. This goes by the loaded rules, which "sudo ufw show raw" shows`;
     const isLost = (kind: Difference['kind']) =>
-      compareWaysIn(present.atMost, left.atLeast, {
-        ...machine,
-        isLocked: false,
-        homeNetwork: kind === 'closed_to_home' ? machine.homeNetwork : null,
-      })?.kind === kind;
+      (['atLeast', 'atMost'] as const).some(
+        (sure) =>
+          compareWaysIn(present[sure], left[sure], {
+            ...machine,
+            isLocked: false,
+            homeNetwork: kind === 'closed_to_home' ? machine.homeNetwork : null,
+          })?.kind === kind,
+      );
     if (ofSsh.some(isLettingIn) && isLost('closed_to_tailnet')) {
       return `UFW has not loaded the rule that lets your tailnet in, so without this one you may be locked out. Load it first with: ${loadTailnetCommands[family]}. After that, ${adviceFor(target)}`;
     }
