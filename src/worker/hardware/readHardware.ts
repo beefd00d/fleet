@@ -85,5 +85,5 @@ async function askMachine(
   const audit = parseAudit(answer.audit);
   return audit
     ? { ...answer, audit }
-    : { problem: 'The answer of fleet-audit has a format that this version of Fleet does not recognize' };
+    : { problem: 'The output of fleet-audit has a format that this version of Fleet does not recognize' };
 }

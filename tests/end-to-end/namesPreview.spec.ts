@@ -132,7 +132,7 @@ test('shows new names, one that is right already and one that is in the way', as
   await openReview(page, fleet);
   await expect(names(page).getByRole('term')).toHaveText([
     /New.*A copper\.example\.dev/,
-    /Stays.*AAAA copper\.example\.dev/,
+    /Unchanged.*AAAA copper\.example\.dev/,
     /New.*CNAME app01\.nyc\.example\.dev/,
   ]);
   await expect(names(page)).toContainText('was not made by Fleet');
@@ -167,7 +167,7 @@ test('shows names that change, and what Fleet leaves alone', async ({ page, star
   });
   await openReview(page, fleet);
   await expect(names(page)).toContainText('192.0.2.20 → 192.0.2.21');
-  await expect(names(page).getByRole('term')).toHaveText([/Changes.*A/, /Stays.*CNAME/, /Removed.*AAAA/]);
+  await expect(names(page).getByRole('term')).toHaveText([/Changed.*A/, /Unchanged.*CNAME/, /Removed.*AAAA/]);
   await expectToFit(page);
   await takeScreenshot(page, 'names-change');
 });
@@ -250,8 +250,8 @@ test('shows the names that follow a new identifier, and changes them after savin
   );
   await review();
   await expect(names(page).getByRole('term')).toHaveText([
-    /Stays.*A copper/,
-    /Stays.*AAAA copper/,
+    /Unchanged.*A copper/,
+    /Unchanged.*AAAA copper/,
     /New.*CNAME sto01\.nyc\.example\.dev/,
     /Removed.*CNAME app01\.nyc\.example\.dev/,
   ]);

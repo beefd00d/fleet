@@ -31,7 +31,7 @@ const readers: Readonly<Record<string, AuditReader>> = {
 
 type Machine = typeof machine.$inferSelect;
 
-const unknownForm = 'The answer of fleet-audit has a format that this version of Fleet does not recognize';
+const unknownForm = 'The output of fleet-audit has a format that this version of Fleet does not recognize';
 const notChecked = 'Fleet no longer checks this machine';
 const jobWorked = 'A job ran on the machine in the meantime. Fleet checks again when it has finished';
 

@@ -109,7 +109,7 @@ test('the tab of a machine shows its checks and asks for a new one', async ({ pa
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'checks-machine');
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByText('Fleet checks now')).toBeVisible();
+  await expect(page.getByText('The check has started')).toBeVisible();
 });
 
 test('the open ports of a home are shown on a gateway that is not set up, without a button to check it', async ({

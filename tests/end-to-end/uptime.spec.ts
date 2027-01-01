@@ -63,7 +63,7 @@ test('a monitor is tried, saved, paused, changed and deleted', async ({ page, st
   await work(dataDirectory, { try_monitor: answerWithLogin });
   await expect(form.getByText('atlas, IPv4: Fails. It responded with status 401')).toBeVisible();
   await takeScreenshot(page, 'uptime-form');
-  await form.getByRole('button', { name: 'Expect 401 from now on' }).click();
+  await form.getByRole('button', { name: 'Use 401 as the expected status' }).click();
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toBeHidden();
 

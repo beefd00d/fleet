@@ -113,7 +113,7 @@ const ofNetwork = (host: string, name: string): Metric[] =>
       const place = network.places.find((entry) => entry.host === host);
       if (!place) return null;
       if (key === 'response') {
-        return place.problems.in === 'route' ? networkProblemLabels.route : 'No answer to ping';
+        return place.problems.in === 'route' ? networkProblemLabels.route : 'No response to ping';
       }
       const found = place[key];
       if (found) return `Too short to rate: ${found.seconds} s`;

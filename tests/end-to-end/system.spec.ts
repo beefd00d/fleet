@@ -81,7 +81,7 @@ test('shows the system details, what changed, and which machines have a package'
 
   const changes = page.getByRole('list', { name: 'Changes' }).getByRole('listitem');
   await expect(changes).toHaveCount(4);
-  await expect(changes.filter({ hasText: 'allow in to port 8443' })).toContainText(/New.*Rules of UFW, seen/);
+  await expect(changes.filter({ hasText: 'allow in to port 8443' })).toContainText(/New.*UFW rules, seen/);
   await expect(changes.filter({ hasText: 'openssl' })).toContainText('3.0.13-0ubuntu3.5 → 3.0.13-0ubuntu3.6');
   // What a machine says is only text.
   await expect(changes.filter({ hasText: hostileName })).toBeVisible();

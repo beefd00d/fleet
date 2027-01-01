@@ -185,7 +185,7 @@ export function RecordDialog({ domain, record, isGone = false, isOpen, onClose, 
               validator: (_, text: string | undefined) =>
                 isRecordContent(type, (text ?? '').trim())
                   ? Promise.resolve()
-                  : Promise.reject(new Error(`This is not a valid value for a ${type} record`)),
+                  : Promise.reject(new Error(`This is not a valid ${type} value`)),
             },
           ]}
         >

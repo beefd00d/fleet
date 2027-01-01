@@ -16,7 +16,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   const found = page.getByRole('list', { name: 'Found' });
   await expect(found.getByRole('button', { name: 'Ignore' })).toHaveCount(3);
   await expect(page.getByText(/^Tailscale was last read/)).toBeVisible();
-  await expect(found.getByText('It can be machine-01 after a new installation', { exact: false })).toBeVisible();
+  await expect(found.getByText('It may be machine-01 after a reinstallation', { exact: false })).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'discovered');
 

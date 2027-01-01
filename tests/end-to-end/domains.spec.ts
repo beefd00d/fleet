@@ -210,7 +210,7 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await button(page, 'Add a record').click();
   const dialog = page.getByRole('dialog', { name: 'Add a record' });
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByText('This is no value for a record of type CNAME')).toBeVisible();
+  await expect(dialog.getByText('This is not a valid CNAME value')).toBeVisible();
   // The mouse is over the button.
   await expectReadableText(page);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -742,7 +742,7 @@ test('adds, changes and deletes another record, and asks once more for email', a
   await expect(dialog).toContainText('The server that receives email');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('not a server');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog).toContainText('This is no value for a record of type MX');
+  await expect(dialog).toContainText('This is not a valid MX value');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'other-record');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('mail.example.net');

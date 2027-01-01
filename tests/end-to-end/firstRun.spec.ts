@@ -133,7 +133,7 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   const save = page.getByRole('button', { name: 'Add this machine' });
   await page.getByLabel('Choose a name').fill('copper');
   await page.getByRole('checkbox', { name: 'Yes, this is copper' }).check();
-  await expect(page.getByText('It gets app01.lon, and not sto03.fra')).toBeVisible();
+  await expect(page.getByText('It gets app01.lon instead of sto03.fra')).toBeVisible();
   await expect(save).toBeEnabled();
   // The answer was about the other name.
   await page.getByLabel('Choose a name').fill('marble');

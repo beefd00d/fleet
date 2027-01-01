@@ -219,7 +219,7 @@ function openWebSocket(secure: TLSSocket, { address, port }: TrueNasAccess, plac
 
 const refusals: Readonly<Record<string, string>> = {
   EXPIRED: 'The API key has expired. Create a new one in TrueNAS',
-  OTP_REQUIRED: 'TrueNAS asks for a second factor, which an API key cannot give. Use a user without one',
+  OTP_REQUIRED: 'TrueNAS requires a second factor, which an API key cannot provide. Use a user without one',
 };
 
 async function logIn(client: TrueNasClient, { username, apiKey }: TrueNasAccess) {

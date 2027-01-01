@@ -60,7 +60,7 @@ async function askMachine(
 ): Promise<{ audit: Audit; seenAt: Date } | { problem: string }> {
   const { FLEET_AUDIT_DIRECTORY: directory } = reading.settings;
   const unknownForm = {
-    problem: 'The answer of fleet-audit has a format that this version of Fleet does not recognize',
+    problem: 'The output of fleet-audit has a format that this version of Fleet does not recognize',
   };
   if (isCentral && directory) {
     const { audit, seenAt } = readCentralAudit(directory);

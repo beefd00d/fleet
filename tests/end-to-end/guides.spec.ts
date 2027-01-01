@@ -85,5 +85,5 @@ test('the menu leads to the guides', async ({ page }, { project }) => {
 
 test('there is no page for an unknown guide', async ({ page }) => {
   await openPage(page, '/guides/nothing');
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });

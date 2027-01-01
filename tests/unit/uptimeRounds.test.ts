@@ -1003,7 +1003,7 @@ describe('a port that should be closed', () => {
     await look();
     answers = { atlas: () => silent };
     await look(6);
-    expect(messages()).toEqual(['All 2 monitors of harbor that expect an answer are down']);
+    expect(messages()).toEqual(['All 2 monitors of harbor that expect a response are down']);
   });
 
   it('is told as what happened, also when it is over', async () => {

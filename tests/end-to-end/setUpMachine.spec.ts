@@ -256,7 +256,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await expect(page.getByLabel('SSH port')).toHaveValue('5822');
   await page.getByLabel('SSH port').fill('22');
   await button(page, 'Continue').click();
-  await expect(page.getByText('Port 22 belongs to Tailscale SSH here')).toBeVisible();
+  await expect(page.getByText('Tailscale SSH uses port 22 here')).toBeVisible();
   await throughTailscale.click();
   await expect(page.getByLabel('SSH port')).toHaveValue('22');
   await readFingerprint(page, fleet);
@@ -359,7 +359,7 @@ test('warns about another fingerprint until it is accepted', async ({ page, star
   await button(page, 'Change the connection').click();
   await readFingerprint(page, fleet, otherHostKey);
   await expect(page.getByText(changedTitle)).toBeVisible();
-  await expect(page.getByText('It was SHA256:')).toBeVisible();
+  await expect(page.getByText('The previous fingerprint was SHA256:')).toBeVisible();
   await takeScreenshot(page, 'set-up-fingerprint-changed');
   // The same answer again is no reason to trust it, also after loading the page again.
   await openPage(page, page.url());
@@ -401,7 +401,7 @@ test('raises no alarm after a mistyped address was corrected', async ({ page, st
   await expect(dialog).toBeHidden();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await readFingerprint(page, fleet);
-  await expect(page.getByText('203.0.113.77 answers with this fingerprint')).toBeVisible();
+  await expect(page.getByText('203.0.113.77 shows this fingerprint')).toBeVisible();
   await expect(page.getByText(firstContact)).toBeVisible();
   await expect(page.getByText(changedTitle)).toHaveCount(0);
   await expect(page.getByText(elsewhereTitle)).toHaveCount(0);
@@ -447,7 +447,7 @@ test('asks before a third login after two refused ones', async ({ page, startOwn
   await work(fleet.dataDirectory, {
     read_host_key: () => Promise.reject(new StepFailure('Port 22 refused the connection', 'connection_refused')),
   });
-  await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible(jobTime);
+  await expect(page.getByText('The machine refused 3 logins just before this')).toBeVisible(jobTime);
   await expect(page.getByText('fail2ban-client set sshd unbanip 192.0.2.10')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-banned');
@@ -481,7 +481,9 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await expect(dialog.locator('.ant-form-item-explain-error')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await enterAddress('10.0.0.7');
-  await expect(page.getByText('10.0.0.7 is on the list of the machine now, but Fleet cannot reach it')).toBeVisible();
+  await expect(
+    page.getByText("10.0.0.7 is now on the machine's address list, but Fleet cannot reach it"),
+  ).toBeVisible();
   await expect(dialog).toBeHidden();
   await enterAddress('203.0.113.99');
   await expect(dialog).toBeHidden();

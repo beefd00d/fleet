@@ -297,8 +297,7 @@ export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: strin
     example: 'shop.example.net',
   },
   ALIAS: {
-    purpose:
-      'Like a CNAME, but also for the bare domain. Porkbun looks up the other name and answers with its addresses.',
+    purpose: 'Like a CNAME, but also for the bare domain. Porkbun looks up the other name and returns its addresses.',
     example: 'shop.example.net',
   },
   TXT: {

@@ -117,7 +117,7 @@ test('shows what waits, and asks before anything is installed', async ({ page, s
   await expect(page.getByText(/This machine needs a restart, since/)).toBeVisible();
   await expect(page.getByText('Fleet does not restart it automatically.')).toBeVisible();
   await expect(page.getByText('Ubuntu 24.04 LTS gets security updates until May 31, 2029.')).toBeVisible();
-  await expect(page.getByText('Held back on the machine, so nothing updates them: nginx.')).toBeVisible();
+  await expect(page.getByText('Held on the machine, so they are never updated: nginx.')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-updates');
@@ -142,7 +142,7 @@ test('changes when a machine updates itself, and says that it is not there yet',
   const { address } = await startOwnFleet({ installer: true, prepare: addMachines });
   await openUpdates(page, address, 'copper');
   const automatic = page.getByRole('region', { name: 'Automatic security updates' });
-  await expect(automatic).toContainText('On, daily at a time that the system chooses.');
+  await expect(automatic).toContainText('On, daily at a time chosen by the system.');
   await automatic.getByRole('button', { name: 'Change' }).click();
   const time = automatic.getByLabel(/^Time of day/);
   await time.fill('25:00');

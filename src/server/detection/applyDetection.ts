@@ -52,7 +52,7 @@ export function applyDetection(
   if (!detection) {
     return {
       ok: false,
-      problem: 'The answer of fleet-audit has a format that this version of Fleet does not recognize',
+      problem: 'The output of fleet-audit has a format that this version of Fleet does not recognize',
     };
   }
   return database.transaction(

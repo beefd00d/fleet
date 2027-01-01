@@ -227,7 +227,7 @@ test('asks which connection of Pulse is this system before a key is deleted', as
   await showChanges(page, dataDirectory, outside);
   await expect(page.getByText('Does Pulse already have this system?')).toBeVisible();
   await expect(
-    page.getByText('cannot tell whether Pulse uses it for "basalt", which works now', { exact: false }),
+    page.getByText('cannot tell whether Pulse uses it for "basalt", which currently works', { exact: false }),
   ).toBeVisible();
   await page.getByLabel('Continue without the Tailscale app').check();
   await expect(button(page, 'Make these changes')).toBeDisabled();

@@ -159,7 +159,7 @@ const Incidents = ({ incidents, lasted }: { incidents: ShownIncident[]; lasted: 
         {startedAt}, {endedAt ? `${lasted} for ${duration}` : `still ${lasted}, for ${duration}`} over{' '}
         {addressFamilyLabels[family]}
         <div className="text-text-secondary">
-          {cause ?? 'No answer'}, from {places.join(', ')}
+          {cause ?? 'No response'}, from {places.join(', ')}
         </div>
       </li>
     ))}

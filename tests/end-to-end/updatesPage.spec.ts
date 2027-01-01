@@ -85,7 +85,7 @@ test('lists all machines by urgency, and leads to the tab of one', async ({ page
   // From the count on the dashboard.
   await openPage(page, address);
   const count = page.getByText(/^Security updates: waiting on \d+ of 101 machines, unknown for \d+$/);
-  const counted = Number(/wait on (\d+)/.exec((await count.textContent()) ?? '')?.[1]);
+  const counted = Number(/waiting on (\d+)/.exec((await count.textContent()) ?? '')?.[1]);
   await takeScreenshot(page, 'dashboard-updates');
   await count.getByRole('link', { name: 'Security updates' }).click();
   await expect(page).toHaveURL(/\/updates\?show=security$/);
@@ -151,14 +151,14 @@ test('installs on several chosen machines, and says which were done, failed and 
   await expect(page.getByRole('button', { name: 'Install all updates' })).toBeDisabled();
   const choices = (
     isPhone(project.name) ? page.getByRole('list', { name: 'Machine updates' }) : page.locator('tbody')
-  ).getByRole('checkbox', { name: /^Choose / });
+  ).getByRole('checkbox', { name: /^Select / });
   // The other way round than they are in the list.
   for (const place of [2, 1, 0]) await choices.nth(place).check();
-  await expect(page.getByText('3 chosen')).toBeVisible();
+  await expect(page.getByText('3 selected')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'updates-chosen');
   const names = await choices.evaluateAll((boxes) =>
-    boxes.slice(0, 3).map((box) => (box.getAttribute('aria-label') ?? '').replace('Choose ', '')),
+    boxes.slice(0, 3).map((box) => (box.getAttribute('aria-label') ?? '').replace('Select ', '')),
   );
 
   await page.getByRole('button', { name: 'Install security updates' }).click();

@@ -185,7 +185,7 @@ test('shows how old the data is when the services have stopped', async ({ page, 
   await expect(rows.filter({ hasText: 'Outdated data' }).first()).toContainText('3.1 / 7.8 GB');
   await expectNoSidewaysScrolling(page);
   await rows.filter({ hasText: 'machine-02' }).getByRole('link', { name: 'machine-02' }).click();
-  await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (old data), read');
+  await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (outdated), read');
 });
 
 test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
@@ -318,5 +318,5 @@ test.describe('without scripts', () => {
 test('answers a page that does not exist', async ({ page }) => {
   const response = await openPage(page, '/there-is-no-such-page');
   expect(response?.status()).toBe(404);
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });

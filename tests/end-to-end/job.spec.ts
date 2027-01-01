@@ -50,7 +50,7 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   await page.getByRole('button', { name: 'Set up' }).click();
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Waiting in the queue')).toBeVisible();
+  await expect(page.getByText('Queued')).toBeVisible();
   await work(dataDirectory, { read_host_key: showHostKey() });
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Logging in to 192.0.2.20 as root')).toBeVisible();
@@ -58,7 +58,7 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   await page.getByRole('button', { name: 'Set up copper' }).click();
 
   await expect(page).toHaveURL(/\/jobs\//);
-  await expect(page.getByText('Waiting in the queue')).toBeVisible();
+  await expect(page.getByText('Queued')).toBeVisible();
   let finish = () => {};
   const isFinished = new Promise<void>((resolve) => (finish = resolve));
   const working = work(dataDirectory, {
@@ -128,5 +128,5 @@ test('shows all of a log that comes in parts', async ({ page, startOwnFleet }) =
 test('answers for a job that does not exist', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addNewMachine });
   await openPage(page, `${address}/jobs/nothing`);
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });

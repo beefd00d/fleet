@@ -175,7 +175,7 @@ test('a form follows what is saved elsewhere, and is refused when something was 
   await expect(fieldOf(page)).toHaveValue('70');
   await expect(saveOf(page)).toBeDisabled();
 
-  const ram = other.getByLabel('RAM used');
+  const ram = other.getByLabel('RAM usage');
   await ram.fill('80');
   await saveOf(other).click();
   await expect(other.getByText('This was changed after you opened the page')).toBeVisible();

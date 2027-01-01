@@ -167,7 +167,7 @@ function overwriteDatabase(databaseFile: string, backupFile: string, name: strin
   const content = readFileSync(backupFile);
   if (!existsSync(databaseFile) || statSync(databaseFile).size < content.length) {
     // The cause tells the updater to try again when there is space.
-    throw new Error(`There is no room for the backup ${name}`, { cause: diskFullError });
+    throw new Error(`There is not enough space for the backup ${name}`, { cause: diskFullError });
   }
   rmSync(`${databaseFile}-wal`, { force: true });
   rmSync(`${databaseFile}-shm`, { force: true });

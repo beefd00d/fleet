@@ -237,7 +237,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
           <Form.Item name="intervalSeconds" label="Seconds between two checks" extra="At least 30">
             <InputNumber min={30} max={86_400} precision={0} />
           </Form.Item>
-          <Form.Item name="timeoutSeconds" label="Seconds to wait for an answer">
+          <Form.Item name="timeoutSeconds" label="Timeout in seconds">
             <InputNumber min={1} max={longestTimeoutSeconds} precision={0} />
           </Form.Item>
           <Form.Item

@@ -220,7 +220,7 @@ test('Fix it shows what it would do, and changes nothing when there is nothing t
   const preview = page.getByRole('dialog');
   await expect(preview).toContainText('Nothing has been changed yet');
   await work(dataDirectory, { preview_change: showChanges([], ['The user mallory no longer exists on this machine']) });
-  await expect(preview).toContainText('There is no user mallory');
+  await expect(preview).toContainText('The user mallory no longer exists');
   await expect(preview.getByRole('button', { name: 'Make this change' })).toBeDisabled();
   await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toBeHidden();

@@ -160,7 +160,7 @@ export function describeTemporaryKey(
   const key = name ? `The temporary key "${name}"` : 'The temporary key';
   const texts: Record<TemporaryKeyState, string> = {
     exists: `${key} still exists on TrueNAS, because Fleet did not delete it. ${whereToDelete}, and delete it there`,
-    deleting: `Fleet asked TrueNAS to delete the temporary key, but does not know whether it did. ${whereToDelete}, and delete it if it is still there`,
+    deleting: `Fleet told TrueNAS to delete the temporary key, but does not know whether it did. ${whereToDelete}, and delete it if it is still there`,
     deleted: `TrueNAS reported that it deleted the temporary key, but Fleet could not verify this with a login. ${whereToDelete}, and check that it is gone`,
     dead: `${key} is deleted on TrueNAS, and TrueNAS refused a login with it`,
     refused: `TrueNAS refused a login of this user with the temporary key. The key may still exist and work. ${whereToDelete}, and delete it if it is there`,

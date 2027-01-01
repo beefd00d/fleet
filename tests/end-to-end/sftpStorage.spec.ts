@@ -112,7 +112,9 @@ test('enters the login of SFTP storage, and shows what Fleet sees there', async 
 
   const machinePage = `${address}/machines/${machineId}`;
   await openPage(page, `${machinePage}?tab=checks`);
-  await expect(page.getByText('Fleet checks this storage once you entered its login on the tab Storage')).toBeVisible();
+  await expect(
+    page.getByText('Fleet checks this storage once you have entered its login on the Storage tab'),
+  ).toBeVisible();
   await openTab(page, 'Storage');
   await expect(page.getByText('ssh-ed25519', { exact: false }).filter({ visible: true }).first()).toBeVisible();
   await expectToFit(page);

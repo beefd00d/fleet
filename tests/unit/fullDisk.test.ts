@@ -198,7 +198,7 @@ it('leaves the database alone when the backup does not fit into it', async () =>
   } catch (caught) {
     error = caught;
   }
-  expect(error).toMatchObject({ message: expect.stringContaining('no room for the backup') as string });
+  expect(error).toMatchObject({ message: expect.stringContaining('not enough space for the backup') as string });
   expect(isDiskFull(error)).toBe(true);
   expect(statSync(databaseFileIn(directory)).size).toBe('small'.length);
 });

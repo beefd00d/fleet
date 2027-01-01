@@ -96,7 +96,7 @@ test('shows what a device answers, and the open ports of a home without its addr
   await openPage(page, address);
   await openMachine(page, 'machine-02');
   await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It responds in 3 ms');
-  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page answers');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page responds');
   await takeScreenshot(page, 'network-check');
 });
 
@@ -327,7 +327,7 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   const unmetered = await edit(page, 'Unmetered traffic');
   await page.keyboard.press('Space');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB a month → empty']);
+  await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB per month → empty']);
   await takeScreenshot(page, 'machine-confirm');
   await questionOn(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(questionOn(page)).toBeHidden();

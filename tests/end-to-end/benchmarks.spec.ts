@@ -152,7 +152,7 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   const dialog = page.getByRole('dialog', { name: 'Benchmark now?' });
   await expect(dialog).toContainText('Some providers limit heavy use');
   await takeScreenshot(page, 'benchmark-now');
-  await dialog.getByRole('button', { name: 'Measure' }).click();
+  await dialog.getByRole('button', { name: 'Start' }).click();
   await expect(page).toHaveURL(/\/jobs\//);
   await expect(page.getByText('Run a benchmark').first()).toBeVisible();
 });

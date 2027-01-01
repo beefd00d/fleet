@@ -61,7 +61,9 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
   return (
     <section aria-label="Current usage">
       <h3 className="mt-0 mb-2 text-base font-semibold">Current usage</h3>
-      {!isCurrent && <Alert className="mb-3" type="warning" showIcon title={`Old data, read from Pulse ${readAt}`} />}
+      {!isCurrent && (
+        <Alert className="mb-3" type="warning" showIcon title={`Outdated data, read from Pulse ${readAt}`} />
+      )}
       <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {values.map(([label, text]) => (
           <div key={label}>
