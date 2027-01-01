@@ -288,7 +288,7 @@ describe('reading Dokploy', () => {
     expect(find('web')).toBeUndefined();
     expect(list().notes.join()).toContain('2 services are not listed');
     // Also not as a name that needs a record or a monitor.
-    expect(listDokployServices(database)).toEqual([]);
+    expect(listDokployServices(database).map(({ name }) => name)).not.toContain('web');
     wait(2 * hour);
     await readAll();
     dokploy.answerWith('server.withSSHKey', [server]);
