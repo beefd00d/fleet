@@ -24,9 +24,9 @@ export function markAsOld(queryClient: QueryClient) {
  * For a page that opens. A loader with `staleTime: 'static'` gives also what is marked as old, and a form is filled from it
  * and never again.
  */
-export const removeUnused = (queryClient: QueryClient, { isAllOld }: { isAllOld: boolean }) =>
+export const removeUnusedOldData = (queryClient: QueryClient) =>
   queryClient.removeQueries({
     type: 'inactive',
     fetchStatus: 'idle',
-    predicate: (query) => isOther(query) && (isAllOld || query.state.isInvalidated),
+    predicate: (query) => isOther(query) && query.state.isInvalidated,
   });

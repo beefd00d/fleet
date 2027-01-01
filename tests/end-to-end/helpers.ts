@@ -119,6 +119,8 @@ export async function expectReadableText(page: Page) {
 interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;
+  /** What the browser may complain about: answers with these numbers, which a test causes on purpose. */
+  expectedStatuses: number[];
   /** Starts a Fleet of its own for this test, with only the first roles and locations. */
   startOwnFleet: (options?: {
     prepare?: (database: Database) => void;
@@ -140,13 +142,14 @@ export async function prepareDatabase(dataDirectory: string, prepare?: (database
 }
 
 export const test = base.extend<Fixtures>({
+  expectedStatuses: [[404], { option: true }],
   noProblems: [
-    async ({ page }, provide) => {
+    async ({ page, expectedStatuses }, provide) => {
       const problems: string[] = [];
       page.on('pageerror', (error) => problems.push(error.message));
       page.on('console', (message) => {
-        // The browser writes this about a page that is missing on purpose.
-        if (message.type() === 'error' && !message.text().includes('status of 404')) problems.push(message.text());
+        const isExpected = expectedStatuses.some((status) => message.text().includes(`status of ${status}`));
+        if (message.type() === 'error' && !isExpected) problems.push(message.text());
       });
       await provide(undefined);
       expect(problems).toEqual([]);

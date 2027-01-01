@@ -32,18 +32,14 @@ interface Values {
   ttl: number;
 }
 
-interface OtherRecordFormProps {
-  /** The one of a present record, or a suggestion for a new one. */
-  domain: Pick<DomainRow, 'id' | 'name'> | null;
-  /** Null for a new record. */
-  record: OtherRecord | null;
-}
+/** The one of a present record, or a suggestion for a new one. */
+type SuggestedDomain = Pick<DomainRow, 'id' | 'name'> | null;
 
 const defaultPriority = 10;
 const longestTtlSeconds = 86_400;
 const highestPriority = 65_535;
 
-export function OtherRecordForm(props: OtherRecordFormProps) {
+export function AddRecord({ domain }: { domain: SuggestedDomain }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isClosed, setIsClosed] = useState(true);
   const open = () => {
@@ -52,31 +48,38 @@ export function OtherRecordForm(props: OtherRecordFormProps) {
   };
   return (
     <>
-      <Button size={props.record ? 'small' : 'middle'} onClick={open}>
-        {props.record ? 'Edit' : 'Add a record'}
-      </Button>
+      <Button onClick={open}>Add a record</Button>
       {/* Made anew each time, so that nothing of an earlier opening is left in it, such as another domain.
           It stays until it has closed, because it then gives the focus back to the button. */}
       {!isClosed && (
-        <RecordDialog {...props} isOpen={isOpen} onClose={() => setIsOpen(false)} onClosed={() => setIsClosed(true)} />
+        <RecordDialog
+          domain={domain}
+          record={null}
+          isOpen={isOpen}
+          onClose={() => setIsOpen(false)}
+          onClosed={() => setIsClosed(true)}
+        />
       )}
     </>
   );
 }
 
-interface RecordDialogProps extends OtherRecordFormProps {
+interface RecordDialogProps {
+  domain: SuggestedDomain;
+  /** As it was when the dialog opened, so that Fleet notices a change in the meantime. Null for a new record. */
+  record: OtherRecord | null;
+  /** The record was deleted meanwhile, or is not for the owner to change any more. */
+  isGone?: boolean;
   isOpen: boolean;
   onClose: () => void;
   /** After it has disappeared. */
   onClosed: () => void;
 }
 
-function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialogProps) {
+export function RecordDialog({ domain, record, isGone = false, isOpen, onClose, onClosed }: RecordDialogProps) {
   const { data: list } = useSuspenseQuery(domainsQuery());
   const domains = list.domains.filter(({ managed }) => managed);
   const [form] = Form.useForm<Values>();
-  // The list is read again while the form keeps what it was filled from, and Fleet compares that with what is there now.
-  const [filledFrom] = useState(record);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const navigate = useNavigate();
@@ -97,7 +100,7 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
     setIsSaving(true);
     const data = {
       domainId,
-      seen: filledFrom && seenRecordOf(filledFrom),
+      seen: record && seenRecordOf(record),
       type,
       name,
       content,
@@ -117,9 +120,19 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
       okText="Save"
       confirmLoading={isSaving}
       onOk={form.submit}
+      okButtonProps={{ disabled: isGone }}
       onCancel={onClose}
       afterClose={onClosed}
     >
+      {isGone && (
+        <Alert
+          className="mb-4"
+          type="warning"
+          showIcon
+          title="This record was deleted meanwhile, or cannot be edited here any more"
+          description="It cannot be saved. What you have entered is still here, so that you can copy it."
+        />
+      )}
       <Form
         form={form}
         name={`record-${record?.id ?? 'new'}`}

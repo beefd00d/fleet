@@ -1,11 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { useConnection } from '../connection/connection';
 import { jobProgressQuery } from '../../functions/jobProgress';
 import { jobProgressKey } from '../../functions/oldData';
 
 /** On every page. Shows nothing, and keeps what the page shows up to date with the jobs. */
 export function JobFollower() {
-  useQuery({ ...jobProgressQuery(useQueryClient()), notifyOnChangeProps: [] });
+  const { refusal } = useConnection();
+  // Fleet writes each refused request into its log. It goes on when another request is answered again.
+  useQuery({ ...jobProgressQuery(useQueryClient()), notifyOnChangeProps: [], enabled: refusal === null });
   return null;
 }
 

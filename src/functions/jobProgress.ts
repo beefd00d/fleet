@@ -3,11 +3,13 @@ import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { readJobProgress, type JobProgress } from '../server/jobs/readJobProgress';
 import { noInputSchema } from '../shared';
-import { jobProgressKey, markAsOld, removeUnused } from './oldData';
+import { jobProgressKey, markAsOld, removeUnusedOldData } from './oldData';
 
 const followMilliseconds = 1000;
 /** For a job that was started somewhere else. */
 const idleMilliseconds = 10_000;
+/** A page then opens without an answer, such as while Fleet restarts. */
+const longestWaitMilliseconds = 1000;
 
 export const fetchJobProgress = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
@@ -26,8 +28,11 @@ export const jobProgressQuery = (queryClient: QueryClient) =>
     refetchInterval: ({ state }) => (state.data?.hasUnfinished ? followMilliseconds : idleMilliseconds),
   });
 
-/** For a page that opens. Until the end of a job is noticed, everything that was read before can be old already. */
-export const removeOldData = (queryClient: QueryClient) =>
-  removeUnused(queryClient, {
-    isAllOld: queryClient.getQueryData<JobProgress>(jobProgressKey)?.hasUnfinished ?? false,
-  });
+/** For a page that opens. Asks once more while a job waits or runs, because one of its steps may have ended just now. */
+export async function removeOldData(queryClient: QueryClient) {
+  if (queryClient.getQueryData<JobProgress>(jobProgressKey)?.hasUnfinished) {
+    const answered = queryClient.refetchQueries({ queryKey: jobProgressKey });
+    await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, longestWaitMilliseconds))]);
+  }
+  removeUnusedOldData(queryClient);
+}

@@ -12,9 +12,10 @@ import { themeClassName } from '../theme/theme';
 import { ThemeProvider } from '../theme/ThemeProvider';
 
 export const Route = createRootRouteWithContext<RouterContext>()({
-  beforeLoad: async ({ context: { queryClient } }) => {
+  beforeLoad: async ({ context: { queryClient, waitForOldData }, preload }) => {
     // Before any loader, or a job that ends in between would go unnoticed. A page can be shown without it.
     await queryClient.query({ ...jobProgressQuery(queryClient), staleTime: 'static' }).catch(() => undefined);
+    if (!preload) await waitForOldData();
     return { colorScheme: readColorScheme() };
   },
   loader: ({ context: { queryClient } }) => queryClient.query({ ...diskStateQuery(), staleTime: 'static' }),

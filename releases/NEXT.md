@@ -25,7 +25,8 @@
   If you removed it yourself, press **This is expected**.
 
 - **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
-  A form that was open while a job changed its record is not saved, and says so.
+  A form that was open while a job changed its record is not saved, and says so. When the record was deleted, what you had entered stays on the screen.
+- **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
 
 ## To do by hand
 
