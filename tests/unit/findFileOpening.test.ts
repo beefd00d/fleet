@@ -20,8 +20,10 @@ const cases = z
           rule: z.string(),
           source: z.string().nullable(),
           ports: z.array(z.number()),
+          widens: z.boolean().optional(),
         }),
       ),
+      problems: z.array(z.string()).default([]),
       refused: z.enum(['line', 'internet', 'tailnet']).nullable(),
       is_locked: z.boolean().default(true),
       home_network: z.string().nullable().default(null),
@@ -32,8 +34,8 @@ const cases = z
 const kinds = { opened: 'internet', closed_to_tailnet: 'tailnet', closed_to_home: 'home' } as const;
 
 describe('what UFW loads from its files with a change', () => {
-  // The program on the machine has the same table.
-  it.each(cases)('$name', ({ openings, refused, ...lines }) => {
+  // The program on the machine has the same table. What the machine cannot read there is an answer of its own, and no opening.
+  it.each(cases.filter(({ problems }) => problems.length === 0))('$name', ({ openings, refused, ...lines }) => {
     const machine = {
       isLocked: lines.is_locked,
       homeNetwork: lines.home_network,

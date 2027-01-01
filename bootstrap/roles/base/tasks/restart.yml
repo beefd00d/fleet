@@ -1,4 +1,13 @@
 ---
+# UFW loads its files when the machine starts.
+- name: Stop when the restart would open SSH
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: judge-loading
+  vars:
+    firewall_only_undo_loads: true # noqa: var-naming[no-role-prefix]
+  when: fleet_is_locked_down | bool
+
 - name: Restart the machine and wait for it
   ansible.builtin.reboot:
     msg: Restarting for the Fleet setup

@@ -1,4 +1,9 @@
-import type { FC } from 'react';
+import { useState } from 'react';
+import type { ServiceSearch } from './serviceFilters';
+import { ServicesView } from './ServicesView';
 
-/** A place for what is not built yet. `MachinePage` keeps its tab hidden until then. */
-export const ServicesTab: FC<{ machineId: string }> = () => null;
+/** What runs on one machine. */
+export function ServicesTab({ machineId }: { machineId: string }) {
+  const [search, setSearch] = useState<ServiceSearch>({});
+  return <ServicesView machineId={machineId} search={search} onSearch={setSearch} />;
+}

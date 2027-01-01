@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.56.0 |
+| Version | 0.59.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:37 CST |
+| Last modified | 2027-01-01 07:46 CST |
 
 ## Standing rules for everyone working on this
 
@@ -125,12 +125,15 @@ Open points:
 | 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are being written. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
 
-## Phase 4: Services and logs (the foundation and 4D are built, the other packages are not)
+## Phase 4: Services and logs (being built)
 
 | Part | State |
 |---|---|
 | Foundation | Built: the migration `0010_services_and_certificates` for 4 and 4b, the clients of Dokploy and VictoriaLogs, and the places where each package adds its work. Both clients were tried against the real programs or with their recorded answers. No page shows anything of it |
-| 4D, errors from the logs | Built and tried against two real log servers. It needs 4C: the ID of a machine (`system.machine_id`) from `fleet-audit`, and the sending itself |
+| 4A, services | Built on the branch `p4-services`, with 4B in it: the page Services, the tab of a machine, the count on the dashboard, and the warning for an app in error. Proved on two Proxmox guests. |
+| 4B Dokploy in the setup | Built on the branch `p4-dokploy`. What was proved on real machines is in the report of the package |
+| 4C: log servers and the sending of logs | Built on the branch `p4-logs`. Each log server was away for 30 minutes on test machines, see `docs/testing.md`. Open: containers reach the syslog port 5514 (`KNOWN_ISSUES.md` 529). Not yet tried by a second agent |
+| 4D, errors from the logs | Built: the count on the dashboard, the tab Errors, hiding, and the check for logs that stop |
 
 ## Next
 

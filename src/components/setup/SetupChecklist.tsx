@@ -5,9 +5,11 @@ import type { ReactNode } from 'react';
 import { setupQuery, skipItem } from '../../functions/setup';
 import type { SetupItem, SetupStatus } from '../../shared';
 import { useChange } from '../common/useChange';
+import { DokployForm } from '../dokploy/DokployForm';
 import { HeartbeatForm } from '../integrations/HeartbeatForm';
 import { PorkbunForm } from '../integrations/PorkbunForm';
 import { TailscaleForm } from '../integrations/TailscaleForm';
+import { LogServers } from '../logServers/LogServers';
 import { CentralMachineForm } from './CentralMachineForm';
 import { ReservedNamesForm } from './ReservedNamesForm';
 
@@ -31,7 +33,9 @@ export function SetupChecklist() {
     },
     { item: 'tailscale', title: 'Tailscale', content: <TailscaleForm /> },
     { item: 'porkbun', title: 'Porkbun', content: <PorkbunForm /> },
+    { item: 'dokploy', title: 'Dokploy', content: <DokployForm /> },
     { item: 'heartbeat', title: 'Heartbeat', content: <HeartbeatForm /> },
+    { item: 'log_servers', title: 'Log servers', content: <LogServers /> },
   ];
   return (
     <div className="flex flex-col gap-4">

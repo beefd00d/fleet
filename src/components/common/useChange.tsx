@@ -7,7 +7,6 @@ import { describeFailure } from '../connection/connection';
 /** Of the last success. The next one takes its place, so that quick changes do not pile up. */
 let successCount = 0;
 const detailsWidth = 560;
-const labelKeys = [['identifier'], ['name']];
 
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
 export function useChange() {
@@ -22,13 +21,14 @@ export function useChange() {
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();
+      // Also after a refusal: something has changed, and the next form is filled from it.
+      const reading = queryClient.invalidateQueries();
       if (!result.ok) {
         await showProblem(result.problem);
-        // The name or number may have been taken in the meantime.
-        await Promise.all(labelKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+        await reading;
         return null;
       }
-      await queryClient.invalidateQueries();
+      await reading;
       if (success === undefined) return result;
       // Not the same key again: antd would keep the time of the old message, and the new one could vanish at once.
       message.destroy(successCount);

@@ -1,6 +1,6 @@
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useNoticedJob } from '../components/jobs/JobFollower';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
@@ -23,26 +23,26 @@ export const Route = createFileRoute('/machines/$machineId')({
   loader: async ({ context: { queryClient }, params: { machineId } }) => {
     if (!idSchema.safeParse(machineId).success) throw notFound();
     const [machine] = await Promise.all([
-      queryClient.query({ ...machineQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineEventsQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineChecksQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineJobsQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...machineUpdatesQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...pulseUsageQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...trueNasQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
-      queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...machineQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineEventsQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineChecksQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineJobsQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineAccessQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...machineUpdatesQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...publicSshQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...pulseUsageQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...trueNasQuery(machineId), staleTime: Infinity }),
+      queryClient.query({ ...rolesQuery(), staleTime: Infinity }),
+      queryClient.query({ ...suggestionsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...locationsQuery(), staleTime: Infinity }),
+      queryClient.query({ ...outdatedRecordsQuery(), staleTime: Infinity }),
       // The tab says so itself when these fail. The rest of the page must open.
       Promise.allSettled([
-        queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
-        queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
-        queryClient.query({ ...benchmarksQuery(machineId), staleTime: 'static' }),
+        queryClient.query({ ...systemOverviewQuery(machineId), staleTime: Infinity }),
+        queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: Infinity }),
+        queryClient.query({ ...benchmarksQuery(machineId), staleTime: Infinity }),
       ]),
-      queryClient.query({ ...machineSchedulesQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...machineSchedulesQuery(machineId), staleTime: Infinity }),
     ]);
     if (!machine) throw notFound();
   },
@@ -57,14 +57,7 @@ function Machine() {
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
   const { data: schedules } = useSuspenseQuery(machineSchedulesQuery(machineId));
-  const queryClient = useQueryClient();
-  const unfinishedCount = jobs.filter(isUnfinished).length;
-  const countBefore = useRef(unfinishedCount);
-  useEffect(() => {
-    // A job that ended while the page was open changed what the rest of it shows.
-    if (unfinishedCount < countBefore.current) void queryClient.invalidateQueries();
-    countBefore.current = unfinishedCount;
-  }, [unfinishedCount, queryClient]);
+  useNoticedJob(jobs.some(isUnfinished));
   // Gone for a moment after its order was cancelled, until the dashboard opens.
   return (
     machine && (

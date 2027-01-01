@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 5 minutes a line that shows that the logs arrive
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

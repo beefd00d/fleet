@@ -106,8 +106,21 @@ echo "ufw-init $*" >> /run/fake/log
 [ ! -e /run/fake/broken-ufw ] || exit 1
 [ -e /run/fake/keep-direct-rules ] || rm -f /run/fake/iptables/*-filter-INPUT
 rm -f /run/fake/loaded /run/fake/loaded-before /run/fake/flushed
+# Somebody writes into a file while UFW loads it.
+[ "$1" != start ] || [ ! -e /run/fake/on-load ] || { . /run/fake/on-load; rm /run/fake/on-load; }
 [ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || { cp /etc/ufw/user.rules /run/fake/loaded; { cat /etc/ufw/before.rules; echo "-A ufw-before-input -j ufw-user-input"; } > /run/fake/loaded-before; }
 FAKE
+
+# What the undo asks about SSH. The real one is tested with its role.
+cat > /usr/local/sbin/fleet-audit <<'FAKE'
+import pathlib, sys
+answer = pathlib.Path("/run/fake", sys.argv[1].lstrip("-"))
+print(answer.read_text().strip() if answer.exists() else "closed")
+FAKE
+
+# shellcheck disable=SC2016 # The name of the fake itself.
+printf '#!/bin/sh\necho "rules of $0"\n' | tee /usr/local/sbin/ip6tables-save > /usr/local/sbin/iptables-save
+printf '#!/bin/sh\ncat >> /run/fake/loaded-again\n' | tee /usr/local/sbin/ip6tables-restore > /usr/local/sbin/iptables-restore
 
 cat > /usr/local/sbin/sync <<'FAKE'
 #!/bin/bash

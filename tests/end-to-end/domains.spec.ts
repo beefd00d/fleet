@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { openDatabase, type Database } from '../../src/server/database/connection';
-import { location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { dnsRecord, job as jobTable, location, machine, machineAddress, role } from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
@@ -429,8 +429,7 @@ const choose = async (page: Page, label: string, option: string) => {
   await page.locator('.ant-select-item-option', { hasText: option }).locator('visible=true').click();
 };
 /**
- * Looks at the state of the job beside its end. A step can say Done a moment before, and only after the end does the page
- * of a job throw away what other pages read.
+ * Looks at the state of the job beside its end. A step can say Done a moment before.
  */
 const expectJobDone = (page: Page) => expect(page.getByText(/^Ended /).locator('..')).toContainText('Done', jobTime);
 /** From the page of a job that was just queued back to the domain, after the worker did it. */
@@ -568,6 +567,137 @@ test('fills the form with what a job has just changed, after going back to it', 
   // It must not have been filled from the old records, because nothing fills it again.
   const runsOn = page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
   await expect(runsOn.getByTitle('silver')).toBeVisible();
+});
+
+/** Starts to move photos.example.com from copper to silver, and stays on the page of the job. */
+async function startMove(page: Page, fleet: RunningFleet) {
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await choose(page, 'Machine that runs the service', 'silver');
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  found = { lines: [{ state: 'passed', text: 'Port 443 is open' }], answers: { ipv4: true, ipv6: null } };
+  await runJob(fleet);
+  await expect(page.getByText('Port 443 is open')).toBeVisible(jobTime);
+  await button(page, 'Move').click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  return photos;
+}
+const runsOn = (page: Page) => page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
+
+test('fills the form and the list with what a job changed that still waits for DNS', async ({
+  page,
+  startOwnFleet,
+}) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  const photos = await startMove(page, fleet);
+  waitForDns = () => Promise.resolve(lookAgainIn(longWait, 'Not yet'));
+  // What the browser read a moment ago counts as new, so only the end of the step can make it read again.
+  await page.clock.setFixedTime(new Date());
+  await runJob(fleet);
+  // At once, before the page can have asked for the job again.
+  await page.goBack();
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Domains' }).click();
+  await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
+});
+
+test('notices the end of a job on another page, and refuses a form from before it', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  const photos = await startMove(page, fleet);
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
+  await expect(photos.getByRole('link', { name: 'copper' })).toBeVisible();
+  await page.clock.setFixedTime(new Date());
+  await runJob(fleet);
+  await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
+
+  await photos.getByRole('button', { name: 'Point back' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Point back' }).click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  const listWasRead = page.waitForResponse(async (answer) => (await answer.text()).includes('photos'));
+  await runJob(fleet);
+  await listWasRead;
+  // The form still says what it was filled with.
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);
+});
+
+/** Changes the records behind the back of the page, and ends a job, so that the page reads them again. */
+function changeRecordsElsewhere(fleet: RunningFleet, change: (database: Database) => void) {
+  const database = openDatabase(databaseFileIn(fleet.dataDirectory));
+  change(database);
+  database.insert(jobTable).values({ type: 'read_domains', status: 'succeeded', finishedAt: new Date() }).run();
+  database.$client.close();
+}
+
+test('fills a form that is opened after a refusal from the records of now', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await expect(runsOn(page).getByTitle('copper')).toBeVisible();
+  // No job did this, so nothing tells the page.
+  const database = openDatabase(databaseFileIn(fleet.dataDirectory));
+  database.update(dnsRecord).set({ ttl: 900 }).where(eq(dnsRecord.type, 'A')).run();
+  database.$client.close();
+  await page.route(/_serverFn/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue().catch(() => undefined);
+  });
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Domains' }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('keeps what was entered when the record is deleted meanwhile, and says so', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  addRecord('TXT', 'example.com', 'first');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await expect(photos).not.toContainText('Not managed');
+  await openTab(page, 'Other records');
+  await others(page).getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await others(page).getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit the TXT record of example.com' });
+  await dialog.getByRole('textbox', { name: 'Value' }).fill('a long text');
+  changeRecordsElsewhere(fleet, (database) => database.delete(dnsRecord).where(eq(dnsRecord.type, 'TXT')).run());
+  await expect(dialog).toContainText('This record was deleted meanwhile', jobTime);
+  await expect(dialog.getByRole('textbox', { name: 'Value' })).toHaveValue('a long text');
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expectToFit(page);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+
+  await openTab(page, 'Names');
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await choose(page, 'Machine that runs the service', 'silver');
+  changeRecordsElsewhere(fleet, (database) => database.delete(dnsRecord).where(eq(dnsRecord.type, 'A')).run());
+  await expect(page.getByText('This name was deleted meanwhile')).toBeVisible(jobTime);
+  await expect(runsOn(page).getByTitle('silver')).toBeVisible();
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  await expectToFit(page);
 });
 
 test('offers a second name for Tailscale only, and says what that means', async ({ page, startOwnFleet }) => {

@@ -5,12 +5,13 @@ import { isPageHeld, watchTypedFields } from './heldPage';
 
 const awayKey = 'fleet-is-away';
 const updatedKey = 'fleet-was-updated';
+const refusedKey = 'fleet-refuses';
 const checkMilliseconds = 1000;
 
 /** On every page. Follows Fleet across a restart, and loads the page again when another build answers. */
 export function ConnectionNotice() {
   const { notification } = App.useApp();
-  const { isAway, otherBuild } = useConnection();
+  const { isAway, otherBuild, refusal } = useConnection();
 
   useEffect(watchMissingFiles, []);
   useEffect(watchTypedFields, []);
@@ -34,6 +35,23 @@ export function ConnectionNotice() {
     });
     return () => notification.destroy(awayKey);
   }, [isAway, notification]);
+
+  useEffect(() => {
+    if (refusal === null) return undefined;
+    notification.warning({
+      key: refusedKey,
+      title: 'You are not signed in to Fleet any more',
+      description: `${refusal} What this page shows can be old.`,
+      duration: false,
+      closable: false,
+      actions: (
+        <Button type="primary" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      ),
+    });
+    return () => notification.destroy(refusedKey);
+  }, [refusal, notification]);
 
   useEffect(() => {
     if (otherBuild === null || isAway) return undefined;

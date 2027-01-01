@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
@@ -11,6 +11,7 @@ import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/own
 import type { OutsideLook, Subject } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { checkNow, listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
+import { saveRegistration } from '../../src/server/dokploy/registration';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -18,13 +19,16 @@ import {
   checkResult,
   expectedState,
   job,
+  jobStep,
   machine,
   machineAddress,
   notification,
   role,
+  snapshot,
   updateState,
 } from '../../src/server/database/schema';
 import { listEvents } from '../../src/server/events/events';
+import { saveLogServer } from '../../src/server/logServers/logServers';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
@@ -1461,6 +1465,137 @@ describe('a machine that Fleet has set up', () => {
   });
 });
 
+describe('a machine that Fleet made a server of Dokploy', () => {
+  const fingerprint = 'SHA256:dokploy';
+  const port = (protocol: string, number: number, container = 'dokploy-traefik') => ({
+    address: '0.0.0.0',
+    container,
+    container_port: number,
+    image: 'traefik:v3.8.3',
+    port: number,
+    protocol,
+    scope: 'any',
+  });
+  const listensOn = (protocol: string, number: number, programs = ['dockerd']) => ({
+    address: '*',
+    interface: null,
+    port: number,
+    processes: programs.map((program) => ({
+      executable: `/usr/bin/${program}`,
+      program,
+      unit: 'docker.service',
+      user: 'root',
+    })),
+    protocol,
+    scope: 'any',
+  });
+  const addKey = (added: string, options: string[] = []) => {
+    const files = valueOf<{ user: string; keys: object[] }[]>('ssh.authorized_keys');
+    files
+      .find(({ user }) => user === 'alex')
+      ?.keys.push({ type: 'ssh-ed25519', fingerprint: added, comment: 'dokploy', options });
+  };
+  const addContainerPorts = (...ports: object[]) => {
+    const { containers, services } = valueOf<{ containers: object[]; services: object[] }>('exposure.container_ports');
+    set('exposure.container_ports', { containers: [...containers, ...ports], services });
+  };
+  const addListening = (...entries: object[]) =>
+    set('exposure.listening', [...valueOf<object[]>('exposure.listening'), ...entries]);
+  const addToDockerGroup = (name: string) => {
+    const groups = valueOf<Record<string, string[]>>('accounts.admin_groups');
+    set('accounts.admin_groups', { ...groups, docker: [...(groups.docker ?? []), name] });
+  };
+  const becomeServer = () => {
+    addKey(fingerprint);
+    addToDockerGroup('alex');
+    addContainerPorts(port('tcp', 80), port('tcp', 443), port('udp', 443));
+    addListening(listensOn('tcp', 2377), listensOn('tcp', 7946), listensOn('udp', 7946), listensOn('udp', 4789, []));
+  };
+  const register = () =>
+    saveRegistration(database, machineId, {
+      serverId: 'server-1',
+      address: '100.64.0.9',
+      loginKey: `ssh-ed25519 ${fingerprint}`,
+    });
+
+  const finishStep = (type: JobType, status: 'succeeded' | 'skipped' = 'succeeded') => {
+    finishJob(type);
+    const { id: jobId } = database.select().from(job).orderBy(desc(job.finishedAt)).get() ?? { id: '' };
+    database.insert(jobStep).values({ jobId, key: 'dokploy', order: 1, status }).run();
+  };
+
+  beforeEach(() => {
+    set('exposure.container_ports', { containers: [], services: [] });
+    set('accounts.admin_groups', { sudo: ['alex'] });
+    check({ isSetUp: true });
+    acceptAll();
+  });
+
+  it.each<JobType>(['register_in_dokploy', 'set_up_machine'])('expects what the job %s brought', (type) => {
+    becomeServer();
+    register();
+    finishStep(type);
+    check();
+    expect(open()).toEqual([]);
+    check();
+    expect(open()).toEqual([]);
+  });
+
+  it('expects nothing of a setup that skipped the step', () => {
+    becomeServer();
+    register();
+    finishStep('set_up_machine', 'skipped');
+    check();
+    expect(open()).toHaveLength(9);
+  });
+
+  it('still tells of everything else that came at the same time', () => {
+    becomeServer();
+    addKey('SHA256:stranger');
+    addToDockerGroup('mallory');
+    addContainerPorts(port('tcp', 8080), port('tcp', 80, 'other'));
+    addListening(listensOn('tcp', 4444), listensOn('tcp', 7946, ['nc']));
+    register();
+    finishStep('register_in_dokploy');
+    check();
+    expect(
+      ['ssh_keys', 'accounts_sudo', 'exposure_containers', 'exposure_programs'].map((key) =>
+        read(key as CheckKey).differences.map(({ actual }) => actual),
+      ),
+    ).toEqual([
+      ['alex: ssh-ed25519 SHA256:stranger'],
+      ['mallory is in the group docker'],
+      ['TCP port 8080: container dokploy-traefik, port 8080 inside', 'TCP port 80: container other, port 80 inside'],
+      ['TCP port 4444: /usr/bin/dockerd', 'TCP port 7946: /usr/bin/nc'],
+    ]);
+  });
+
+  it('expects nothing without such a job, and nothing that was a finding before it', () => {
+    becomeServer();
+    check();
+    const found = open();
+    expect(found).toHaveLength(9);
+    register();
+    finishStep('register_in_dokploy');
+    check();
+    expect(open()).toEqual(found);
+  });
+
+  it('leaves alone what was expected and is gone at the moment', () => {
+    addContainerPorts(port('tcp', 9000, 'site'));
+    check();
+    acceptAll();
+    set('exposure.container_ports', { containers: [], services: [] });
+    becomeServer();
+    register();
+    finishStep('register_in_dokploy');
+    check();
+    addContainerPorts(port('tcp', 9000, 'site'));
+    check();
+    expect(open()).toEqual([]);
+  });
+});
+
 describe('a machine that was in Fleet before', () => {
   it('counts the rules that hold everywhere at once, and asks the owner to look at the lists', () => {
     addUser('mallory');
@@ -1531,5 +1666,115 @@ describe('a machine that was in Fleet before', () => {
     expect(page.checks[0]).toMatchObject({ key: 'ssh_logins', state: 'changed' });
     expect(page.checks.some(({ state }) => state === 'ok')).toBe(false);
     expect(page.history[0]?.message).toContain('Login as root');
+  });
+});
+
+describe('the sending of logs', () => {
+  const [first, second] = ['http://100.64.0.21:9427', 'http://100.64.0.22:9427'];
+  const sending = {
+    address: first,
+    waiting_bytes: 0,
+    waiting_since: null,
+    bytes_per_day: null,
+    overflow_bytes: 0,
+    overflow_at: null,
+    refused_blocks: 0,
+    refused_at: null,
+  };
+  // The time of the recorded answer, so that it counts as just looked at.
+  const recentMoment = (JSON.parse(recorded) as { generated_at: string }).generated_at;
+  const before = (minutes: number) => new Date(Date.parse(recentMoment) - minutes * 60_000).toISOString();
+  const counted = {
+    servers: [sending],
+    buffer_bytes: 1_000_000,
+    looked_at: null,
+    answered_at: recentMoment as string | null,
+    uploaded_until: null,
+    journal_gap_at: null,
+    suppressed_lines: 0,
+    suppressed_at: null,
+    suppressed_from: null,
+  };
+  const running = { running: true, starts_at_boot: true, active_state: 'active', enabled_state: 'enabled' };
+  const keys: CheckKey[] = ['services_vlagent', 'services_journal_upload'];
+  const values = (key: CheckKey) => read(key).differences.map(({ actual }) => actual);
+  const minutesAgo = (minutes: number) => new Date(now.getTime() + 6 * hour - minutes * 60_000).toISOString();
+  beforeEach(() => {
+    set('services.vlagent', running);
+    set('services.journal_upload', running);
+    set('services.log_delivery', counted);
+    const server = { machineId, address: '100.64.0.21', port: 9427 };
+    database.transaction((transaction) => saveLogServer(transaction, server));
+  });
+
+  it('is as expected, also with a log server that is away for now', () => {
+    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: before(50) };
+    set('services.log_delivery', { ...counted, servers: [waiting] });
+    check({ keys });
+    expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);
+  });
+
+  it('tells that lines wait for longer than an hour, and that nobody looks', () => {
+    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: before(70) };
+    set('services.log_delivery', { ...counted, servers: [waiting] });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([expect.stringContaining(`Logs for ${first} wait since`)]);
+    for (const answeredAt of [before(40), null]) {
+      set('services.log_delivery', { ...counted, answered_at: answeredAt });
+      check({ keys });
+      expect(values('services_vlagent')).toEqual([expect.stringMatching(/^Nothing/)]);
+    }
+    setAnswer('services.log_delivery', { status: 'absent' });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(['Nothing is known about it']);
+  });
+
+  it('is a finding when vlagent stopped or sends to another list', () => {
+    set('services.vlagent', { ...running, running: false, active_state: 'failed' });
+    set('services.log_delivery', { ...counted, servers: [sending, { ...sending, address: second }] });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(
+      expect.arrayContaining([expect.stringContaining('failed'), `Sends to ${first} and ${second}`]),
+    );
+  });
+
+  it('tells what was lost for 7 days, and a loss on another day again', () => {
+    const lose = (overflowAt: string) =>
+      set('services.log_delivery', {
+        ...counted,
+        servers: [{ ...sending, overflow_bytes: 5_000_000, overflow_at: overflowAt }],
+        journal_gap_at: overflowAt,
+        suppressed_lines: 12,
+        suppressed_at: overflowAt,
+        suppressed_from: 'docker.service',
+      });
+    const lost = minutesAgo(5);
+    lose(lost);
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([expect.stringContaining(`never got to ${first}`)]);
+    expect(values('services_journal_upload')).toEqual([
+      expect.stringContaining('lost before they were sent'),
+      expect.stringContaining('12 lines refused so far, last from docker.service'),
+    ]);
+    now = new Date(now.getTime() + 8 * 24 * hour);
+    check({ keys });
+    expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);
+  });
+
+  it('names the other machine with the same ID', () => {
+    const payload = {
+      schema_version: 1,
+      sections: { system: { machine_id: { status: 'known', value: { id: 'a1'.repeat(16) } } } },
+    };
+    const { primaryRoleId, locationId } = database.select().from(machine).get() ?? {};
+    const other = { name: 'basalt', kind: 'vps', lifecycle: 'active', primaryRoleId, locationId } as const;
+    const { id } = database.insert(machine).values(other).returning().get();
+    database.insert(snapshot).values({ machineId: id, integration: 'fleet_audit', payload, fetchedAt: now }).run();
+    set('system.machine_id', { id: 'a1'.repeat(16) });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(['The same /etc/machine-id as basalt']);
+    set('system.machine_id', { id: 'a2'.repeat(16) });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([]);
   });
 });

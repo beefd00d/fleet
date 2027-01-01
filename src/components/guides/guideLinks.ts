@@ -7,6 +7,7 @@ export const guideLinks = {
   firstRun: { guide: 'first-run-setup' },
   tailscaleClient: { guide: 'first-run-setup', heading: 'tailscale' },
   porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
+  dokployKeys: { guide: 'first-run-setup', heading: 'dokploy' },
   heartbeat: { guide: 'uptime-monitoring', heading: 'the-heartbeat' },
   uptime: { guide: 'uptime-monitoring' },
   uptimeProblems: { guide: 'uptime-monitoring', heading: 'if-something-looks-wrong' },
@@ -40,6 +41,8 @@ export const guideLinks = {
   changeProblems: { guide: 'fixing-findings-and-the-firewall', heading: 'if-something-goes-wrong' },
   failingHardware: { guide: 'failing-hardware' },
   sftpStorage: { guide: 'sftp-storage' },
+  logServers: { guide: 'log-servers' },
+  logProblems: { guide: 'log-servers', heading: 'if-something-goes-wrong' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
@@ -96,8 +99,9 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   test_sftp_login: null,
   run_benchmark: null,
   register_in_dokploy: null,
-  send_logs: null,
-  deploy_log_server: null,
-  test_log_servers: null,
+  test_dokploy_keys: null,
+  send_logs: guideLinks.logProblems,
+  deploy_log_server: guideLinks.logProblems,
+  test_log_servers: guideLinks.logProblems,
   read_log_errors: null,
 };

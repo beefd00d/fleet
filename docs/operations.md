@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:48 CST |
+| Last modified | 2027-01-01 08:08 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -361,6 +361,10 @@ What does not work:
 | The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
+| `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
+| "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards. Run it again after each change of the script |
+| "is not a plain setting of UFW" | The line is in `/etc/default/ufw` or `/etc/ufw/ufw.conf`, which a shell reads. Write it as `NAME=value` or `NAME="value"`, or take it out |
+| "The undo ran, and SSH is open to the internet" | A file of UFW had a line that lets SSH in, already before the change. `sudo fleet-audit --ssh-now` names it. Take it out of its file, run `sudo ufw reload`, then close public SSH again |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
@@ -469,6 +473,75 @@ It asks for the key, and removes it from the machine when the setup has succeede
 | "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Each backup of Pulse has it, in `access` of its `manifest.json`: put `admin_password` and `tokens` from there into the file, and run `--pulse` again. Without a backup the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
 | "This machine cannot reach Pulse" in a job or on the page of a machine | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
 
+## Log servers
+
+Two machines with the role `log` keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Dokploy shows them in the project "Fleet logs".
+
+| Seen | What to do |
+|---|---|
+| A log server is away | On it: `sudo docker ps -a --filter name=fleet-logs`, then `sudo docker logs fleet-logs-store`. What waits arrives afterwards by itself |
+| A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
+| "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
+| A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `curl -s 127.0.0.1:9429/metrics | grep pending_data` shows what waits |
+
+**To read logs without Fleet,** on a log machine:
+
+```
+store=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
+curl -s "http://$store:9428/select/logsql/query" -d 'query=_time:1h _HOSTNAME:=atlas' -d limit=100
+```
+
+### Rebuilding a log server
+
+A new log server gets new lines only. The older days come from the other one, as snapshots of its partitions, one for each day in UTC. **Wait until the day after** the new server began: the other one then has all of that day, and the new one only a part.
+
+1. Set the machine up with the role `log`, and choose **Install the log server** and **Send from all machines** in **Settings > Integrations**.
+2. The next day, as root on the **good** log machine (`sudo -i`):
+
+   ```
+   store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
+   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
+   ask snapshot/list | jq -r '.[]' | while read -r path; do ask "snapshot/delete?path=$path"; done
+   ask list | jq -r '.[]' | grep -v "$(date -u +%Y%m%d)" | while read -r day; do ask "snapshot/create?partition_prefix=$day"; done
+   ```
+
+   A snapshot uses almost no space at first, and VictoriaLogs deletes it after 3 days. It answers only inside the machine, and to `POST` only.
+3. On your workstation. Put in both names and your user:
+
+   ```
+   ssh -p 5822 <user>@<good> "sudo sh -c 'cd /var/lib/docker/volumes/fleet-logs-data/_data/partitions && tar -c --transform=s,/snapshots/[^/]*,, */snapshots/*'" \
+     | ssh -p 5822 <user>@<new> "sudo sh -c 'mkdir -p /var/lib/docker/volumes/fleet-logs-data/copied && tar -x -C /var/lib/docker/volumes/fleet-logs-data/copied'"
+   ```
+
+4. As root on the **new** log machine:
+
+   ```
+   store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
+   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
+   cd /var/lib/docker/volumes/fleet-logs-data
+   for day in $(ls copied); do
+     if [ -e "_data/partitions/$day" ]; then
+       ask "detach?name=$day" || { echo "Stopped at $day"; break; }
+       rm -r "_data/partitions/$day"
+     fi
+     mv "copied/$day" "_data/partitions/$day" && ask "attach?name=$day" || { echo "Stopped at $day"; break; }
+   done
+   rmdir copied; ask list
+   ```
+
+   The last line must name every day. Logs go on arriving meanwhile.
+5. Delete the snapshots on the good machine with the third line of step 2.
+
+Carried out as written on 2027-01-01 between two test machines, with three days of 2,000 lines, of which the new server had 300 of one day: it then had all 6,000, each once. Large amounts were not tried.
+
+### New tokens for the log servers
+
+When a machine was taken over, or when Fleet cannot open the tokens any more because its secret key is another one:
+
+1. On the central machine: `sudo rm /var/lib/fleet/app/data/integrations/log-servers`
+2. In **Settings > Integrations**, choose **Install again** for the first log server, wait until the job has ended, and do the same for the second. From now on machines with the old token are refused. They keep their lines and lose none.
+3. Choose **Send from all machines**, and run `install.sh --logs` for the central machine.
+
 ## Closing public SSH
 
 **A machine that Fleet set up** is closed at the end of its setup, except at home and without Tailscale. For one that is still
@@ -566,6 +639,7 @@ If `ufw reload` was cut off, a guard keeps the machine closed: no new connection
 lockdown. The tailnet still works. Log in over it and load the rules again:
 
 ```
+sudo fleet-audit --ssh-after-load   # only go on when this says "closed"
 sudo ufw --force enable && sudo ufw reload
 ```
 

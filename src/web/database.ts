@@ -6,6 +6,7 @@ import { backUpDatabase } from '../server/database/migrate';
 import { isDiskFull } from '../server/disk';
 import { isJobRunning } from '../server/jobs/runningJobs';
 import { describeError } from '../server/log';
+import { describeLogDelivery } from '../server/logServers/describeLogDelivery';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../server/settings';
 import { diskFullProblem } from '../shared';
 
@@ -14,6 +15,8 @@ import { diskFullProblem } from '../shared';
 //   node dist/web/database.js restore <name>    only while Fleet is stopped
 //   node dist/web/database.js copy-damaged      for a database that `backup` cannot read. Prints the name
 //   node dist/web/database.js check-idle        prints busy while a job is running, otherwise idle
+// For install.sh --logs, in the container that runs:
+//   node dist/web/database.js log-delivery      prints "server <address>" for each log server, then "token <token that may only send>"
 /** Opening a missing database would create an empty one, and a backup of that would look like a good one. */
 function openExistingDatabase(dataDirectory: string) {
   const databaseFile = databaseFileIn(dataDirectory);
@@ -24,7 +27,8 @@ function openExistingDatabase(dataDirectory: string) {
 }
 
 async function run([command, value]: string[]) {
-  const { FLEET_DATA_DIRECTORY: dataDirectory } = parseWorkerSettings(process.env);
+  const settings = parseWorkerSettings(process.env);
+  const { FLEET_DATA_DIRECTORY: dataDirectory } = settings;
   if (command === 'backup' && value) {
     const database = openExistingDatabase(dataDirectory);
     try {
@@ -43,8 +47,15 @@ async function run([command, value]: string[]) {
     } finally {
       database.$client.close();
     }
+  } else if (command === 'log-delivery') {
+    const database = openExistingDatabase(dataDirectory);
+    try {
+      describeLogDelivery(database, settings).forEach((line) => console.log(line));
+    } finally {
+      database.$client.close();
+    }
   } else {
-    throw new Error('Use "backup <reason>", "restore <name>", "copy-damaged" or "check-idle"');
+    throw new Error('Use "backup <reason>", "restore <name>", "copy-damaged", "check-idle" or "log-delivery"');
   }
 }
 

@@ -7,7 +7,7 @@ import { allMachineUpdatesQuery } from '../functions/machineUpdates';
 export const Route = createFileRoute('/updates')({
   validateSearch: updatesSearchSchema,
   loader: ({ context: { queryClient } }) =>
-    queryClient.query({ ...allMachineUpdatesQuery(), staleTime: 'static' }).then(() => undefined),
+    queryClient.query({ ...allMachineUpdatesQuery(), staleTime: Infinity }).then(() => undefined),
   component: Updates,
 });
 

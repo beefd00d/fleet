@@ -19,6 +19,7 @@ import { GuideLink } from '../guides/GuideLink';
 import { failedJobLinks } from '../guides/guideLinks';
 import { UpdateRunMachines } from '../machineUpdates/UpdateRunMachines';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
+import { useNoticedJob } from './JobFollower';
 import { JobStateText } from './jobText';
 
 const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
@@ -27,15 +28,7 @@ const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
 export function JobPage({ jobId }: { jobId: string }) {
   const { data: job } = useSuspenseQuery(jobQuery(jobId));
   const lines = useJobLog(jobId, job?.isActive ?? false);
-  const queryClient = useQueryClient();
-  const hasEnded = job?.isActive === false;
-  useEffect(() => {
-    if (!hasEnded) return;
-    // The job changed what other pages show. One that opens would show what was read before first, and a form would keep it.
-    const isOther = ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey[0] !== 'jobs' || queryKey[1] !== jobId;
-    queryClient.removeQueries({ type: 'inactive', fetchStatus: 'idle', predicate: isOther });
-    void queryClient.invalidateQueries({ predicate: isOther });
-  }, [hasEnded, jobId, queryClient]);
+  useNoticedJob(job?.isActive ?? false);
   if (!job) return null;
   // The setup went on without it, and only the checks can put it right.
   const leftBehind = job.steps.find(
@@ -83,6 +76,26 @@ export function JobPage({ jobId }: { jobId: string }) {
           <UpdateRunMachines run={job.updateRun} />
         </Card>
       )}
+      {job.withoutSteps.map(({ key, title, problem }) => (
+        <Alert
+          key={key}
+          className="mb-4"
+          type="warning"
+          showIcon
+          title={`Done, but without this step: ${title}`}
+          description={
+            <>
+              <span className="wrap-anywhere">{problem}. </span>
+              {job.machineId && (
+                <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
+                  The page of the machine
+                </Link>
+              )}
+              {job.machineId && ' says whether it was done since.'}
+            </>
+          }
+        />
+      ))}
       {leftBehind && job.machineId && (
         <Alert
           className="mb-4"

@@ -6,8 +6,8 @@ import { offTasksQuery, schedulesQuery } from '../../functions/schedules';
 export const Route = createFileRoute('/settings/schedules')({
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...schedulesQuery(), staleTime: 'static' }),
-      queryClient.query({ ...offTasksQuery(), staleTime: 'static' }),
+      queryClient.query({ ...schedulesQuery(), staleTime: Infinity }),
+      queryClient.query({ ...offTasksQuery(), staleTime: Infinity }),
     ]),
   component: () => (
     <PageContainer title="Schedules">

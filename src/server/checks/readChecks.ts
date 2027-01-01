@@ -143,7 +143,7 @@ const isCheck = (table: typeof taskRequest | typeof scheduleRun, machineId: stri
     ? eq(table.taskKey, 'full_check')
     : and(inArray(table.taskKey, ['full_check', ...sftpTaskKeys]), eq(table.machineId, machineId));
 
-const isChecking = (database: Reader, machineId: string | null) =>
+export const isChecking = (database: Reader, machineId: string | null) =>
   Boolean(
     database.select({ id: taskRequest.id }).from(taskRequest).where(isCheck(taskRequest, machineId)).get() ??
     database

@@ -1,4 +1,5 @@
 import {
+  AppstoreOutlined,
   CloudDownloadOutlined,
   DashboardOutlined,
   FieldTimeOutlined,
@@ -21,6 +22,7 @@ const navigation = [
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/checks', name: 'Checks', icon: <SafetyCertificateOutlined /> },
+  { path: '/services', name: 'Services', icon: <AppstoreOutlined /> },
   { path: '/uptime', name: 'Uptime', icon: <FieldTimeOutlined /> },
   { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
   { path: '/updates', name: 'Updates', icon: <CloudDownloadOutlined /> },

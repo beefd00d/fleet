@@ -1,5 +1,5 @@
 import type { AuditValue, UfwRule } from '../../shared';
-import { compareWaysIn, isNetwork, type MachineOfRules } from './compareWaysIn';
+import { compareWaysIn, isKnownSource, isNetwork, readNetwork, type MachineOfRules } from './compareWaysIn';
 import { mayBelongTo } from './loadedRules';
 import { everywhereOf, isLettingIn } from './rules';
 
@@ -37,7 +37,7 @@ const toRules = ({ family, source }: Opening, ports: readonly number[]): UfwRule
  * What opens SSH once UFW loads its two files of rules, and that no rule of UFW explains, or null. UFW writes only the file of the address
  * family that it changes, and then loads both. So a line that somebody put into the other file is loaded with it. Nobody knows the place of
  * such a line among the rules, so it counts as the first one. The other files count too, because the undo of a machine loads them all, and on
- * the central machine a start does. `fleet-firewall-rules` judges the same way on the machine, and both have the
+ * the central machine a start does. `fleet-firewall-rules` judges on the machine by what the kernel makes of the files, and both have the
  * cases in `bootstrap/roles/firewall_rules/tests/loading.json` as their test.
  */
 export function findFileOpening(
@@ -59,11 +59,15 @@ export function findFileOpening(
     readFilesOf(opening)
       ? !isExplained(opening, takenAway)
       : isInRuleChain(opening.rule) && !isExplained(opening, before);
+  const widens = ({ widens: isNew, source }: Opening) => {
+    const isKnown = source !== null && isNetwork(source) && isKnownSource(readNetwork(source), machine.homeNetwork);
+    return machine.isLocked && isNew === true && !isKnown;
+  };
   const opens = (opening: Opening) => {
     const own = readPorts(opening);
     const sshPorts = [...new Set([...machine.sshPorts, ...own])];
     const line = toRules(opening, own.length > 0 ? own : sshPorts);
-    return compareWaysIn(loaded, [...line, ...after], { ...machine, sshPorts })?.kind === 'opened';
+    return compareWaysIn(loaded, [...line, ...after], { ...machine, sshPorts })?.kind === 'opened' || widens(opening);
   };
   return openings.find((opening) => counts(opening) && opens(opening)) ?? null;
 }

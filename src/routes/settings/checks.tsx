@@ -4,7 +4,7 @@ import { OutsideMachine } from '../../components/checks/OutsideMachine';
 import { outsideMachineQuery } from '../../functions/checks';
 
 export const Route = createFileRoute('/settings/checks')({
-  loader: ({ context: { queryClient } }) => queryClient.query({ ...outsideMachineQuery(), staleTime: 'static' }),
+  loader: ({ context: { queryClient } }) => queryClient.query({ ...outsideMachineQuery(), staleTime: Infinity }),
   component: () => (
     <PageContainer title="Checks">
       <OutsideMachine />

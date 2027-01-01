@@ -8,6 +8,7 @@ import { changeRecords, readAllDomains } from './domains/records';
 import { testSite } from './domains/testSite';
 import { waitForDns } from './domains/waitForDns';
 import { registerInDokploy } from './dokploy/registerInDokploy';
+import { testDokployKeys } from './dokploy/testDokployKeys';
 import { deployLogServer } from './logServers/deployLogServer';
 import { sendLogs } from './logServers/sendLogs';
 import { testLogServers } from './logServers/testLogServers';
@@ -34,8 +35,8 @@ import { tryMonitor } from './uptime/tryMonitor';
 
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
-  /** When this one fails, it is saved as skipped with the reason, and the job goes on. */
-  optionalStep?: string;
+  /** When one of these fails, it is saved as skipped with the reason, and the job goes on. */
+  optionalSteps?: readonly string[];
   /** Before the first step, each time the job starts. */
   begin?: (context: Omit<JobContext, 'log' | 'startedAt' | 'isLookingAgain'>) => void;
   /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
@@ -78,6 +79,7 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   test_sftp_login: testSftpLogin,
   run_benchmark: runBenchmark,
   register_in_dokploy: { steps: { dokploy: registerInDokploy } },
+  test_dokploy_keys: { steps: { test_dokploy_keys: testDokployKeys } },
   send_logs: { steps: { logs: sendLogs } },
   deploy_log_server: { steps: { deploy_log_server: deployLogServer } },
   test_log_servers: { steps: { test_log_servers: testLogServers } },

@@ -76,6 +76,49 @@ class Undo(unittest.TestCase):
             "confirmed: none", '"armed":false', "code 3", "restored 0", "restored: 22 5822", "0", "again 0", "again: 22 5822",
         )
 
+    # --- Whether SSH is closed afterwards
+
+    CLOSED = "arm\nclose_ssh\n$undo confirm lockdown\narm\n"
+
+    def test_says_when_ssh_is_open_after_the_undo_on_a_closed_machine(self):
+        self.expect(
+            f"{self.CLOSED}echo 'open -A mine -j ACCEPT' > /run/fake/ssh-now\nfire\necho code $?\nshow_armed\ncat /var/lib/fleet/rollback/last-run.json",
+            "the undo ran, and SSH is open to the internet: -A mine -j ACCEPT", "code 0", '"armed":false',
+            '"result":"open","failures":0,"saved_state":"usable","ssh":"open to the internet"', missing=["Restored."],
+        )
+        for silence in ("echo 'unknown no answer' > /run/fake/ssh-now", "rm /usr/local/sbin/fleet-audit", "echo nonsense > /run/fake/ssh-now"):
+            with self.subTest(silence):
+                self.expect(
+                    f"{self.CLOSED}{silence}\nfire\ncat /var/lib/fleet/rollback/last-run.json", "nobody knows whether SSH is open", '"ssh":"not known"',
+                    missing=["Restored."],
+                )
+        self.expect(f"{self.CLOSED}fire\ncat /var/lib/fleet/rollback/last-run.json", "Restored.", '"result":"restored"', '"ssh":"as before"')
+
+    def test_loads_what_it_has_saved_also_when_somebody_writes_meanwhile(self):
+        self.expect(
+            f"{self.CLOSED}echo 'echo intruder >> /etc/ufw/before.rules' > /run/fake/on-load\nfire\ngrep -c intruder /etc/ufw/before.rules /run/fake/loaded-before",
+            "Restored.", "before.rules:0", "loaded-before:0",
+        )
+
+    def test_load_remembers_the_scripts_of_the_owner(self):
+        script = "printf '#!/bin/sh\\n' > /etc/ufw/before.init\nchmod 750 /etc/ufw/before.init\n"
+        record = "echo record: $(cut -d ' ' -f 3 /var/lib/fleet/ufw-loaded)"
+        self.expect(f"{script}$undo load\necho code $?\n{record}", "its scripts are known now", "code 0", "record: /etc/ufw/before.init")
+        self.expect(
+            f"{script}$undo load > /dev/null\necho 'open -A mine' > /run/fake/ssh-now\n$undo load\necho code $?\n{record}\ncat /run/fake/loaded-again",
+            "SSH was open to the internet after the load: -A mine. Now what was loaded before is back in memory", "code 1",
+            "rules of /usr/local/sbin/iptables-save", "rules of /usr/local/sbin/ip6tables-save", missing=["record: /etc"],
+        )
+        for answer in ("open -A mine", "unknown no answer"):
+            self.expect(
+                f"{script}echo '{answer}' > /run/fake/ssh-after-load\nrm -f /run/fake/loaded\n$undo load\necho code $?\nls /run/fake/loaded",
+                "nothing was loaded", "code 1", "No such file",
+            )
+        self.expect(
+            f"{script}echo 'echo x >> /etc/ufw/before.init' > /run/fake/on-load\n$undo load\necho code $?\n{record}",
+            "was changed meanwhile", "code 1", missing=["record: /etc"],
+        )
+
     # --- The time
 
     def test_undo_begins_shortly_before_the_deadline(self):

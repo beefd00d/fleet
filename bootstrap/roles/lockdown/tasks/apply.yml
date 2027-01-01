@@ -105,7 +105,8 @@
       ansible.builtin.assert:
         that: lockdown_openings.status == 'known' and lockdown_other_openings | length == 0
         fail_msg: >-
-          {{ 'It could not be read which rules of the firewall let SSH in: ' ~ lockdown_openings.detail | default(lockdown_openings.reason)
+          {{ 'It could not be read which rules of the firewall let SSH in: '
+             ~ lockdown_openings.detail | default(lockdown_openings.reason) | default(lockdown_openings.problems | default([]) | join('. '))
              if lockdown_openings.status != 'known'
              else 'The firewall still lets SSH in with these rules, which are not from Fleet: '
                   ~ lockdown_other_openings | map(attribute='rule') | unique | join(' and ')
@@ -171,6 +172,8 @@
           - >-
             Lockdown failed at "{{ ansible_failed_task.name }}". {{
               'The saved settings are damaged, so nothing was put back and SSH was opened instead' if lockdown_undo.rc | default(0) == 4
+              else 'The undo ran, and it says: ' ~ (lockdown_undo.stderr_lines | default([], true) | last)
+              if lockdown_undo.stderr_lines | default([], true) | length > 0
               else 'The firewall and SSH are as they were before' }}.
           - "{{ ansible_failed_result.msg | default('') }}"
           - "{{ ansible_failed_result.stdout | default('', true) | trim }}"

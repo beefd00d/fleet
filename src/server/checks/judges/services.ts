@@ -1,5 +1,6 @@
 import {
   centralTag,
+  formatBytes,
   isProxmoxNode,
   serverTag,
   type AuditCheckName,
@@ -19,11 +20,15 @@ const problemOf = (id: string, value: string, expected: string, meaning: string)
   meaning,
 });
 
-type UnitCheck = Extract<AuditCheckName, 'services.fail2ban' | 'services.docker' | 'services.pulse_agent'>;
+type UnitCheck = Extract<
+  AuditCheckName,
+  'services.fail2ban' | 'services.docker' | 'services.pulse_agent' | 'services.vlagent' | 'services.journal_upload'
+>;
+type ItemsReader = (evidence: Evidence) => ObservedItem[];
 
-/** For a program that not every machine has. Once it was there, it must not go away. */
+/** For a program that not every machine has. Once it was there, it must not go away. `readMore` is asked only where it is there. */
 const judgeUnit =
-  (key: CheckKey, name: UnitCheck, meaning: string): Judge =>
+  (key: CheckKey, name: UnitCheck, meaning: string, readMore: ItemsReader = () => []): Judge =>
   (subject) => {
     const evidence = new Evidence(subject);
     const unit = evidence.readIfPresent(name);
@@ -34,7 +39,7 @@ const judgeUnit =
     }
     // Whether it is there is not known, and it may never have been.
     if (!unit) return subject.wasThere(key) ? evidence.found([]) : null;
-    return evidence.found(describeUnit(unit, meaning));
+    return evidence.found([...describeUnit(unit, meaning), ...readMore(evidence)]);
   };
 
 const describeUnit = (
@@ -57,6 +62,119 @@ export const judgePulseAgent = judgeUnit(
   'services_pulse_agent',
   'services.pulse_agent',
   'Without it Fleet does not see how busy the machine is.',
+);
+
+/** What was lost does not come back, so a finding about it ends by itself. */
+const lossShownDays = 7;
+
+const isRecent = (moment: string | null, now: Date): moment is string =>
+  moment !== null && now.getTime() - Date.parse(moment) < lossShownDays * millisecondsPerDay;
+
+/** A loss on another day is news again. */
+const dayOf = (moment: string) => moment.slice(0, 10);
+
+/** `fleet-logs` looks every 5 minutes. */
+const longestTimeWithoutLook = 30 * 60_000;
+const longestWait = 60 * 60_000;
+
+/** Both moments are of the clock of the machine. */
+const isOlderThan = (milliseconds: number, moment: string | null, seenAt: Date) =>
+  moment === null || seenAt.getTime() - Date.parse(moment) > milliseconds;
+
+const readDelivery = (evidence: Evidence) => {
+  const answer = evidence.readIfPresent('services.log_delivery');
+  return { answer, delivery: answer === 'absent' || answer === 'missing' ? null : answer };
+};
+
+const readLogLosses: ItemsReader = (evidence) => {
+  const { audit, logServers, now, sameMachineId } = evidence.subject;
+  const { answer, delivery } = readDelivery(evidence);
+  const seenAt = 'sections' in audit && audit.generated_at ? new Date(audit.generated_at) : now;
+  const items: ObservedItem[] = [];
+  if (sameMachineId.length > 0) {
+    const meaning =
+      'The logs of both cannot be told apart. It happens when a virtual machine is copied. "Two machines with one ID" in the guide about log servers says how to give one of them a new one.';
+    const value = `The same /etc/machine-id as ${showText(sameMachineId.join(', '))}`;
+    items.push(problemOf(makeId('machine-id'), value, 'One of its own', meaning));
+  }
+  // vlagent is there, or nobody would ask.
+  if (answer === 'absent' || (delivery && isOlderThan(longestTimeWithoutLook, delivery.answered_at, seenAt))) {
+    const meaning =
+      'Lines could be lost without a word. On the machine, "systemctl status fleet-log-sign.timer fleet-log-sign.service vlagent" says why.';
+    const value = delivery?.answered_at ? `Nothing known since ${delivery.answered_at}` : 'Nothing is known about it';
+    items.push({ ...problemOf(makeId('look'), value, 'Looked at every 5 minutes', meaning), state: 'silent' });
+  }
+  if (!delivery) return items;
+  if (logServers !== null) {
+    const expected = logServers.map(({ address, port }) => `http://${address}:${port}`).sort();
+    const actual = delivery.servers.map(({ address }) => address).sort();
+    if (actual.join() !== expected.join()) {
+      const meaning = 'Use "Send from all machines" in Settings > Integrations. What waits on the machine is kept.';
+      const value = `Sends to ${showText(actual.join(' and ') || 'no server')}`;
+      items.push(problemOf(makeId('servers'), value, expected.join(' and ') || 'No log server', meaning));
+    }
+  }
+  for (const server of delivery.servers) {
+    const { address, overflow_bytes: bytes, overflow_at: fullAt, refused_at: refusedAt, waiting_since: since } = server;
+    if (since !== null && isOlderThan(longestWait, since, seenAt)) {
+      const meaning = `The machine keeps them and sends them later. When more than ${formatBytes(delivery.buffer_bytes ?? 0)} wait, the oldest are thrown away.`;
+      const value = `Logs for ${showText(address)} wait since ${since}`;
+      items.push({ ...problemOf(makeId('waiting', address), value, 'Every line arrives', meaning), state: 'waiting' });
+    }
+    if (isRecent(fullAt, now)) {
+      const meaning =
+        'The server was away for so long that the buffer on the machine was full. The oldest lines were thrown away.';
+      const value = `${formatBytes(bytes)} of logs never got to ${showText(address)}, last on ${fullAt}`;
+      items.push({
+        ...problemOf(makeId('overflow', address), value, 'Every line arrives', meaning),
+        state: dayOf(fullAt),
+      });
+    }
+    if (isRecent(refusedAt, now)) {
+      const meaning = 'Something else answered there than the log server of Fleet, so the lines were thrown away.';
+      const value = `${showText(address)} refused logs for good, last on ${refusedAt}`;
+      items.push({
+        ...problemOf(makeId('refused', address), value, 'Every line arrives', meaning),
+        state: dayOf(refusedAt),
+      });
+    }
+  }
+  return items;
+};
+
+const readJournalLosses: ItemsReader = (evidence) => {
+  const { now } = evidence.subject;
+  const { delivery } = readDelivery(evidence);
+  if (!delivery) return [];
+  const { journal_gap_at: gapAt, suppressed_at: suppressedAt, suppressed_lines: lines } = delivery;
+  const items: ObservedItem[] = [];
+  if (isRecent(gapAt, now)) {
+    const meaning =
+      'The journal deleted lines that were not sent yet, because nothing took them for too long and it keeps at most 1 GB, or it could not store them, because the disk was full.';
+    const value = `Lines were lost before they were sent, last seen on ${gapAt}`;
+    items.push({ ...problemOf(makeId('gap'), value, 'None', meaning), state: dayOf(gapAt) });
+  }
+  if (isRecent(suppressedAt, now)) {
+    const source = showText(delivery.suppressed_from ?? 'a service');
+    const meaning =
+      'It wrote so much in a short time that the journal refused the rest. Look at why it writes that much.';
+    const value = `${lines} lines refused so far, last from ${source} on ${suppressedAt}`;
+    items.push({ ...problemOf(makeId('suppressed'), value, 'None', meaning), severity: 'notice', state: 'lost' });
+  }
+  return items;
+};
+
+export const judgeVlagent = judgeUnit(
+  'services_vlagent',
+  'services.vlagent',
+  'Without it no log of this machine gets to the log servers.',
+  readLogLosses,
+);
+export const judgeJournalUpload = judgeUnit(
+  'services_journal_upload',
+  'services.journal_upload',
+  'Without it the lines stay on this machine, and the oldest are deleted when the journal is full.',
+  readJournalLosses,
 );
 
 export const judgeJournal: Judge = (subject) => {

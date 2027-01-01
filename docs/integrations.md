@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 03:37 CST |
+| Last modified | 2027-01-01 07:46 CST |
 
 | Service | Client |
 |---|---|
@@ -359,6 +359,17 @@ A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scop
 - One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
 - Pulse kept one entry for a machine that got another machine ID and an empty state of the agent. If it ever shows one twice, `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
 
+### Containers
+
+`GET /api/resources?type=app-container&limit=100&page=N`, read by `src/server/integrations/pulseContainers.ts`, at most 100 pages. Recorded in `tests/recorded/pulseContainers.json`.
+
+- `parentId` is the `id` of the machine's item. That item has `docker.containerCount`, so Fleet sees when containers are missing in the list. The apps of TrueNAS have the same type and a parent without `docker`.
+- **`docker.containerState` is the state** (`running`, `exited`, `created`, `paused`, `restarting`). `status` is not: it is `warning` for a container that runs on a machine that is silent.
+- `docker.labels` has `com.docker.swarm.service.name`, and `docker.composeProject` the project. The other labels can hold passwords, and Fleet reads none of them. Environment variables are not in the answer.
+- `metrics.cpu.value` is in percent of the whole machine, and `docker.cpuRawPercent` of one processor. **`metrics.cpu.percent` is left out when it is 0**, and a container that just started has 0 too.
+- **When the agent stops, every container keeps its state and its numbers.** Only `lastSeen` stays behind, and `sourceStatus.docker.status` becomes `stale`. Fleet goes by `lastSeen`.
+- Swarm keeps the stopped containers of earlier starts, so an application that was restarted has one that runs and others that do not.
+
 ### What Pulse says about a TrueNAS system
 
 Asked with the token `fleet-read`. Measured with Pulse 6.11.1 and TrueNAS 25.10.10, connected as in section 8 of the spec: a user with "Readonly Admin", its key, and the fingerprint. `R` is `GET /api/resources?source=truenas` and `system` is its item of the type `agent`. `src/server/integrations/pulseTrueNas.ts` reads all of it, and `tests/recorded/pulseTrueNas.json` has the answers for a healthy, a degraded and a lost pool.
@@ -526,6 +537,7 @@ when working on it:
 | API key | `POST user.createApiKey` `{name,metadata:{organizationId},rateLimitEnabled:false}`. The key is shown once, in `key` |
 | SSH key | `POST sshKey.generate` `{type:"ed25519"}`, then `POST sshKey.create` `{name,description,privateKey,publicKey,organizationId}` |
 | Add a server | `POST server.create` `{name,description,ipAddress,port:5822,username,sshKeyId,serverType:"deploy",enableDockerCleanup:false}` |
+| Change a server | `POST server.update` `{serverId,name,ipAddress,port,username,sshKeyId,serverType,enableDockerCleanup}`. All but the last are required |
 | Test the connection | `GET server.checkConnection?serverId=` |
 | Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
 | Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
@@ -533,11 +545,16 @@ when working on it:
 | Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it begins. `compose.one?composeId=` has `deployments[]` with `deploymentId` and `status` (`running`, `done`, `error`) |
 | Compose files that exist | `project.all`, in `environments[].compose[]` with `composeId`, `name` and `composeStatus` |
 
+- The page of a service in the panel is `/project/<projectId>?environmentId=<id>&service=<id>`. The address of older versions, `/dashboard/project/…/services/…`, leads there with 307.
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
   step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:
   Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.
 - `server.setup` answers only when it is done: 17 to 36 seconds here with Docker already installed. Node's `fetch` gives up after 5 minutes without an answer, so Fleet waits 4, and then asks `server.validate` while Dokploy goes on.
 - A service keeps the status of the deployment before until the new one begins. Compare the `deploymentId`s from before and after (`listDeployments`).
+- **`server.update` without `enableDockerCleanup` turns it on**, also when it was off. Send it back each time.
+- Dokploy accepts a second server with the same address, and answers 200.
+- For a machine that it cannot reach, `server.validate` answers 400 and `server.setup` answers 200 with the body `false`, both after 20 seconds.
+- `sshKey.create` answers with the private key too.
 - `enableDockerCleanup` defaults to true, which schedules image cleanup on the machine.
 - The first request after a deploy can get "Bad Gateway" for a second or two.
 
@@ -557,6 +574,7 @@ we wrote that the read-only key gets them too. Fleet does not rely on the differ
 So the read-only key is enough for all reading. `tests/recorded/dokploy.json` has the answers to both keys, and `tests/fakeDokploy.ts` plays them.
 
 - `project.all` has no `appName`, no server and no domains, so each new service needs a question of its own.
+- In the panel: the part **API keys**, **Add API key**, with the access **Read-only** or **Full access**, and **Create key**. The rate limit is off unless it is turned on. Read from the texts in the image of v0.32.1, not clicked through.
 - Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. To learn whether a key can change something, Fleet sends `project.create` with `{}`: a read-only key gets 403 before the request is read, a full one 400 because the name is missing. Nothing is made.
 - A service that is gone answers 404. A wrong key answers 401.
 - Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
@@ -618,8 +636,11 @@ Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines
 `systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
 
 - **Two servers do not wait for each other.** While one was away, the other got everything, and the first got the rest after its start.
-- **What a server answers decides:** after 401 and 502 `vlagent` tries again, and nothing was lost. **After 400 it throws the block away.** A missing route of `vmauth` answers 400.
+- **What a server answers decides:** after 401, 403, 413, 429, 502 and 503 `vlagent` tries again, and nothing was lost. **After 400 and 404 it throws the block away.** A missing route of `vmauth` answers 400.
 - **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
-- While `vlagent` was away for 100 seconds, `systemd-journal-upload` was started again and again by systemd, and then sent everything. A line can arrive twice. A longer time was not tried.
+- **A `vlagent` that is killed loses what was in its memory:** 628 of 30,000 lines without a remedy. Blocks that are being sent are in no file and in no number of what waits, and while a server is away they stay there. See "fleet-logs" in `docs/bootstrap.md`.
+- `systemd-journal-upload` got stuck on none of 13 strange entries, such as fields with binary data, empty ones, a name of 64 letters and lines of 10 MB. A line above 256 KB arrives without its text.
+- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice.
 - The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
-- `vmauth` answers `/metrics` to both tokens.
+- `vmauth` answers `/metrics` to both tokens, with its own numbers. Those of VictoriaLogs are at `/store/metrics` for the token that reads: `vl_data_size_bytes`, `vl_max_disk_space_usage_bytes`, `vl_free_disk_space_bytes`, `vl_partitions` (one for each day) and `vl_storage_is_read_only`.
+- `/insert/native` needs `?version=v1`. Without a body it answers 200 and saves nothing, which shows whether a token is accepted.

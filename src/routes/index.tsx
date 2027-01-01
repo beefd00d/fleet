@@ -18,11 +18,11 @@ export const Route = createFileRoute('/')({
   validateSearch: machineSearchSchema,
   loader: ({ context: { queryClient } }) =>
     Promise.all([
-      queryClient.query({ ...machinesQuery(), staleTime: 'static' }),
-      queryClient.query({ ...setupProgressQuery(), staleTime: 'static' }),
-      queryClient.query({ ...updateStateQuery(), staleTime: 'static' }),
-      queryClient.query({ ...offTasksQuery(), staleTime: 'static' }),
-      queryClient.query({ ...serviceHealthQuery(), staleTime: 'static' }),
+      queryClient.query({ ...machinesQuery(), staleTime: Infinity }),
+      queryClient.query({ ...setupProgressQuery(), staleTime: Infinity }),
+      queryClient.query({ ...updateStateQuery(), staleTime: Infinity }),
+      queryClient.query({ ...offTasksQuery(), staleTime: Infinity }),
+      queryClient.query({ ...serviceHealthQuery(), staleTime: Infinity }),
     ]),
   component: Dashboard,
 });

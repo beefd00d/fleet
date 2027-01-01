@@ -19,7 +19,6 @@ import {
   type SetupJobType,
   type SetupStart,
   type UpdateRunStart,
-  type TemporaryKey,
   type UpdatesInstall,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -33,10 +32,18 @@ import { pointsOneName } from '../dns/pointedName';
 import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
+import { findDeployProblem, findSendingProblem, findTestProblem } from '../logServers/findLogProblem';
+import { findRegistrationProblem } from '../dokploy/registration';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
 import { describeError, writeLog } from '../log';
-import { eraseQueuedLogin, queueLogin, type JobRun, type SecretSettings } from '../secrets/queuedLogins';
+import {
+  eraseQueuedLogin,
+  queueLogin,
+  type JobRun,
+  type QueuedSecret,
+  type SecretSettings,
+} from '../secrets/queuedLogins';
 import {
   canLogInAlone,
   countRefusedLogins,
@@ -258,6 +265,43 @@ export function startPulseInstallation(
   });
 }
 
+const logProblemFinders = {
+  send_logs: findSendingProblem,
+  deploy_log_server: findDeployProblem,
+  test_log_servers: findTestProblem,
+} as const satisfies Partial<Record<JobType, unknown>>;
+type LogJobType = keyof typeof logProblemFinders;
+const isLogJob = (type: JobType): type is LogJobType => type in logProblemFinders;
+
+export const startLogJob = (
+  database: Database,
+  type: LogJobType,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings & PulseSettings },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => logProblemFinders[type](transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+
+/** For a machine that is set up already. The setup of a machine does the same in one of its steps. */
+export function startRegistration(
+  database: Database,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return startWithFleetKey(database, 'register_in_dokploy', {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => findRegistrationProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+}
+
 export interface JobOptions {
   actor: string;
   settings: AccessSettings;
@@ -458,11 +502,11 @@ function queueWithFleetKey(
   };
 }
 
-/** Saves the login or the temporary key for the job that `change` queues, before the worker can see that job. */
+/** Saves the secrets for the job that `change` queues, before the worker can see that job. */
 export function withLogin(
   database: Database,
   settings: SecretSettings,
-  login: Login | TemporaryKey | null,
+  login: QueuedSecret | null,
   change: (transaction: Transaction) => JobStarted,
 ): JobStarted {
   let queuedFor: JobRun | undefined;
@@ -685,6 +729,8 @@ function findRepetitionProblem(
     );
   }
   if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
+  if (isLogJob(type)) return logProblemFinders[type](database, machineId, settings);
+  if (type === 'register_in_dokploy') return findRegistrationProblem(database, machineId, settings);
   if (type === 'run_benchmark') return 'Start a new one with "Benchmark now" on the tab Benchmarks of the machine';
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);

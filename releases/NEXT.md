@@ -1,5 +1,7 @@
 ## What changed
 
+- **Services.** A new page, and a tab on each machine, list what runs on your machines: the services of Dokploy with whether their containers really run, the apps of TrueNAS, and containers that Dokploy does not manage. The dashboard
+  counts them. Fleet needs the read-only key of Dokploy for it. An app that Dokploy could not deploy is a warning of its machine.
 - **Uptime.** The page **Uptime** checks your websites, ports and machines every minute, from Fleet's own machine and from others that you choose. Nothing is installed on them. You get one message when something is down and one when it works again.
 - **Fleet can tell you when it is down itself,** through a free check at an outside service. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
 - **Updating several machines stops** when a monitor of a machine that was updated stays down.
@@ -17,6 +19,9 @@
   the fingerprint changes, the storage gets full, or no new backup arrives in a folder that you chose. It never changes a file there. A login that can only read is best.
 - **A change of the firewall no longer opens SSH by accident.** UFW loads its files with most changes, also a line that somebody put there by hand. On a machine whose public SSH is closed, Fleet now refuses such a change, or shows no
   command for it, and names the line. The installer, a new setup and a repair of the settings of SSH stop in the same way. When SSH opens all the same, the job takes the change back at once.
+  Fleet tries the files in a place of their own first, so it also finds lines that look harmless. When it cannot tell what a file does, as with a script of your own in `/etc/ufw/before.init`, it refuses and says what to run.
+- **An undo says when it leaves SSH open.** Before, it only said that the settings were back.
+- **`install.sh` no longer says "Done" when the address of Fleet does not answer,** and names the cause.
 - **Benchmarks.** Once a month, on the 1st between 02:00 and 05:00, Fleet measures CPU, disk and network of each machine that it manages, one after the other. **Benchmark now** is on the tab Benchmarks.
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
@@ -25,9 +30,22 @@
   You can hide a message. Fleet warns when the logs of a machine stop arriving. **Lines of logs can hold passwords:** Fleet reads them only when you ask and keeps them for an hour.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
+- **Dokploy is connected.** Enter two keys of Dokploy in **Settings > Integrations**. A setup then also prepares the machine for Dokploy, and **Prepare for Dokploy** on the page of a machine does it later. When Dokploy is down, the setup still closes public SSH, and both pages say what is missing. Ports 80 and 443 stay closed
+  from outside on machines without the role Applications or Proxy.
+- **Fleet suggests records and monitors** for the domains of your apps in Dokploy, and the check before a move says whether Dokploy has the domain on the new machine. Nothing is made without your click.
+- **Logs of all machines in one place.** Fleet installs up to two log servers on machines with the role Logs, through Dokploy, and every machine sends its logs to both. When one is away, each
+  machine keeps the lines and sends them later. They are kept for 30 days or until the disk is 70% full. The guide "Log servers" has the steps, and **Settings > Integrations** the buttons.
+  A page to read and search them comes later.
+- **Fleet warns when logs were lost,** because a log server was away for too long or a program wrote too much at once.
+
+- **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
+  A form that was open while a job changed its record is not saved, and says so. When the record was deleted, what you had entered stays on the screen.
+- **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.
 
 ## To do by hand
 
+- **Run `install.sh` again on the machine that Fleet runs on** before you connect Dokploy. Fleet learns from it where Dokploy is.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.
+- **For the logs of the machine that Fleet runs on,** run `install.sh --logs` from your workstation once both log servers are installed. Settings > Integrations shows the command.

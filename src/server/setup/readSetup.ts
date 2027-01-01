@@ -4,6 +4,7 @@ import {
   centralRoleCode,
   describeAddressPlace,
   formatReservedNames,
+  mostLogServers,
   setupItemSchema,
   setupItems,
   type ChangeResult,
@@ -12,9 +13,11 @@ import {
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { location, machine, role, setting } from '../database/schema';
+import { isDokployReady } from '../dokploy/dokployKeys';
 import { isHeartbeatReady } from '../integrations/heartbeatAccess';
 import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { isTailscaleReady, type TailscaleSettings } from '../integrations/tailscaleAccess';
+import { readLogServers } from '../logServers/logServers';
 import { locationColumns } from '../locations/searchLocations';
 import type { WebSettings } from '../settings';
 import { readCentralDetection } from './centralFacts';
@@ -43,7 +46,9 @@ export function readSetupProgress(
     reserved_names: listReservedNames(database).length > 0,
     tailscale: isTailscaleReady(database, settings),
     porkbun: isPorkbunReady(database, settings),
+    dokploy: isDokployReady(database, settings),
     heartbeat: isHeartbeatReady(database, settings),
+    log_servers: readLogServers(database)?.length === mostLogServers,
   };
   return setupItems.map((item) => ({
     item,

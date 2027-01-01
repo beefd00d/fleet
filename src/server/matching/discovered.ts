@@ -13,6 +13,7 @@ import { discoveredItem, integrationLink, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import { requestTask } from '../schedules/schedules';
+import { dokployKey } from '../services/saveDokployServices';
 import { forgetLinks } from './saveItems';
 
 const itemSchema: z.ZodType<ExternalItem> = z.object({
@@ -25,7 +26,8 @@ const itemSchema: z.ZodType<ExternalItem> = z.object({
 const momentSchema = z.iso.datetime();
 
 const isService = (key: string): key is MonitoringService => key in monitoringServices;
-const labelOf = (integration: string) => (isService(integration) ? monitoringServices[integration] : integration);
+const labelOf = (integration: string) =>
+  isService(integration) ? monitoringServices[integration] : integration === dokployKey ? 'Dokploy' : integration;
 
 /** The name without what Tailscale adds while an older device still has it. */
 const withoutNumber = (name: string) => name.replace(/-\d+$/, '');

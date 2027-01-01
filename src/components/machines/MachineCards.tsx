@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Card, Descriptions, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
+import { AppsText } from '../services/AppsText';
 import {
   diskText,
   lastSeenText,
@@ -56,6 +57,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
                 { key: 'disk', label: 'Disk', children: <UsageText machine={machine} write={diskText} /> },
                 { key: 'traffic', label: 'Traffic', children: trafficText(machine) },
                 { key: 'updates', label: 'Updates', children: updatesText(machine) },
+                { key: 'apps', label: 'Apps', children: <AppsText machine={machine} /> },
                 { key: 'firewall', label: 'Firewall', children: firewallText(machine) },
                 { key: 'logErrors', label: '24h errors', children: logErrorsText(machine) },
                 { key: 'lastSeen', label: 'Last seen', children: lastSeenText(machine) },

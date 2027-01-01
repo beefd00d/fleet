@@ -7,7 +7,7 @@ import { UpdatePage } from '../../components/updates/UpdatePage';
 import { updateStateQuery } from '../../functions/updates';
 
 export const Route = createFileRoute('/settings/updates')({
-  loader: ({ context }) => context.queryClient.query({ ...updateStateQuery(), staleTime: 'static' }),
+  loader: ({ context }) => context.queryClient.query({ ...updateStateQuery(), staleTime: Infinity }),
   component: Updates,
 });
 

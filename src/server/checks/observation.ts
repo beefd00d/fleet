@@ -9,6 +9,7 @@ import {
   type CheckKey,
   type CheckSeverity,
   type Harm,
+  type LogServer,
   type TrueNasData,
   type TrueNasSnapshot,
   type HomePortsSnapshot,
@@ -151,6 +152,10 @@ export interface Subject {
   /** Those that Fleet made for this machine. */
   records: { record: typeof dnsRecord.$inferSelect; name: string; address: string | null }[];
   publicAddresses: { address: string; family: AddressFamily }[];
+  /** Null when this version of Fleet cannot read its list. */
+  logServers: LogServer[] | null;
+  /** The names of other machines that give the same `/etc/machine-id`. */
+  sameMachineId: string[];
   /** Only for a TrueNAS system. */
   trueNas?: {
     data: TrueNasData | null;

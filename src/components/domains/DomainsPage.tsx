@@ -5,6 +5,7 @@ import { Alert, Button, Card, Empty, Select, Tabs } from 'antd';
 import type { ReactNode } from 'react';
 import { domainsQuery } from '../../functions/domains';
 import type { DomainRow } from '../../shared';
+import { RecordSuggestions } from '../dokploy/RecordSuggestions';
 import { DnsHistory } from './DnsHistory';
 import { DomainRows } from './DomainRows';
 import { isDomainTab, joinDomains, type DomainTab } from './domainSearch';
@@ -134,6 +135,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
         )}
         <DomainProblems domains={managed} />
         <OutdatedRecords isShown={({ domainName }) => isShown(domainName)} />
+        <RecordSuggestions isShown={({ domainName }) => isShown(domainName)} chosen={chosen} />
         {explainFindings({
           names: managed.flatMap(({ names }) => names),
           others: managed.flatMap(({ others }) => others),

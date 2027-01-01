@@ -22,9 +22,11 @@ import {
   runJobAgain,
   startHostKeyReading,
   startLockdown,
+  startLogJob,
   startLoginTest,
   startMachineChange,
   startPulseInstallation,
+  startRegistration,
   startRestart,
   startSetup,
   startUpdates,
@@ -648,9 +650,6 @@ describe('jobs', () => {
     'read_log_errors',
   ];
 
-  /** Nothing starts these yet. The one that builds a job takes it out of here. */
-  const notBuilt = ['register_in_dokploy', 'send_logs', 'deploy_log_server', 'test_log_servers'];
-
   it('that change a machine are all refused, except the setup with a temporary key', () => {
     const { addressId } = prepare();
     const options = { actor, settings };
@@ -669,6 +668,7 @@ describe('jobs', () => {
       lock_down_machine: () => startLockdown(database, { machineId, mayRestart: true, homeNetwork: null }, options),
       turn_off_first_login: () => turnOffFirstLogin(database, { machineId, username: 'ubuntu' }, options),
       install_pulse_agent: () => startPulseInstallation(database, machineId, options),
+      register_in_dokploy: () => startRegistration(database, machineId, options),
       install_updates: () => startUpdates(database, { machineId, scope: 'all' }, options),
       apply_update_schedule: () => startUpdateSchedule(database, machineId, options),
       restart_machine: () => startRestart(database, machineId, options),
@@ -676,6 +676,9 @@ describe('jobs', () => {
       fix_check: () => startMachineChange(database, 'fix_check', { machineId, options, parameters: {} }),
       run_benchmark: () => startBenchmark(database, machineId, options),
       change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
+      send_logs: () => startLogJob(database, 'send_logs', machineId, options),
+      deploy_log_server: () => startLogJob(database, 'deploy_log_server', machineId, options),
+      test_log_servers: () => startLogJob(database, 'test_log_servers', machineId, options),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
     // `startSetup` queues the setup of a Proxmox node too, nothing starts `update_machines`, and the look changes nothing.
@@ -688,7 +691,8 @@ describe('jobs', () => {
       // Only for the login of SFTP storage. A test in `sftp.test.ts` shows that every other machine is refused.
       'read_sftp_host_key',
       'test_sftp_login',
-      ...notBuilt,
+      // Asks only Dokploy.
+      'test_dokploy_keys',
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(

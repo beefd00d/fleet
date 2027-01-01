@@ -14,14 +14,15 @@ import {
   judgeFail2ban,
   judgeHostname,
   judgeJournal,
+  judgeJournalUpload,
   judgePulseAgent,
   judgeRestoreProgram,
   judgeTailscaleConnection,
   judgeTailscaleKey,
   judgeTailscaleSsh,
   judgeTailscaleTag,
+  judgeVlagent,
 } from './services';
-import { isNotJudged } from './notBuilt';
 import { sftpJudges } from './sftp';
 import { judgePublicSsh, judgeSetupKey, judgeSshKeys, judgeSshListening, judgeSshLogins } from './ssh';
 import {
@@ -60,8 +61,8 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   services_fail2ban: judgeFail2ban,
   services_docker: judgeDocker,
   services_pulse_agent: judgePulseAgent,
-  services_vlagent: isNotJudged,
-  services_journal_upload: isNotJudged,
+  services_vlagent: judgeVlagent,
+  services_journal_upload: judgeJournalUpload,
   services_journal: judgeJournal,
   services_clock: judgeClock,
   hostname: judgeHostname,

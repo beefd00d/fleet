@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { isOtherRecordType, type DomainRow, type OtherRecord } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { DeleteButton } from './DeleteButton';
-import { OtherRecordForm } from './OtherRecordForm';
+import { AddRecord, RecordDialog } from './OtherRecordForm';
 import { OutsideChange } from './OutsideChange';
 import { RecordType } from './RecordType';
 import { RecordValue } from './RecordValue';
@@ -36,6 +36,9 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
   );
   const { pickPage, pagination, showPage } = usePages(found.length, [chosen, search, ...hiddenTypes].join(' '));
   const hasSeveralDomains = domains.length > 1;
+  // Here and not in the row, which goes away with its record while the dialog may still hold what was entered.
+  const [edited, setEdited] = useState<{ record: RecordInDomain; isOpen: boolean } | null>(null);
+  const edit = (record: RecordInDomain) => setEdited({ record, isOpen: true });
   const nothingFound = <Empty description={others.length === 0 ? 'No other records' : 'No record fits'} />;
   return (
     <>
@@ -64,8 +67,19 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
             />
           )}
         </div>
-        <OtherRecordForm domain={hasSeveralDomains ? null : (domains[0] ?? null)} record={null} />
+        <AddRecord domain={hasSeveralDomains ? null : (domains[0] ?? null)} />
       </div>
+      {edited && (
+        <RecordDialog
+          key={edited.record.id}
+          domain={edited.record.domain}
+          record={edited.record}
+          isGone={!others.some((record) => record.id === edited.record.id && canEdit(record))}
+          isOpen={edited.isOpen}
+          onClose={() => setEdited({ ...edited, isOpen: false })}
+          onClosed={() => setEdited(null)}
+        />
+      )}
       {hidden.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-x-2 text-text-secondary">
           Not shown: {hidden.length} {hidden.length === 1 ? 'record' : 'records'} of type{' '}
@@ -92,7 +106,7 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
               title: <span className="sr-only">Actions</span>,
               key: 'actions',
               width: 140,
-              render: (_, record) => <RecordActions record={record} />,
+              render: (_, record) => <RecordActions record={record} onEdit={edit} />,
             },
           ]}
           locale={{ emptyText: nothingFound }}
@@ -120,7 +134,7 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
                 <div className="mt-1 mb-2 text-text-secondary">
                   TTL {record.ttl}. {managedText(record, 'Managed by Fleet', 'Not managed by Fleet')}.
                 </div>
-                <RecordActions record={record} />
+                <RecordActions record={record} onEdit={edit} />
                 <OutsideChange record={record} />
               </li>
             ))}
@@ -189,13 +203,20 @@ function RecordName({ record: { name, isMachineName, isForEmail } }: { record: O
   );
 }
 
-function RecordActions({ record }: { record: RecordInDomain }) {
-  const { domain, id, type, name, owner, isMachineName, isReadOnly, outside } = record;
+const canEdit = ({ type, owner, isMachineName, outside }: OtherRecord) =>
+  owner === 'fleet' && !isMachineName && !outside && isOtherRecordType(type);
+
+function RecordActions({ record, onEdit }: { record: RecordInDomain; onEdit: (record: RecordInDomain) => void }) {
+  const { id, name, owner, isMachineName, isReadOnly, outside } = record;
   if (owner === 'external') return isReadOnly ? null : <TakeOverButton recordIds={[id]} name={name} />;
   if (isMachineName || outside) return null;
   return (
     <Space>
-      {isOtherRecordType(type) && <OtherRecordForm domain={domain} record={record} />}
+      {canEdit(record) && (
+        <Button size="small" onClick={() => onEdit(record)}>
+          Edit
+        </Button>
+      )}
       <DeleteButton name={name} records={[record]} />
     </Space>
   );

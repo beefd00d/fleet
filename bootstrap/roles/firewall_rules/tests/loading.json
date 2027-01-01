@@ -22,7 +22,8 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -46,7 +47,8 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -67,7 +69,8 @@
         "source": null,
         "ports": [
           22
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -89,7 +92,8 @@
         "ports": [
           22,
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -111,7 +115,8 @@
         "ports": [
           22,
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": null
@@ -133,7 +138,8 @@
         "ports": [
           22,
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "home_network": "192.168.1.0/24",
@@ -155,7 +161,8 @@
         "source": null,
         "ports": [
           22
-        ]
+        ],
+        "widens": true
       }
     ],
     "is_locked": false,
@@ -201,7 +208,8 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "internet"
@@ -225,10 +233,12 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
-    "refused": null
+    "refused": null,
+    "refused_by_role": "line"
   },
   {
     "name": "that rule goes, and a line like it stays for the other address family",
@@ -244,7 +254,8 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       },
       {
         "family": "ipv6",
@@ -252,7 +263,8 @@
         "source": null,
         "ports": [
           5822
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -311,6 +323,15 @@
         "ports": [
           5822
         ]
+      },
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT (in /etc/ufw/user.rules, line 12, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
       }
     ],
     "refused": "internet"
@@ -333,6 +354,15 @@
         "ports": [
           5822
         ]
+      },
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT (in /etc/ufw/user.rules, line 12, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -349,7 +379,17 @@
     "after": [
       "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
     ],
-    "openings": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, line 12, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
     "refused": "internet"
   },
   {
@@ -402,7 +442,8 @@
         "source": null,
         "ports": [
           22
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -423,7 +464,8 @@
         "source": null,
         "ports": [
           22
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -444,7 +486,8 @@
         "source": null,
         "ports": [
           2222
-        ]
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -467,6 +510,15 @@
         "ports": [
           5822
         ]
+      },
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -m comment --comment \"(in /etc/ufw/x.rules, loaded at the next start)\" -j ACCEPT (in /etc/ufw/user.rules, line 12, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
       }
     ],
     "refused": "line"
@@ -483,7 +535,17 @@
     "after": [
       "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"
     ],
-    "openings": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, line 12, loaded at the next start)",
+        "source": "203.0.113.0/24",
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
     "refused": "internet"
   },
   {
@@ -502,8 +564,621 @@
         "source": "100.64.0.5/0.0.0.255",
         "ports": [
           22
-        ]
+        ],
+        "widens": true
       }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a plain jump to the chain that lets in, as of a limit for everybody",
+    "file": "/etc/ufw/user.rules",
+    "line": "-A ufw-user-input -j ufw-user-limit-accept",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-user-input -j ufw-user-limit-accept, then -A ufw-user-limit-accept -j ACCEPT (in /etc/ufw/user.rules, line 19, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: the same for IPv6",
+    "file": "/etc/ufw/user6.rules",
+    "line": "-A ufw6-user-input -j ufw6-user-limit-accept",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv6",
+        "rule": "-A ufw6-user-input -j ufw6-user-limit-accept, then -A ufw6-user-limit-accept -j ACCEPT (in /etc/ufw/user6.rules, line 19, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a jump that does not come back",
+    "file": "/etc/ufw/before.rules",
+    "line": ":mine - [0:0]\n-A mine -p tcp --dport 5822 -j ACCEPT\n-A ufw-before-input -g mine",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -g mine, then -A mine -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15 and /etc/ufw/before.rules, line 14, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a chain in quotes",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A \"ufw-before-input\" -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: --append=",
+    "file": "/etc/ufw/before.rules",
+    "line": "--append=ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: --insert=",
+    "file": "/etc/ufw/before.rules",
+    "line": "--insert=ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: -A without a space",
+    "file": "/etc/ufw/before.rules",
+    "line": "-Aufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: --app",
+    "file": "/etc/ufw/before.rules",
+    "line": "--app ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a port in octal",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p tcp --dport 013276 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a port in hexadecimal",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p tcp --dport 0x16be -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: -p 06",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p 06 --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: -p 0x6",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p 0x6 --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: -4 in front",
+    "file": "/etc/ufw/before.rules",
+    "line": "-4 -A ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: options before -A",
+    "file": "/etc/ufw/before.rules",
+    "line": "-p tcp --dport 5822 -j ACCEPT -A ufw-before-input",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a chain made with -N",
+    "file": "/etc/ufw/before.rules",
+    "line": "-N mine2\n-A mine2 -p tcp --dport 5822 -j ACCEPT\n-A ufw-before-input -j mine2",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -j mine2, then -A mine2 -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15 and /etc/ufw/before.rules, line 14, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a second table in the file",
+    "file": "/etc/ufw/before.rules",
+    "line": "COMMIT\n*filter\n-A ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a redirect of another port",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n-A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 5822",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A PREROUTING -p tcp -m tcp --dport 80 -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 17 and /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      },
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": false
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a table with a blank in its name",
+    "file": "/etc/ufw/before.rules",
+    "line": "COMMIT\n* filter\n-A ufw-before-input -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 15, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a redirect behind a jump",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:r - [0:0]\n-A PREROUTING -p tcp --dport 443 -j r\n-A r -p tcp -j REDIRECT --to-ports 5822",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A PREROUTING -p tcp -m tcp --dport 443 -j r, then -A r -p tcp -j REDIRECT --to-ports 5822, then -A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 18 and /etc/ufw/before.rules, line 19 and /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      },
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -m conntrack --ctstate DNAT -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": false
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a chain with the name of a target",
+    "file": "/etc/ufw/before.rules",
+    "line": ":HL - [0:0]\n-A ufw-before-input -j HL\n-A HL -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -j HL, then -A HL -p tcp -m tcp --dport 5822 -j ACCEPT (in /etc/ufw/before.rules, line 14 and /etc/ufw/before.rules, line 15, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a first packet with another flag too",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p tcp --dport 5822 --tcp-flags SYN,PSH SYN,PSH -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-before-input -p tcp -m tcp --dport 5822 --tcp-flags SYN,PSH SYN,PSH -j ACCEPT (in /etc/ufw/before.rules, line 13, loaded at the next start)",
+        "source": null,
+        "ports": [
+          5822
+        ],
+        "widens": true
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a default that lets in",
+    "file": "/etc/default/ufw",
+    "line": "DEFAULT_INPUT_POLICY=\"ACCEPT\"",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [
+      {
+        "family": "ipv4",
+        "rule": "-A ufw-track-input -p tcp -m conntrack --ctstate NEW -j ACCEPT (in /etc/default/ufw, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      },
+      {
+        "family": "ipv4",
+        "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": false
+      },
+      {
+        "family": "ipv6",
+        "rule": "-A ufw6-track-input -p tcp -m conntrack --ctstate NEW -j ACCEPT (in /etc/default/ufw, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": true
+      },
+      {
+        "family": "ipv6",
+        "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)",
+        "source": null,
+        "ports": [
+          22,
+          5822
+        ],
+        "widens": false
+      }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: export",
+    "file": "/etc/default/ufw",
+    "line": "export DEFAULT_INPUT_POLICY=ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: export DEFAULT_INPUT_POLICY=ACCEPT"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: two settings on a line",
+    "file": "/etc/default/ufw",
+    "line": "X=1; DEFAULT_INPUT_POLICY=ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: X=1; DEFAULT_INPUT_POLICY=ACCEPT"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a semicolon at the end",
+    "file": "/etc/default/ufw",
+    "line": "DEFAULT_INPUT_POLICY=\"ACCEPT\";",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: DEFAULT_INPUT_POLICY=\"ACCEPT\";"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: the output of a command",
+    "file": "/etc/default/ufw",
+    "line": "DEFAULT_INPUT_POLICY=$(echo ACCEPT)",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: DEFAULT_INPUT_POLICY=$(echo ACCEPT)"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a variable",
+    "file": "/etc/default/ufw",
+    "line": "DEFAULT_INPUT_POLICY=$IPV6",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: DEFAULT_INPUT_POLICY=$IPV6"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: lower case",
+    "file": "/etc/default/ufw",
+    "line": "DEFAULT_INPUT_POLICY=\"accept\"",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: DEFAULT_INPUT_POLICY=\"accept\""
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a command",
+    "file": "/etc/default/ufw",
+    "line": "iptables -I INPUT -p tcp --dport 5822 -j ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/default/ufw, line 7, is not a plain setting of UFW, so Fleet cannot say what it does: iptables -I INPUT -p tcp --dport 5822 -j ACCEPT"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a default in the other file",
+    "file": "/etc/ufw/ufw.conf",
+    "line": "DEFAULT_INPUT_POLICY=ACCEPT",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "/etc/ufw/ufw.conf, line 3, is not a plain setting of UFW, so Fleet cannot say what it does: DEFAULT_INPUT_POLICY=ACCEPT"
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "in a file: a line that iptables does not take",
+    "file": "/etc/ufw/before.rules",
+    "line": "-A ufw-before-input -p tcp \\",
+    "loaded": [],
+    "before": [],
+    "after": [],
+    "openings": [],
+    "problems": [
+      "UFW cannot load its files as they are now: Error occurred at line: 13. Problem running '/etc/ufw/before.rules'"
     ],
     "refused": "line"
   }
