@@ -902,14 +902,16 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 ```
 
 - **Always:** a journal on the disk of at most 1 GB, and room for 100,000 lines in 30 seconds for all containers together. Docker sends them as one service, and with the default of journald one noisy
-  container silenced all others for the rest of the 30 seconds. systemd gives a limit to journald only when a service starts, so the handler also writes the two links in `/run/systemd/units` that journald
+  container silenced all others for the rest of the 30 seconds. systemd gives a limit to journald only when a service starts, so the role also writes the two links in `/run/systemd/units` that journald
   reads. Docker is not restarted.
+- **No handlers.** A run that is cut off before its handlers would leave `vlagent` without a new log server, and the next run would find every file as it should be. `list-outdated.py` names each service that runs since before
+  one of its files was changed, and the role restarts those.
 - **Without a log server** the rest is off: with `fleet_log_servers: []` the role says so and changes nothing. After you take the servers away, the units stop and what still waits stays on the disk.
 - `fleet_log_servers` has one or two addresses such as `http://192.0.2.10:9427`. `fleet_log_write_token_file` is a file on the machine with the token that may only send. The role copies it to `/etc/vlagent/token`,
   and a later run without the file keeps the copy. The token is in no unit and in no argument.
 - **It asks every server before it changes anything,** with the token and without a line. One that refuses stops the role, because `vlagent` throws away what is answered with 400 or 404. One that is silent is
   allowed when the other answers, or when the machine sent its logs before.
-- **The buffer** of each server is 5% of the disk, but at least 512 MiB, which is the least that `vlagent` can do, and at most 2 GiB. When it is full, the oldest lines go.
+- **The buffer** of each server is 512 MiB, 1 GiB or 2 GiB: the largest that is at most 5% of the disk, and 512 MiB is the least that `vlagent` can do. When it is full, the oldest lines go, so a later run never makes it smaller.
 - `vlagent` is one program with a checksum for the archive and one for the program, as the user `vlagent`, with at most 512 MB of memory. The receivers that come with the package `systemd-journal-remote` are off.
 - `systemd-journal-upload` is started again every 5 seconds for ever. Left alone, systemd waits longer each time and can give up.
 - A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.
@@ -920,10 +922,12 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 
 | Case | What `vlagent` does | What `fleet-logs` does |
 |---|---|---|
-| The order of the servers changes, or one is added or taken away | It deletes each folder of waiting lines whose position and address are not both in its list | `prepare` gives each folder the new position of its address before `vlagent` starts |
+| The order of the servers changes, or one is added or taken away | It deletes each folder of waiting lines whose position and address are not both in its list | `prepare` gives each folder the new position of its address before `vlagent` starts. When that fails `vlagent` does not start, and systemd tries again every 5 seconds: the journal keeps the lines |
+| A server gets another address | It deletes what waited for the old one | `prepare` sets the upload of the journal back to where the server at the old address had everything. That counts for each address that comes when another one goes |
 | It is killed, or the machine loses power | What it held in memory is gone. That is what came in the last seconds, and **the blocks that it was sending. While a server is away it holds the same blocks until the server is back, so they can be hours old** | `prepare` sets the upload of the journal back to where each server has everything for sure. Lines after that arrive twice, and a log server keeps both |
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
 
+- When the journal has already deleted lines that should be sent again, `journal_gap_at` is set, and the check `services_journal_upload` tells the owner.
 - **Up to where a server has everything** is worked out every 5 minutes. When nothing waits and no block had to be tried again since the look before, everything arrived that had been uploaded at that look.
 - `sign` writes the line "This machine sends its logs" every 5 minutes, as `fleet-log-sign`. `logSignText` in `src/shared/logs.ts` has the same text.
 - `look` also runs each time that `vlagent` stops in order, or its counters would be lost.

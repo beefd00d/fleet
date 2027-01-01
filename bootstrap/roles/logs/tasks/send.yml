@@ -144,7 +144,6 @@
   when: logs_has_new_token
   diff: false
   no_log: true
-  notify: Restart vlagent
 
 - name: Install the program that looks after the logs
   ansible.builtin.copy:
@@ -163,7 +162,16 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart the upload of the journal
+
+# Ansible's own list of mounts leaves out ZFS. A buffer that became smaller would throw away what waits, so it never does.
+- name: Ask how large the disk is, and how large the buffer was
+  ansible.builtin.shell:
+    cmd: |
+      df --block-size=1 --output=size /var/lib
+      sed -n 's/.*-remoteWrite.maxDiskUsagePerURL=\([0-9]*\).*/\1/p' /etc/systemd/system/vlagent.service 2>/dev/null || true
+  register: logs_sizes
+  check_mode: false
+  changed_when: false
 
 - name: Write the units
   ansible.builtin.template:
@@ -174,7 +182,6 @@
     mode: "0644"
   loop:
     - { src: vlagent.service.j2, dest: vlagent.service }
-  notify: Restart vlagent
   loop_control:
     label: "{{ item.dest }}"
 
@@ -185,7 +192,6 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart the upload of the journal
 
 - name: Write the units of the sign
   ansible.builtin.template:
@@ -195,19 +201,33 @@
     group: root
     mode: "0644"
   loop: [fleet-log-sign.service, fleet-log-sign.timer]
-  register: logs_sign_units
-
-- name: Use what is new
-  ansible.builtin.meta: flush_handlers
 
 - name: Turn everything on
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
-    daemon_reload: "{{ logs_sign_units is changed }}"
+    daemon_reload: true
   loop: "{{ logs_units }}"
   when: not ansible_check_mode
+
+# No handlers, because a run that is cut off before them would leave vlagent without a new log server, and nobody would see it.
+- name: Look for what still runs with the settings of before
+  ansible.builtin.script:
+    cmd: >-
+      list-outdated.py
+      vlagent.service=/etc/systemd/system/vlagent.service,{{ logs_program }},{{ logs_token_folder }}/token
+      systemd-journal-upload.service=/etc/systemd/system/systemd-journal-upload.service.d/50-fleet.conf,/etc/systemd/journal-upload.conf.d/50-fleet.conf
+    executable: python3
+  register: logs_outdated
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Restart it
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+  loop: "{{ logs_outdated.stdout_lines | default([]) }}"
 
 - name: Check that vlagent stays up
   ansible.builtin.uri:

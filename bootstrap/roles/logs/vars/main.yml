@@ -19,12 +19,10 @@ logs_journal_limit: 1G
 # Docker sends the lines of all containers as one service, and by default one noisy container silences the others.
 logs_docker_burst: 100000
 logs_docker_interval_seconds: 30
-# A share of the disk for each server, between the least that vlagent can do and what is enough on a large disk.
+# About 5% of the disk for each server, in steps, because the size of a ZFS dataset changes with its use. The first is the least that vlagent can do.
 logs_buffer_percent: 5
-logs_smallest_buffer: 536871040
-logs_largest_buffer: 2147483648
-logs_disk: >-
-  {{ ansible_facts['mounts'] | selectattr('mount', 'in', ['/', '/var', '/var/lib']) | sort(attribute='mount') | last }}
-logs_buffer: >-
-  {{ [logs_largest_buffer, [logs_smallest_buffer, (logs_disk.size_total * logs_buffer_percent / 100) | int] | max] | min }}
+logs_buffer_steps: [536871040, 1073741824, 2147483648]
+logs_wanted_buffer: >-
+  {{ logs_buffer_steps | select('le', (logs_sizes.stdout_lines[1] | int) * logs_buffer_percent / 100) | max(default=logs_buffer_steps[0]) }}
+logs_buffer: "{{ [logs_wanted_buffer | int, logs_sizes.stdout_lines[2] | default(0) | int] | max }}"
 logs_units: [vlagent.service, systemd-journal-upload.service, fleet-log-sign.timer]

@@ -494,7 +494,7 @@ A new log server gets new lines only. The older days come from the other one, as
 
    ```
    store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
-   ask() { curl -sS -X POST "http://$store:9428/internal/partition/$1"; }
+   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
    ask snapshot/list | jq -r '.[]' | while read -r path; do ask "snapshot/delete?path=$path"; done
    ask list | jq -r '.[]' | grep -v "$(date -u +%Y%m%d)" | while read -r day; do ask "snapshot/create?partition_prefix=$day"; done
    ```
@@ -511,11 +511,14 @@ A new log server gets new lines only. The older days come from the other one, as
 
    ```
    store=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fleet-logs-store)
-   ask() { curl -sS -X POST "http://$store:9428/internal/partition/$1"; }
+   ask() { curl -fsS -X POST "http://$store:9428/internal/partition/$1"; }
    cd /var/lib/docker/volumes/fleet-logs-data
    for day in $(ls copied); do
-     if [ -e "_data/partitions/$day" ]; then ask "detach?name=$day" && rm -r "_data/partitions/$day"; fi
-     mv "copied/$day" "_data/partitions/$day" && ask "attach?name=$day"
+     if [ -e "_data/partitions/$day" ]; then
+       ask "detach?name=$day" || { echo "Stopped at $day"; break; }
+       rm -r "_data/partitions/$day"
+     fi
+     mv "copied/$day" "_data/partitions/$day" && ask "attach?name=$day" || { echo "Stopped at $day"; break; }
    done
    rmdir copied; ask list
    ```

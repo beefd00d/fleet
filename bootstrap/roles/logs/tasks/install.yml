@@ -36,7 +36,6 @@
     group: root
     mode: "0755"
   when: not ansible_check_mode
-  notify: Restart vlagent
 
 - name: Remove the download
   ansible.builtin.file:

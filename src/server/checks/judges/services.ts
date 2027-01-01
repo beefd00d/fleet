@@ -73,20 +73,36 @@ const isRecent = (moment: string | null, now: Date): moment is string =>
 /** A loss on another day is news again. */
 const dayOf = (moment: string) => moment.slice(0, 10);
 
+/** `fleet-logs` looks every 5 minutes. */
+const longestTimeWithoutLook = 30 * 60_000;
+const longestWait = 60 * 60_000;
+
+/** Both moments are of the clock of the machine. */
+const isOlderThan = (milliseconds: number, moment: string | null, seenAt: Date) =>
+  moment === null || seenAt.getTime() - Date.parse(moment) > milliseconds;
+
 const readDelivery = (evidence: Evidence) => {
-  const delivery = evidence.readIfPresent('services.log_delivery');
-  return delivery === 'absent' || delivery === 'missing' ? null : delivery;
+  const answer = evidence.readIfPresent('services.log_delivery');
+  return { answer, delivery: answer === 'absent' || answer === 'missing' ? null : answer };
 };
 
 const readLogLosses: ItemsReader = (evidence) => {
-  const { logServers, now, sameMachineId } = evidence.subject;
-  const delivery = readDelivery(evidence);
+  const { audit, logServers, now, sameMachineId } = evidence.subject;
+  const { answer, delivery } = readDelivery(evidence);
+  const seenAt = 'sections' in audit && audit.generated_at ? new Date(audit.generated_at) : now;
   const items: ObservedItem[] = [];
   if (sameMachineId.length > 0) {
     const meaning =
       'The logs of both cannot be told apart. It happens when a virtual machine is copied. "Two machines with one ID" in the guide about log servers says how to give one of them a new one.';
     const value = `The same /etc/machine-id as ${showText(sameMachineId.join(', '))}`;
     items.push(problemOf(makeId('machine-id'), value, 'One of its own', meaning));
+  }
+  // vlagent is there, or nobody would ask.
+  if (answer === 'absent' || (delivery && isOlderThan(longestTimeWithoutLook, delivery.answered_at, seenAt))) {
+    const meaning =
+      'Lines could be lost without a word. On the machine, "systemctl status fleet-log-sign.timer fleet-log-sign.service vlagent" says why.';
+    const value = delivery?.answered_at ? `Nothing known since ${delivery.answered_at}` : 'Nothing is known about it';
+    items.push({ ...problemOf(makeId('look'), value, 'Looked at every 5 minutes', meaning), state: 'silent' });
   }
   if (!delivery) return items;
   if (logServers !== null) {
@@ -98,7 +114,13 @@ const readLogLosses: ItemsReader = (evidence) => {
       items.push(problemOf(makeId('servers'), value, expected.join(' and ') || 'No log server', meaning));
     }
   }
-  for (const { address, overflow_bytes: bytes, overflow_at: fullAt, refused_at: refusedAt } of delivery.servers) {
+  for (const server of delivery.servers) {
+    const { address, overflow_bytes: bytes, overflow_at: fullAt, refused_at: refusedAt, waiting_since: since } = server;
+    if (since !== null && isOlderThan(longestWait, since, seenAt)) {
+      const meaning = `The machine keeps them and sends them later. When more than ${formatBytes(delivery.buffer_bytes ?? 0)} wait, the oldest are thrown away.`;
+      const value = `Logs for ${showText(address)} wait since ${since}`;
+      items.push({ ...problemOf(makeId('waiting', address), value, 'Every line arrives', meaning), state: 'waiting' });
+    }
     if (isRecent(fullAt, now)) {
       const meaning =
         'The server was away for so long that the buffer on the machine was full. The oldest lines were thrown away.';
@@ -122,7 +144,7 @@ const readLogLosses: ItemsReader = (evidence) => {
 
 const readJournalLosses: ItemsReader = (evidence) => {
   const { now } = evidence.subject;
-  const delivery = readDelivery(evidence);
+  const { delivery } = readDelivery(evidence);
   if (!delivery) return [];
   const { journal_gap_at: gapAt, suppressed_at: suppressedAt, suppressed_lines: lines } = delivery;
   const items: ObservedItem[] = [];

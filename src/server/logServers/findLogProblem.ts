@@ -1,5 +1,5 @@
-import { and, eq, or } from 'drizzle-orm';
-import { findSetupExclusion, logRoleCode, mostLogServers, storageRoleCode, type JobType } from '../../shared';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { findSetupExclusion, logRoleCode, mostLogServers, storageRoleCode } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, machineRole, role } from '../database/schema';
 import { dokploySetupAccess } from '../dokploy/dokployAccess';
@@ -14,6 +14,7 @@ import { logServerAccess, readLogServers } from './logServers';
 const unreadableServers = 'This version of Fleet cannot read its list of log servers. Update Fleet first';
 const unreadableTokens =
   "The tokens of the log servers cannot be opened. Fleet's secret key is missing or has changed. See the guide about log servers";
+const logServerAtWork = 'A log server is being installed or tested now. Only one may be away at a time';
 const offTailnet = 'This machine is not on the tailnet, and logs are sent only there';
 
 function findMachineProblem(database: Reader, machineId: string): string | null {
@@ -38,12 +39,18 @@ export const listRoleCodes = (database: Reader, machineId: string): string[] => 
     .map(({ code }) => code),
 ];
 
-const isJobAhead = (database: Reader, type: JobType) =>
+/** Only one log server may be away at a time, because TrueNAS waits for none. */
+const isLogServerAtWork = (database: Reader) =>
   Boolean(
     database
       .select({ id: job.id })
       .from(job)
-      .where(and(eq(job.type, type), or(eq(job.status, 'queued'), isHeldByWorker(database))))
+      .where(
+        and(
+          inArray(job.type, ['deploy_log_server', 'test_log_servers']),
+          or(eq(job.status, 'queued'), isHeldByWorker(database)),
+        ),
+      )
       .get(),
   );
 
@@ -78,9 +85,7 @@ export function findDeployProblem(
   if (dokploySetupAccess.read(settings).state !== 'set') {
     return 'Dokploy is not connected to Fleet yet. See Settings > Integrations';
   }
-  return !isStarted && isJobAhead(database, 'deploy_log_server')
-    ? 'Another log server is being installed. Wait until it is ready'
-    : null;
+  return !isStarted && isLogServerAtWork(database) ? logServerAtWork : null;
 }
 
 export function findTestProblem(
@@ -95,7 +100,5 @@ export function findTestProblem(
   if (!servers.some((server) => server.machineId === machineId)) return 'This machine is no log server';
   if (servers.length < mostLogServers)
     return 'Nothing else would take the logs meanwhile. Add the second log server first';
-  return !isStarted && isJobAhead(database, 'test_log_servers')
-    ? 'A log server is being tested now. Only one may be away at a time'
-    : null;
+  return !isStarted && isLogServerAtWork(database) ? logServerAtWork : null;
 }

@@ -1548,11 +1548,14 @@ describe('the sending of logs', () => {
     refused_blocks: 0,
     refused_at: null,
   };
+  // The time of the recorded answer, so that it counts as just looked at.
+  const recentMoment = (JSON.parse(recorded) as { generated_at: string }).generated_at;
+  const before = (minutes: number) => new Date(Date.parse(recentMoment) - minutes * 60_000).toISOString();
   const counted = {
     servers: [sending],
     buffer_bytes: 1_000_000,
     looked_at: null,
-    answered_at: null,
+    answered_at: recentMoment as string | null,
     uploaded_until: null,
     journal_gap_at: null,
     suppressed_lines: 0,
@@ -1572,10 +1575,25 @@ describe('the sending of logs', () => {
   });
 
   it('is as expected, also with a log server that is away for now', () => {
-    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: minutesAgo(60) };
+    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: before(50) };
     set('services.log_delivery', { ...counted, servers: [waiting] });
     check({ keys });
     expect([...values('services_vlagent'), ...values('services_journal_upload')]).toEqual([]);
+  });
+
+  it('tells that lines wait for longer than an hour, and that nobody looks', () => {
+    const waiting = { ...sending, waiting_bytes: 5000, waiting_since: before(70) };
+    set('services.log_delivery', { ...counted, servers: [waiting] });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual([expect.stringContaining(`Logs for ${first} wait since`)]);
+    for (const answeredAt of [before(40), null]) {
+      set('services.log_delivery', { ...counted, answered_at: answeredAt });
+      check({ keys });
+      expect(values('services_vlagent')).toEqual([expect.stringMatching(/^Nothing/)]);
+    }
+    setAnswer('services.log_delivery', { status: 'absent' });
+    check({ keys });
+    expect(values('services_vlagent')).toEqual(['Nothing is known about it']);
   });
 
   it('is a finding when vlagent stopped or sends to another list', () => {

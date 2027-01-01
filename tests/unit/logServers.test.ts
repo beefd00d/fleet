@@ -249,6 +249,7 @@ describe('which machine can do what', () => {
     expect(problemOf('test_log_servers', sender)).toMatch(/no log server/);
     expect(problemOf('test_log_servers', first)).toBeNull();
     expect(problemOf('test_log_servers', second)).toMatch(/Only one may be away/);
+    expect(problemOf('deploy_log_server', second)).toMatch(/Only one may be away/);
   });
 
   it('starts one job for each machine, and says which refused', () => {
