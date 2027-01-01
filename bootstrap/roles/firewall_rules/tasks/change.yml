@@ -25,6 +25,32 @@
   vars:
     firewall_rules_done: "{{ firewall_rules_applied.stdout_lines | select('match', '^{') | first | from_json }}"
 
+# A login still works when SSH is open to everybody, so that alone must not confirm the change.
+- name: Look whether SSH is still closed
+  when: fleet_is_locked_down | bool
+  block:
+    - name: Look again at what can let SSH in
+      ansible.builtin.include_tasks: look.yml
+
+    - name: Compare that with what it was before
+      ansible.builtin.script:
+        cmd: "fleet-firewall-rules verify {{ firewall_rules_request | combine({'openings_now': firewall_rules_found.value}) | to_json | b64encode }}"
+        executable: /usr/bin/python3 -I
+      register: firewall_rules_verified
+      changed_when: false
+
+    - name: Undo the change at once when it has opened SSH
+      ansible.builtin.command: fleet-rollback run
+      changed_when: true
+      when: firewall_rules_verdict.refusal is not none
+
+    - name: Stop then
+      ansible.builtin.fail:
+        msg: "{{ firewall_rules_verdict.refusal }}. The change was undone"
+      when: firewall_rules_verdict.refusal is not none
+  vars:
+    firewall_rules_verdict: "{{ firewall_rules_verified.stdout_lines | select('match', '^{') | first | from_json }}"
+
 - name: Prove that a new connection works, then keep the changes
   when: not firewall_rules_leave_undo_armed | bool
   block:

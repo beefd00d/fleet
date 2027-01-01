@@ -55,6 +55,7 @@ function addMachines(database: Database) {
     const parsed = parseAudit(audit);
     if (!parsed) throw new Error('The recording has another form');
     const seenAt = new Date();
+    parsed.generated_at = seenAt.toISOString();
     database.transaction((transaction) => {
       saveAudit(transaction, target.id, parsed, seenAt);
       firewallReader.read(transaction, { machine: target, audit: parsed, seenAt, outside, settings });

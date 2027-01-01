@@ -1,0 +1,157 @@
+[
+  {
+    "name": "a line of IPv4 that no rule explains, while a rule of IPv6 goes",
+    "loaded": ["ipv4 -A ufw-user-input -i tailscale0 -j ACCEPT", "ipv6 -A ufw6-user-input -i tailscale0 -j ACCEPT", "ipv6 -A ufw6-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0", "ipv6 allow any any ::/0 any ::/0 in_tailscale0", "ipv6 allow tcp 8000 ::/0 any ::/0 in"],
+    "after": ["ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0", "ipv6 allow any any ::/0 any ::/0 in_tailscale0"],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [5822] }],
+    "refused": "line"
+  },
+  {
+    "name": "the same line while a rule that refuses is added",
+    "loaded": ["ipv6 -A ufw6-user-input -i tailscale0 -j ACCEPT"],
+    "before": ["ipv6 allow any any ::/0 any ::/0 in_tailscale0"],
+    "after": ["ipv6 deny any any ::/0 any 2001:db8::7 in", "ipv6 allow any any ::/0 any ::/0 in_tailscale0"],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [5822] }],
+    "refused": "line"
+  },
+  {
+    "name": "a line of IPv6 in the other file",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv6", "rule": "-A ufw6-user-input -p tcp --dport 22 -j ACCEPT (in /etc/ufw/user6.rules, loaded at the next start)", "source": null, "ports": [22] }],
+    "refused": "line"
+  },
+  {
+    "name": "a line for some addresses only",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -s 203.0.113.0/24 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": "203.0.113.0/24", "ports": [22, 5822] }],
+    "refused": "line"
+  },
+  {
+    "name": "a line for the tailnet",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -s 100.64.0.0/10 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": "100.64.0.0/10", "ports": [22, 5822] }],
+    "refused": null
+  },
+  {
+    "name": "a line for private addresses on a machine at home",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -s 192.168.1.0/24 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": "192.168.1.0/24", "ports": [22, 5822] }],
+    "home_network": "192.168.1.0/24",
+    "refused": null
+  },
+  {
+    "name": "a machine with open SSH",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 22 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [22] }],
+    "is_locked": false,
+    "refused": null
+  },
+  {
+    "name": "only a reload of everything loads the other files",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [
+      { "family": "ipv4", "rule": "-A ufw-before-input -p tcp --dport 22 -j ACCEPT (in /etc/ufw/before.rules, loaded at the next start)", "source": null, "ports": [22] },
+      { "family": "ipv4", "rule": "-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)", "source": null, "ports": [22] },
+      { "family": "ipv4", "rule": "UFW does not start with the machine, so nothing is closed after the next start", "source": null, "ports": [22] }
+    ],
+    "refused": null
+  },
+  {
+    "name": "a rule that is only in the files, while another one goes",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [5822] }],
+    "refused": "internet"
+  },
+  {
+    "name": "that rule itself goes",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [5822] }],
+    "refused": null
+  },
+  {
+    "name": "that rule goes, and a line like it stays for the other address family",
+    "loaded": [],
+    "before": ["ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [
+      { "family": "ipv4", "rule": "-A ufw-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user.rules, loaded at the next start)", "source": null, "ports": [5822] },
+      { "family": "ipv6", "rule": "-A ufw6-user-input -p tcp --dport 5822 -j ACCEPT (in /etc/ufw/user6.rules, loaded at the next start)", "source": null, "ports": [5822] }
+    ],
+    "refused": "line"
+  },
+  {
+    "name": "SSH is open now and a second rule for it is loaded too",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT", "ipv4 -A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "openings": [
+      { "family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT", "source": null, "ports": [5822] },
+      { "family": "ipv4", "rule": "-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT", "source": null, "ports": [5822] }
+    ],
+    "refused": null
+  },
+  {
+    "name": "what keeps SSH closed is loaded and not in the files",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j DROP", "ipv4 -A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT", "source": null, "ports": [5822] }],
+    "refused": "internet"
+  },
+  {
+    "name": "the same, and no rule explains what is behind it",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j REJECT --reject-with tcp-reset", "ipv4 -A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT"],
+    "before": ["ipv6 allow tcp 8000 ::/0 any ::/0 in"],
+    "after": [],
+    "openings": [{ "family": "ipv4", "rule": "-A ufw-user-input -p tcp -m multiport --dports 5000:6000 -j ACCEPT", "source": null, "ports": [5822] }],
+    "refused": "line"
+  },
+  {
+    "name": "a loaded line that cannot be read lets nobody in for sure",
+    "loaded": ["ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -m limit --limit 3/min -m comment --comment \"it's -j DROP\" -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "openings": [],
+    "refused": "internet"
+  },
+  {
+    "name": "what is loaded with a limit, a log or a name of an application is as in the files",
+    "loaded": [
+      "ipv4 -A ufw-user-input -s 198.51.100.0/24 -p tcp -m tcp --dport 22 -m conntrack --ctstate NEW -m recent --set --name DEFAULT --mask 255.255.255.255 --rsource",
+      "ipv4 -A ufw-user-input -s 198.51.100.0/24 -p tcp -m tcp --dport 22 -j ufw-user-limit",
+      "ipv4 -A ufw-user-input -s 198.51.100.0/24 -p tcp -m tcp --dport 22 -j ufw-user-limit-accept",
+      "ipv4 -A ufw-user-input -p tcp -m tcp --dport 5822 -j ufw-user-logging-input",
+      "ipv4 -A ufw-user-input -s 203.0.113.9/32 -p tcp -m tcp --dport 5822 -m comment --comment \"'dapp_Own%20SSH'\" -j ACCEPT",
+      "ipv4 -A ufw-user-input -p udp -m udp --dport 5822 -j DROP"
+    ],
+    "before": ["ipv4 limit tcp 22 0.0.0.0/0 any 198.51.100.0/24 in", "ipv4 allow_log tcp 5822 0.0.0.0/0 any 203.0.113.9 Own%20SSH - in", "ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": ["ipv4 limit tcp 22 0.0.0.0/0 any 198.51.100.0/24 in", "ipv4 allow_log tcp 5822 0.0.0.0/0 any 203.0.113.9 Own%20SSH - in"],
+    "openings": [],
+    "refused": null
+  },
+  {
+    "name": "the loaded rule for the tailnet is not in the files",
+    "loaded": ["ipv4 -A ufw-user-input -i tailscale0 -j ACCEPT"],
+    "before": ["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in"],
+    "after": [],
+    "openings": [],
+    "refused": "tailnet"
+  }
+]

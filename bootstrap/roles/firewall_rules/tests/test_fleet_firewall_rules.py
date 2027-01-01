@@ -26,7 +26,7 @@ TAILNET, WEB, LOGGED, NGINX = EXISTING
 
 
 def request(add=(), remove=(), **changes):
-    machine = {"ssh_ports": [22, 5822], "is_locked": True, "home_network": "", **changes}
+    machine = {"ssh_ports": [22, 5822], "is_locked": True, "home_network": "", "openings": [], **changes}
     return {"add": list(add), "remove": list(remove), **machine}
 
 
@@ -209,6 +209,51 @@ class Results(unittest.TestCase):
         many = [f"ipv4 deny any any 0.0.0.0/0 any 198.18.{number // 256}.{number % 256} in" for number in range(5000)]
         before = read_case([*many, "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"])
         rules.refuse_result(before, before[:-1], request())
+
+
+def read_loaded(lines):
+    parts = [line.partition(" ") for line in lines]
+    return [rule for family in rules.ANYWHERE for rule in rules.read_loaded_ways(family, [text for one, _, text in parts if one == family])]
+
+
+class Loading(unittest.TestCase):
+    """What UFW loads from its files with a change. The web app has the same table."""
+
+    REASONS = {"line": "this line would then open SSH", "internet": "remove that one first", "tailnet": "closed to your tailnet"}
+
+    def judge(self, case):
+        machine = {"is_locked": case.get("is_locked", True), "home_network": case.get("home_network", "")}
+        rules.refuse_loading(
+            read_loaded(case["loaded"]), read_case(case["before"]), read_case(case["after"]), request(openings=case["openings"], **machine),
+        )
+
+    def test_judges_what_the_files_would_open(self):
+        for case in json.loads((pathlib.Path(__file__).parent / "loading.json").read_text()):
+            with self.subTest(case["name"]):
+                if case["refused"] is None:
+                    self.judge(case)
+                    continue
+                with self.assertRaises(rules.Refusal) as caught:
+                    self.judge(case)
+                self.assertIn(self.REASONS[case["refused"]], str(caught.exception))
+
+    def test_a_plan_looks_at_what_is_loaded(self):
+        web, opening = read_case(["ipv4 allow tcp 8000 0.0.0.0/0 any 0.0.0.0/0 in", "ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"])
+        loaded = read_loaded(["ipv4 -A ufw-user-input -i tailscale0 -j ACCEPT", "ipv4 -A ufw-user-input -p tcp -m tcp --dport 8000 -j ACCEPT"])
+        present = [TAILNET, web, opening]
+        for wanted in (request(remove=[web]), request([rule("deny", source="203.0.113.7")]), request([rule(port="8080")])):
+            with self.subTest(wanted), self.assertRaises(rules.Refusal):
+                rules.plan(wanted, present, True, loaded=loaded)
+        self.assertEqual(rules.plan(request(remove=[opening]), present, True, loaded=loaded), ([opening], []))
+        self.assertEqual(rules.plan(request(), present, True, loaded=loaded), ([], []))
+
+    def test_finds_what_has_opened_ssh(self):
+        opening = {"family": "ipv4", "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT", "source": None, "ports": [5822]}
+        later = {**opening, "rule": f"{opening['rule']} (in /etc/ufw/user.rules, loaded at the next start)"}
+        with self.assertRaises(rules.Refusal):
+            rules.refuse_new_openings(request(openings=[later], openings_now=[opening]))
+        rules.refuse_new_openings(request(openings=[opening], openings_now=[opening]))
+        rules.refuse_new_openings(request(openings=[], openings_now=[later, {**opening, "source": "100.64.0.0/10"}]))
 
 
 class Commands(unittest.TestCase):

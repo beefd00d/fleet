@@ -23,6 +23,11 @@
     fail_msg: "The firewall of this machine is not set up. Run the role firewall first"
     quiet: true
 
+# UFW loads its files again with most changes, and somebody can have put a line into them that is no rule.
+- name: Look at what can let SSH in
+  ansible.builtin.include_tasks: look.yml
+  when: fleet_is_locked_down | bool
+
 - name: Compare the rules with what is wanted
   ansible.builtin.script:
     cmd: "fleet-firewall-rules plan {{ firewall_rules_request | to_json | b64encode }}"
