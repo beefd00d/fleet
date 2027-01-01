@@ -18,7 +18,7 @@ import threading
 import time
 
 # Fleet begins a new baseline when it changes. Raise it with every change of how something is measured.
-TEST_VERSION = "1"
+TEST_VERSION = "2"
 
 RUN_FOLDER = "/run/fleet-benchmark"
 # On the disk. /tmp can be in memory.
@@ -54,13 +54,29 @@ LATENCY_LIMIT_SECONDS = 20
 
 NETWORK_STREAMS = 8
 NETWORK_SECONDS = 10
+# A shorter test says nothing, because every connection begins slowly. Fleet has the same number as leastNetworkSeconds.
+NETWORK_LEAST_SECONDS = 3
+# Shows how fast the connection is, before anything more is used.
+NETWORK_PROBE_BYTES = 50_000_000
+NETWORK_PROBE_SECONDS = 2.5
+# A test of iperf3 ends with its interval, which is 0.1 seconds here. What ends within one can be much faster than it says.
+NETWORK_CLOCK_SECONDS = 0.15
 NETWORK_TRIES = 3
 NETWORK_GRACE_SECONDS = 5
 NETWORK_POLL_SECONDS = 0.05
+# Over how long the present speed is taken. Some network cards count only now and then.
+NETWORK_RATE_SECONDS = 0.2
 # What is under way when a test is stopped still arrives.
 NETWORK_STOP_SECONDS = 0.4
+# For connecting, and for the first second, which does not count when a test is stopped.
+NETWORK_START_SECONDS = 1.5
 # No network test begins later than this, so that the service, which ends after 900 seconds, never cuts off what was measured.
 NETWORK_LAST_START_SECONDS = 800
+NETWORK_PROBLEMS = {
+    "unavailable": "unavailable, because the server was busy or gave no answer",
+    "limit": f"not measured, because {NETWORK_LEAST_SECONDS} seconds at this speed do not fit into the traffic limit",
+    "time": "not measured, because no time was left",
+}
 
 UPDATE_UNITS = ("fleet-updates", "apt-daily", "apt-daily-upgrade")
 PACKAGE_LOCK = "/var/lib/dpkg/lock-frontend"
@@ -306,6 +322,7 @@ def read_mixed(job):
         "writeOperations": round(job["write"]["iops"]),
         "readMegabytes": megabytes("read"),
         "writeMegabytes": megabytes("write"),
+        "seconds": round(max(job["read"]["runtime"], job["write"]["runtime"]) / 1000, 2),
     }
     return values if values["readOperations"] and values["writeOperations"] else None
 
@@ -428,8 +445,17 @@ def read_network_speed(output, was_stopped):
     return {"speed": round(sum(speeds) / len(speeds) / 1000, 1), "seconds": len(speeds)}
 
 
+def read_rate(output):
+    """Bytes per second and the seconds, from a short test that may have been stopped, or None when nothing went through."""
+    sums = re.findall(r"^\[SUM\]\s+([\d.]+)-([\d.]+)\s+sec .* (\d+(?:\.\d+)?) Kbits/sec(.*)$", output, re.MULTILINE)
+    # What the end that sends counts first is only in its own memory yet.
+    found = [entry for entry in sums if entry[3].strip().endswith("receiver")] or sums
+    speed = sum(float(entry[2]) for entry in found) / len(found) if found else 0
+    return (speed * 125, float(found[-1][1])) if speed else None
+
+
 class LimitReached(Exception):
-    """What one test may use is not enough for one second on this connection."""
+    """The rest of the limit is not enough for a test that says something on this connection."""
 
 
 class Network:
@@ -440,6 +466,8 @@ class Network:
         self.interfaces, self.is_ipv4 = self.find_interfaces()
         self.family = "-4" if self.is_ipv4 else "-6"
         self.start = self.last = self.count()
+        # In bytes per second, as far as it is known.
+        self.fastest = 0
 
     def find_interfaces(self):
         return find_interfaces(read_text("/proc/net/route"), read_text("/proc/net/ipv6_route"))
@@ -457,17 +485,14 @@ class Network:
         self.last = count
         return count - self.start
 
-    def transfer(self, place, port, is_inward, seconds, most):
-        """One connection of iperf3, stopped when `most` bytes of the whole run are used."""
+    def transfer(self, place, port, is_inward, end, seconds, may_go_on):
+        """The output of one connection of iperf3. It is stopped when `may_go_on` refuses, or when it takes too long."""
         command = [
             "iperf3", self.family, "--client", place["host"], "--port", str(port), "--parallel", str(NETWORK_STREAMS),
-            "--time", str(seconds), "--format", "k", "--forceflush", "--connect-timeout", "3000",
+            *end, "--format", "k", "--forceflush", "--connect-timeout", "3000",
             *(["--reverse"] if is_inward else []),
         ]
-        began = last_time = time.monotonic()
-        last_used = self.used()
-        was_stopped = False
-        rate = 0
+        began = time.monotonic()
         with subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=ENVIRONMENT,
             text=True, errors="replace",
@@ -475,17 +500,68 @@ class Network:
             try:
                 while client.poll() is None:
                     time.sleep(NETWORK_POLL_SECONDS)
-                    now, used = time.monotonic(), self.used()
-                    rate = max((used - last_used) / (now - last_time), rate * 0.8)
-                    last_time, last_used = now, used
-                    was_stopped = used + rate * NETWORK_STOP_SECONDS >= most
-                    if was_stopped or now - began > seconds + NETWORK_GRACE_SECONDS:
+                    elapsed = time.monotonic() - began
+                    if not may_go_on(elapsed) or elapsed > seconds:
                         break
             finally:
                 client.kill()
-            output = client.communicate()[0]
-        found = read_network_speed(output, was_stopped)
-        if was_stopped and not found:
+            return client.communicate()[0]
+
+    def probe(self, place, port, is_inward):
+        """How fast the connection is, in bytes per second, or None. Takes more bytes until the time can be measured."""
+        size = NETWORK_PROBE_BYTES
+        while True:
+            most = self.used() + 2 * size
+            if most > self.plan["limitBytes"]:
+                raise LimitReached()
+            end = ["--bytes", str(size), "--interval", "0.1"]
+            output = self.transfer(
+                place, port, is_inward, end, NETWORK_PROBE_SECONDS, lambda _, most=most: self.used() < most
+            )
+            time.sleep(1)
+            found = read_rate(output)
+            if not found:
+                return None
+            rate, seconds = found
+            self.refuse_too_fast(rate)
+            if seconds > NETWORK_CLOCK_SECONDS:
+                return rate
+            size *= 2
+
+    def measure_speed(self, place, port, is_inward, rate, share):
+        """Uses its share, and more only to reach the least time. Stops at once when that does not fit into the limit."""
+        limit = self.plan["limitBytes"]
+        start = self.used()
+        looks = [(0, start)]
+        ending = None
+        seconds = min(NETWORK_SECONDS, max(NETWORK_LEAST_SECONDS, int(share / rate - NETWORK_STOP_SECONDS)))
+        useful_after = min(seconds, NETWORK_START_SECONDS + NETWORK_LEAST_SECONDS)
+
+        def may_go_on(elapsed):
+            nonlocal ending
+            used = self.used()
+            while len(looks) > 1 and elapsed - looks[1][0] >= NETWORK_RATE_SECONDS:
+                looks.pop(0)
+            since, before = looks[0]
+            looks.append((elapsed, used))
+            ahead = used + (used - before) / max(elapsed - since, NETWORK_RATE_SECONDS) * NETWORK_STOP_SECONDS
+            missing = useful_after - elapsed
+            if ahead >= limit:
+                ending = "limit"
+            elif missing <= 0 and ahead >= start + share:
+                ending = "share"
+            # By the average, because the speed of one moment says little.
+            elif elapsed >= 1 and ahead + (used - start) / elapsed * missing > limit:
+                ending = "limit"
+            return ending is None
+
+        output = self.transfer(
+            place, port, is_inward, ["--time", str(seconds)], seconds + NETWORK_GRACE_SECONDS, may_go_on
+        )
+        found = read_network_speed(output, ending is not None)
+        if ending:
+            self.fastest = max(self.fastest, (read_rate(output) or (0, 0))[0])
+        if ending == "limit" and (not found or found["seconds"] < NETWORK_LEAST_SECONDS):
             raise LimitReached()
         return found
 
@@ -495,28 +571,37 @@ class Network:
         ports = random.sample(ports, min(NETWORK_TRIES, len(ports)))
         for attempt in range(NETWORK_TRIES):
             port = ports[attempt % len(ports)]
-            used = self.used()
-            share = used + (self.plan["limitBytes"] - used) / tests_left
-            first = self.transfer(place, port, is_inward, 1, share)
-            time.sleep(1)
-            if not first:
+            self.refuse_too_fast(self.fastest)
+            rate = self.probe(place, port, is_inward)
+            if not rate:
                 continue
-            bytes_per_second = max(self.used() - used, 1)
-            seconds = min(NETWORK_SECONDS, int((share - self.used()) / bytes_per_second))
-            whole = None
-            if seconds >= 1:
-                try:
-                    whole = self.transfer(place, port, is_inward, seconds, share)
-                except LimitReached:
-                    pass
-                time.sleep(1)
-            return {**(whole or first), "port": port}
+            left = self.plan["limitBytes"] - self.used()
+            found = self.measure_speed(place, port, is_inward, rate, max(left / tests_left, self.least_bytes(rate)))
+            time.sleep(1)
+            if found:
+                return {**found, "port": port}
         return None
 
+    def least_bytes(self, rate):
+        return rate * (NETWORK_LEAST_SECONDS + NETWORK_STOP_SECONDS)
+
+    def refuse_too_fast(self, rate):
+        """Also for the tests after it, which then use nothing. They take the same way out of the machine."""
+        self.fastest = max(self.fastest, rate)
+        if self.used() + self.least_bytes(rate) > self.plan["limitBytes"]:
+            raise LimitReached()
+
     def measure(self):
+        """Every location is in the result, with the reason for each direction that has no speed."""
+        places = [
+            {
+                "name": place["name"], "host": place["host"], "out": None, "in": None, "responseMilliseconds": None,
+                "problems": {"out": "route", "in": "route"},
+            }
+            for place in self.plan["places"]
+        ]
         if not self.interfaces:
-            return self.describe([], "The machine has no route to the internet")
-        places = []
+            return self.describe(places, "The machine has no route to the internet")
         problem = None
         try:
             self.measure_places(places)
@@ -526,27 +611,26 @@ class Network:
         return self.describe(places, problem)
 
     def measure_places(self, places):
-        tests_left = 2 * len(self.plan["places"])
-        for place in self.plan["places"]:
+        tests_left = 2 * len(places)
+        for place, found in zip(self.plan["places"], places):
             self.say(f"Network, {place['name']}")
-            found = {}
             for key, is_inward in (("out", False), ("in", True)):
+                problem = None
                 if time.monotonic() > self.last_start:
-                    self.say("No time is left for the rest of the network test")
-                    return
-                problem = "unavailable"
-                try:
-                    found[key] = self.measure_direction(place, is_inward, tests_left)
-                except LimitReached:
-                    found[key] = None
-                    problem = "not measured, because the traffic limit is too small for this connection"
-                if not found[key]:
-                    self.say(f"{place['name']}, {key}: {problem}")
+                    problem = "time"
+                else:
+                    try:
+                        found[key] = self.measure_direction(place, is_inward, tests_left)
+                        problem = None if found[key] else "unavailable"
+                    except LimitReached:
+                        problem = "limit"
+                found["problems"][key] = problem
+                if problem:
+                    self.say(f"{place['name']}, {key}: {NETWORK_PROBLEMS[problem]}")
                 tests_left -= 1
             pinged = run(["ping", self.family, "-c", "3", "-w", "6", "-q", place["host"]], 10)
             response = re.search(r"= [\d.]+/([\d.]+)/", pinged or "")
-            milliseconds = float(response[1]) if response else None
-            places.append({"name": place["name"], "host": place["host"], **found, "responseMilliseconds": milliseconds})
+            found["responseMilliseconds"] = float(response[1]) if response else None
 
     def describe(self, places, problem):
         return {

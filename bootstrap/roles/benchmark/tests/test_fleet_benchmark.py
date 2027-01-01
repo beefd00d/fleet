@@ -42,10 +42,11 @@ class ReadsOutput(unittest.TestCase):
         self.assertIsNone(benchmark.read_hash_speed(None))
 
     def test_fio(self):
-        side = {"bw": 196500, "iops": 49127.4}
+        side = {"bw": 196500, "iops": 49127.4, "runtime": 10403}
         job = benchmark.read_fio("fio: a note\n" + json.dumps({"jobs": [{"read": side, "write": side}]}))
         self.assertEqual(benchmark.read_mixed(job)["readOperations"], 49127)
         self.assertEqual(benchmark.read_mixed(job)["readMegabytes"], 201.22)
+        self.assertEqual(benchmark.read_mixed(job)["seconds"], 10.4)
         for broken in (None, "", "{", "{}", '{"jobs": []}'):
             self.assertIsNone(benchmark.read_mixed(benchmark.read_fio(broken)))
 
@@ -65,6 +66,13 @@ class ReadsOutput(unittest.TestCase):
         self.assertIsNone(benchmark.read_network_speed(busy, False))
         self.assertIsNone(benchmark.read_network_speed(IPERF_STOPPED, False))
         self.assertIsNone(benchmark.read_network_speed("", True))
+
+
+    def test_how_fast_a_connection_is(self):
+        self.assertEqual(benchmark.read_rate(IPERF_END), (931234 * 125, 10.04))
+        rate, seconds = benchmark.read_rate(IPERF_STOPPED)
+        self.assertEqual((rate, seconds), (530250 * 125, 3.2))
+        self.assertIsNone(benchmark.read_rate("iperf3: error - the server is busy running a test. try again later\n"))
 
 
 class CountsTraffic(unittest.TestCase):
@@ -93,32 +101,63 @@ class CountsTraffic(unittest.TestCase):
 
 
 class FakeNetwork(benchmark.Network):
-    """Every second of a test moves the same number of bytes, and a try that is refused moves a few."""
+    """Moves `rate` bytes in each second, in steps of a simulated clock, and a try that is refused moves a few."""
 
-    def __init__(self, limit, rate, refusals=0):
-        places = [{"name": name, "host": f"{name}.example.dev", "firstPort": 1, "lastPort": 2} for name in "abc"]
+    def __init__(self, limit, rate, refusals=0, places="abc"):
+        places = [{"name": name, "host": f"{name}.example.dev", "firstPort": 1, "lastPort": 5} for name in places]
         self.plan = {"limitBytes": limit, "places": places}
         self.say = lambda line: None
         self.interfaces, self.is_ipv4, self.family = {"eth0"}, True, "-4"
-        self.total, self.rate, self.refusals, self.start, self.last = 0, rate, refusals, 0, 0
+        self.total, self.rate, self.refusals, self.start, self.last, self.fastest = 0, rate, refusals, 0, 0, 0
         self.last_start = time.monotonic() + 800
-        self.tests, self.ports = [], []
+        self.tests = []
         self.restarts_after = None
+        # Of the rate, at the beginning. Connections to far away begin slowly, and here get half as fast again in each step.
+        self.first_share = 1
+        # In seconds. Some network cards count once in a second.
+        self.counter_step = 0.05
+        self.counted = 0
 
     def count(self):
-        return self.total
+        return self.counted
 
-    def transfer(self, place, port, is_inward, seconds, most):
-        self.ports.append(port)
+    def transfer(self, place, port, is_inward, end, seconds, may_go_on):
         if self.refusals:
             self.refusals -= 1
             self.total += 1000
-            return None
-        self.total = min(self.total + self.rate * seconds, max(int(most), self.total))
-        self.tests.append(seconds)
+            return "iperf3: error - the server is busy running a test. try again later"
+        is_probe = end[0] == "--bytes"
+        wanted = int(end[1])
+        moved = elapsed = 0
+        lines = []
+        was_ended = False
+        while may_go_on(elapsed) and elapsed < seconds and not was_ended:
+            elapsed = round(elapsed + 0.05, 2)
+            step = self.rate * 0.05 * min(self.first_share * 1.5 ** (elapsed * 20), 1)
+            step = min(step, wanted - moved) if is_probe else step
+            moved += step
+            self.total += step
+            if elapsed % self.counter_step < 0.01 or self.counter_step - elapsed % self.counter_step < 0.01:
+                self.counted = self.total
+            if elapsed == int(elapsed):
+                lines.append(f"[SUM]  {elapsed - 1:.2f}-{elapsed:.2f}  sec  1 MBytes  {step * 20 / 125:.0f} Kbits/sec  0")
+            # It looks only once in 0.1 seconds.
+            was_ended = moved >= wanted if is_probe else elapsed >= wanted
+        # What was under way still arrives.
+        self.total += 0 if was_ended else self.rate * 0.05
+        self.counted = self.total
+        self.tests.append((end[0], port, elapsed))
         if self.restarts_after == len(self.tests):
-            self.total = 0
-        return {"speed": 1.0, "seconds": seconds}
+            self.counted = 0
+        elapsed = max(elapsed, 0.1)
+        if was_ended:
+            lines.append(f"[SUM]  0.00-{elapsed:.2f}  sec  1 MBytes  {moved / elapsed / 125:.0f} Kbits/sec    receiver")
+        elif is_probe and not lines:
+            lines.append(f"[SUM]  0.00-{elapsed:.2f}  sec  1 MBytes  {moved / elapsed / 125:.0f} Kbits/sec    0")
+        return "\n".join(lines)
+
+
+GIGABIT = 125_000_000
 
 
 class KeepsTheLimit(unittest.TestCase):
@@ -126,20 +165,56 @@ class KeepsTheLimit(unittest.TestCase):
         with mock.patch.object(benchmark.time, "sleep"), mock.patch.object(benchmark, "run", return_value=None):
             return network.measure()
 
+    def speeds(self, found):
+        return [place[key] for place in found["places"] for key in ("out", "in")]
+
     def test_at_any_speed(self):
-        for rate in (1_000_000, 125_000_000, 1_250_000_000, 50_000_000_000):
-            for refusals in (0, 1, 7):
-                network = FakeNetwork(5_000_000_000, rate, refusals)
-                found = self.measure(network)
-                self.assertLessEqual(found["usedBytes"], 5_000_000_000, (rate, refusals))
-                self.assertLessEqual(max(network.tests), 10)
+        for limit in (100_000_000, 1_000_000_000, 2_000_000_000, 10_000_000_000, 100_000_000_000):
+            for rate in (100_000, 1_000_000, GIGABIT, 3 * GIGABIT, 10 * GIGABIT, 25 * GIGABIT):
+                for first_share in (0.001, 0.02, 1):
+                    for refusals in (0, 1, 7):
+                        network = FakeNetwork(limit, rate, refusals)
+                        network.first_share = first_share
+                        found = self.measure(network)
+                        case = (limit, rate, first_share, refusals)
+                        self.assertLessEqual(network.total, limit, case)
+                        for speed, problem in zip(
+                            self.speeds(found), [place["problems"][key] for place in found["places"] for key in ("out", "in")]
+                        ):
+                            self.assertEqual(speed is None, problem is not None, case)
+                            if speed:
+                                self.assertGreaterEqual(speed["seconds"], benchmark.NETWORK_LEAST_SECONDS, case)
+
+    def test_a_usual_connection_gets_the_whole_time(self):
+        for rate in (1_000_000, GIGABIT):
+            network = FakeNetwork(10_000_000_000, rate)
+            self.assertEqual([speed["seconds"] for speed in self.speeds(self.measure(network))], [10] * 6)
+
+    def test_a_network_card_that_counts_once_in_a_second(self):
+        network = FakeNetwork(10_000_000_000, GIGABIT)
+        network.counter_step = 1
+        self.assertEqual([speed["seconds"] for speed in self.speeds(self.measure(network))], [10] * 6)
+
+    def test_a_fast_connection_gives_some_results_in_place_of_none(self):
+        network = FakeNetwork(10_000_000_000, 10 * GIGABIT)
+        speeds = self.speeds(self.measure(network))
+        self.assertEqual([speed is not None for speed in speeds], [True, True, False, False, False, False])
+
+    def test_hardly_any_traffic_is_used_when_no_result_is_possible(self):
+        network = FakeNetwork(2_000_000_000, 20 * GIGABIT)
+        found = self.measure(network)
+        self.assertEqual({problem for place in found["places"] for problem in place["problems"].values()}, {"limit"})
+        self.assertLessEqual(network.total, 200_000_000)
+        self.assertEqual({end for end, _, _ in network.tests}, {"--bytes"})
 
     def test_it_stops_when_a_counter_begins_again(self):
-        network = FakeNetwork(10_000_000_000, 125_000_000)
+        network = FakeNetwork(10_000_000_000, GIGABIT)
         network.restarts_after = 3
         found = self.measure(network)
         self.assertEqual(len(network.tests), 3)
         self.assertIn("could not count", found["problem"])
+        self.assertEqual(found["places"][0]["problems"], {"out": None, "in": "route"})
+        self.assertEqual(found["places"][2]["problems"], {"out": "route", "in": "route"})
         self.assertGreaterEqual(found["usedBytes"], 0)
 
     def test_it_stops_when_the_traffic_takes_another_way(self):
@@ -154,40 +229,21 @@ class KeepsTheLimit(unittest.TestCase):
     def test_no_test_begins_when_the_time_is_over(self):
         network = FakeNetwork(10_000_000_000, 1)
         network.last_start = time.monotonic() - 1
-        self.assertEqual((self.measure(network)["places"], network.tests), ([], []))
+        self.assertEqual(self.measure(network)["places"][0]["problems"], {"out": "time", "in": "time"})
+        self.assertEqual(network.tests, [])
 
-    def test_another_port_after_a_refusal_and_the_same_for_both_tests(self):
-        network = FakeNetwork(10_000_000_000, 1, refusals=1)
+    def test_the_same_port_for_both_tests(self):
+        network = FakeNetwork(10_000_000_000, GIGABIT, refusals=1)
         found = self.measure(network)
-        self.assertEqual(len(set(network.ports[:2])), 2)
-        self.assertEqual(network.ports[1], network.ports[2])
-        self.assertEqual(found["places"][0]["out"]["port"], network.ports[2])
-
-    def test_the_first_second_counts_when_the_rest_gives_nothing(self):
-        for rest in (None, benchmark.LimitReached()):
-            network = FakeNetwork(10_000_000_000, 1)
-            first = {"speed": 5.0, "seconds": 1}
-            with mock.patch.object(network, "transfer", side_effect=[first, rest] * 6):
-                self.assertEqual(self.measure(network)["places"][0]["out"]["speed"], 5.0)
-
-    def test_a_slow_connection_gets_the_whole_time(self):
-        network = FakeNetwork(10_000_000_000, 10_000_000)
-        self.assertEqual(self.measure(network)["places"][0]["out"]["seconds"], 10)
+        self.assertEqual(network.tests[0][1], network.tests[1][1])
+        self.assertEqual(found["places"][0]["out"]["port"], network.tests[0][1])
 
     def test_servers_that_refuse_are_unavailable(self):
         found = self.measure(FakeNetwork(10_000_000_000, 1, refusals=1000))
-        self.assertEqual([place["out"] for place in found["places"]], [None, None, None])
+        self.assertEqual([place["problems"]["out"] for place in found["places"]], ["unavailable"] * 3)
 
-    def test_a_limit_that_is_too_small_is_tried_once(self):
-        network = FakeNetwork(10, 1)
-        with mock.patch.object(network, "transfer", side_effect=benchmark.LimitReached) as transfer:
-            found = self.measure(network)
-        self.assertEqual(transfer.call_count, 6)
-        self.assertIsNone(found["places"][0]["in"])
-
-    def test_a_program_that_runs_too_fast_is_killed(self):
+    def test_a_program_that_must_not_go_on_is_killed(self):
         network = FakeNetwork(1000, 0)
-        network.used = iter([0, 100, 400, 2000, 2000]).__next__
         with tempfile.TemporaryDirectory() as folder:
             program = pathlib.Path(folder, "iperf3")
             program.write_text("#!/bin/sh\nexec sleep 30\n")
@@ -195,8 +251,9 @@ class KeepsTheLimit(unittest.TestCase):
             began = time.monotonic()
             with mock.patch.dict(benchmark.ENVIRONMENT, PATH=f"{folder}:/usr/bin:/bin"), mock.patch.dict(
                 os.environ, PATH=f"{folder}:/usr/bin:/bin"
-            ), self.assertRaises(benchmark.LimitReached):
-                benchmark.Network.transfer(network, network.plan["places"][0], 5201, False, 10, 1000)
+            ):
+                place = network.plan["places"][0]
+                benchmark.Network.transfer(network, place, 5201, False, ["--time", "10"], 15, lambda elapsed: elapsed < 0.2)
             self.assertLess(time.monotonic() - began, 5)
 
 

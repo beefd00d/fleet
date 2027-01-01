@@ -85,15 +85,29 @@ export function queueAfterSetup(transaction: Transaction, machineId: string, set
 }
 
 /** After the first slow run: once more the next day, at the same quiet time as on the schedule. */
-export function queueRepetition(
+export const queueRepetition = (transaction: Transaction, machineId: string, settings: AccessSettings) =>
+  queueNextNight(transaction, machineId, { settings, isRepetition: true });
+
+/** Also for a run of the schedule whose turn did not come, because fewer machines wait on the next night. */
+export function queueNextNight(
   transaction: Transaction,
   machineId: string,
-  settings: AccessSettings,
-  now = new Date(),
+  { settings, isRepetition }: { settings: AccessSettings; isRepetition: boolean },
 ) {
   if (!isScheduled(transaction, machineId)) return;
-  const { notBefore, until } = findTimeNextDay(readSchedule(transaction, 'benchmark', machineId), machineId, now);
-  queueBenchmark(transaction, machineId, { trigger: 'schedule', notBefore, until, isRepetition: true }, settings);
+  const now = new Date();
+  const timing = readSchedule(transaction, 'benchmark', machineId);
+  const { notBefore, until } = findTimeNextDay(timing, machineId, now);
+  // The schedule is skipped while this one waits. When it comes before the end of that night, this one takes its place.
+  const planned = findNextRun(timing, now, spreadOf('benchmark', machineId));
+  const isInPlaceOfSchedule = planned !== null && planned.getTime() <= until;
+  const benchmark = {
+    trigger: 'schedule' as const,
+    notBefore,
+    until,
+    isRepetition: isRepetition && !isInPlaceOfSchedule,
+  };
+  queueBenchmark(transaction, machineId, benchmark, settings);
 }
 
 function findTimeNextDay({ windowStart, windowEnd }: Timing, machineId: string, now: Date) {

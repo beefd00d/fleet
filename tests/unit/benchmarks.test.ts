@@ -37,9 +37,12 @@ import {
   benchmarkPlaceSchema,
   benchmarkSettingsSchema,
   firstBenchmarkSettings,
+  leastDiskSeconds,
   limitInBytes,
+  networkProblemLabels,
   type BenchmarkAnswer,
 } from '../../src/shared';
+import { toNumber } from '../../src/components/common/numberFields';
 import { readCheck, readLook, startScript } from '../../src/worker/benchmarks/onMachine';
 import { queueBenchmarkTask } from '../../src/worker/benchmarks/queueBenchmarkTask';
 import { readCpuTime } from '../../src/worker/benchmarks/readSteal';
@@ -63,6 +66,16 @@ const actor = 'owner@example.dev';
 const day = 86_400_000;
 const signal = new AbortController().signal;
 
+const mixedOf = (operations: number, seconds = 10) =>
+  (['4k', '64k', '512k', '1m'] as const).map((blockSize) => ({
+    blockSize,
+    readOperations: operations,
+    writeOperations: operations,
+    readMegabytes: 2,
+    writeMegabytes: 2,
+    seconds,
+  }));
+
 const answer = (speed = 400, added: Partial<BenchmarkAnswer> = {}): BenchmarkAnswer => ({
   testVersion: '1',
   toolVersions: { fio: '3.36', iperf3: '3.16', openssl: '3.0.13' },
@@ -70,7 +83,7 @@ const answer = (speed = 400, added: Partial<BenchmarkAnswer> = {}): BenchmarkAns
   stealPercent: 1.5,
   cpu: { oneThread: speed, allThreads: 1500, threads: 4, settings: 'speed -seconds 5' },
   disk: {
-    mixed: [{ blockSize: '4k', readOperations: 500, writeOperations: 500, readMegabytes: 2, writeMegabytes: 2 }],
+    mixed: mixedOf(500),
     settings: '--size=2G',
   },
   latency: { half: 0.1, most: 0.5, settings: '--iodepth=1' },
@@ -152,6 +165,40 @@ describe('the comparison with the first runs', () => {
     expect(findSlowResults(runs)).toHaveLength(1);
   });
 
+  it('shows a disk test that was too short, and neither judges it nor takes it for the usual speed', () => {
+    const disk = (operations: number, seconds: number) => ({
+      disk: { mixed: mixedOf(operations, seconds), settings: '--size=2G' },
+    });
+    const metric = metricOf('disk_512k');
+    const fast = [0, 30, 60, 90, 120].map((at) => runOn(at, 400, disk(at > 60 ? 3000 : 9000, 0.5)));
+    expect([findSlowResults(fast), needsRepetition(fast)]).toEqual([[], false]);
+    expect(compareMetric(fast, metric)).toMatchObject({ baseline: null });
+    expect(compareMetric(fast, metric).points.every(({ isTooShort }) => isTooShort)).toBe(true);
+    const slow = [0, 30, 60, 90, 120].map((at) => runOn(at, 400, disk(at > 60 ? 300 : 900, leastDiskSeconds)));
+    expect(findSlowResults(slow)).toHaveLength(4);
+  });
+
+  it('gives the reason in place of a speed of the network, also for a test that was too short', () => {
+    const place = { name: 'London', host: 'speed.example.dev', responseMilliseconds: 100 };
+    const run = runOn(0, 400, {
+      network: {
+        places: [
+          { ...place, out: { speed: 900, seconds: 1, port: 5201 }, in: null, problems: { out: null, in: 'limit' } },
+        ],
+        limitBytes: 1,
+        usedBytes: 1,
+        problem: null,
+        settings: '',
+      },
+    });
+    const ofNetwork = listMetrics([run]).filter(({ isJudged }) => !isJudged);
+    expect(ofNetwork.map((metric) => metric.read(run.results))).toEqual([null, null, 100]);
+    expect(ofNetwork.slice(0, 2).map((metric) => metric.explain?.(run.results))).toEqual([
+      'Too short to say: 1 s',
+      networkProblemLabels.limit,
+    ]);
+  });
+
   it('never warns about the network', () => {
     const network = (speed: number): Partial<BenchmarkAnswer> => ({
       network: {
@@ -162,6 +209,7 @@ describe('the comparison with the first runs', () => {
             out: { speed, seconds: 10, port: 5201 },
             in: null,
             responseMilliseconds: 100,
+            problems: { out: null, in: 'unavailable' },
           },
         ],
         limitBytes: 1,
@@ -195,6 +243,20 @@ describe('the settings', () => {
       expect([host, benchmarkPlaceSchema.safeParse({ ...place, host }).success]).toEqual([host, false]);
     }
     expect(benchmarkPlaceSchema.safeParse({ ...place, firstPort: 3 }).success).toBe(false);
+  });
+
+  it('refuse what nobody means, in words of Fleet', () => {
+    expect(['1e2', '0x10', ' ', '1_0', '5201'].map(toNumber)).toEqual([NaN, NaN, NaN, NaN, 5201]);
+    const place = { name: 'London', host: `${'a'.repeat(63)}.dev`, firstPort: 1, lastPort: 2 };
+    expect(benchmarkPlaceSchema.safeParse(place).success).toBe(true);
+    const messageOf = (changed: object) =>
+      benchmarkPlaceSchema.safeParse({ ...place, ...changed }).error?.issues[0]?.message;
+    expect(messageOf({ host: `${'a'.repeat(64)}.dev` })).toBe('Enter a hostname, such as speed.example.dev');
+    expect(messageOf({ host: `speed.${'a'.repeat(64)}` })).toBe('Enter a hostname, such as speed.example.dev');
+    for (const firstPort of [NaN, 0, 1.5, 70_000]) {
+      expect(messageOf({ firstPort })).toBe('Enter a port from 1 to 65535');
+    }
+    expect(messageOf({ name: 'x'.repeat(200) })).toMatch(/^Enter at most/);
   });
 
   it('limit a run to 10 GB or 1% of the allowance', () => {
@@ -231,7 +293,7 @@ describe('what a machine answers', () => {
     });
     expect(readCheck('state=inactive\nTraceback')).toBeNull();
     expect(readLook('state=active\n{"lines":[],"skipped":null,"result":null}\n\n')).toMatchObject({ isRunning: true });
-    expect(readLook('state=active\n\n')).toEqual({ isRunning: true, state: null, isDamaged: false });
+    expect(readLook('state=active\n\n')).toEqual({ isRunning: true, bootId: null, state: null, isDamaged: false });
     expect(readLook('state=active\n{"lines":5}\n')).toMatchObject({ state: null, isDamaged: true });
     expect(readLook('nothing')).toBeNull();
   });
@@ -264,9 +326,9 @@ const fakeSsh = `for command; do :; done
 input=$(cat)
 if [ -e "$here/cut" ]; then echo 'Connection timed out' >&2; exit 255; fi
 case "$input" in
-  *'systemd-run --quiet'*) printf '%s' "$input" > "$here/started"; echo state=started ;;
+  *'systemd-run --quiet'*) printf '%s' "$input" > "$here/started"; cat "$here/boot"; echo state=started ;;
   *'- check <<'*) echo state=inactive; cat "$here/check" ;;
-  *'touch -c'*) echo state=$(cat "$here/unit"); cat "$here/state.json" ;;
+  *'touch -c'*) cat "$here/boot"; echo state=$(cat "$here/unit"); cat "$here/state.json" ;;
   *'systemctl stop'*) touch "$here/stopped"; echo state=gone ;;
 esac`;
 
@@ -300,6 +362,7 @@ describe('a run', () => {
     chmodSync(join(fakes, 'ssh'), 0o755);
     write('check', '{"obstacle":null}\n');
     write('unit', 'active');
+    write('boot');
     says({ result: answer() });
     vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
   });
@@ -417,7 +480,7 @@ describe('a run', () => {
     start(other);
     expect(await work()).toMatchObject({
       status: 'pending',
-      error: expect.stringContaining('another benchmark') as string,
+      error: expect.stringMatching(/the benchmark of atlas\. .* at most 16/) as string,
     });
     expect(has('started')).toBe(false);
     expect(first.machineId).toBe(machineId);
@@ -426,6 +489,49 @@ describe('a run', () => {
       status: 'skipped',
       error: expect.stringContaining('Its time was over') as string,
     });
+    // The owner asked for it, and can do so again.
+    expect(findBenchmarkJob(database, other)).toBeUndefined();
+  });
+
+  it('comes the next night when its turn on the schedule did not come', async () => {
+    saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
+    vi.setSystemTime(new Date(2027, 5, 1, 3));
+    expect(await queueBenchmarkTask({ database, settings, signal, machineId })).toBeUndefined();
+    vi.setSystemTime(new Date(2027, 5, 1, 6));
+    expect(await work()).toMatchObject({ status: 'skipped' });
+    const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
+    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 2).toDateString());
+    vi.setSystemTime(notBefore);
+    expect(await work()).toMatchObject({ status: 'succeeded' });
+    expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('"limitBytes"');
+  });
+
+  it('names the restart of the machine as the reason', async () => {
+    const boot = (digit: string) => write('boot', `boot=${digit.repeat(8)}-0000-4000-8000-000000000000\n`);
+    boot('a');
+    says({ lines: ['Writing the test file of 2 GB'] });
+    start();
+    setTimeout(() => {
+      boot('b');
+      says({});
+      write('unit', 'inactive');
+    }, 300);
+    expect(await work()).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('restarted during the test') as string,
+    });
+  });
+
+  it('fails when a part has no result, names it, and keeps the others', async () => {
+    const mixed = mixedOf(500).filter(({ blockSize }) => blockSize !== '64k');
+    says({ result: answer(400, { disk: { mixed, settings: '--size=2G' } }) });
+    start();
+    expect(await work()).toMatchObject({ status: 'failed', error: expect.stringContaining('64 KB') as string });
+    expect(runs()).toMatchObject([{ status: 'failed', skipReason: expect.stringContaining('64 KB') as string }]);
+    const page = readBenchmarks(database, machineId, settings);
+    expect(page?.runs).toMatchObject([{ state: 'failed', hasResults: true }]);
+    const keys = page?.metrics.map(({ key }) => key);
+    expect([keys?.includes('disk_4k'), keys?.includes('disk_64k')]).toEqual([true, false]);
   });
 
   it('keeps others waiting after one that failed, because the machine may still end it', async () => {
@@ -509,6 +615,21 @@ describe('a run', () => {
     await work();
     expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('{"network":null}');
     expect(findBenchmarkJob(database, machineId)).toBeUndefined();
+  });
+
+  it('measures the network as well when the repetition falls on the night of the schedule', async () => {
+    saveBenchmarkChoice(database, { machineId, key: 'network', isOn: true }, actor);
+    for (const speed of [400, 410, 420]) await measure(speed, 30);
+    vi.setSystemTime(new Date(2027, 4, 31, 15));
+    await measure(250, 0);
+    const { notBefore = 0 } = jobParametersSchema.parse(findBenchmarkJob(database, machineId)?.parameters);
+    expect(new Date(notBefore).toDateString()).toBe(new Date(2027, 5, 1).toDateString());
+    vi.setSystemTime(notBefore);
+    expect(await queueBenchmarkTask({ database, settings, signal, machineId })).toMatchObject({
+      skipped: 'A benchmark waits or runs already',
+    });
+    await work();
+    expect(readFileSync(join(fakes, 'started'), 'utf8')).toContain('"limitBytes"');
   });
 
   it('gives up when the machine does not answer any more', async () => {

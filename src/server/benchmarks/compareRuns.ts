@@ -1,4 +1,10 @@
-import { slowerPercent, type BenchmarkResults } from '../../shared';
+import {
+  leastDiskSeconds,
+  leastNetworkSeconds,
+  networkProblemLabels,
+  slowerPercent,
+  type BenchmarkResults,
+} from '../../shared';
 
 // Judges the speed of a machine over time. The network is only shown, because its results depend on other people's servers.
 
@@ -24,6 +30,10 @@ export interface Metric {
   tool: Tool;
   isJudged: boolean;
   read: (results: BenchmarkResults) => number | null;
+  /** How long its test ran, where that can be too short to judge the value. */
+  readSeconds?: (results: BenchmarkResults) => number | null;
+  /** Why there is no value, when the run knows it. */
+  explain?: (results: BenchmarkResults) => string | null;
   /** What was asked for. Another one cannot be compared. */
   readSettings: (results: BenchmarkResults) => string;
 }
@@ -39,6 +49,7 @@ const ofDisk = (blockSize: '4k' | '64k' | '512k' | '1m', title: string): Metric 
     const found = disk.mixed.find((entry) => entry.blockSize === blockSize);
     return found ? found.readOperations + found.writeOperations : null;
   },
+  readSeconds: ({ disk }) => disk.mixed.find((entry) => entry.blockSize === blockSize)?.seconds ?? null,
   readSettings: ({ disk }) => disk.settings,
 });
 const ofCpu = (key: 'oneThread' | 'allThreads', title: string): Metric => ({
@@ -91,7 +102,21 @@ const ofNetwork = (host: string, name: string): Metric[] =>
     read: ({ network }) => {
       const place = network?.places.find((entry) => entry.host === host);
       if (!place) return null;
-      return key === 'response' ? place.responseMilliseconds : (place[key]?.speed ?? null);
+      if (key === 'response') return place.responseMilliseconds;
+      const found = place[key];
+      return found && found.seconds >= leastNetworkSeconds ? found.speed : null;
+    },
+    readSeconds: ({ network }) =>
+      key === 'response' ? null : (network?.places.find((entry) => entry.host === host)?.[key]?.seconds ?? null),
+    explain: ({ network, networkNote }) => {
+      if (!network) return networkNote && 'Without the network';
+      const place = network.places.find((entry) => entry.host === host);
+      if (!place) return null;
+      if (key === 'response') return 'No answer to ping';
+      const found = place[key];
+      if (found) return `Too short to say: ${found.seconds} s`;
+      const problem = place.problems[key];
+      return problem && networkProblemLabels[problem];
     },
     readSettings: ({ network }) => network?.settings ?? '',
   }));
@@ -108,6 +133,10 @@ export interface Point {
   /** The first one after something about the test changed, so that older values say nothing about it. */
   isNewBaseline: boolean;
   isSlow: boolean;
+  /** How long its test ran, where that matters. */
+  seconds: number | null;
+  /** Shown, and neither judged nor part of the usual speed. */
+  isTooShort: boolean;
 }
 
 interface Series {
@@ -140,15 +169,22 @@ export function compareMetric(runs: readonly ComparedRun[], metric: Metric): Ser
       first = [];
       baseline = null;
     }
-    const isSlow = metric.isJudged && baseline !== null && isSlower(value, baseline, metric.isHigherBetter);
-    points.push({ at, value, isNewBaseline, isSlow });
-    if (baseline === null) {
+    const seconds = metric.readSeconds?.(results) ?? null;
+    const isTooShort = metric.isJudged && seconds !== null && seconds < leastDiskSeconds;
+    const isSlow =
+      metric.isJudged && !isTooShort && baseline !== null && isSlower(value, baseline, metric.isHigherBetter);
+    points.push({ at, value, isNewBaseline, isSlow, seconds, isTooShort });
+    if (baseline === null && !isTooShort) {
       first.push(value);
       if (first.length === runsOfBaseline) baseline = middleOf(first) ?? null;
     }
   }
   return { points, baseline };
 }
+
+/** What gave no value although it was asked for, so that the run did not end well. */
+export const listMissing = (results: BenchmarkResults): string[] =>
+  fixedMetrics.filter((metric) => metric.read(results) === null).map(({ title }) => title);
 
 export interface SlowResult {
   key: string;

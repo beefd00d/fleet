@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, or } from 'drizzle-orm';
 import {
   benchmarkResultsSchema,
   type BenchmarkMachine,
@@ -8,7 +8,7 @@ import {
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { benchmarkRun, location, machine, provider } from '../database/schema';
-import type { ComparedRun } from './compareRuns';
+import { listMissing, type ComparedRun } from './compareRuns';
 
 /**
  * A machine on which nobody asks any more ends its test within this time. Until then none begins anywhere, because the worker can have
@@ -18,6 +18,15 @@ const quietMilliseconds = 2 * 60_000;
 const notEndedYet = 'unknown';
 
 type Machine = typeof machine.$inferSelect;
+
+/** The name of the machine on which a benchmark runs, for those that wait. */
+export const findMeasuredMachine = (database: Reader) =>
+  database
+    .select({ name: machine.name })
+    .from(benchmarkRun)
+    .innerJoin(machine, eq(machine.id, benchmarkRun.machineId))
+    .where(isNull(benchmarkRun.status))
+    .get()?.name;
 
 /** Whether a benchmark runs on any machine, or can still run after its job ended badly. */
 export const isBenchmarkUnderWay = (database: Reader, now = new Date()) =>
@@ -111,12 +120,16 @@ export function saveAnswer(
   runId: string,
   { testVersion, toolVersions, loadBefore, stealPercent, ...measured }: BenchmarkAnswer,
   added: Pick<BenchmarkResults, 'networkNote' | 'dailyStealPercent'>,
-) {
+): string | null {
   const results: BenchmarkResults = { ...measured, ...added };
+  const titles = listMissing(results);
+  const missing =
+    titles.length > 0 ? `No result for: ${titles.join('; ')}. Its test ended early or took too long` : null;
   transaction
     .update(benchmarkRun)
     .set({
-      status: 'ok',
+      status: missing ? 'failed' : 'ok',
+      skipReason: missing,
       finishedAt: new Date(),
       testVersion,
       toolVersions: Object.fromEntries(
@@ -129,14 +142,15 @@ export function saveAnswer(
     })
     .where(and(eq(benchmarkRun.id, runId), isNull(benchmarkRun.status)))
     .run();
+  return missing;
 }
 
-/** Every run of a machine that ended well, the oldest first. */
+/** Every run of a machine with results, the oldest first. One of which a part failed has the others. */
 export const listComparedRuns = (database: Reader, machineId: string): ComparedRun[] =>
   database
     .select()
     .from(benchmarkRun)
-    .where(and(eq(benchmarkRun.machineId, machineId), eq(benchmarkRun.status, 'ok')))
+    .where(and(eq(benchmarkRun.machineId, machineId), isNotNull(benchmarkRun.results)))
     .orderBy(asc(benchmarkRun.startedAt))
     .all()
     .flatMap(({ startedAt, testVersion, toolVersions, results }) => {
