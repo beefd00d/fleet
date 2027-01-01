@@ -8,6 +8,7 @@ import { changeRecords, readAllDomains } from './domains/records';
 import { testSite } from './domains/testSite';
 import { waitForDns } from './domains/waitForDns';
 import { registerInDokploy } from './dokploy/registerInDokploy';
+import { testDokployKeys } from './dokploy/testDokployKeys';
 import { deployLogServer } from './logServers/deployLogServer';
 import { sendLogs } from './logServers/sendLogs';
 import { testLogServers } from './logServers/testLogServers';
@@ -78,6 +79,7 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   test_sftp_login: testSftpLogin,
   run_benchmark: runBenchmark,
   register_in_dokploy: { steps: { dokploy: registerInDokploy } },
+  test_dokploy_keys: { steps: { test_dokploy_keys: testDokployKeys } },
   send_logs: { steps: { logs: sendLogs } },
   deploy_log_server: { steps: { deploy_log_server: deployLogServer } },
   test_log_servers: { steps: { test_log_servers: testLogServers } },

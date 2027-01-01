@@ -8,6 +8,7 @@ import { isServer, type JobSummary } from '../../shared';
 import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
+import { MachineInDokploy } from '../dokploy/MachineInDokploy';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
@@ -49,7 +50,16 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
   const isActiveStorage = kind === 'sftp' && machine.lifecycle === 'active';
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
-    { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
+    {
+      key: 'overview',
+      label: 'Overview',
+      children: (
+        <>
+          <MachineOverview machine={machine} />
+          <MachineInDokploy machineId={machine.id} />
+        </>
+      ),
+    },
     {
       key: 'services',
       label: 'Services',

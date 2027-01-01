@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { GuideLink } from '../../components/guides/GuideLink';
 import { guideLinks } from '../../components/guides/guideLinks';
 import { SetupChecklist } from '../../components/setup/SetupChecklist';
+import { dokployQuery } from '../../functions/dokploy';
 import { heartbeatQuery, porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 import { locationsQuery } from '../../functions/locationsQuery';
 import { setupQuery } from '../../functions/setup';
@@ -14,6 +15,7 @@ export const Route = createFileRoute('/settings/setup')({
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
       queryClient.query({ ...tailscaleQuery(), staleTime: 'static' }),
       queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
+      queryClient.query({ ...dokployQuery(), staleTime: 'static' }),
       queryClient.query({ ...heartbeatQuery(), staleTime: 'static' }),
     ]),
   component: () => (

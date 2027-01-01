@@ -57,7 +57,15 @@ const addressText = z.string().regex(/^[A-Za-z0-9.:-]{1,253}$/);
 const appName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
 
 const serverSchema = z.object({ serverId: dokployId, name: shownText, ipAddress: addressText });
-export type DokployServer = z.infer<typeof serverSchema>;
+/** What only the key for setups can see. */
+const wholeServerSchema = serverSchema.extend({
+  port: z.number().int(),
+  username: shownText,
+  sshKeyId: dokployId.nullable(),
+  serverType: shownText,
+  enableDockerCleanup: z.boolean(),
+});
+export type DokployServer = z.infer<typeof wholeServerSchema>;
 
 /** Where `project.all` lists each kind of service, and what its ID is called there. */
 const serviceLists = {
@@ -321,7 +329,7 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
   return {
     /** Every other server, also one without an SSH key, which only this key can see. */
     listServers: async (): Promise<DokployServer[]> =>
-      readList(serverSchema, await ask(access, { path: 'server.all', signal })),
+      readList(wholeServerSchema, await ask(access, { path: 'server.all', signal })),
     /** Also those without a service, so that a job that was cut off finds its own again. */
     listProjects: async () =>
       readList(
@@ -354,7 +362,15 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
         serverType: 'deploy',
         enableDockerCleanup: false,
       });
-      return read(serverSchema, answer);
+      return read(wholeServerSchema, answer);
+    },
+    /**
+     * Sends everything back that `server.update` asks for. Without `enableDockerCleanup` Dokploy would turn that on, and from then on
+     * delete images on the machine by itself.
+     */
+    changeServer: async ({ ipAddress, ...server }: DokployServer, changed: { address?: string; sshKeyId?: string }) => {
+      const { address = ipAddress, sshKeyId = server.sshKeyId } = changed;
+      return read(wholeServerSchema, await post('server.update', { ...server, ipAddress: address, sshKeyId }));
     },
     /**
      * `ended` says nothing about success, because Dokploy answers the same when the setup failed. After `still running` Dokploy goes

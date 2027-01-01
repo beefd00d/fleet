@@ -12,6 +12,7 @@ import {
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { location, machine, role, setting } from '../database/schema';
+import { isDokployReady } from '../dokploy/dokployKeys';
 import { isHeartbeatReady } from '../integrations/heartbeatAccess';
 import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { isTailscaleReady, type TailscaleSettings } from '../integrations/tailscaleAccess';
@@ -43,6 +44,7 @@ export function readSetupProgress(
     reserved_names: listReservedNames(database).length > 0,
     tailscale: isTailscaleReady(database, settings),
     porkbun: isPorkbunReady(database, settings),
+    dokploy: isDokployReady(database, settings),
     heartbeat: isHeartbeatReady(database, settings),
   };
   return setupItems.map((item) => ({

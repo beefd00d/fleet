@@ -17,6 +17,7 @@ export * from './naming';
 export * from './addresses';
 export * from './specs';
 export * from './integrations';
+export * from './dokploy';
 export * from './jobs';
 export * from './setupPlan';
 export * from './storage';
