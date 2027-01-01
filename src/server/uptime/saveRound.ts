@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import {
   addressFamilies,
   certificateWarningDays,
@@ -12,11 +12,13 @@ import { incident, machine, monitor, monitorResult, monitorState } from '../data
 import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import { notify } from '../notifications/notify';
-import { announceOutages } from './announcements';
+import { announceOutages, isAnnounced } from './announcements';
 import { saveExclusions } from './exclusions';
 import { findAbsence, judgeMonitor } from './judgeMonitor';
 
 const day = 86_400_000;
+/** So long the failures of before still count while no place can check. */
+const recentMilliseconds = 5 * 60_000;
 
 type Monitor = typeof monitor.$inferSelect;
 
@@ -108,7 +110,12 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
   const own = results.filter((result) => result.family === family);
   const { state, failuresInARow, failing, cause } = judgeMonitor(
     own,
-    earlier && { ...earlier, hasOpenIncident: open !== undefined },
+    earlier && {
+      ...earlier,
+      hasOpenIncident: open !== undefined,
+      isTold: open !== undefined && isAnnounced(transaction, open.id),
+      isRecent: wasKnownSince(transaction, target.id, family, new Date(checkedAt.getTime() - recentMilliseconds)),
+    },
     target.failuresBeforeAlert,
   );
   const seenExpiry = own.find(({ certificateExpiresAt }) => certificateExpiresAt !== null)?.certificateExpiresAt;
@@ -142,6 +149,21 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
   } else if (isOver.includes(state) && failuresInARow === 0) endIncident();
   if (seenExpiry) warnAboutCertificate(transaction, target, new Date(seenExpiry), checkedAt);
 }
+
+const wasKnownSince = (transaction: Transaction, monitorId: string, family: AddressFamily, since: Date) =>
+  transaction
+    .select({ id: monitorResult.id })
+    .from(monitorResult)
+    .where(
+      and(
+        eq(monitorResult.monitorId, monitorId),
+        eq(monitorResult.addressFamily, family),
+        gt(monitorResult.checkedAt, since),
+        isNotNull(monitorResult.ok),
+      ),
+    )
+    .limit(1)
+    .get() !== undefined;
 
 const recordChange = (transaction: Transaction, { name, machineId }: Monitor, change: string) =>
   recordEvent(transaction, {

@@ -5,6 +5,10 @@ export interface EarlierState {
   failuresInARow: number;
   /** It was found to be down, and nothing has shown since that it works again. */
   hasOpenIncident: boolean;
+  /** The owner has a message about it. */
+  isTold: boolean;
+  /** A place knew something about it in the last minutes, so its failures still count. */
+  isRecent: boolean;
   /** The ids of the places from which it failed. */
   locationsFailing: readonly string[];
 }
@@ -30,17 +34,19 @@ export function judgeMonitor(
   const able = results.filter(({ excludedBy }) => excludedBy === null);
   const known = able.filter(({ ok }) => ok !== null);
   const failing = known.filter(({ ok }) => ok === false);
-  // They saw the outage and cannot look now, for whatever reason. That must not end it, so they count as they did last.
+  // They saw the outage and cannot look now, for whatever reason. That must not end it, so they count as they did last. But nobody has to hear
+  // of an outage for the first time when every place that can look says that it works.
+  const canKeep = earlier?.hasOpenIncident && (earlier.isTold || known.length === 0 || failing.length > 0);
   const lost = results.filter(
     ({ ok, excludedBy, machineId }) =>
-      ok === null && excludedBy !== 'name' && earlier?.hasOpenIncident && earlier.locationsFailing.includes(machineId),
+      ok === null && excludedBy !== 'name' && canKeep && earlier.locationsFailing.includes(machineId),
   );
   const places = [...failing, ...lost].map(({ machineId, placeName }) => ({ machineId, placeName }));
   const cause = findMostCommon(failing.flatMap(({ error }) => (error ? [error] : [])));
   const failuresBefore = earlier?.failuresInARow ?? 0;
   if (known.length === 0) {
-    // An outage that was told is confirmed, so nobody has to look again every 30 seconds until a place is back.
-    const failuresInARow = earlier?.hasOpenIncident ? 0 : failuresBefore;
+    // Otherwise Fleet would look every 30 seconds until a place is back, and one failure then would be enough for an alert.
+    const failuresInARow = !earlier?.hasOpenIncident && earlier?.isRecent ? failuresBefore : 0;
     return { state: 'unknown', failuresInARow, failing: places, cause: null };
   }
   if (lost.length > 0 && places.length * 2 > known.length + lost.length) {

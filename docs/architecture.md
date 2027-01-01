@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.109.0 |
+| Version | 0.110.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 02:38 CST |
+| Last modified | 2027-01-01 02:50 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1236,7 +1236,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 |---|---|
 | `up` | It works from every place that could check |
 | `partial` | It fails from some, at most half. Also when it fails from the only one that could check while others could not |
-| `down` | More than half of those that could check failed, as often in a row as `failuresBeforeAlert`, at first 2. During an outage a place that saw it and cannot check any more, for whatever reason, still counts as failing. So the outage ends only when at least half say that it works |
+| `down` | More than half of those that could check failed, as often in a row as `failuresBeforeAlert`, at first 2. During an outage a place that saw it and cannot check any more, for whatever reason, still counts as failing. So the outage ends only when at least half say that it works. One that nobody was told yet ends as soon as every place that can look says so, and is not told while no place can look |
 | `unknown` | No place could check. It changes nothing about an open outage and counts for no percentage |
 
 **Places.**
@@ -1256,14 +1256,15 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 |---|---|
 | Says that there is no address of this family, and has one of the other | With both families the family is left out. A monitor of this family alone fails |
 | Says that there is no address at all | It fails. With both families that is one failure, for IPv4, and IPv6 is `unknown` |
-| Gives no answer for this family, or an error, and an answer for the other | `unknown`. Nothing is known about the name |
+| Gives no answer for this family, or an error, and an address of the other | `unknown`. Nothing is known about the name |
+| Gives no answer for one family, and says that there is no address of the other, which it can still remember | It fails, like no answer for both. IPv6 of a monitor with both families is `unknown` |
 | Gives no answer for both, and one for a name that nobody has and that no server can remember | It fails: visitors cannot find the website either. Enough places that agree make it `down` |
 | Gives no answer for any name | The place could not check |
 | Has an address, and `getent` does not get it | The place could not check |
 
 A port that should be closed is `unknown` where the others fail, because nobody tried it.
 
-**Left out has two reasons, and they are not the same** (`PlaceResult.excludedBy`). `name`: the name server told a place with IPv6 that the name has no such address. `place`: this place can never check it, because it has no IPv6, refuses the login, is retired or not checked, or the address is its own. **Only `name` ends an outage** (`findAbsence`). With `place` alone the outage stays open, the state is `unknown`, and Fleet looks at the usual interval. For a name of the tailnet the machine of Fleet asks the name server, and the place says whether it has IPv6. Without an outage there is then no state for the family.
+**Left out has two reasons, and they are not the same** (`PlaceResult.excludedBy`). `name`: the name server told a place with IPv6 that the name has no such address. `place`: this place can never check it, because it has no IPv6, refuses the login, is retired or not checked, or the address is its own. **Only `name` ends an outage** (`findAbsence`). With `place` alone the outage stays open, the state is `unknown`, and Fleet looks at the usual interval. A failure that was not confirmed before no place could look counts for 5 minutes more, and is then forgotten. For a name of the tailnet the machine of Fleet asks the name server, and the place says whether it has IPv6. Without an outage there is then no state for the family.
 
 **What a place sends is never trusted.** `readAnswerLine` refuses a line above 3,000 signs before any expression reads it, and every expression has bounded numbers: one line of 4 MB once took an expression hours, and nothing else of the worker runs meanwhile. An address must be one, and an answer must fit the kind of its question, so that nothing from a place looks like a fault of Fleet.
 
