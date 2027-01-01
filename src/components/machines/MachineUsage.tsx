@@ -38,7 +38,7 @@ export function MachineUsage({ machineId }: { machineId: string }) {
       {pulse.address && (
         <p className="m-0">
           <a href={pulse.address} target="_blank" rel="noreferrer">
-            Open Pulse{' '}
+            Open Pulse
           </a>{' '}
           for history and containers.
         </p>

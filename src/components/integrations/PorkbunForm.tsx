@@ -44,7 +44,7 @@ function PorkbunForm() {
       <p className="m-0">
         Fleet creates your machines&apos; names and changes other DNS records at Porkbun. Create a key on{' '}
         <a href={keysPage} target="_blank" rel="noreferrer">
-          Porkbun&apos;s API key page{' '}
+          Porkbun&apos;s API key page
         </a>
         , with only the DNS permission. The key must cover every domain whose records Fleet should manage, and{' '}
         {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'} is one of them. You choose which of

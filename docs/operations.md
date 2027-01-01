@@ -248,7 +248,7 @@ The spec's
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. Its grace time at the outside service must be longer than an update of Fleet takes, so 5 minutes.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Gave up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
-- Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be opened. Enter them again.
+- Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be decrypted. Enter them again.
 
 ## Setting up other machines
 
@@ -356,12 +356,12 @@ What does not work:
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
-| "The home gateway ... does not answer over Tailscale" | It is off, or its key in Tailscale has expired. The machine behind it can be fine, and what Fleet knows about its login stays. After that, use **Run again** |
-| "The home gateway ... shows another fingerprint" | It was installed again, or something else has its address. Fleet connects to nothing behind it until its own login works: test it on the page of the gateway |
+| "The home gateway ... does not respond over Tailscale" | It is off, or its key in Tailscale has expired. The machine behind it can be fine, and what Fleet knows about its login stays. After that, use **Run again** |
+| "The home gateway ... shows a different fingerprint" | It was installed again, or something else has its address. Fleet connects to nothing behind it until its own login works: test it on the page of the gateway |
 | "does not forward connections" | The SSH server of the gateway has `AllowTcpForwarding no`. Fleet needs `yes`, which is the default |
-| The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
+| The keys of Porkbun or the client of Tailscale "cannot be decrypted" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
-| "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
+| "already exists with the value ..., and Fleet does not manage it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
 | `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
 | "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards, and who else is let in. Run it again after each change of the script |
 | "The chain fleet-load in memory keeps SSH closed, except over the tailnet, and stays" | A script of UFW has let SSH in, or something else does, and only this chain keeps it closed. Repair the script, then run the commands that the message names. `sudo fleet-restore-ssh` opens SSH to everybody and takes the chain away |

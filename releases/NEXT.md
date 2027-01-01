@@ -46,7 +46,7 @@
 - **Schedules are kept in UTC.** You still see and enter them in your timezone. Summer time now moves the time that a card shows by an hour: 08:00 in winter is 09:00 in summer. A cron expression is in UTC. Your schedules are converted once, and
   an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
 - **A schedule can be on the last day of the month.**
-- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
+- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. Connect it in Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
 - **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
 
 ## To do by hand

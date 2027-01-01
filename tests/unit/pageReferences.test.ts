@@ -156,6 +156,7 @@ describe('the texts in src', () => {
   it('name a tab or page after "from" or "under" only in a way that is on the list', () => {
     const named = findNamed(new RegExp(`\\b(?:from|under) (?:${pageNames.join('|')})\\b`, 'g'));
     // The first two are TrueNAS itself, and the last is the tab of a machine that the text cannot know.
+    expect(named.length).toBeGreaterThan(0);
     const withoutLink = ['from TrueNAS', 'under System', 'under Schedules'];
     expect(
       named.filter(({ found }) => !startsWithLink(found, `${found.split(' ')[0]} `) && !withoutLink.includes(found)),

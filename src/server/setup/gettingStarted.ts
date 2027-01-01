@@ -39,7 +39,10 @@ export function describeKeys({
 }): Progress {
   if (state === 'missing') return { state: 'missing', problem: null };
   if (state === 'unreadable') {
-    return { state: 'failing', problem: "Fleet's secret key is missing or has changed. Enter the key or URL again" };
+    return {
+      state: 'failing',
+      problem: "Fleet's secret key is missing or has changed. Enter the saved credentials or URL again",
+    };
   }
   if (!check) return { state: 'untested', problem: null };
   const [problem = null] = check.problems;

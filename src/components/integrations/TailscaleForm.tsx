@@ -45,7 +45,7 @@ function TailscaleForm() {
           New machines join your tailnet with an auth key that Fleet creates for each of them, and Fleet reads which
           devices are online. For this it needs an OAuth client. Create one on{' '}
           <a href={clientsPage} target="_blank" rel="noreferrer">
-            Tailscale&apos;s OAuth clients page{' '}
+            Tailscale&apos;s OAuth clients page
           </a>{' '}
           with:
         </p>
