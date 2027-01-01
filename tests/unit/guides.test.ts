@@ -39,7 +39,15 @@ const screens = [
 /** Stand for a value of the owner, which the screens fill in. */
 const exampleValues = /\b(?:atlas|ubuntu|copper)\b/;
 /** Buttons and headings of other websites, which no test here can check. */
-const labelsElsewhere = ['MagicDNS', 'HTTPS Certificates', 'Disable key expiry', 'QEMU Guest Agent'];
+const labelsElsewhere = [
+  // Dokploy.
+  'Add API key',
+  'Full access',
+  'MagicDNS',
+  'HTTPS Certificates',
+  'Disable key expiry',
+  'QEMU Guest Agent',
+];
 
 const headingsOf = (text: string) => [...text.matchAll(/^## (.+)$/gm)].map(([, heading = '']) => headingId(heading));
 const blocksOf = (text: string) => [...text.matchAll(/^ *```(.*)\n([\s\S]*?)^ *```$/gm)];
