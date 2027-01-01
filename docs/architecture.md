@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.121.0 |
+| Version | 0.122.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 16:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1910,11 +1910,12 @@ Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsFor
 schema of the server. It makes the card, the form and the button:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
-  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+  A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Reset to default** of a `SettingCard` only fills in the fields. Filters that only change what is shown are no settings.
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
 - **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
 - **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
+- **A short list in such a form** is one field with a control of its own, as `BenchmarkPlaces`: a list with **Edit** and **Remove**, and a window that changes the form and saves nothing.
 - **The addresses for notifications** use `useSettingForm` without the card, because theirs also has a state, a test and **Remove**.
 - **A form for a key or an address that is never shown,** such as that of the heartbeat, has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.

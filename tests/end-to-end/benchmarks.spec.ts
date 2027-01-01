@@ -1,5 +1,6 @@
+import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { benchmarkRun, machine, sshAccess } from '../../src/server/database/schema';
+import { benchmarkRun, machine, role, sshAccess } from '../../src/server/database/schema';
 import type { BenchmarkResults } from '../../src/shared';
 import {
   expect,
@@ -146,7 +147,19 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   await expect(results.getByRole('columnheader', { name: 'CPU, one thread (MB/s)' })).toBeVisible();
   await expect(results.getByRole('cell', { name: '260 (slow)' })).toBeVisible();
 
-  await page.getByRole('switch', { name: 'Network test' }).click();
+  const networkTest = page.getByRole('region', { name: 'Network test' });
+  await networkTest.getByRole('button', { name: 'Change' }).click();
+  const save = networkTest.getByRole('button', { name: 'Save' });
+  const networkSwitch = networkTest.getByRole('switch', { name: 'Test the network in a benchmark' });
+  await expect(save).toBeDisabled();
+  await networkSwitch.click();
+  await expect(save).toBeEnabled();
+  await networkSwitch.click();
+  await expect(save).toBeDisabled();
+  await networkSwitch.click();
+  await takeScreenshot(page, 'benchmark-network-test');
+  await expect(networkTest).toContainText('The network test uses at most');
+  await save.click();
   await expect(page.getByText('You turned the network test off for this machine')).toBeVisible();
   await page.getByRole('button', { name: 'Benchmark now' }).click();
   const dialog = page.getByRole('dialog', { name: 'Benchmark now?' });
@@ -155,6 +168,35 @@ test('shows the speed of a machine over time and starts a benchmark', async ({ p
   await dialog.getByRole('button', { name: 'Measure' }).click();
   await expect(page).toHaveURL(/\/jobs\//);
   await expect(page.getByText('Run a benchmark').first()).toBeVisible();
+});
+
+test('measures a Proxmox node on the schedule only after the owner saved that', async ({ page, startOwnFleet }) => {
+  let id = '';
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      id = addRuns(database);
+      database.delete(benchmarkRun).run();
+      const nodeRole = database.select().from(role).where(eq(role.code, 'pve')).get();
+      database.update(machine).set({ kind: 'dedicated', primaryRoleId: nodeRole?.id }).run();
+    },
+  });
+  await openPage(page, `${address}/machines/${id}?tab=benchmarks`);
+  await expect(page.getByText('This machine was never measured')).toBeVisible();
+  const schedule = page.getByRole('region', { name: 'Schedule' });
+  await expect(schedule).toContainText('Off. Fleet does not measure by itself');
+  await schedule.getByRole('button', { name: 'Change' }).click();
+  const isMeasured = schedule.getByRole('switch', { name: 'Measure this node on the schedule' });
+  await isMeasured.click();
+  await schedule.getByRole('button', { name: 'Cancel' }).click();
+  await schedule.getByRole('button', { name: 'Change' }).click();
+  await expect(isMeasured).not.toBeChecked();
+  await isMeasured.click();
+  await schedule.getByRole('button', { name: 'Save' }).click();
+  await expect(schedule).toContainText('On. ');
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'benchmarks-never-measured');
+  await schedule.getByRole('button', { name: 'Change' }).click();
+  await expect(isMeasured).toBeChecked();
 });
 
 test('keeps the results of a retired machine with its plan and price', async ({ page, startOwnFleet }) => {
@@ -187,12 +229,27 @@ test('changes the limit and the locations of the network test', async ({ page, s
   await limit.fill('0');
   await expect(page.getByText('Enter 1 to 100 GB')).toBeVisible();
   await limit.fill('4');
-  const first = page.getByRole('group', { name: 'Location 1' });
-  await first.getByLabel('Server of iperf3').fill('speed.example.dev;id');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Enter a hostname, such as speed.example.dev')).toBeVisible();
-  await first.getByLabel('Server of iperf3').fill('speed.example.dev');
-  await page.getByRole('button', { name: 'Remove location 3' }).click();
+  const locations = page.getByRole('region', { name: 'Locations' });
+  await locations.getByRole('button', { name: 'Edit London' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit the location' });
+  const server = dialog.getByLabel('Server of iperf3');
+  const keep = dialog.getByRole('button', { name: 'Change' });
+  await server.fill('speed.example.dev;id');
+  await keep.click();
+  await expect(dialog.getByText('Enter a hostname, such as speed.example.dev')).toBeVisible();
+  await server.fill('speedtest.nyc1.us.leaseweb.net');
+  await keep.click();
+  await expect(dialog.getByText('Another location has this server')).toBeVisible();
+  await server.fill('speed.example.dev');
+  await dialog.getByLabel('Last port').fill('1');
+  await keep.click();
+  await expect(dialog.getByText('The last port is not below the first one')).toBeVisible();
+  await dialog.getByLabel('Last port').fill('5209');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await takeScreenshot(page, 'benchmark-location');
+  await keep.click();
+  await expect(dialog).toBeHidden();
+  await locations.getByRole('button', { name: 'Remove New York' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved')).toBeVisible();
   await expectNoSidewaysScrolling(page);
@@ -200,6 +257,32 @@ test('changes the limit and the locations of the network test', async ({ page, s
   await takeScreenshot(page, 'benchmark-settings');
   await page.reload({ waitUntil: 'networkidle' });
   await expect(limit).toHaveValue('4');
-  await expect(first.getByLabel('Server of iperf3')).toHaveValue('speed.example.dev');
-  await expect(page.getByRole('group', { name: 'Location 3' })).toHaveCount(0);
+  await expect(locations.getByRole('listitem')).toHaveText([/speed\.example\.dev, ports 5200 to 5209/, /Singapore/]);
+
+  await page.getByRole('button', { name: 'Reset to default' }).click();
+  await expect(locations.getByRole('listitem')).toHaveCount(3);
+  await expect(limit).toHaveValue('10');
+  await locations.getByRole('button', { name: 'Add a location' }).click();
+  const added = page.getByRole('dialog', { name: 'Add a location' });
+  await added.getByLabel('Name', { exact: true }).fill('Paris');
+  await added.getByLabel('Server of iperf3').fill('paris.example.dev');
+  await added.getByRole('button', { name: 'Add' }).click();
+  await expect(locations.getByRole('listitem')).toHaveCount(4);
+  // Only the button of the page saves, so the next page has none of this.
+
+  // The form follows what is saved elsewhere, also under an open window, whose location can then be another one.
+  await page.reload({ waitUntil: 'networkidle' });
+  await locations.getByRole('button', { name: 'Edit Singapore' }).click();
+  const other = await page.context().newPage();
+  await openPage(other, `${address}/settings/benchmarks`);
+  await other.getByRole('button', { name: 'Remove Singapore' }).click();
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(other.getByText('Saved')).toBeVisible();
+  await other.close();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(dialog.getByText('The locations were changed on another page')).toBeVisible();
+  await expect(keep).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(locations.getByRole('listitem')).toHaveCount(1);
+  await expect(locations.getByRole('button', { name: 'Remove' })).toBeDisabled();
 });
