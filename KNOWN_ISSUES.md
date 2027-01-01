@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 18:50 CST |
+| Last modified | 2026-12-31 18:59 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -258,4 +258,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 395 | Fleet compares the order of the rules in the files of UFW, and not that of the rules that are loaded | Somebody with root who swaps two loaded lines with iptables is not seen, until the next look from outside finds an open port | `sudo ufw show raw` shows what is loaded |
 | 396 | When a machine was refused from outside before the update to this version, "Fleet does not know whether SSH is open" stays | The old text is saved as a failure of the lockdown, which only a lockdown ends | Press **Close public SSH** once more |
 | 397 | Public SSH on the page of the central machine goes by its audit only. That a port answered or was refused from outside is a finding of the check "Public SSH is closed", and not said there | The part can say "closed" beside a critical finding | Look at the tab Checks, which counts |
-| 398 | On the central machine Fleet gives no command to delete any rule while a rule that opens SSH is only in the files of UFW and not loaded, except for that rule itself. When there are two such rules, or it is there for IPv4 and IPv6, it gives none for these either | UFW can load all its files with a delete. Only a change with iptables or of a file leads there | Take the lines of these rules out of `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`, with the line `### tuple ###` before each, and run `sudo ufw reload` |
+| 398 | On a central machine whose public SSH is closed, Fleet gives no command to delete any rule while a rule that opens SSH is only in the files of UFW and not loaded, except for that rule itself. When there are two such rules, or it is there for IPv4 and IPv6, it gives none for these either | UFW can load all its files with a delete. Only a change with iptables or of a file leads there | Take the lines of these rules out of `/etc/ufw/user.rules` and `/etc/ufw/user6.rules`, with the line `### tuple ###` before each, and run `sudo ufw reload` |
+| 399 | On the other machines `fleet-firewall-rules` judges a change by the files of UFW only. When a rule that opens SSH is only in the files, a change of another rule can load it | The UFW of Ubuntu 24.04 loads all its files with a delete. The check "Public SSH is closed" names such a rule as critical before that, and only a change with iptables or of a file leads there | Put that finding right before any change of the rules |
