@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.106.0 |
+| Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:06 CST |
+| Last modified | 2027-01-01 00:11 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -458,7 +458,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 552 | A login that got the password or key and no yes counts as refused, whatever ended it: a server that hangs up, says nothing until the time is over, or asks a second time | Trying again each 5 minutes could get the address of Fleet blocked. A server that hangs up before the login only does not answer. A test of the owner that gets no answer does not lift the stop either |
 | 553 | The page says "Fleet can delete files here" only where a newer OpenSSH offers changes and a folder belongs to the user. Without changes on offer, or on a read-only disk, it says that Fleet can only read. Everywhere else it says that Fleet cannot tell | The permissions alone look the same for a login with `internal-sftp -R`. Nothing is ever written to find out |
 | 554 | The last good login counts as the source of the status, as "SFTP login" | Without it the storage would stay "Not monitored yet" for ever |
-| 555 | The login is entered on the tab Storage, after the storage was added, and not in the form that adds it. The location is suggested there, when the fingerprint is compared | The address is known only after the worker has looked up the name, and the web app asks nobody. The spec names no order |
+| 555 | The login is entered on the tab Storage, after the storage was added, and not in the form that adds it. G25 was changed to this order. The location is suggested there, when the fingerprint is compared | The address is known only after the worker has looked up the name, and the web app asks nobody. The spec names no order |
 | 556 | The password is locked together with its host, port and user. For another one of these it has to be entered again | Otherwise a change of the host, by mistake or by somebody else, would send the password to a server that it was not entered for |
 | 557 | The size that the server says cannot be changed by hand. It is what the login can use: used and free for it, as in `df` | The plan of Phase 3c. What only the administrator of the server can use is no room for a backup |
 | 558 | Only files count as new, never a folder or a link. A file whose time is more than a day ahead does not count | Deleting a file also changes the time of its folder, and a time in the future would hide for that long that no backup comes |
@@ -478,6 +478,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 572 | Arrays and pools are known by their UUID and GUID, and no longer by level and name. See 586 | The level does not tell two arrays apart, so a lost one was hidden by another that only got a new number |
 | 573 | A filesystem that becomes read-only again after it was writable again is a new critical message each time, without a pause | It does not become writable by itself: somebody mounted it again, and then it failed again. That is what the owner has to know |
 | 574 | Replaced by 585. `fleet-audit` read the messages of the kernel from the newest back, and Fleet added what the looks before saw | Parts could be missed or count twice |
+| 575 | Whether an SFTP login worked is known from a file that `ssh` itself makes after the login (`LocalCommand`), and whether one was tried from its log (`-E`), which has no greeting of the server in it | A greeting can say everything that `ssh` says, also "Authenticated to" and "Host key verification failed". A server can still put words into the log through debug messages, so nothing there can count as a yes |
+| 576 | For a login that was not accepted Fleet gives one text for a wrong password, an old one and silence, and another one when the server offers no such login | What the server says about the reason is not proved, and the owner does the same in each case |
+| 577 | One look may receive 64 MB, and 48 MB of it for going through folders, shared by all watched folders. Of the names only folders that wait to be opened are kept, at most 4 MB. Several looks still run at the same time | Four hostile storages at once took a process with the tasks of the worker from 117 to 147 MB in place of 1,786 MB, so they need not wait for each other |
+| 578 | A check can have a second title for the time in which it has a finding. Only the four of SFTP storage have one | "The login to the storage works: The storage refused the login" contradicts itself. The one for the login, "Fleet cannot use the storage", also fits a login that works without a folder that can be read. The other titles were not part of this |
+| 579 | When the tab Storage cannot be shown, it still offers to remove the login | What is shown comes from a server that nobody has to trust |
 | 585 | The messages of the kernel are read on from a cursor of the journal. Fleet keeps the cursor, not the machine, and the central machine repeats its looks of 7 days | A cursor on the machine moves also when its answer never arrives, and those messages would be lost. So `fleet-audit` still writes nothing |
 | 586 | A disk, array or pool is the same one by its serial number, UUID or GUID, for all its findings. Its name in Linux is only shown | Linux can give other names at a start, and the owner would be told of the same fault again |
 | 587 | When nobody can prove which thing is there, Fleet says that it cannot tell, and the check is unknown. Of two disks with one serial number the one that is gone counts as the failing one | A false "gone" makes the owner change a good disk, and a false "fine" hides a dead one |

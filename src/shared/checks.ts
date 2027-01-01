@@ -59,6 +59,8 @@ export type FixAction = (typeof fixActions)[number];
 export interface CheckDefinition {
   area: CheckArea;
   title: string;
+  /** What is wrong, in place of the title while there is a finding. */
+  findingTitle?: string;
   severity: CheckSeverity;
   /** Null when only the owner can put it right. */
   fix: FixAction | null;
@@ -401,6 +403,7 @@ export const checkDefinitions = {
   sftp_host_key: {
     area: 'storage',
     title: 'The fingerprint of the storage is unchanged',
+    findingTitle: 'The fingerprint of the storage changed',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -408,6 +411,7 @@ export const checkDefinitions = {
   sftp_login: {
     area: 'storage',
     title: 'The login to the storage works',
+    findingTitle: 'Fleet cannot use the storage',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -415,6 +419,7 @@ export const checkDefinitions = {
   sftp_space: {
     area: 'storage',
     title: 'The storage has enough space',
+    findingTitle: 'The storage is getting full',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -422,6 +427,7 @@ export const checkDefinitions = {
   sftp_folders: {
     area: 'storage',
     title: 'New files arrive in the watched folders',
+    findingTitle: 'New files are missing in a watched folder',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -475,6 +481,10 @@ export const ownTaskCheckKeys: readonly CheckKey[] = [
 ];
 /** What the look from outside answers, and the only checks of a machine that Fleet never logs in to. */
 export const outsideCheckKeys = ['ssh_public_ports', 'exposure_from_outside'] as const satisfies CheckKey[];
+export function titleOfFinding(key: CheckKey): string {
+  const { title, findingTitle }: CheckDefinition = checkDefinitions[key];
+  return findingTitle ?? title;
+}
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;
 
 /** One thing that is not as expected. A check can find several, such as two new users. */

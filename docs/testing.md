@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.103.0 |
+| Version | 0.104.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:06 CST |
+| Last modified | 2027-01-01 00:11 CST |
 
 ## The web app
 
@@ -625,6 +625,8 @@ On a test machine, a second `sshd` on another port with `ChrootDirectory` and `i
 - Another password: one line "Failed password", and no second one from any task. New host keys: the log must end before a login was tried.
 - `fallocate` until it is over 85% full, and `touch -d` for an old file.
 - A server without `statvfs`: a few lines with Paramiko.
+- A hostile one with Paramiko: greetings with the words of `ssh` and a login that is refused or cut off; standard error without an end; 200,000 names of 1,000 bytes on four storages at once, with the memory of the worker; folders called `constructor` and `__proto__`.
+- Set `PerSourcePenalties no` in that `sshd` for tests with many logins, or it hangs up before some of them.
 
 ### A Proxmox node
 

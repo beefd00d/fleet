@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.102.0 |
+| Version | 0.103.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:06 CST |
+| Last modified | 2027-01-01 00:11 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1370,8 +1370,8 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 | Part | Where |
 |---|---|
 | The protocol | `sftpClient.ts`: version 3 of SFTP, as far as looking needs it. `sftpRequests` is everything that it can send. Names are bytes, never text |
-| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. It reads the messages of `ssh` line by line to learn why a login failed, and keeps none of them |
-| Looking through folders | `walkFolder.ts`, with limits for time, files, waiting folders and the length of a path |
+| The login | `sftpSession.ts`: one `ssh -s`, with the password on a descriptor of its own. `LocalCommand` makes a file after the login, which is the only proof that it worked. The log of `ssh` (`-E`) says why it did not, and is never shown or kept. What the server shows to people goes to standard error, where it is only counted |
+| Looking through folders | `walkFolder.ts`, with limits for time, files, bytes, waiting folders and the length of a path. It keeps the newest time, the sum and the folders that wait, and no list of files |
 | One look | `lookAtStorage.ts`: login, work, and then the status, the snapshot and the checks in one transaction. The three tasks and the job `test_sftp_login` all go through it |
 | The checks | `judges/sftp.ts`, from `Subject.sftp` |
 
@@ -1381,6 +1381,7 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 
 - **`mark` in the snapshot** is another one after each change of the login. A look that began before the change saves nothing.
 - **A folder that the owner changes during a look** keeps the change: the look gives a function that gets the row as it is when it is saved.
+- **No name from a storage or its owner is the key of an object.** A folder can be called `constructor`. Use a `Map` or a list.
 - **Only the login check lists the folder of the login,** so only it raises or ends a problem of the kind `folder`. What goes wrong after the login in another look makes only its own check unknown.
 - **A look that began before a refusal saves nothing,** and a test without an answer keeps `refused` and `host_key_changed`. So nothing but a test that worked, or another login, lifts the stop.
 - After a first good login, and when the login check finds a storage again that was away, the tasks for folders and space are asked for at once.

@@ -101,8 +101,8 @@ describe('a hostile answer', () => {
       id += 1;
     });
     await expect(listAll(new SftpClient(input, output))).rejects.toBeInstanceOf(SftpError);
-    expect(answers).toBeGreaterThan(1000);
-    expect(answers).toBeLessThan(1500);
+    expect(answers).toBeGreaterThan(300);
+    expect(answers).toBeLessThan(400);
   });
 });
 
@@ -136,6 +136,40 @@ describe('a folder without an end', () => {
     const summary = await summarizeFolder(client, Buffer.from('.'), { until: Date.now() + 60_000, now });
     expect(summary).toMatchObject({ isComplete: false, newestChange: null });
     expect(Math.max(...opened.map((path) => path.length))).toBeLessThanOrEqual(4096);
+  });
+
+  it('keeps only so much of the folders that wait', async () => {
+    let id = 0;
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let listed = 0;
+    input.on('data', (request: Buffer) => {
+      const type = request[4];
+      id = request.length > 9 ? request.readUInt32BE(5) : 0;
+      if (type === sftpRequests.init) output.write(version);
+      else if (type === sftpRequests.openDirectory) output.write(handle(id));
+      else if (type === sftpRequests.readDirectory && listed < 50) {
+        listed += 1;
+        const many = Array.from({ length: 200 }, (_, index) =>
+          entry(`${listed}-${index}-`.padEnd(1000, 'n'), 0o040_755),
+        );
+        output.write(names(id, ...many));
+      } else output.write(status(id, type === sftpRequests.readDirectory ? 1 : 0));
+    });
+    const client = new SftpClient(input, output);
+    await client.begin();
+    const summary = await summarizeFolder(client, Buffer.from('.'), { until: Date.now() + 60_000, now });
+    // 10 MB of names, of which 4 MB may wait.
+    expect(summary).toMatchObject({ isComplete: false });
+    expect(client.receivedBytes).toBeGreaterThan(10_000_000);
+  });
+
+  it('saves what it found when the names take too much', async () => {
+    const { client, opened } = playEndless('a');
+    await client.begin();
+    const limits = { until: Date.now() + 60_000, now, byteLimit: 1000 };
+    expect(await summarizeFolder(client, Buffer.from('.'), limits)).toMatchObject({ isComplete: false });
+    expect(opened.length).toBeLessThan(20);
   });
 
   it('ends when its time is over', async () => {

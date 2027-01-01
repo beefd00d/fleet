@@ -21,9 +21,11 @@ const endOfList = 1;
 const noSuchFile = 2;
 const permissionDenied = 3;
 const mostPacketBytes = 256 * 1024;
-const mostSessionBytes = 256 * 1024 * 1024;
+export const mostSessionBytes = 64 * 1024 * 1024;
 /** Far more than any filesystem takes. */
 const longestNameBytes = 1024;
+/** The long form of an entry begins with its kind and its owner. */
+const longFormStartBytes = 200;
 const mostExtensions = 100;
 const lengthBytes = 4;
 
@@ -104,40 +106,50 @@ const numberOf = (value: number) => {
 };
 const textOf = (value: Buffer) => Buffer.concat([numberOf(value.length), value]);
 
-async function* readPackets(output: Readable): AsyncGenerator<PacketReader, undefined> {
-  let received = Buffer.alloc(0);
-  let sessionBytes = 0;
-  try {
-    for await (const part of output as AsyncIterable<Buffer>) {
-      sessionBytes += part.length;
-      if (sessionBytes > mostSessionBytes)
-        throw new SftpError('answer', 'The server sent far more than a list of files');
-      received = Buffer.concat([received, part]);
-      while (received.length >= lengthBytes) {
-        const length = received.readUInt32BE();
-        if (length === 0 || length > mostPacketBytes) throw strangeAnswer();
-        if (received.length < lengthBytes + length) break;
-        yield new PacketReader(received.subarray(lengthBytes, lengthBytes + length));
-        received = received.subarray(lengthBytes + length);
-      }
-    }
-  } catch (error) {
-    if (error instanceof SftpError) throw error;
-  }
-  return undefined;
-}
-
 /** One session. It asks one thing at a time. */
 export class SftpClient {
   readonly #packets: AsyncGenerator<PacketReader, undefined>;
   #extensions = new Set<string>();
   #lastId = 0;
+  #receivedBytes = 0;
+  #receivedEntries = 0;
 
   constructor(
     private readonly input: Writable,
     output: Readable,
   ) {
-    this.#packets = readPackets(output);
+    this.#packets = this.#readPackets(output);
+  }
+
+  /** Of the whole session. Whoever looks through folders stops long before the limit. */
+  get receivedBytes(): number {
+    return this.#receivedBytes;
+  }
+
+  get receivedEntries(): number {
+    return this.#receivedEntries;
+  }
+
+  async *#readPackets(output: Readable): AsyncGenerator<PacketReader, undefined> {
+    let received = Buffer.alloc(0);
+    try {
+      for await (const part of output as AsyncIterable<Buffer>) {
+        this.#receivedBytes += part.length;
+        if (this.#receivedBytes > mostSessionBytes)
+          throw new SftpError('answer', 'The server sent far more than a list of files');
+        received = Buffer.concat([received, part]);
+        while (received.length >= lengthBytes) {
+          const length = received.readUInt32BE();
+          if (length === 0 || length > mostPacketBytes) throw strangeAnswer();
+          if (received.length < lengthBytes + length) break;
+          yield new PacketReader(received.subarray(lengthBytes, lengthBytes + length));
+          received = received.subarray(lengthBytes + length);
+        }
+      }
+    } catch (error) {
+      if (error instanceof SftpError) throw error;
+    }
+    return undefined;
   }
 
   /** The first thing that both sides say. */
@@ -230,6 +242,7 @@ export class SftpClient {
     if (count === 0) throw strangeAnswer();
     const entries: SftpEntry[] = [];
     while (entries.length < count) entries.push(readEntry(packet));
+    this.#receivedEntries += count;
     return entries;
   }
 
@@ -266,7 +279,7 @@ function explainStatus(status: number): SftpError {
 
 function readEntry(packet: PacketReader): SftpEntry {
   const name = packet.text();
-  const longName = packet.text().toString('latin1');
+  const longName = packet.text().toString('latin1', 0, longFormStartBytes);
   const flags = packet.number();
   const has = (flag: keyof typeof attributeFlags) => (flags & attributeFlags[flag]) !== 0;
   const sizeBytes = has('size') ? packet.size() : null;

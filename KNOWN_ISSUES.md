@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.114.0 |
+| Version | 0.115.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 00:06 CST |
+| Last modified | 2027-01-01 00:11 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -289,7 +289,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 454 | SFTP storage with only an IPv6 address is not reached where Docker has no IPv6 | Fleet says that it does not answer | None |
 | 455 | No storage box of a provider was tested, only OpenSSH 10.0 and a server made with Paramiko, both on a test machine | Another port, another way to add a key, or another server program can have surprises | Compare the fingerprint, the space and the folders by hand the first time |
 | 456 | SFTP storage: in a login that is locked into a folder, OpenSSH shows numbers in place of names of users. Fleet then cannot tell whether it can delete files there | The page says that Fleet cannot tell | Ask the provider for a login that can only read |
-| 457 | SFTP storage: at most 200,000 files and 5 minutes for each look, shared by all watched folders. Above that Fleet sees only a part | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |
+| 457 | SFTP storage: at most 200,000 files, 48 MB of names and 5 minutes for each look, shared by all watched folders. Above that Fleet sees only a part. With names of more than about 70 characters that is before 200,000 files | The check says so and shows no alert for what it did not see | Watch the folder that gets the newest files, not the one above it |
 | 458 | SFTP storage: "Fleet can only read here" goes by what the server offers. One that only leaves out renaming, such as `internal-sftp -P posix-rename`, looks the same and still lets this login delete | The page can say that Fleet can only read where it could delete. Fleet does neither | Ask the provider what the login may do |
 | 460 | A benchmark knows backups by the names of common programs and by units with `backup` in the name that are starting | A backup made in another way is not seen, unless it loads the CPU or the disk. The benchmark slows it down and measures too little | Choose another window in Settings > Schedules |
 | 461 | With a low traffic limit or a fast connection a network test is shorter than 10 seconds, or not possible at all | The speed of a short test is a little too low. The page does not mark it, and no warning comes from the network | Raise the limit in Settings > Benchmarks |
@@ -304,3 +304,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 472 | When two disks with the same serial number are there and the names change at a restart, Fleet can take one for the other | It can name the wrong one as gone, or show new errors on the other one | Compare the disks with the labels |
 | 473 | A pool that got a new GUID with `zpool reguid`, or a new pool with the name of an old one, is reported as gone | A false critical finding | Press **This is expected** |
 | 474 | When a disk with an open finding disappears, the events say "As expected again" about that finding, beside the new one that the disk is gone | The list of events reads as if the disk had recovered. The message and the page are right | None |
+| 475 | SFTP storage: a server that answers nothing and sends data that `ssh` drops by itself, such as packets to ignore, keeps `ssh` busy until the time limit: 60 seconds for the login, 6 minutes for folders and for space | Some processor time at each of these checks. Fleet sees only what `ssh` passes on or writes | Remove the login of such a storage |
+| 476 | SFTP storage: a server that does not accept the login can make Fleet say that the fingerprint changed, when it ends the connection before the login | Fleet stops in both cases, and sent neither the password nor the key | Ask the provider |

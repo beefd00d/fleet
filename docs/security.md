@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 22:13 CST |
+| Last modified | 2026-12-31 23:42 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -160,7 +160,7 @@ It often has the only backups, so somebody who gets into Fleet must find as litt
 - **The password** is in a sealed file, together with its host, port and user, and goes to no other. `sshpass` gets it on a descriptor, so it is in no list of processes, job, event or log.
 - **Another fingerprint gets nothing.** `ssh` runs with `StrictHostKeyChecking=yes` and only the key that the owner confirmed.
 - **One try.** After a refused login or another fingerprint nothing logs in by itself until a **Test again** has worked. A login without a clear yes counts as refused. Fleet offers only the one key that was chosen.
-- **The server is not trusted.** Each length in an answer is checked, a name with a slash ends the session, links are not followed, and there are limits for time, files and bytes. No text of the server is stored or shown, except names of folders without control characters.
+- **The server is not trusted.** What it says in its greeting decides nothing: only a file that `ssh` makes after the login proves that it worked, and everything without that proof counts as refused once the password or key was offered. Each length in an answer is checked, a name with a slash ends the session, links are not followed, and there are limits for time, files and bytes. No text of the server is stored or shown, except names of folders without control characters.
 
 ## Who can change DNS
 
