@@ -7,6 +7,7 @@ import {
   type ShownTarget,
 } from '../../functions/notifications';
 import { notificationAddressSchemas, notificationFormatLabels, type NotificationFormat } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { IntegrationCard } from '../integrations/IntegrationCard';
 import { describeStatus, fieldRule, useIsEntered } from '../integrations/savedKeys';
@@ -61,7 +62,7 @@ export function TargetCard({ target: { format, state, problem, testedAt } }: { t
             title="Fleet's secret key is missing or has changed. Enter all addresses for notifications again"
           />
         )}
-        {problem && <Alert type="warning" showIcon title={problem} />}
+        {problem && <Alert type="warning" showIcon title={<LinkedText text={problem} />} />}
         <Form form={form} name={`notifications-${format}`} layout="vertical" onFinish={(values) => void save(values)}>
           <Form.Item
             name="address"

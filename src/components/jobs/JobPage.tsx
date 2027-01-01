@@ -2,7 +2,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Alert, App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
 import {
   isSetupJob,
@@ -12,6 +12,7 @@ import {
   type JobPage as Job,
   type JobStepView,
 } from '../../shared';
+import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { MovingNote } from '../domains/MovingNote';
 import { PointBackButton } from '../domains/PointBackButton';
@@ -36,76 +37,80 @@ export function JobPage({ jobId }: { jobId: string }) {
   )?.note;
   const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (
-    <PageContainer
-      title={job.title}
-      content={
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <JobStateText state={job.state} />
-          {job.machineId && (
-            <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
-              {job.machineName ?? 'The machine'}
-            </Link>
-          )}
-          {job.domainNames.map((name) => (
-            <Link key={name} to="/domains" search={{ domains: name }}>
-              {name}
-            </Link>
-          ))}
-          <span className="text-text-secondary">Started {job.createdAt}</span>
-          {problemGuide && <GuideLink to={problemGuide}>What to do when this fails</GuideLink>}
-          {job.finishedAt && <span className="text-text-secondary">Ended {job.finishedAt}</span>}
-        </div>
-      }
-      extra={<JobActions job={job} />}
-    >
-      {job.move && (
-        <div className="mb-4">
-          <MovingNote from={job.move.machineName} isDone>
-            {job.move.problem === null ? (
-              <PointBackButton move={job.move} />
-            ) : (
-              <span>
-                Fleet cannot point {job.move.name} back: {job.move.problem}.
-              </span>
+    <MachineOfTexts value={job.machineId}>
+      <PageContainer
+        title={job.title}
+        content={
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            <JobStateText state={job.state} />
+            {job.machineId && (
+              <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
+                {job.machineName ?? 'The machine'}
+              </Link>
             )}
-          </MovingNote>
-        </div>
-      )}
-      {job.updateRun && (
-        <Card size="small" className="mb-4">
-          <UpdateRunMachines run={job.updateRun} />
+            {job.domainNames.map((name) => (
+              <Link key={name} to="/domains" search={{ domains: name }}>
+                {name}
+              </Link>
+            ))}
+            <span className="text-text-secondary">Started {job.createdAt}</span>
+            {problemGuide && <GuideLink to={problemGuide}>What to do when this fails</GuideLink>}
+            {job.finishedAt && <span className="text-text-secondary">Ended {job.finishedAt}</span>}
+          </div>
+        }
+        extra={<JobActions job={job} />}
+      >
+        {job.move && (
+          <div className="mb-4">
+            <MovingNote from={job.move.machineName} isDone>
+              {job.move.problem === null ? (
+                <PointBackButton move={job.move} />
+              ) : (
+                <span>
+                  Fleet cannot point {job.move.name} back: <LinkedText text={job.move.problem} />.
+                </span>
+              )}
+            </MovingNote>
+          </div>
+        )}
+        {job.updateRun && (
+          <Card size="small" className="mb-4">
+            <UpdateRunMachines run={job.updateRun} />
+          </Card>
+        )}
+        {leftBehind && job.machineId && (
+          <Alert
+            className="mb-4"
+            type="warning"
+            showIcon
+            title="The setup is done, but something is left"
+            description={
+              <>
+                <span className="wrap-anywhere">
+                  <LinkedText text={leftBehind} />.{' '}
+                </span>
+                <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
+                  The checks of this machine
+                </Link>{' '}
+                show it soon, with <strong>Fix it</strong>.
+              </>
+            }
+          />
+        )}
+        {job.temporaryKey && (
+          <Alert
+            className="mb-4"
+            type={job.temporaryKey.isGone ? 'success' : 'warning'}
+            showIcon
+            title={job.temporaryKey.isGone ? 'The temporary key is gone' : 'Look after the temporary key'}
+            description={<LinkedText text={`${job.temporaryKey.text}.`} />}
+          />
+        )}
+        <Card size="small">
+          <StepList steps={job.steps} lines={lines} />
         </Card>
-      )}
-      {leftBehind && job.machineId && (
-        <Alert
-          className="mb-4"
-          type="warning"
-          showIcon
-          title="The setup is done, but something is left"
-          description={
-            <>
-              <span className="wrap-anywhere">{leftBehind}. </span>
-              <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
-                The checks of this machine
-              </Link>{' '}
-              show it soon, with <strong>Fix it</strong>.
-            </>
-          }
-        />
-      )}
-      {job.temporaryKey && (
-        <Alert
-          className="mb-4"
-          type={job.temporaryKey.isGone ? 'success' : 'warning'}
-          showIcon
-          title={job.temporaryKey.isGone ? 'The temporary key is gone' : 'Look after the temporary key'}
-          description={`${job.temporaryKey.text}.`}
-        />
-      )}
-      <Card size="small">
-        <StepList steps={job.steps} lines={lines} />
-      </Card>
-    </PageContainer>
+      </PageContainer>
+    </MachineOfTexts>
   );
 }
 
@@ -142,6 +147,8 @@ function StepList({ steps, lines }: { steps: JobStepView[]; lines: JobLogLine[] 
   );
 }
 
+const stopEvent = (event: SyntheticEvent) => event.stopPropagation();
+
 function StepLabel({ step: { title, state, note, finishedAt } }: { step: JobStepView }) {
   return (
     <div>
@@ -150,7 +157,14 @@ function StepLabel({ step: { title, state, note, finishedAt } }: { step: JobStep
         <JobStateText state={state} />
         {finishedAt && <span className="text-text-secondary">{finishedAt}</span>}
       </div>
-      {note && <div className="break-words text-text-secondary">{note}</div>}
+      {note && (
+        <div className="break-words text-text-secondary">
+          {/* The whole label opens and closes the step, and a link in it must not do that too. */}
+          <span onClick={stopEvent} onKeyDown={stopEvent}>
+            <LinkedText text={note} />
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -171,7 +185,7 @@ function StepOutput({ lines }: { lines: JobLogLine[] }) {
       }}
       className="m-0 max-h-96 overflow-auto text-xs break-words whitespace-pre-wrap"
     >
-      {lines.map(({ text }) => text).join('\n')}
+      <LinkedText text={lines.map(({ text }) => text).join('\n')} />
     </pre>
   );
 }

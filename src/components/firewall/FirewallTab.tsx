@@ -3,6 +3,7 @@ import { Alert, Button, Descriptions, Empty, Tag } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { firewallQuery, previewFirewallChange } from '../../functions/firewall';
 import type { FirewallPage, FixStart, OwnerRule, ShownPort, ShownRule } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { PreviewDialog } from '../fixes/PreviewDialog';
 import { RuleForm } from './RuleForm';
@@ -117,7 +118,11 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
         <h3 className="m-0 text-base font-semibold">Rules</h3>
         {canChange && <Button onClick={() => setForm({ edited: null })}>Add a rule</Button>}
       </div>
-      {note && <p className="mb-2 text-text-secondary">{note}.</p>}
+      {note && (
+        <p className="mb-2 text-text-secondary">
+          <LinkedText text={note} />.
+        </p>
+      )}
       {rules.length === 0 && <Empty description="No rules" />}
       <ul className="m-0 list-none p-0">
         {rules.map(({ mark, text, comment, madeBy, isUnused, problem, form: rule }) => (
@@ -141,7 +146,11 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
                   </Button>
                 </>
               )}
-              {canChange && problem && <span className="text-text-secondary">{problem}</span>}
+              {canChange && problem && (
+                <span className="text-text-secondary">
+                  <LinkedText text={problem} />
+                </span>
+              )}
             </div>
           </li>
         ))}

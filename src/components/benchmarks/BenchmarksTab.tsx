@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { benchmarksQuery, chooseForBenchmarks, startBenchmark } from '../../functions/benchmarks';
 import type { BenchmarkMetric, Benchmarks } from '../../server/benchmarks/readBenchmarks';
 import { formatGigabytes, leastDiskSeconds, longestTurnMinutes, type BenchmarkChoice } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { useStartJob } from '../machineUpdates/useStartJob';
 import { formatValue, MetricChart } from './MetricChart';
@@ -28,7 +29,9 @@ export function BenchmarksTab({ machineId }: { machineId: string }) {
       {problem === null ? (
         <Controls machineId={machineId} data={data} />
       ) : (
-        <p className="m-0">{problem}. Earlier results stay here.</p>
+        <p className="m-0">
+          <LinkedText text={problem} />. Earlier results stay here.
+        </p>
       )}
       {runs.length === 0 ? <p className="m-0">This machine was never measured.</p> : <Results metrics={metrics} />}
       {runs.length > 0 && <RunList runs={runs} />}
@@ -88,9 +91,17 @@ function Controls({ machineId, data }: { machineId: string; data: Benchmarks }) 
         </div>
       )}
       <p className="m-0 text-text-secondary">
-        {isScheduleOn && isOnSchedule
-          ? 'Fleet also measures by itself. The tab Schedules says when.'
-          : 'Fleet does not measure by itself.'}
+        {isScheduleOn && isOnSchedule ? (
+          <>
+            Fleet also measures by itself. The tab{' '}
+            <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'schedules' }}>
+              Schedules
+            </Link>{' '}
+            says when.
+          </>
+        ) : (
+          'Fleet does not measure by itself.'
+        )}
       </p>
     </section>
   );
@@ -220,7 +231,11 @@ function RunEntry({ run }: { run: Run }) {
       </div>
       <div>
         <Tag color={color}>{label}</Tag>
-        {run.reason && <div>{run.reason}</div>}
+        {run.reason && (
+          <div>
+            <LinkedText text={run.reason} />
+          </div>
+        )}
         {run.networkNote && <div className="text-text-secondary">Without the network: {run.networkNote}</div>}
       </div>
       <div>

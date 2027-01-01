@@ -11,6 +11,7 @@ import {
 } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
 import type { MachineAccess, SetupPlan } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { setupScreens, type SetupScreen } from '../guides/guideLinks';
@@ -104,7 +105,7 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
 
   const { publicKeys, fleetAddresses } = access;
   if (access.problem || !publicKeys) {
-    return <Alert type="warning" showIcon title={access.problem ?? "Fleet's SSH keys are not ready yet"} />;
+    return <Alert type="warning" showIcon title={<LinkedText text={access.problem ?? "Fleet's SSH keys are not ready yet"} />} />;
   }
   const goOnWith = (addressId: string) => {
     // Counted, so that the form also starts again with an address that was chosen before.

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Form, Input, InputNumber, Popconfirm, Select, Space } from 'antd';
 import { useState } from 'react';
 import { readTrueNasNow, removeAccessToTrueNas, saveAccessToTrueNas } from '../../../functions/trueNas';
@@ -53,7 +54,19 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
         />
       )}
       {addresses.length === 0 ? (
-        <Alert type="info" showIcon title="This machine has no IPv4 address yet. Add it on the tab Addresses first" />
+        <Alert
+          type="info"
+          showIcon
+          title={
+            <>
+              This machine has no IPv4 address yet. Add it on the tab{' '}
+              <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'addresses' }}>
+                Addresses
+              </Link>{' '}
+              first
+            </>
+          }
+        />
       ) : (
         <Form
           form={form}

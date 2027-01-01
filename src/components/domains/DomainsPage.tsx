@@ -5,6 +5,7 @@ import { Alert, Button, Card, Empty, Select, Tabs } from 'antd';
 import type { ReactNode } from 'react';
 import { domainsQuery } from '../../functions/domains';
 import type { DomainRow } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { DnsHistory } from './DnsHistory';
 import { DomainRows } from './DomainRows';
 import { isDomainTab, joinDomains, type DomainTab } from './domainSearch';
@@ -112,7 +113,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
           <Alert
             type="error"
             showIcon
-            title={`The domains could not be read: ${list.problem}`}
+            title={<LinkedText text={`The domains could not be read: ${list.problem}`} />}
             description={managed.some(({ readAt }) => readAt !== null) && lastReadingNote}
           />
         )}
@@ -161,7 +162,7 @@ function DomainProblems({ domains }: { domains: readonly DomainRow[] }) {
             key={problem}
             type="error"
             showIcon
-            title={`${listNames(affected)}: ${problem}`}
+            title={<LinkedText text={`${listNames(affected)}: ${problem}`} />}
             description={
               affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Fleet has not read the records yet.'
             }

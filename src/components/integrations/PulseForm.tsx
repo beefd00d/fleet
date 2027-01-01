@@ -5,6 +5,7 @@ import { serviceHealthQuery } from '../../functions/monitoring';
 import { pulseQuery, readPulseNow, removeAccessToPulse, saveAccessToPulse } from '../../functions/pulse';
 import { pulseAccessSchema, type PulseAccess } from '../../shared';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { IntegrationCard, type IntegrationStatus } from './IntegrationCard';
 import { fieldRule, useIsEntered } from './savedKeys';
@@ -83,7 +84,9 @@ function PulseForm() {
           title="The access cannot be opened. Fleet's secret key is missing or has changed. Enter it again, or run the installer again"
         />
       )}
-      {state === 'set' && health?.problem && <Alert type="warning" showIcon title={health.problem} />}
+      {state === 'set' && health?.problem && (
+        <Alert type="warning" showIcon title={<LinkedText text={health.problem} />} />
+      )}
       <Form form={form} name="pulse-access" layout="vertical" onFinish={(entered) => void save(entered)}>
         {addressFields.map(({ name, label, help }) => (
           <Form.Item

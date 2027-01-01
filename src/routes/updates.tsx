@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { UpdatesPage } from '../components/machineUpdates/UpdatesPage';
 import { updatesSearchSchema } from '../components/machineUpdates/updatesSearch';
 import { allMachineUpdatesQuery } from '../functions/machineUpdates';
@@ -17,7 +17,12 @@ function Updates() {
   return (
     <PageContainer
       title="Updates"
-      content="The updates of the systems of your machines. Choose machines to install them, or open one. New versions of Fleet itself are in Settings."
+      content={
+        <>
+          The updates of the systems of your machines. Choose machines to install them, or open one. New versions of
+          Fleet itself are in <Link to="/settings/updates">Settings &gt; Updates</Link>.
+        </>
+      }
     >
       <UpdatesPage
         show={show}

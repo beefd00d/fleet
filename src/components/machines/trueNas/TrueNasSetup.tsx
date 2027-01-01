@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Spin, Radio } from 'antd';
 import { useState } from 'react';
 import {
@@ -19,6 +20,7 @@ import {
   type TrueNasPlan,
   type TrueNasPreviewStart,
 } from '../../../shared';
+import { LinkedText } from '../../common/LinkedText';
 import { useChange } from '../../common/useChange';
 import { GuideLink } from '../../guides/GuideLink';
 import { guideLinks } from '../../guides/guideLinks';
@@ -51,7 +53,15 @@ export function TrueNasSetup({ machineId, addresses, isRead }: TrueNasSetupProps
                 <Alert
                   type="info"
                   showIcon
-                  title="This machine has no IPv4 address yet. Add it on the tab Addresses first"
+                  title={
+                    <>
+                      This machine has no IPv4 address yet. Add it on the tab{' '}
+                      <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'addresses' }}>
+                        Addresses
+                      </Link>{' '}
+                      first
+                    </>
+                  }
                 />
               ) : (
                 <Setup machineId={machineId} addresses={addresses} />
@@ -131,7 +141,15 @@ function Certificate({ jobId, onConfirm }: { jobId: string; onConfirm: (fingerpr
   if (look.state === 'looking') return <Looking text="Reading the certificate" />;
   if (look.state !== 'certificate') {
     const problem = look.state === 'failed' ? look.problem : 'Start again';
-    return <Alert className="mt-4" type="error" showIcon title="Fleet could not read it" description={problem} />;
+    return (
+      <Alert
+        className="mt-4"
+        type="error"
+        showIcon
+        title="Fleet could not read it"
+        description={<LinkedText text={problem} />}
+      />
+    );
   }
   return (
     <Alert
@@ -225,7 +243,9 @@ function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
       title="Nothing was changed"
       description={
         <>
-          <p className="m-0 wrap-anywhere">{problem}.</p>
+          <p className="m-0 wrap-anywhere">
+            <LinkedText text={problem} />.
+          </p>
           {look.state === 'failed' && look.temporaryKey && (
             <p className="mt-2 mb-0 wrap-anywhere">{look.temporaryKey}.</p>
           )}
@@ -270,7 +290,9 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
           title="Fleet cannot set it up now"
           description={
             <>
-              <p className="mt-0 mb-2 wrap-anywhere">{problems.join('. ')}.</p>
+              <p className="mt-0 mb-2 wrap-anywhere">
+                <LinkedText text={problems.join('. ')} />.
+              </p>
               <p className="m-0">{temporaryKey}.</p>
             </>
           }
@@ -284,7 +306,9 @@ function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
           title="Fleet cannot install the Tailscale app"
           description={
             <>
-              <p className="mt-0 mb-2 wrap-anywhere">{tailscale.problem}.</p>
+              <p className="mt-0 mb-2 wrap-anywhere">
+                <LinkedText text={tailscale.problem} />.
+              </p>
               <GuideLink to={guideLinks.trueNasTailscale}>How to install it by hand</GuideLink>
             </>
           }

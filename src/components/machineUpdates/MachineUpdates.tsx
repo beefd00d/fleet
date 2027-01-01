@@ -1,8 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Empty } from 'antd';
 import { machineUpdatesQuery } from '../../functions/machineUpdates';
 import { trueNasSources, type MachineUpdates as Updates } from '../../shared';
 import { Command } from '../common/Command';
+import { LinkedText } from '../common/LinkedText';
 import { TimedValue } from '../common/TimedValue';
 import { AutomaticUpdates } from './AutomaticUpdates';
 import { InstallUpdates } from './InstallUpdates';
@@ -25,13 +27,15 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
       {found ? (
         <>
           <Waiting found={found} />
-          <Restart found={found} />
+          <Restart machineId={machineId} found={found} />
         </>
       ) : (
         <Empty className="mb-4" description="Fleet has not looked for updates on this machine yet" />
       )}
       {problem ? (
-        <p className="mb-4 text-text-secondary">{problem}.</p>
+        <p className="mb-4 text-text-secondary">
+          <LinkedText text={problem} />.
+        </p>
       ) : (
         <div className="mb-4 flex flex-wrap gap-2">
           <InstallUpdates machineId={machineId} scope="security" packages={installable} />
@@ -127,7 +131,7 @@ function Waiting({ found }: { found: Found }) {
   );
 }
 
-function Restart({ found }: { found: Found }) {
+function Restart({ machineId, found }: { machineId: string; found: Found }) {
   const { restartNeeded, restartNeededSince, restartReasons, hasRestartWindow } = found;
   if (!restartNeeded) return null;
   return (
@@ -139,9 +143,18 @@ function Restart({ found }: { found: Found }) {
       description={
         <span className="break-words">
           {restartReasons.length > 0 && `Because of ${restartReasons.join(', ')}. `}
-          {hasRestartWindow
-            ? 'Fleet restarts it in its restart window, unless a check found a problem that could keep it from coming back. The tab Schedules says when.'
-            : 'Fleet does not restart it by itself.'}
+          {hasRestartWindow ? (
+            <>
+              Fleet restarts it in its restart window, unless a check found a problem that could keep it from coming
+              back. The tab{' '}
+              <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'schedules' }}>
+                Schedules
+              </Link>{' '}
+              says when.
+            </>
+          ) : (
+            'Fleet does not restart it by itself.'
+          )}
         </span>
       }
     />

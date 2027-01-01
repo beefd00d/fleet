@@ -3,6 +3,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useState } from 'react';
 import { SetUpMachine } from '../components/bootstrap/SetUpMachine';
+import { MachineOfTexts } from '../components/common/LinkedText';
 import { GuideLink } from '../components/guides/GuideLink';
 import { setupLinkOf, type SetupScreen } from '../components/guides/guideLinks';
 import { machineTitle } from '../components/machines/machineText';
@@ -57,7 +58,9 @@ function SetUp() {
         </div>
       }
     >
-      <SetUpMachine machine={machine} access={access} plan={plan} onScreen={setScreen} />
+      <MachineOfTexts value={machine.id}>
+        <SetUpMachine machine={machine} access={access} plan={plan} onScreen={setScreen} />
+      </MachineOfTexts>
     </PageContainer>
   );
 }

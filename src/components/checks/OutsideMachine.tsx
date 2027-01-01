@@ -2,6 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Form, Select } from 'antd';
 import { chooseOutsideMachine, outsideMachineQuery } from '../../functions/checks';
 import { chooseOutsideMachineSchema } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { SettingCard } from '../common/SettingCard';
 
 const none = 'none';
@@ -43,7 +44,14 @@ export function OutsideMachine() {
         Fleet logs in there as it does for a check, and tries a few ports. Nothing is installed. Without such a machine
         these addresses are shown as "not checked".
       </p>
-      {problem && <Alert className="mb-4" type="warning" showIcon title={`It cannot look now: ${problem}`} />}
+      {problem && (
+        <Alert
+          className="mb-4"
+          type="warning"
+          showIcon
+          title={<LinkedText text={`It cannot look now: ${problem}`} />}
+        />
+      )}
       <Form.Item
         name="machineId"
         label="Machine"

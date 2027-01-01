@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty } from 'antd';
+import type { ReactNode } from 'react';
 import { machineChecksQuery, startFirewallChecks } from '../../functions/checks';
 import { checkAreas } from '../../shared';
 import { useChange } from '../common/useChange';
@@ -7,7 +8,7 @@ import { CheckList } from './CheckList';
 import { CheckNowButton } from './CheckNowButton';
 
 /** The tab **Checks** of a machine: what is not as expected, and below it everything that is. */
-export function MachineCheckList({ machineId, emptyText }: { machineId: string; emptyText: string }) {
+export function MachineCheckList({ machineId, emptyText }: { machineId: string; emptyText: ReactNode }) {
   const { data } = useSuspenseQuery(machineChecksQuery(machineId));
   const change = useChange();
   const { isChecked, checks, isFirewallSkipped, isChecking } = data;

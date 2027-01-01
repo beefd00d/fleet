@@ -1,8 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Popconfirm, Button } from 'antd';
 import { trueNasQuery, trustCertificateOfTrueNas } from '../../../functions/trueNas';
 import type { TrueNasPage } from '../../../server/trueNas/describeTrueNas';
 import { trueNasSources } from '../../../shared';
+import { LinkedText } from '../../common/LinkedText';
 import { useChange } from '../../common/useChange';
 import { GuideLink } from '../../guides/GuideLink';
 import { guideLinks } from '../../guides/guideLinks';
@@ -25,8 +27,9 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
           description={
             <>
               Fleet shows its pools, disks and apps here as soon as Pulse reads it. Set it up below with a temporary
-              key, or connect it in Pulse by hand. If Pulse has it already, look under Discovered and choose this
-              machine. <GuideLink to={guideLinks.trueNasInPulse}>How to connect it by hand</GuideLink>
+              key, or connect it in Pulse by hand. If Pulse has it already, look under{' '}
+              <Link to="/discovered">Discovered</Link> and choose this machine.{' '}
+              <GuideLink to={guideLinks.trueNasInPulse}>How to connect it by hand</GuideLink>
             </>
           }
         />
@@ -64,7 +67,9 @@ function Problem({ machineId, problem }: { machineId: string; problem: NonNullab
       title={isCertificate ? 'The certificate of TrueNAS needs your look' : 'Fleet cannot read TrueNAS'}
       description={
         <>
-          <p className="mt-0 mb-2 break-words">{text}.</p>
+          <p className="mt-0 mb-2 break-words">
+            <LinkedText text={text} />.
+          </p>
           {isCertificate && (
             <>
               <p className="mt-0 mb-1">Its fingerprint (SHA-256):</p>
