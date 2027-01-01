@@ -37,6 +37,8 @@
 - **All pages of Settings work in the same way.** Nothing is saved before you press **Save**, which is grey until something differs from what is saved. **Settings > Checks** saved as soon as you chose a machine. A form that was open while the
   same setting was saved on another page is not saved, and says so. "Settings" above the title is no link any more, because it led to a page that does not exist.
 - **The timezone can be changed,** at the top of **Settings > Schedules**. Times and schedules follow it at once, and no run comes twice. One with a window on a set day, such as the benchmark, can wait for its next window. Fleet brings it to the machines that install their updates at a set time, but not to the one that it runs on. Until you save one, it is the one of the installation.
+- **Each schedule says in its title whether it is on,** on **Settings > Schedules** and on the tab Schedules of a machine. One that is off still shows when it would run.
+- **An icon beside each schedule opens what the task does,** what it reads or changes, and what happens while it is off. It is the new guide "Scheduled tasks".
 - **Schedules run in the timezone that the pages show,** also when the containers have no `TZ`. Before, "at 02:00" was then 02:00 in UTC.
 
 ## To do by hand

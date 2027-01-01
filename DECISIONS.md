@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:23 CST |
+| Last modified | 2027-01-01 14:41 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -537,3 +537,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 747 | A change of the timezone starts the job `apply_update_schedule` on each machine whose updates have a time of day | The job exists and does the same after a change of the schedule. Without it the machines would update at the old time until their next setup |
 | 748 | Nothing in Fleet follows `TZ` of the process. `compose.yaml` still sets it | On a machine where it was missing, schedules ran in UTC and were shown in the timezone of the setting |
 | 749 | Timezones have their current names, such as `Asia/Kolkata`, also where Node and the browser say `Asia/Calcutta` | New versions of Debian and Ubuntu have the old names only in an extra package, and the roles stop when the machine does not know the name |
+| 765 | A card of a schedule has the tag On or Off in its title, and a task that is off shows the timing that it gets back | "Off" under "Schedule of machines without their own" looked like the timing of some machines only, and hid what comes back. That label is now "Default for machines" |
+| 766 | What each scheduled task does is in one guide, `scheduled-tasks`, that opens in the drawer of the other guides | It can be searched and downloaded like the others, and needs no second way to show documentation |
+| 767 | The first schedule of each task is typed in that guide, and a test compares it with the code. It is not filled in when the page is shown | The file can then be read on GitHub and in the download without a placeholder, and the test fails on any difference |

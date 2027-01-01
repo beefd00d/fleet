@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import {
+  describeTiming,
   fleetTaskKeys,
   isMachineTask,
   machineTaskKeys,
@@ -126,7 +127,8 @@ function describeSchedule(
     title,
     enabled,
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
-    description: describeValues(values),
+    /** Also of a task that is off: when it runs once it is on. */
+    description: describeTiming(values),
     /** What Reset to default brings back. Null when the schedule is that already. One of its own can be the same, and does not follow. */
     usual: areSameValues(values, usual) && !hasOwn ? null : describeValues(usual),
     offWarning: offWarning ?? null,

@@ -1,0 +1,336 @@
+---
+title: Scheduled tasks
+version: 1.0.0
+created: 2027-01-01 14:33 CST
+modified: 2027-01-01 14:33 CST
+tested:
+tested_versions:
+---
+
+**Your part:** nothing. Every task has a schedule that works from the start. Change it in **Settings > Schedules**, or for one machine on its tab **Schedules**.
+
+All times are in the timezone of Fleet, which is at the top of **Settings > Schedules**. A machine without a schedule of its own follows the default. "Fleet's own machine" is the one that Fleet runs on.
+
+## Fleet's own backup
+
+Fleet copies its database into a folder on its own machine and then deletes copies that are older than 14 days. When Pulse was installed with Fleet, it also asks for a backup of Pulse, which stops Pulse for some seconds. Nothing is copied to another machine, so save a copy elsewhere yourself.
+
+The copies are listed in **Settings > Backups**.
+
+**While it is off:** no copy is made at night, and old ones stay. An update of Fleet still makes one, and **Back up now** works.
+
+**At first:** Daily, at 02:30.
+
+Related: [Restoring a backup](updating-fleet.md#restoring-a-backup).
+
+## Check for new Fleet versions
+
+Fleet asks GitHub for the list of its versions and saves the answer with the notes of each. It installs nothing, and your machines are not involved.
+
+A newer version is announced on the dashboard and in **Settings > Updates**, where you install it.
+
+**While it is off:** you do not hear of new versions, also not of those that close a security hole. **Check now** in **Settings > Updates** still asks at once.
+
+**At first:** Daily.
+
+Related: [Updating Fleet and going back](updating-fleet.md).
+
+## Read the central machine and look up the names of addresses
+
+This does three things. It takes the hardware, system and addresses of Fleet's own machine from a file that this machine writes about itself every hour. It asks DNS for the name of each public address of all machines. And it tries SSH from outside on the machines whose public SSH Fleet closed, without logging in.
+
+The names are on the tab **Addresses** of a machine. When SSH answers again, the dashboard warns.
+
+**While it is off:** the names get old, but a new address is still looked up at once. The full setup check still reads Fleet's own machine, and the quick check still tries SSH from outside.
+
+**At first:** Daily.
+
+Related: [Closing public SSH](closing-public-ssh.md).
+
+## Read the Proxmox nodes
+
+Fleet logs in to every Proxmox node that is set up, over SSH, and reads its version, its storage and the list of its guests. It changes nothing on the node and never touches a guest.
+
+The tab **Guests** of the node shows the result. A guest is no machine in Fleet.
+
+**While it is off:** the list of guests stays as it was, with the time when it was read. The full setup check still brings it up to date, but much less often.
+
+**At first:** Every 5 minutes.
+
+Related: [VMs and containers on a Proxmox node](proxmox-guests.md).
+
+## Read DNS records
+
+Fleet asks Porkbun which domains its key can see, and reads the records of those that Fleet manages. It changes nothing at Porkbun. Without the keys of Porkbun it does nothing.
+
+The page **Domains** shows the records and the machine that each one points at. A record of Fleet that somebody changed at Porkbun is shown with both values, and you choose.
+
+**While it is off:** you do not see what was changed at Porkbun. **Read now** on the page **Domains** still reads at once, and changes that you make in Fleet still work.
+
+**At first:** Every 15 minutes.
+
+Related: [Moving a service](moving-a-service.md).
+
+## Location database refresh
+
+Fleet downloads the free database of DB-IP, which says in which city an IP address is. The new file replaces the old one only when it can be read. Your addresses are looked up in this file on Fleet's own machine and are sent to nobody.
+
+Fleet uses it to suggest the location of a machine. You always confirm it yourself.
+
+**While it is off:** the old file stays in use, and its answers slowly become less exact. A file that is missing or damaged is still downloaded when Fleet starts.
+
+**At first:** Monthly, on the 2nd, at 04:00.
+
+## Daily summary of findings
+
+Fleet writes one message about everything that is open: the findings of the checks, machines whose checks have not worked for a day, and warnings that wait. It reads only its own database. The task "Send notifications" then sends the message.
+
+When nothing is open, no message comes. Without an address in **Settings > Notifications** nothing is written.
+
+**While it is off:** warnings and notices reach you only when you open Fleet. Something new and critical is still sent at once, in a message of its own.
+
+**At first:** Daily, at 08:00.
+
+Related: [Fixing findings](fixing-findings-and-the-firewall.md).
+
+## Send notifications
+
+Fleet sends the messages that wait to the addresses in **Settings > Notifications**: a webhook, ntfy or Discord. Nothing is read from your machines. A message that could not be delivered is tried again with longer and longer pauses, and given up after 24 hours.
+
+Something critical does not wait for this schedule. It is sent within a second or so.
+
+**While it is off:** Fleet sends nothing, also no critical message and no daily summary. Messages that are older than 24 hours when you turn it on again are not sent any more. Open findings stay on the pages.
+
+**At first:** Every 30 seconds.
+
+## Read Pulse
+
+Fleet asks the Pulse that you connected which machines it sees, whether each is up, how busy it is, and how much it has sent and received. It asks only Pulse, and changes nothing there. TrueNAS systems in Pulse are read in the same way.
+
+The status on the dashboard, the tab **Usage**, the traffic and the page **Discovered** come from it.
+
+**While it is off:** the last numbers stay and are marked as old. The status then depends on Tailscale and the network check. Traffic is added later, but what a machine counted before a restart is lost.
+
+**At first:** Every 30 seconds.
+
+## Read Tailscale
+
+Fleet asks the Tailscale API for the devices of your tailnet: which are online, and when their keys expire. It changes nothing there. It needs the client from **Settings > Integrations**, with the right to read devices.
+
+The status on the dashboard, the warnings about keys and the page **Discovered** depend on it. When a machine is back online, Fleet starts a full setup check of it.
+
+**While it is off:** nobody notices a key that is about to expire, and a machine that comes back is not checked before its next turn.
+
+**At first:** Every 5 minutes.
+
+Related: [First-run setup](first-run-setup.md#tailscale).
+
+## Ask network devices and home machines without Tailscale
+
+Fleet asks each router or other network device, and each machine at home that is not on your tailnet, whether it is on. It logs in to the home gateway over SSH, which sends a ping and tries the ports 443 and 80. A device with a public address is asked from Fleet's own machine. Nobody logs in to the device itself.
+
+Its page shows the answer under **Network check**, and its status depends on it.
+
+**While it is off:** the last answer stays, and the status of these devices becomes unknown.
+
+**At first:** Every 5 minutes.
+
+Related: [A router or another network device](network-devices.md).
+
+## Look for open ports at home addresses
+
+Fleet asks each home gateway over SSH for the public address of the home. Then it connects to more than 100 usual ports of that address from its own machine, and logs in nowhere. It does not save the address. It cannot do this for the home that Fleet itself is in.
+
+Each port that answers is a finding of the gateway, under **Checks** and **Open ports at home**. A new one is critical.
+
+**While it is off:** you do not hear of a port that a router opens. Findings from before stay.
+
+**At first:** Daily.
+
+Related: [Open ports at home](network-devices.md#open-ports-at-home).
+
+## Ask TrueNAS systems with a key directly
+
+Fleet asks each TrueNAS system whose API key you entered about its pools, disks, replications, alerts and updates. It uses the API of TrueNAS and only reads. Without such a key the task does nothing, and Pulse is the only source.
+
+The tab **TrueNAS** of the system and its checks show the result.
+
+**While it is off:** Fleet takes what Pulse says. When Pulse does not read the system, the last answer stays and is marked as old.
+
+**At first:** Every 5 minutes.
+
+Related: [A key in Fleet](truenas.md#extra-a-key-in-fleet).
+
+## Uptime monitors
+
+Fleet looks which of your monitors are due and checks them: websites, ports and pings. The checks start from Fleet's own machine, and over SSH from the other machines that you chose as places. Nothing is installed there. How often one monitor is checked is set in the monitor, not here.
+
+The page **Uptime** shows the results. You get a message when something is down and when it works again.
+
+**While it is off:** no monitor is checked and no outage is reported. The page **Uptime** says so.
+
+**At first:** Every 30 seconds.
+
+Related: [Uptime monitoring](uptime-monitoring.md).
+
+## Heartbeat to the outside service
+
+Fleet calls the address that you entered under **Heartbeat** in **Settings > Integrations**. The outside service raises the alarm when the calls stop. Fleet calls only after it has written to its database, so a full disk or a Fleet that hangs is noticed too. Without an address it does nothing.
+
+When you change how often Fleet calls, change the period at the outside service too.
+
+**While it is off:** the outside service takes Fleet for down. After that alarm, nobody tells you when Fleet is really down.
+
+**At first:** Every minute.
+
+Related: [The heartbeat](uptime-monitoring.md#the-heartbeat).
+
+## Full setup check
+
+Fleet logs in to the machine over SSH and reads its whole state with a program that changes nothing: SSH, firewall, users, updates, programs, hardware and addresses. It also tries the public addresses from outside. Its own machine is read from a file that this machine writes every hour. A TrueNAS system with a public address is only tried from outside.
+
+Most findings on the tab **Checks**, and the tabs **Firewall**, **Updates** and **System**, come from it.
+
+**While it is off:** changes on the machine are not noticed. A check still runs after each job of Fleet that changes the machine, and with **Check now**.
+
+**At first:** Every 6 hours.
+
+Related: [Fixing findings](fixing-findings-and-the-firewall.md).
+
+## Quick check of public SSH and UFW
+
+Between two full checks, Fleet looks only at the two things that matter most: whether SSH can be reached from the internet, and whether the firewall is on. It reads these parts of the machine over SSH and tries its public addresses from outside. It changes nothing.
+
+The same two findings on the tab **Checks** are brought up to date. A new one is critical and is sent at once.
+
+**While it is off:** you hear of both with the next full check, which can be hours later.
+
+**At first:** Every hour.
+
+Related: [Closing public SSH](closing-public-ssh.md).
+
+## Automatic security updates
+
+The machine installs security updates by itself once a day, also while Fleet is stopped. Docker and Tailscale are left out, and the machine does not restart. Fleet only writes the time and whether it is on, with a job over SSH after each change. Without a time of day, the system of the machine chooses it.
+
+Fleet does this on machines that it manages, but not on its own machine or on Proxmox nodes. The tab **Updates** shows what waits.
+
+**While it is off:** security updates wait until you install them, for example on the page **Updates**.
+
+**At first:** Daily.
+
+## Restart window
+
+Some updates work only after a restart. In this window Fleet restarts a machine that needs one, with a job over SSH. The window needs a day, a beginning and an end.
+
+Fleet does not restart a machine that might not come back: after a full check that failed, or with an open finding about the way in. Of two machines with the same main role, one waits for the other. Fleet's own machine and Proxmox nodes are left out. When a machine is not back after 15 minutes, you get a critical message.
+
+**While it is off:** no machine restarts by itself. You restart it on its tab **Updates**.
+
+**At first:** off. Once it is on: Weekly, on Sunday, between 03:00 and 05:00.
+
+## Kernel errors and read-only disks
+
+Fleet reads over SSH what the kernel of the machine has reported since the last look, and whether a disk can only be read. This finds errors of disks, filesystems and memory, heat, and restarts that Fleet did not start. Nothing is changed or repaired.
+
+The tab **Hardware** and the findings on the tab **Checks** show it. A new critical finding is sent at once.
+
+**While it is off:** Fleet does not notice that a disk fails or cannot be written to. **Check now** on the tab **Hardware** still looks at once.
+
+**At first:** Every hour.
+
+Related: [When hardware fails](failing-hardware.md).
+
+## Hardware and filesystem health
+
+Fleet reads over SSH what every disk says about itself (SMART), the result of its self-tests, and the state of RAID arrays and of ZFS and Btrfs pools. A disk that sleeps is not woken. Nothing is changed or repaired.
+
+The tab **Hardware** and the findings on the tab **Checks** show it. A virtual machine has little to read, because its provider manages the disks.
+
+**While it is off:** a disk that wears out or an array that lost a disk is not noticed. **Check now** on the tab **Hardware** still looks at once.
+
+**At first:** Daily.
+
+Related: [When hardware fails](failing-hardware.md).
+
+## Disk self-test, short
+
+Fleet logs in over SSH and starts the short test that is built into the disks, one disk after the other. The disk tests itself and slows down a little. Your data is not changed. The daily check of the hardware reads the result.
+
+Fleet starts no test on a machine that it only watches, on its own machine, on a disk that sleeps or is failing, or while an array is being rebuilt.
+
+**While it is off:** faults in parts of a disk that nobody reads are found later. A test that runs goes on.
+
+**At first:** Weekly.
+
+Related: [Self-tests of disks](failing-hardware.md#self-tests-of-disks).
+
+## Disk self-test, long
+
+This is the same as the short test, but each disk reads its whole surface. That can take many hours for a large disk, so it goes on after the window. The window only says when Fleet may start it. It is not in the night of the benchmark, which it would slow down.
+
+The daily check of the hardware reads the result, which is on the tab **Hardware**.
+
+**While it is off:** faults in parts of a disk that nobody reads are found later. A test that runs goes on.
+
+**At first:** Monthly, on the 15th, between 01:00 and 05:00.
+
+Related: [Self-tests of disks](failing-hardware.md#self-tests-of-disks).
+
+## SFTP login check
+
+For each SFTP storage whose login you entered, Fleet logs in, lists the folder and logs out. It writes nothing there. It also compares the fingerprint of the server before it sends the login.
+
+The tab **Storage** and the status on the dashboard depend on it. After a refused login or another fingerprint, Fleet stops all three SFTP tasks, because many providers block an address that fails too often. **Test again** starts them again.
+
+**While it is off:** Fleet does not notice that the login stopped working, unless one of the other two tasks logs in.
+
+**At first:** Every 5 minutes.
+
+Related: [SFTP storage](sftp-storage.md).
+
+## SFTP folder ages
+
+Fleet logs in to the SFTP storage and looks for the newest file in each folder that you chose under **Watched folders**. It reads names, times and sizes, never what is in a file, and changes nothing.
+
+When no new file came for one and a half times as long as you expect, that is a finding on the tab **Checks**, and your backups have probably stopped.
+
+**While it is off:** you do not hear when backups stop arriving. Findings from before stay.
+
+**At first:** Every hour.
+
+Related: [SFTP storage](sftp-storage.md).
+
+## SFTP space used
+
+Fleet logs in to the SFTP storage and asks how full it is. A server that does not say it is added up file by file, for at most 5 minutes, but only when you entered its size. Nothing is changed.
+
+The tab **Storage** shows the result. When the storage is fuller than the limit for disks in **Settings > Health**, that is a finding.
+
+**While it is off:** the number stays as it was, and you are not warned when the storage gets full.
+
+**At first:** Daily.
+
+Related: [SFTP storage](sftp-storage.md).
+
+## Benchmark
+
+Fleet measures CPU, disk and network of each machine that it manages, one machine after the other, with a job over SSH. It installs the test programs when they are missing. A run loads the machine for about 5 minutes and uses traffic, up to the limit in **Settings > Benchmarks**. A machine that is busy is skipped.
+
+Fleet's own machine is never measured, and a Proxmox node only after you turn it on there. The results are on the tab **Benchmarks**.
+
+**While it is off:** no run starts by itself, also not after a setup. **Benchmark now** works.
+
+**At first:** Monthly, on the 1st, between 02:00 and 05:00.
+
+Related: [What a benchmark uses](choosing-what-to-buy.md#what-a-benchmark-of-fleet-uses).
+
+## Read how much CPU time others take
+
+On a rented virtual machine, the host can give CPU time to other customers while your machine wants it. This is called steal. Fleet logs in over SSH once a day, reads the counters of the kernel, and works out the average since the day before. It changes nothing. Fleet's own machine is left out.
+
+The tab **Benchmarks** shows it beside each run, so that you see whether a slow result comes from the neighbours.
+
+**While it is off:** new benchmarks show this value as unknown. Everything else works.
+
+**At first:** Daily.

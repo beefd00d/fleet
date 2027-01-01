@@ -1,5 +1,5 @@
-import { isProxmoxNode, type HostingKind, type JobType } from '../../shared';
-import type { GuidePlace } from './readGuide';
+import { isProxmoxNode, taskDefinitions, type HostingKind, type JobType, type TaskKey } from '../../shared';
+import { headingId, type GuidePlace } from './readGuide';
 
 /** Every place in the guides that a screen opens. A test checks that each one exists. */
 export const guideLinks = {
@@ -42,6 +42,12 @@ export const guideLinks = {
   sftpStorage: { guide: 'sftp-storage' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
+
+/** What a scheduled task does. The guide has a part for each one, under its title. */
+export const scheduleLinkOf = (taskKey: TaskKey): GuidePlace => ({
+  guide: 'scheduled-tasks',
+  heading: headingId(taskDefinitions[taskKey].title),
+});
 
 /** The screens before a setup, in their order. */
 export const setupScreens = ['connection', 'fingerprint', 'login', 'review'] as const;

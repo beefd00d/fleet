@@ -2,13 +2,15 @@ import { eq } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { location, machine, role, schedule, scheduleRun, taskRequest } from '../../src/server/database/schema';
-import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { addMissingSchedules, readSchedule } from '../../src/server/schedules/schedules';
 import { databaseFileIn } from '../../src/server/settings';
+import { fleetTaskKeys, machineTaskKeys, taskDefinitions, type TaskKey } from '../../src/shared';
 import {
   expect,
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   expectReadableText,
+  isPhone,
   openPage,
   pick,
   takeScreenshot,
@@ -88,6 +90,12 @@ test('switching a check off warns first and leaves a notice', async ({ page, sta
   await dialog.getByRole('button', { name: 'Turn it off' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Something important is switched off')).toBeVisible();
+  const check = page.getByTestId('schedule-full_check');
+  await expect(check.getByText('Off', { exact: true })).toBeVisible();
+  await expect(check.getByText('Every 6 hours')).toBeVisible();
+  await expect(check.getByText('None, because it is off')).toBeVisible();
+  await expectReadableText(page);
+  await takeScreenshot(page, 'schedules-one-off');
   await openPage(page, address);
   await expect(page.getByText(warning)).toBeVisible();
   await takeScreenshot(page, 'schedule-off');
@@ -136,6 +144,87 @@ test('a machine has a schedule of its own, and a task runs when asked', async ({
   await expect(check.getByText('Every 6 hours')).toBeVisible();
 });
 
+const shownState = (database: Database, taskKey: TaskKey, machineId: string | null = null) =>
+  readSchedule(database, taskKey, machineId).enabled ? 'On' : 'Off';
+
+/** Every card says in its title whether the task is on, for the eye and in the name of its entry. */
+async function expectStates(page: Page, states: [TaskKey, string][]) {
+  await expect(page.getByTestId(/^schedule-/)).toHaveCount(states.length);
+  for (const [taskKey, state] of states) {
+    const title = page.getByTestId(`schedule-${taskKey}`).locator('.ant-card-head-title');
+    await expect(title.getByText(state, { exact: true })).toBeVisible();
+    const name = `${taskDefinitions[taskKey].title}, ${state}`;
+    await expect(page.getByRole('listitem', { name, exact: true })).toBeVisible();
+  }
+}
+
+/** Opens what the guide says about a task with the keyboard, and closes it again. */
+async function expectDocumentation(page: Page, taskKey: TaskKey) {
+  const { title } = taskDefinitions[taskKey];
+  const button = page.getByTestId(`schedule-${taskKey}`).getByRole('button', { name: `About ${title}`, exact: true });
+  await button.press('Enter');
+  const guide = page.getByRole('dialog', { name: 'Scheduled tasks' });
+  const heading = guide.getByRole('heading', { name: title, exact: true });
+  await expect(heading).toBeInViewport();
+  await expect.poll(async () => (await heading.boundingBox())?.y).toBeLessThan(150);
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, `schedule-guide-${taskKey}`);
+  await page.keyboard.press('Escape');
+  await expect(guide).toBeHidden();
+  await expect(button).toBeFocused();
+}
+
+test('each card says whether its task is on, and opens what the guide says about it', async ({ page, startOwnFleet }, {
+  project,
+}) => {
+  const { address, dataDirectory } = await startOwnFleet({
+    environment,
+    prepare: (database) => {
+      prepare(database);
+      database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'benchmark')).run();
+      const machineId = database.select().from(machine).get()?.id;
+      const { first } = taskDefinitions.quick_check;
+      database
+        .insert(schedule)
+        .values({ ...first, taskKey: 'quick_check', machineId, enabled: false })
+        .run();
+    },
+  });
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  const machineId = database.select().from(machine).get()?.id ?? '';
+  const defaults = [...fleetTaskKeys, ...machineTaskKeys].map((key): [TaskKey, string] => [
+    key,
+    shownState(database, key),
+  ]);
+  // Fleet has no login on this machine, so it can change nothing there.
+  const ofMachine = machineTaskKeys
+    .filter((key) => {
+      const { isKeptByMachine, needsWindow, runsOn } = taskDefinitions[key];
+      return !isKeptByMachine && !needsWindow && runsOn === undefined;
+    })
+    .map((key): [TaskKey, string] => [key, shownState(database, key, machineId)]);
+  database.$client.close();
+
+  await openPage(page, `${address}/settings/schedules`);
+  await expectStates(page, defaults);
+  for (const key of ['fleet_backup', 'pulse_read', 'full_check'] as const) await expectDocumentation(page, key);
+  if (isPhone(project.name)) {
+    const smallestTarget = 44;
+    const box = await page
+      .getByRole('button', { name: /^About / })
+      .first()
+      .boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(smallestTarget);
+  }
+
+  await openPage(page, `${address}/machines/${machineId}?tab=schedules`);
+  await expectStates(page, ofMachine);
+  await expect(page.getByTestId('schedule-quick_check').getByText('Every hour')).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+  await expectDocumentation(page, 'quick_check');
+});
+
 test('the restart window needs a beginning and an end, and nobody starts it by hand', async ({
   page,
   startOwnFleet,
@@ -144,6 +233,7 @@ test('the restart window needs a beginning and an end, and nobody starts it by h
   await openPage(page, `${address}/settings/schedules`);
   const card = page.getByTestId('schedule-restart_window');
   await expect(card.getByText('Off', { exact: true })).toBeVisible();
+  await expect(card.getByText('Weekly, on Sunday, between 03:00 and 05:00')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Run now' })).toHaveCount(0);
   await card.getByRole('button', { name: 'Change' }).click();
   const dialog = page.getByRole('dialog');

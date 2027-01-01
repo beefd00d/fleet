@@ -253,7 +253,11 @@ it('keeps a notice while something important is off', () => {
     { taskKey: 'fleet_backup', machine: null, warning: taskDefinitions.fleet_backup.offWarning },
     { taskKey: 'full_check', machine: { name: 'atlas' } },
   ]);
-  expect(listMachineSchedules(database, machineId)[0]).toMatchObject({ description: 'Off', nextRuns: [] });
+  expect(listMachineSchedules(database, machineId)[0]).toMatchObject({
+    enabled: false,
+    description: 'Every 6 hours',
+    nextRuns: [],
+  });
   resetSchedule(database, { taskKey: 'full_check', machineId }, actor);
   expect(listOffTasks(database)).toHaveLength(1);
 });

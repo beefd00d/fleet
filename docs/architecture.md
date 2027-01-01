@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.119.0 |
+| Version | 0.120.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:23 CST |
+| Last modified | 2027-01-01 14:41 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1450,6 +1450,9 @@ There is one for all of Fleet: how times are shown, when schedules run, and wher
 ### The pages of schedules
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
+- **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
+- **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
+- **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
 - **A machine whose schedule equals the default has no row.** Saving the same values deletes it, so it follows later changes of the default.
 - **The minimum of a cron expression** is the shortest time between two of its runs, counted in UTC (`findShortestPause`). In a timezone, a daily task would be under a day when the clocks change.
@@ -1768,7 +1771,9 @@ type that the worker does not know stays queued.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
    names that the test is about. Test the work itself next to its own code.
-5. Add it to `AGENTS.md`, to "Schedules" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
+5. Write its part in `guides/scheduled-tasks.md`, which the icon on its card opens: the title as the heading, at the same place as in the list of keys, what it reads or changes and through what, `**While it is off:**`, and `**At first:**` with the first schedule in the words of
+   `describeTiming`. `tests/unit/guides.test.ts` fails without it, and when the title or the first schedule differs. It cannot check the rest, so change the text too when the task does something else.
+6. Add it to `AGENTS.md`, to "Schedules" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
 | Task | First schedule | Runs |
 |---|---|---|
