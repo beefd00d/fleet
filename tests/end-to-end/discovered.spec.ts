@@ -38,7 +38,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   await expect(cardOf('machine-01-1')).toHaveCount(1);
 
   await cardOf('basalt').getByRole('button', { name: 'Add as a new machine' }).click();
-  await expect(page.getByText('This adds basalt, which Tailscale knows')).toBeVisible();
+  await expect(page.getByText('This adds basalt, which was found in Tailscale')).toBeVisible();
   await page.getByRole('radio', { name: 'At home', exact: true }).check();
   await page.getByRole('radio', { name: /Applications/ }).check();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -49,7 +49,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   await page.getByRole('button', { name: 'Add this machine' }).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('app01.lon');
   await openPage(page, `${address}/discovered`);
-  await expect(links).toContainText('basalt of Tailscale is basalt');
+  await expect(links).toContainText('basalt in Tailscale is basalt');
   await expect(cardOf('basalt')).toHaveCount(0);
 });
 
