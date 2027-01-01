@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.139.0 |
+| Version | 0.140.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 11:39 CST |
+| Last modified | 2027-01-01 14:40 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -377,3 +377,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 541 | After a restart TrueNAS dials the log servers before its Tailscale app runs, unencrypted and through its normal network | Its lines come some minutes late, or up to 16 minutes when a router in its network leads to the tailnet. In a network that uses addresses from `100.64.0.0/10` itself, such as that of some providers, another machine could get the audit log of the start | Close `100.64.0.0/10` towards the internet on your router |
 | 542 | Nothing limits how much one sender may send. Whoever reaches port 5514, or has the token for sending that is on every machine, can push out the logs of all machines. VictoriaLogs deletes whole days, the oldest first, and never the last two, so the limit of the disk does not hold within those: it goes on until 5% of the disk is free, and then takes nothing. Measured over 5514 with a limit of 2 GB: 7 GB of text in 7 minutes deleted four of five old days and used 5.4 GB. VictoriaLogs ran out of its 1 GB of memory 4 times, and the reader of syslog out of its 128 MB 96 times | Old logs are gone on that log server, and on both when both are flooded. Lines of the machines were delayed, and none was missing in the end. Syslog of TrueNAS from that time is missing | Let only TrueNAS reach port 5514 in the Tailscale policy. Proposed, not built: a second VictoriaLogs for syslog with a small limit of its own, so that it can only push out its own days, and a warning in Fleet when one sender makes far more than before |
 | 543 | On a log machine port 5514 is free while its reader is stopped: about a second after a line without an end, and as long as the log server is off. Any user of that machine can take it then and keep it | That user gets the syslog of TrueNAS, which says who logged in, and the reader cannot start until they let go. No token is in those lines. The ports 9427 and 9428 are not free at any time | Give nobody else a login on a log machine |
+| 556 | A message from before the migration `0011_notification_panel` does not say which findings it was about. No release had such messages, only builds of the phases 3 and 4 | In the panel it has no **Fix it** and can be dismissed while its finding is open. All old messages count as unread at first | Look at the page Checks, which has every open finding. Press **Mark all as read** once |

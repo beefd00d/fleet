@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.126.0 |
+| Version | 0.127.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:35 CST |
+| Last modified | 2027-01-01 14:40 CST |
 
 ## The web app
 
@@ -173,6 +173,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/changeSchedules.test.ts` | What the pages of schedules show and save: own schedules, reset, minimums, **Run now**, the notice, and that the next runs are those that the scheduler starts, also when the clocks change |
 | `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
 | `tests/end-to-end/settings.spec.ts`, `tests/unit/settingForms.test.ts` | On every page of Settings: nothing is saved by changing a control, **Save** is disabled until something differs, and no entry of the breadcrumb is a link. A form that is open on two pages |
+| `tests/unit/notificationPanel.test.ts`, `tests/end-to-end/notificationPanel.spec.ts` | The panel behind the bell: what is open, reading, dismissing and its refusal, **Fix it** with its preview, an error that stays for 10 seconds. The data is that of `firewall.spec.ts` (`firewallData.ts`). `expectReadableEntries` is called in the tests of every caller of `notify` |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |

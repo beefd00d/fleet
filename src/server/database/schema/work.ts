@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { RunTimings } from '../../../shared/diagnostics';
 import type { JsonValue } from '../../../shared/documents';
-import type { Deliveries } from '../../../shared/notifications';
+import type { Deliveries, ToldFinding } from '../../../shared/notifications';
 import {
   checkSeverities,
   jobStatuses,
@@ -175,6 +175,11 @@ export const notification = sqliteTable(
     lastError: text(),
     /** Which address has it already, or may have it. Null when none has, and once Fleet is done with the message. */
     deliveries: json<Deliveries>(),
+    /** The findings of checks that it is about. Null for every other message. */
+    findings: json<ToldFinding[]>(),
+    /** These two are only about the panel. The sender does not look at them. */
+    readAt: timestamp(),
+    dismissedAt: timestamp(),
   },
   (table) => [
     allowedValues('notification_kind_allowed', table.kind, notificationKinds),
@@ -182,6 +187,9 @@ export const notification = sqliteTable(
     index('notification_waiting_index')
       .on(table.nextAttemptAt)
       .where(sql`${table.sentAt} is null`),
+    index('notification_unread_index')
+      .on(table.createdAt)
+      .where(sql`${table.readAt} is null and ${table.dismissedAt} is null`),
     index('notification_machine_index').on(table.machineId),
   ],
 );

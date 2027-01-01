@@ -43,6 +43,8 @@
   you set up before. The logs of its apps stay in TrueNAS.
 - **Fleet warns when logs were lost,** because a log server was away for too long, a program wrote too much at once, the disk was full or the clock of the machine was wrong.
 
+- **A bell in the title bar opens your notifications:** what Fleet told you, and the short messages that this page has shown. Mark them as read, or dismiss them. A finding that is still open stays, with **Open the machine** and **Fix it**,
+  which shows first what it would change. Errors now stay on the screen for 10 seconds.
 - **Pages notice the end of a job** that was started on another page. Before, the form "Point a name" could still show the machine from before a move.
   A form that was open while a job changed its record is not saved, and says so. When the record was deleted, what you had entered stays on the screen.
 - **A page says when Fleet does not let you in any more,** such as after your login was removed from the list.

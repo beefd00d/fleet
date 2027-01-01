@@ -1,5 +1,6 @@
 import { App, Button } from 'antd';
 import { useEffect } from 'react';
+import { addToSession } from '../notifications/sessionLog';
 import { reloadForUpdate, useConnection, wasReloadedForUpdate, watchMissingFiles } from './connection';
 import { isPageHeld, watchTypedFields } from './heldPage';
 
@@ -18,10 +19,10 @@ export function ConnectionNotice() {
 
   useEffect(() => {
     if (!wasReloadedForUpdate()) return;
-    notification.info({
-      title: 'Fleet runs another version now',
-      description: 'This page was loaded again. If you had just pressed a button, look whether it worked.',
-    });
+    const title = 'Fleet runs another version now';
+    const description = 'This page was loaded again. If you had just pressed a button, look whether it worked.';
+    addToSession('info', `${title}. ${description}`);
+    notification.info({ title, description });
   }, [notification]);
 
   useEffect(() => {

@@ -161,7 +161,11 @@ export function compare(
       : [];
   const seen = [...found, ...missing].map((difference) => {
     const before = open.find((entry) => isNoNews(difference, entry));
-    return before ? { ...difference, firstSeenAt: before.firstSeenAt } : difference;
+    const same = before ?? open.find(({ id }) => id === difference.id);
+    if (!same) return difference;
+    const openSince = openSinceOf(same);
+    const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
+    return { ...difference, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.
   const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>
@@ -181,7 +185,7 @@ export function compare(
     return better ? { ...entry, ...toExpected(better) } : entry;
   };
   return {
-    differences: limitDifferences([...carried, ...seen], now).sort((first, second) =>
+    differences: limitDifferences([...carried, ...seen], { open, now }).sort((first, second) =>
       compareSeverity(first.severity, second.severity),
     ),
     expected: forget(key, known.map(lowerToNow), { isGone, isThere, now }),
@@ -190,12 +194,20 @@ export function compare(
   };
 }
 
+/** Since when something with the ID of the finding is open without a break, also with another value. */
+export const openSinceOf = ({ openSince, firstSeenAt }: Pick<CheckDifference, 'openSince' | 'firstSeenAt'>) =>
+  openSince ?? firstSeenAt;
+
 const moreId = 'more';
 
 /** Without this, a machine that never gives a whole answer could add new findings for ever. */
-function limitDifferences(differences: CheckDifference[], now: Date): CheckDifference[] {
+function limitDifferences(
+  differences: CheckDifference[],
+  { open, now }: { open: CheckDifference[]; now: Date },
+): CheckDifference[] {
   const [first] = differences;
   if (!first || differences.length <= mostItems) return differences;
+  const before = open.find(({ id }) => id === moreId);
   return [
     ...differences.slice(0, mostItems),
     {
@@ -205,6 +217,7 @@ function limitDifferences(differences: CheckDifference[], now: Date): CheckDiffe
       // Without the number, which would make it a new finding at each check.
       actual: 'More than fit here',
       firstSeenAt: now.toISOString(),
+      ...(before && { openSince: openSinceOf(before) }),
       meaning: 'There are far more than on any usual machine. Look at the machine itself.',
     },
   ];

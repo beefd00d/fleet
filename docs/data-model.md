@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 08:41 CST |
+| Last modified | 2027-01-01 14:29 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -574,13 +574,15 @@ the code.
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` counts only for a message that an address refused. Every other pause belongs to the address (`notification_target_*`) |
 | `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent`, `unknown` or `refused`, or `{ failures }` with how often the address failed on it without saying why. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
+| `notification.findings` | The findings of checks that the message told about: `ToldFinding` in `src/shared/notifications.ts`. `firstSeenAt` is part of what identifies one. Null for a message about anything else, and for one from before `0011_notification_panel`, which can be dismissed also while its finding is open (556). Whether one is still open is never saved here |
+| `notification.read_at`, `dismissed_at` | Only for the panel Notifications, and filled by the owner. A dismissed row stays, because the sender and the daily summary need it. Whoever reads the outbox for sending must not look at them |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 
 ## Migrations
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-4` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

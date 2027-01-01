@@ -48,6 +48,7 @@ import {
   type SeenAddress,
 } from '../../src/worker/uptime/place';
 import { createRemotePlace } from '../../src/worker/uptime/remotePlace';
+import { expectReadableEntries } from '../readableEntries';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -204,10 +205,20 @@ describe('one alert for an outage', () => {
     answers = {};
     await look(4);
     expect(messages()).toEqual(['Shop is down', 'Shop works again']);
+    expectReadableEntries(database, [/^Shop is down$/, /^Shop works again$/]);
     expect(database.select().from(incident).all()).toMatchObject([
       { cause: 'No answer in time', locationsFailing: ['atlas', 'copper'], endedAt: expect.any(Date) as Date },
     ]);
     expect(atlas.isCentral).toBe(true);
+  });
+
+  it('has one of its own for a certificate that ends soon', async () => {
+    addMachines();
+    addMonitor();
+    answers = { atlas: () => ({ ...works, certificateExpiresAt: new Date(now + 3 * 24 * 3600 * second) }) };
+    await look(2);
+    expect(messages()).toEqual(['The certificate of Shop expires soon']);
+    expectReadableEntries(database, [/expires soon$/]);
   });
 
   it('comes for a status that is not expected, and for a port that should be closed', async () => {
@@ -316,6 +327,7 @@ describe('the monitors of one machine', () => {
     answers = { atlas: (probe) => (probe.address === address ? works : silent) };
     await look(14);
     expect(messages()).toEqual(['All 2 monitors of harbor are down', 'The monitors of harbor work again in part']);
+    expectReadableEntries(database, [/are down$/, /again in part$/]);
     answers = {};
     await look(4);
     expect(messages().at(-1)).toBe('Blog works again');
@@ -869,6 +881,7 @@ describe('a fault of Fleet', () => {
     );
     expect(messages()).toEqual(['Fleet cannot check some of your monitors']);
     expect(database.select().from(notification).get()?.body).toContain(problem);
+    expectReadableEntries(database, [/^Fleet cannot check/]);
     now += 24 * 3600 * second;
     await expect(look()).rejects.toThrow(problem);
     expect(messages()).toHaveLength(2);

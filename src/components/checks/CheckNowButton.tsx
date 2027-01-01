@@ -1,6 +1,7 @@
-import { App, Button } from 'antd';
+import { Button } from 'antd';
 import { checkNow } from '../../functions/checks';
 import { useChange } from '../common/useChange';
+import { useToast } from '../notifications/useToast';
 
 const secondsToRead = 8;
 
@@ -15,10 +16,10 @@ export function CheckNowButton({
   label?: string;
 }) {
   const change = useChange();
-  const { message } = App.useApp();
+  const toast = useToast();
   const check = async () => {
     const result = await change(() => checkNow({ data: { machineId } }));
-    if (result) message.success(result.message, secondsToRead);
+    if (result) toast.longSuccess(result.message, secondsToRead);
   };
   return (
     <Button loading={isChecking} onClick={() => void check()}>

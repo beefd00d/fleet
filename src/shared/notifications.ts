@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type { CheckDifference, CheckKey, ShownCheck } from './checks';
+import { idSchema } from './formats';
+import type { CheckSeverity, NotificationKind } from './values';
 
 /** Where Fleet can send messages. At most one address of each. */
 export const notificationFormats = ['webhook', 'ntfy', 'discord'] as const;
@@ -87,3 +90,48 @@ export type TargetState = z.infer<typeof targetStateSchema>;
 
 /** `unknown` when it was sent and no answer came. */
 export type MessageState = 'waiting' | 'for_summary' | 'in_summary' | 'sent' | 'unknown' | 'given_up';
+
+/**
+ * A finding of a check that a message tells about. The moment belongs to it, because the same thing can end and come back, and then another
+ * message tells about it.
+ */
+export interface ToldFinding extends Pick<CheckDifference, 'firstSeenAt'> {
+  key: CheckKey;
+  /** Stands for the ID of the finding, which can have the serial number of a disk in it. */
+  idMark: string;
+}
+
+/** One that is still open at the moment when the panel is read. */
+export interface OpenToldFinding {
+  check: Pick<ShownCheck, 'machineId' | 'machineName' | 'key' | 'title'>;
+  text: string;
+  /** Of the finding, for **Fix it**. */
+  mark: string;
+  canFix: boolean;
+}
+
+/** A message of the outbox as the panel **Notifications** shows it. */
+export interface PanelEntry {
+  id: string;
+  kind: NotificationKind;
+  severity: CheckSeverity | null;
+  title: string;
+  body: string;
+  at: string;
+  isRead: boolean;
+  machine: { id: string; name: string } | null;
+  isAboutChecks: boolean;
+  /** While there is one, the entry cannot be dismissed. */
+  openFindings: OpenToldFinding[];
+}
+
+export interface NotificationPanel {
+  entries: PanelEntry[];
+  hasMore: boolean;
+  /** For the moments of what only the browser knows. */
+  timeZone: string;
+}
+
+export const notificationIdSchema = z.strictObject({ id: idSchema });
+/** The newest one that the panel showed, so that nothing counts as read that came after it. */
+export const readUpToSchema = z.strictObject({ newestId: idSchema });

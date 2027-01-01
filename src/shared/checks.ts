@@ -539,6 +539,8 @@ export const checkDifferenceSchema = z.object({
   /** How bad it is, beside `state`. */
   harm: harmSchema.optional(),
   firstSeenAt: z.iso.datetime(),
+  /** Only when it changed while it was open, which starts `firstSeenAt` again: since when something with this ID is open without a break. */
+  openSince: z.iso.datetime().optional(),
   /** What it means, in plain words. */
   meaning: z.string(),
   /** Of a port that answered from outside: `<address> <port>` of each place. It ends only when each was tried again. */

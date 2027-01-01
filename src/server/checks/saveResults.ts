@@ -30,7 +30,7 @@ import {
 } from './compare';
 import { describeDifference, endChecks, joinLines } from './endChecks';
 import { judges } from './judges';
-import { showText, type Judge, type Observation, type Subject } from './observation';
+import { markOfId, showText, type Judge, type Observation, type Subject } from './observation';
 import { isOrder, judgeOrder } from './orderOfRules';
 
 type ResultRow = typeof checkResult.$inferSelect;
@@ -261,5 +261,6 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
       ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),
       ...(isAtHome ? ['Look for a forwarded port or UPnP in the settings of the router.'] : []),
     ].join('\n'),
+    findings: news.map(({ key, id, firstSeenAt }) => ({ key, idMark: markOfId(id), firstSeenAt })),
   });
 }
