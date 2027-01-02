@@ -6,8 +6,7 @@ import type { Reader } from '../database/connection';
 import { checkResult } from '../database/schema';
 
 const findingGone = 'This finding has changed or is no longer open. Review the current findings';
-const notFixable =
-  'Fleet cannot fix this finding, so nothing was started. Read what it says, and put it right yourself';
+const notFixable = 'Fleet cannot fix this finding, so nothing was started. Read the finding and fix it manually';
 
 export const readOpenDifferences = (database: Reader, machineId: string, checkKey: CheckKey) =>
   database
