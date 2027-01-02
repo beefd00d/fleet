@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:44 CST |
+| Last modified | 2027-01-02 04:55 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1336,7 +1336,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `updates` | `apt-cache policy` with the lists that are there, the log and the stamp of unattended-upgrades, `/run/reboot-required`, the kernels in `/boot`, and `/usr/share/distro-info` |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
-| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until a log server exists. `log_delivery` is what `fleet-logs` counted, from its state file, and `not installed` without one |
+| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until a log server exists. `log_delivery` has the log servers that vlagent was last started with, each with what `fleet-logs` counted at its last look, from its state file, and `not installed` without one |
 | `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
 | `kernel` | `/proc/self/mountinfo` and `/etc/fstab`, the messages of the kernel of the last 7 days from the journal, the counters of `/sys/devices/system/edac`, the sensors in `/sys/class/hwmon`, the error counters of ext4 in `/sys/fs/ext4`, of `btrfs device stats` and of `zpool status`, and the last start |
 | `health` | `smartctl` for each disk, `/proc/mdstat` with `/sys/block/md*/md`, and when `zpool` and `btrfs` say that the data was last verified |
