@@ -3,7 +3,7 @@ import { rankOf } from './spread';
 
 /**
  * Each bucket ends 9% above where it begins, and its middle stands for all in it. So a median or 95% from them is about 4% away from the
- * one that was measured, and at most 9% with the rounding of a few milliseconds, for any duration. The saved ones depend on this number.
+ * one that was measured, and at most 6% with the rounding of a few milliseconds, for any duration. The saved ones depend on this number.
  */
 const bucketsPerDoubling = 8;
 

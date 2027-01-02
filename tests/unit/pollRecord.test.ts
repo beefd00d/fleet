@@ -40,10 +40,10 @@ describe('the buckets of durations', () => {
     return buckets;
   };
 
-  it('stand for every duration with at most 9% difference, and mostly 5%', () => {
+  it('stand for every duration with at most 6% difference, and 5% from 100 ms', () => {
     for (let duration = 1; duration < 3_000_000; duration += Math.ceil(duration / 500)) {
       const near = describeBuckets(countAll([duration]), Infinity)?.median ?? 0;
-      expect(Math.abs(near - duration) / duration).toBeLessThanOrEqual(duration < 100 ? 0.09 : 0.05);
+      expect(Math.abs(near - duration) / duration).toBeLessThanOrEqual(duration < 100 ? 0.06 : 0.05);
     }
   });
 
@@ -55,8 +55,8 @@ describe('the buckets of durations', () => {
       const exact = describeSpread(durations);
       const near = describeBuckets(countAll(durations), Math.max(...durations));
       if (!exact || !near) throw new Error('No durations');
-      expect(Math.abs(near.median - exact.median)).toBeLessThanOrEqual(exact.median * 0.09);
-      expect(Math.abs(near.percentile95 - exact.percentile95)).toBeLessThanOrEqual(exact.percentile95 * 0.09);
+      expect(Math.abs(near.median - exact.median)).toBeLessThanOrEqual(exact.median * 0.06);
+      expect(Math.abs(near.percentile95 - exact.percentile95)).toBeLessThanOrEqual(exact.percentile95 * 0.06);
       expect(near.slowest).toBe(exact.slowest);
       expect(near.percentile95).toBeLessThanOrEqual(near.slowest);
     }

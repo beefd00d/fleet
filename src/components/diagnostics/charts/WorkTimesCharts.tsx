@@ -156,7 +156,7 @@ function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: Work
           </LegendEntry>
           <span>
             Successful runs only. The table also counts failed runs.
-            {typical.some(({ isApproximate }) => isApproximate) && ' Values marked ≈ are within 9%.'}
+            {typical.some(({ isApproximate }) => isApproximate) && ' Values marked ≈ are within 6%.'}
             {fasterKinds > 0 && ` ${countOf(fasterKinds, 'faster type of work', 'faster types of work')} not shown.`}
           </span>
         </>

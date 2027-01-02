@@ -134,9 +134,9 @@ export function DiagnosticsPage({ search, next, onSearch }: DiagnosticsPageProps
             A run belongs to the period in which it started. Half of the runs took no longer than the median, and 95 out
             of 100 no longer than the 95% value. Runs that were skipped or cancelled, are still running or ended because
             Fleet was stopped count as runs, but are left out of the durations. A job that was run again counts once,
-            with its last attempt, and the runs of a deleted machine are deleted with it. The total time leaves out jobs
-            that pause, because Fleet does not record how long they paused. For frequent polls, such as{' '}
-            {taskDefinitions.pulse_read.title}, Fleet keeps only hourly totals: values marked ≈ are within 9%, and their
+            with its last attempt, and a deleted machine's runs are deleted with it. The total time leaves out jobs that
+            pause, because Fleet does not record how long they paused. For frequent polls, such as{' '}
+            {taskDefinitions.pulse_read.title}, Fleet keeps only hourly totals: values marked ≈ are within 6%, and their
             wait before start is not recorded. Runs of scheduled tasks are kept for 90 days.
           </Typography.Paragraph>
         </div>

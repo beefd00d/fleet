@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.127.0 |
+| Version | 0.128.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:01 CST |
+| Last modified | 2027-01-01 18:11 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1161,7 +1161,7 @@ are always about all machines. A press on a bar sets the view and the work of th
 
 What the stored data cannot show, and the page says:
 
-- **Polls** have only the sums of each hour. So there is no list of their runs, their waits are not known, and their median and 95% are at most 9% off, marked with ≈. They count from the first hour that began in the period, and the page says since when they are counted at all. They are tasks of Fleet itself and take no place under a limit, so they are not in **Running at once**.
+- **Polls** have only the sums of each hour. So there is no list of their runs, their waits are not known, and their median and 95% are at most 6% off, marked with ≈. They count from the first hour that began in the period, and the page says since when they are counted at all. They are tasks of Fleet itself and take no place under a limit, so they are not in **Running at once**.
 - **Jobs that pause** (`hasJobPaused`): one that looks again later leaves its place, and only its first start and its end are kept. So they have no total and no typical run, and do not count as running. That is every benchmark, each name that is pointed, each update of several
   machines and some restarts. Their times in the columns under Duration include the pauses.
 - **Interrupted runs** have the next start of the worker as their end when it was killed, and nothing tells that from a stop in good order. So they count as running only at their start, and in no time.
@@ -1208,7 +1208,7 @@ Before that index, the same table took 620 ms for 90 days. While another period 
 - After the clock was set back, hours that lie ahead are left out until they have come.
 - A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
 
-**The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), eight for each doubling, so each is 9% wide. Its middle stands for all in it, so a median or 95% is about 4% off, and at most 9% for a few milliseconds, which are rounded. The sums, the numbers of runs and the slowest run are exact.
+**The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), eight for each doubling, so each is 9% wide. Its middle stands for all in it, so a median or 95% is about 4% off, and at most 6% for a few milliseconds, which are rounded. The sums, the numbers of runs and the slowest run are exact.
 
 Seven polls make at most 7 x 24 x 90 = 15,120 rows in 90 days, about 5 MB with the indexes. All are tasks of Fleet itself, so the number of machines does not matter. `removeOldRuns` removes older ones.
 
