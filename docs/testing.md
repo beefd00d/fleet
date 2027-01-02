@@ -22,7 +22,7 @@
   so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
 - **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
-- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test, whose limits are long because every processor can be busy: with 96 busy programs on 32 processors the first page took 50 seconds in place of 8.
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error. A test that causes refused answers
   on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
@@ -164,7 +164,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands, and one part for each scheduled task with its first schedule. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
-| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
+| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile, and `startProcessGroup` leaves no program behind, also when the test run is killed. Use that one for a command that starts programs of its own |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |
 | `tests/unit/oldData.test.ts` | That what was read before the end of a job is read again, also an answer that was on its way, and is there for the open page until then. With the real `QueryClient`. Also that no route reads with `staleTime: 'static'` |
 | `tests/end-to-end/oldData.spec.ts` | With slow answers: no empty picture and no lost place when going to a page, back and forward, while no job waits, while one waits, and when one ends before the click or during it. What a page says when the sign-in was taken away, and that it asks no more |
