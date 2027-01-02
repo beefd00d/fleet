@@ -1624,6 +1624,8 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
+- **"Not on this machine"** is the tag of a task that Fleet always skips there, such as the benchmark on the central machine. The card then has only the reason, and nothing to change. `readAlwaysSkipped` (`alwaysSkipped.ts`) has the rules and the reasons, and the tasks give the same ones. Such a machine is also left out of the
+  default in Settings: its next runs, its last run and the preview in the form. A reason that can pass by itself, such as a login that does not work, stays the result of a run.
 - **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
 - **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.

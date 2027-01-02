@@ -232,6 +232,41 @@ test('each card says whether its task is on, and opens what the guide says about
   await expectDocumentation(page, 'quick_check');
 });
 
+test('a task that Fleet always skips on a machine says so on its card', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory } = await startOwnFleet({
+    environment,
+    prepare: (database) => {
+      prepare(database);
+      database.update(machine).set({ isCentral: true }).run();
+    },
+  });
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  const machineId = database.select().from(machine).get()?.id ?? '';
+  database.$client.close();
+  await openPage(page, `${address}/machines/${machineId}?tab=schedules`);
+  const skipped: TaskKey[] = ['disk_test_short', 'disk_test_long', 'benchmark', 'steal_read'];
+  const ofMachine = machineTaskKeys.filter((key) => {
+    const { isKeptByMachine, needsWindow, runsOn } = taskDefinitions[key];
+    return !isKeptByMachine && !needsWindow && runsOn === undefined;
+  });
+  await expectStates(
+    page,
+    ofMachine.map((key) => [key, skipped.includes(key) ? 'Not on this machine' : 'On']),
+  );
+  const benchmark = page.getByTestId('schedule-benchmark');
+  await expect(benchmark.getByText('a benchmark would slow down Fleet itself')).toBeVisible();
+  await expect(benchmark.getByText('Next runs')).toHaveCount(0);
+  await expect(benchmark.getByRole('button', { name: /^(Change|Run now)$/ })).toHaveCount(0);
+  await page.getByTestId('schedule-disk_test_short').getByRole('link', { name: 'Hardware' }).click();
+  await expect(page).toHaveURL(/tab=hardware/);
+  await openPage(page, `${address}/machines/${machineId}?tab=schedules`);
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+  await takeScreenshot(page, 'schedules-not-on-this-machine');
+  await openPage(page, `${address}/settings/schedules`);
+  await expect(benchmark.getByText('None, because no machine uses this schedule')).toBeVisible();
+});
+
 test('the restart window needs a beginning and an end, and nobody starts it by hand', async ({
   page,
   startOwnFleet,

@@ -1,4 +1,4 @@
-import { findBenchmarkProblem, isOnSchedule } from '../../server/benchmarks/findBenchmarkProblem';
+import { findBenchmarkProblem, findScheduleProblemOf } from '../../server/benchmarks/findBenchmarkProblem';
 import { findBenchmarkJob, longestWaitMilliseconds, queueBenchmark } from '../../server/benchmarks/queueBenchmark';
 import { readSchedule, type TaskOutcome } from '../../server/schedules/schedules';
 import { findOpenWindowEnd } from '../../server/schedules/timing';
@@ -11,9 +11,8 @@ export const queueBenchmarkTask: MachineTask = ({ database, settings, machineId 
       (transaction): TaskOutcome => {
         const problem = findBenchmarkProblem(transaction, machineId, settings);
         if (problem) return { skipped: problem };
-        if (!isOnSchedule(transaction, machineId)) {
-          return { skipped: 'On a Proxmox node, benchmarks are off until you turn them on, on its Benchmarks tab' };
-        }
+        const scheduleProblem = findScheduleProblemOf(transaction, machineId);
+        if (scheduleProblem) return { skipped: scheduleProblem };
         if (findBenchmarkJob(transaction, machineId)) return { skipped: 'A benchmark is already waiting or running' };
         const now = new Date();
         const windowEnd = findOpenWindowEnd(readSchedule(transaction, 'benchmark', machineId), now);
