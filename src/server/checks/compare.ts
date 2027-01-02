@@ -11,6 +11,7 @@ import {
   type Harm,
 } from '../../shared';
 import type { checkResult, expectedState } from '../database/schema';
+import { isOpenToInternet } from './breakIn';
 import { mostItems, subjectOf, type Observation, type ObservedItem } from './observation';
 
 const originSchema = z.enum(['fleet', 'fleet owner']);
@@ -86,8 +87,23 @@ const isBetter = (now: WithHarm, before: WithHarm) => {
   const changes = harm.numbers.map((value, place) => value - (old.numbers[place] ?? 0));
   return changes.every((change) => change <= 0) && changes.some((change) => change < 0);
 };
-const isNoNews = (now: Comparable & WithHarm, before: Comparable & WithHarm) =>
-  isSame(before, now) || isBetter(now, before);
+/** What lets somebody in to SSH can come and go beside something wider, as the range of the tailnet does when Tailscale stops. */
+const isNoWider = (now: Comparable, before: Comparable) => {
+  const openings = (before.actual ?? '').split('; ');
+  return (
+    now.id === before.id &&
+    (isOpenToInternet(before.actual ?? '') ||
+      (now.actual ?? '').split('; ').every((opening) => openings.includes(opening)))
+  );
+};
+/** What is open to everybody keeps its value, because there a smaller source comes and goes by itself. */
+const hasLostSource = (key: CheckKey, now: ObservedItem, before: ExpectedItem) =>
+  key === 'ssh_public_ports' &&
+  !isOpenToInternet(before.value) &&
+  now.value !== before.value &&
+  isNoWider({ id: now.id, actual: now.value }, { id: before.id, actual: before.value });
+const isNoNews = (key: CheckKey, now: Comparable & WithHarm, before: Comparable & WithHarm) =>
+  isSame(before, now) || isBetter(now, before) || (key === 'ssh_public_ports' && isNoWider(now, before));
 
 export interface Comparison {
   differences: CheckDifference[];
@@ -127,11 +143,12 @@ export function compare(
     known.some(
       (entry) =>
         entry.id === id &&
-        (isStateUnknown || isNoNews({ id, actual: value, state, harm }, { ...entry, actual: entry.value })),
+        (isStateUnknown || isNoNews(key, { id, actual: value, state, harm }, { ...entry, actual: entry.value })),
     );
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 
+  const adviceOf = (id: string) => items.find((item) => item.id === id)?.advice;
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
     .map(
@@ -166,13 +183,20 @@ export function compare(
           }))
       : [];
   const seen = [...found, ...missing].map((difference) => {
-    const before = open.find((entry) => isNoNews(difference, entry));
+    const before = open.find((entry) => isNoNews(key, difference, entry));
     const same = before ?? open.find(({ id }) => id === difference.id);
-    if (!same) return difference;
+    const advice = adviceOf(difference.id);
+    const withAdvice = { ...difference, meaning: [difference.meaning, ...(advice ? [advice] : [])].join(' ') };
+    if (!same) return withAdvice;
     const openSince = openSinceOf(same);
     const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
-    const ofOwner = same.isRejected ? { meaning: `${rejectedText} ${difference.meaning}`, isRejected: true } : {};
-    return { ...difference, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
+    const hasChanged = !before || Boolean(before.hasChangedSinceReview);
+    const ofOwner = same.isRejected && {
+      meaning: `${rejectedText} ${(hasChanged ? withAdvice : difference).meaning}`,
+      isRejected: true,
+      ...(hasChanged && { hasChangedSinceReview: true }),
+    };
+    return { ...withAdvice, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.
   const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>
@@ -188,7 +212,7 @@ export function compare(
   );
   // An accepted fault that got better must not cover it when it gets worse again.
   const lowerToNow = (entry: ExpectedItem): ExpectedItem => {
-    const better = items.find((item) => isBetter(item, entry));
+    const better = items.find((item) => isBetter(item, entry) || (problem === null && hasLostSource(key, item, entry)));
     return better ? { ...entry, ...toExpected(better) } : entry;
   };
   return {
@@ -299,5 +323,5 @@ export const listNews = (opened: OpenFinding[], openBefore: OpenFinding[]) =>
     );
   });
 
-export const listOpened = (after: CheckDifference[], before: CheckDifference[]) =>
-  after.filter((entry) => !before.some((present) => isNoNews(entry, present)));
+export const listOpened = (key: CheckKey, after: CheckDifference[], before: CheckDifference[]) =>
+  after.filter((entry) => !before.some((present) => isNoNews(key, entry, present)));

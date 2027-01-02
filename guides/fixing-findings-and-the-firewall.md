@@ -1,8 +1,8 @@
 ---
 title: Fixing findings and changing the firewall
-version: 1.5.0
+version: 1.6.0
 created: 2026-12-31 13:32 CST
-modified: 2027-01-02 01:12 CST
+modified: 2027-01-02 07:31 CST
 tested:
 tested_versions:
 ---
@@ -28,7 +28,7 @@ Fleet cannot know which users, SSH keys and rights to become root you want on a 
 
 1. **You:** open the machine's page, choose **Checks**, and open the line that says how many lists to review there are.
 2. **You:** read each list, and untick each line that you do not expect. Press **This is expected** or **Save review**, and enter a reason.
-3. **Fleet:** reports each line that you unticked as a finding. Press **Fix it** to lock the user or remove the key. Fleet removes nothing by itself.
+3. **Fleet:** reports each line that you unticked as a finding. Press **Fix it** to lock the user or remove the key. Fleet removes nothing by itself. It sends no message about a line that you unticked, unless that line changes later.
 
 If the line says that it is the initial user, turn it off on the **Overview** tab instead.
 

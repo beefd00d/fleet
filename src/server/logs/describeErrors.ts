@@ -9,7 +9,7 @@ import { taskDefinitions } from '../../shared';
 import { harmlessLines } from './errorQuery';
 import { isBehind, isCountOld, isShort } from './errorCounts';
 import { isHidden, listIgnoreRules } from './ignoreRules';
-import { readAllLogCounts, readLogErrors } from './logSnapshots';
+import { readLogCounts, readLogErrors } from './logSnapshots';
 
 const formatIso = (moment: string) => formatMoment(new Date(moment));
 const jobType = 'read_log_errors';
@@ -49,10 +49,12 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
   if (!listCheckedMachines(database).some(({ id }) => id === machineId)) return null;
   const nameOf = (id: string) =>
     database.select({ name: machine.name }).from(machine).where(eq(machine.id, id)).get()?.name ?? 'a log server';
-  const saved = readAllLogCounts(database, machineId).get(machineId);
+  const saved = readLogCounts(database, machineId);
   const counts = saved?.counts;
   const rules = listIgnoreRules(database, machineId);
   const errors = readLogErrors(database, machineId, now);
+  // The first lines can arrive after the last count, and then the list of errors knows better why there is no count.
+  const isProblemOver = saved?.counts === null && errors !== null && errors.savedAt > saved.savedAt;
   const lastJob = readLastJob(database, machineId);
   return {
     isCollected: readLogServers(database)?.length !== 0,
@@ -72,7 +74,7 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
         }
       : null,
     /** Why the counts are missing or old. */
-    problem: readPollProblem(database) ?? saved?.problem ?? null,
+    problem: readPollProblem(database) ?? (isProblemOver ? null : (saved?.problem ?? null)),
     isCounting: isCounting(database),
     isReading: isActive(lastJob),
     readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It failed') : null,

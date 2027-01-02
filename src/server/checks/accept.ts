@@ -59,7 +59,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       const known = readWithReview(checkKey, expectedRow, setUpMachines);
       const toReview = findItemsToReview(checkKey, actual, expectedRow, setUpMachines);
       let items: ExpectedItem[];
-      let accepted: string;
+      let message: string;
       if (!actual.isReviewed && !toReview) return { ok: false, problem: nothingToAccept };
       if (toReview && (!actual.isReviewed || seen.has(markOfList(toReview)))) {
         const isRejected = (item: ExpectedItem) => unexpected.has(markOfItem(item));
@@ -80,7 +80,12 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         const reject = (entry: CheckDifference): CheckDifference =>
           entry.isRejected || !rejected.some(({ id }) => id === entry.id)
             ? entry
-            : { ...entry, isRejected: true, meaning: `${rejectedText} ${entry.meaning}` };
+            : {
+                ...entry,
+                isRejected: true,
+                hasChangedSinceReview: true,
+                meaning: `${rejectedText} ${entry.meaning}`,
+              };
         open = [
           ...open.map(reject),
           ...added.map(({ id, value, state, harm, answeredAt }) => ({
@@ -96,8 +101,11 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
             meaning: rejectedText,
           })),
         ];
-        accepted = `${definition.title}: ${shortList(reviewed.map(({ value }) => value))}`;
-        if (rejected.length > 0) accepted += `. Not expected: ${shortList(rejected.map(({ value }) => value))}`;
+        const textOf = (list: ExpectedItem[]) => shortList(list.map(({ value }) => value));
+        message =
+          rejected.length > 0
+            ? `Reviewed: ${definition.title}. Not expected: ${textOf(rejected)}${reviewed.length > 0 ? `. Expected: ${textOf(reviewed)}` : ''}`
+            : `Accepted as expected: ${definition.title}: ${textOf(reviewed)}`;
       } else {
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
         if (chosen.length !== seen.size || unexpected.size > 0) return { ok: false, problem: changedMeanwhile };
@@ -107,10 +115,11 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
           ...present.map((item) => markReviewed(checkKey, item)),
         ];
         if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, present.some(isOrder));
-        accepted = joinLines(
-          describeFindings(checkKey, chosen, readPublicSshHistory(transaction, machineId)).map(({ text }) => text),
+        const lines = describeFindings(checkKey, chosen, readPublicSshHistory(transaction, machineId));
+        message = `Accepted as expected: ${joinLines(
+          lines.map(({ text }) => text),
           '; ',
-        );
+        )}`;
       }
       // The owner says that it is gone. Should it come back with the same fault, that is a new finding.
       const isGone = actual.isReviewed && Boolean(actual.isNotThere);
@@ -148,7 +157,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       recordEvent(transaction, {
         machineId,
         type: 'check_accepted',
-        message: `Accepted as expected: ${accepted}. Reason: ${reason}`,
+        message: `${message}. Reason: ${reason}`,
         actor,
       });
       return { ok: true };

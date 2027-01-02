@@ -3,7 +3,7 @@ import { VictoriaLogsError } from '../../server/integrations/victoriaLogs';
 import { countQuery } from '../../server/logs/errorQuery';
 import { listIgnoreRules } from '../../server/logs/ignoreRules';
 import { readJournalIds } from '../../server/logs/journalIds';
-import { hasMachine, readAllLogCounts, saveLogCounts, type LogCounts } from '../../server/logs/logSnapshots';
+import { hasMachine, readLogCounts, saveLogCounts, type LogCounts } from '../../server/logs/logSnapshots';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { errorCountHours } from '../../shared';
 import type { FleetTask } from '../tasks/task';
@@ -76,7 +76,7 @@ export const countLogErrors: FleetTask = async (database, settings, signal) => {
       (transaction) => {
         // The owner can have deleted it meanwhile.
         if (!hasMachine(transaction, machineId)) return;
-        const before = readAllLogCounts(transaction, machineId).get(machineId);
+        const before = readLogCounts(transaction, machineId);
         saveLogCounts(transaction, machineId, { counts: before?.counts ?? null, problem: null, ...saved });
       },
       { behavior: 'immediate' },

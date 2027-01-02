@@ -353,6 +353,11 @@ export function updatePublicSshHistory(
       mark !== saved.lockdownMark &&
       (saved.lockdownMark !== null || saved.history !== 'closed_before')) ||
       (Boolean(lockdown?.locked_down) && saved.history !== 'closed_before') ||
+      // Somebody opened a confirmed lockdown before any check saw it closed. Only the copy on the machine is left of it.
+      (lockdown !== null &&
+        !isUnmarked &&
+        armedAt === null &&
+        (saved.historyBeforeClosing ?? saved.history) === 'never_closed') ||
       hasClosedItSince(database, id, saved.fetchedAt));
   const openedSigns = new Set(changed.filter(([, state]) => state === 'open').map(([sign]) => sign));
   const isReopened = (item: Observation['items'][number]) =>

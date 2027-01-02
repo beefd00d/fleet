@@ -261,8 +261,9 @@ export const judgeRestoreProgram: Judge = (subject) => {
   if (isProxmoxNode(subject.roleCode)) return null;
   const evidence = new Evidence(subject);
   const program = evidence.read('recovery.fleet_restore_ssh');
-  // The lockdown installs it, and a setup at home leaves that out on purpose. It has to be there once SSH was closed.
-  if (program?.present === false && subject.machine.hosting === 'home') {
+  // The lockdown installs it, and a setup at home leaves that out on purpose. It has to be there once SSH was closed. The machine alone is
+  // no proof that it never was: whoever breaks in could take away the program and the mark.
+  if (program?.present === false && (subject.machine.hosting === 'home' || subject.publicSsh === 'never_closed')) {
     const lockdown = evidence.read('recovery.lockdown');
     if (lockdown?.locked_down === false) return null;
   }

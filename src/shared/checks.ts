@@ -612,6 +612,8 @@ export const checkDifferenceSchema = z.object({
   isIpv6Untested: z.boolean().optional(),
   /** The owner said in a review that it is not expected. So no job of Fleet can make it expected again. */
   isRejected: z.boolean().optional(),
+  /** With `isRejected`: it is no longer what the owner looked at. */
+  hasChangedSinceReview: z.boolean().optional(),
 });
 /** Before what it means, for what the owner unticked in a review. */
 export const rejectedText = 'You said that this is not expected when you reviewed the list.';

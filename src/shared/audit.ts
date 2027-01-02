@@ -294,6 +294,7 @@ const presentChecks = {
   }),
   'tailscale.name': z.object({ full_name: text }),
   'tailscale.ssh': z.object({ on: z.boolean() }),
+  'tailscale.serve': z.object({ ports: z.array(port) }),
 
   'services.fail2ban': unit,
   'services.docker': unit,

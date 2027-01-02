@@ -21,6 +21,16 @@ import {
 const firstChangingPort = 32_768;
 const openScopes = ['any', 'public', 'reserved'];
 const dockerProxy = 'docker-proxy';
+const timeProgram = { executable: '/usr/lib/systemd/systemd-timesyncd', unit: 'systemd-timesyncd.service' };
+
+/** The container in which Dokploy runs its proxy. */
+export const dokployTraefik = 'dokploy-traefik';
+const officialTraefik = /^(docker\.io\/)?(library\/)?traefik([:@]|$)/;
+/** Anything can take the name of the container. Docker gives an image only its ID when its tag belongs to another one by now. */
+export const isOfficialTraefik = (image: string) => officialTraefik.test(image);
+/** What this one container may have open is expected by its name, so another program behind the name has to be another finding. */
+export const nameContainer = ({ container, image }: { container: string; image: string }) =>
+  `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', which is not Traefik' : ''}`;
 
 type Listening = AuditValue<'exposure.listening'>[number];
 
@@ -38,6 +48,17 @@ function describeProgram({ processes }: Listening): string {
 const isDockerProxy = ({ processes }: Listening) =>
   processes.length > 0 && processes.every(({ executable }) => executable?.endsWith(`/${dockerProxy}`));
 
+const isChangingPort = ({ protocol, port }: Listening) => protocol === 'udp' && port >= firstChangingPort;
+
+/**
+ * While it waits for the answer of a time server, this program has a port that looks as if it listens there. It serves nobody. Other time
+ * programs connect to the server first, and then the port is in no list.
+ */
+const isAskingForTime = (entry: Listening) =>
+  isChangingPort(entry) &&
+  entry.processes.length > 0 &&
+  entry.processes.every(({ executable, unit }) => executable === timeProgram.executable && unit === timeProgram.unit);
+
 export const judgePrograms: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const listening = evidence.read('exposure.listening') ?? [];
@@ -52,12 +73,13 @@ export const judgePrograms: Judge = (subject) => {
   const items = listening
     .filter(({ scope }) => openScopes.includes(scope))
     .filter((entry) => !(isDockerProxy(entry) && published.has(`${entry.protocol} ${entry.port}`)))
+    .filter((entry) => !isAskingForTime(entry))
     // `ssh_listening` knows on which ports SSH may listen.
     .filter(({ protocol, port }) => protocol !== 'tcp' || !sshPorts.has(port))
     .map((entry): ObservedItem => {
       const { protocol, port, processes } = entry;
       const program = describeProgram(entry);
-      const isChanging = protocol === 'udp' && port >= firstChangingPort;
+      const isChanging = isChangingPort(entry);
       const shownPort = isChanging ? 'changing' : port;
       const users = [...new Set(processes.flatMap(({ user }) => user ?? []))].map(showText).join(', ');
       return {
@@ -65,7 +87,8 @@ export const judgePrograms: Judge = (subject) => {
         value: `${showText(protocol).toUpperCase()} port ${isChanging ? 'that changes' : port}: ${program}`,
         expected: null,
         severity: 'critical',
-        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still block them. ${advice}`,
+        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still block them.`,
+        advice,
       };
     });
   return evidence.found(items);
@@ -77,20 +100,22 @@ export const judgeContainers: Judge = (subject) => {
   if (answer === 'absent') return evidence.notThere('exposure.container_ports', answer, 'services_docker');
   if (answer === 'missing') evidence.read('exposure.container_ports');
   const { containers = [], services = [] } = answer && answer !== 'missing' ? answer : {};
-  const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet. ${advice}`;
+  const meaning =
+    "Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet.";
   const describe = (protocol: string, port: number, inside: number, what: string, image = ''): ObservedItem => ({
     id: portId(protocol, port, what),
     value: `${showText(protocol).toUpperCase()} port ${port}: ${what}, port ${inside} inside`,
     expected: null,
     severity: 'critical',
     meaning: image ? `Its image is ${showText(image)}. ${meaning}` : meaning,
+    advice,
   });
   return evidence.found([
     ...containers
       .filter(({ scope }) => openScopes.includes(scope))
       .map(({ protocol, port, container_port: inside, container, image }) =>
         // Not the image in the value, because every update of a container has another one.
-        describe(protocol, port, inside, `container ${showText(container)}`, image),
+        describe(protocol, port, inside, nameContainer({ container, image }), image),
       ),
     ...services.map(({ protocol, port, container_port: inside, service }) =>
       describe(protocol, port, inside, `service ${showText(service)}`),
@@ -157,7 +182,8 @@ export const judgeFromOutside: Judge = (subject) => {
         value: describeOutsidePort(port, family),
         expected: null,
         severity: 'critical',
-        meaning: `Anyone on the internet can reach it, for example at ${address}.${behind} ${advice}`,
+        meaning: `Anyone on the internet can reach it, for example at ${address}.${behind}`,
+        advice,
         answeredAt: [placeOf(answer)],
       };
     });

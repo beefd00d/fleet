@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.143.0 |
+| Version | 0.144.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 05:15 CST |
+| Last modified | 2027-01-02 07:43 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1565,7 +1565,7 @@ Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it
 | `src/worker/dokploy/testDokployKeys.ts` | The job `test_dokploy_keys`. New keys travel in the sealed queue of logins and are saved only when the first cannot write and the second can. A saved pair stays when Dokploy does not answer |
 | `src/worker/dokploy/registerInDokploy.ts` | The step `dokploy` |
 | `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the Fleet host, Proxmox nodes, and kinds without Docker |
-| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest. The second also suggests open ports, but not those that `tailscaled` got by chance (32768 to 60999 on the tailnet address) |
+| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest. The second also suggests open ports, and of those that `tailscaled` holds only what Tailscale Serve offers (`tailscale.serve` of the audit). With an older `fleet-audit` it suggests none of them |
 | `src/worker/dokploy/findDomainInDokploy.ts` | The line about Dokploy in the check before a move |
 
 **The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
@@ -1676,7 +1676,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 | Work | What it does |
 |---|---|
-| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
+| `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. The reason for that is not shown once the errors were read after it, because then lines had arrived. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
 | `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
 | `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so. **Check now** asks for it too |
 
@@ -1729,6 +1729,12 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 **How a finding is said.** `title` is what is right, and only the list "As expected" and a check without a finding show it. `problemTitle` is what is wrong. Every check needs both, and a test compares them. `describeFindings` in `findingText.ts` makes the lines for the messages, the panel, the daily summary and the history from `problemTitle` and the saved values, and `describeFound` the value on the page.
 All ports of public SSH are one line. **Change words there and never in a judge:** the values are compared with the next check, so a new word in one opens every finding again that the owner accepted. `tests/unit/updateFrom030.test.ts` runs the checks on a database that the code of 0.3.0 made.
 
+**A container that is named `dokploy-traefik` but has another image** is another finding than Traefik (`nameContainer` in `judges/exposure.ts`), so it also alerts long after its ports were expected. Every other container is known by its name alone.
+
+**The time program of the system is no listener** (`isAskingForTime`). While `systemd-timesyncd` waits for an answer, `ss` lists its port like one that listens. It is left out only on a changing UDP port, and only with the right program and unit.
+
+**A machine whose setup failed is not checked,** because the expected state is saved at the end of a setup. Its tab **Checks** says so, and whether public SSH is open (`UnfinishedSetup.tsx`).
+
 **"Someone may have broken in"** is said only for what got worse (`mayBeBreakIn` in `breakIn.ts`): something new in a list that was reviewed, and public SSH that was closed before. Without a lockdown, and for what was there at the first check of a machine, it is not said.
 
 **Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from `closed_before`. `updatePublicSshHistory` judges it with each new result of `ssh_public_ports`, before the other checks. It is only about the ports 22 and 5822, open to the whole internet. Another port, a rule for one address and what the owner accepted play no part in it.
@@ -1750,8 +1756,9 @@ What could not be read or tried is no sign: a login or a look that failed neithe
 **It chooses words and hides nothing.** While it is `never_closed`, the finding stays critical, as section "Scheduled checks" of the spec wants. The title is "Public SSH was never closed", with how to close it and without the sentence about a break-in. Other open ports have a line of their own ("Public SSH is open").
 
 - `ssh_listening` leaves out port 22 of the system's own SSH server only while `ssh_public_ports` itself has port 22 open to the internet, open or accepted (`saysPort22` in `saveResults.ts`). What was accepted does not count once the check shows it open to fewer, or its rule closed. When that ends, this finding is there again. On a machine that counts as closed before, both stand side by side, except where one message said both while it was `never_closed` and nothing ended since.
-- **Closed and open again is news, also when the finding could not end in between** (`reopened`): a sign that went from closed to open, a job that closed it since the last check, or a new mark. The open ports are then told again with the sentence about a break-in.
+- **Closed and open again is news, also when the finding could not end in between** (`reopened`): a sign that went from closed to open, a job that closed it since the last check, a new mark, or a machine that was `never_closed` and has only the copy of a confirmed lockdown left, because someone opened it with `fleet-restore-ssh` before any check. This does not end what the owner accepted (issue 591). The open ports are then told again with the sentence about a break-in.
 - **What the owner accepted stays accepted** until a whole check found nothing of it, as for every check (`forget` in `compare.ts`), or found it open to fewer than everybody (`withoutNarrowed`). Silence from outside alone is not enough while the rules of the machine still let everybody in, or while something could not be tried. Each job that closes public SSH asks for a whole check when it ends.
+- **Only a wider opening is news** (`isNoWider` in `compare.ts`). A port that was open to everybody stays the same finding when a smaller source appears or goes beside that. This happens each time Tailscale stops or starts: its own rules refuse `100.64.0.0/10` elsewhere, so only while it runs does `fleet-audit` name that range too. A value that was accepted for some sources loses each source that is gone, so that one is news when it returns.
 - What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 
 **An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence. If the version is the one of Fleet, the check names what is missing instead. For an older one, `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.
@@ -1765,6 +1772,7 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 - The database status stays `ok`. Only `stateOf` in `readChecks.ts` makes `not_reviewed` of it, and no message is sent. What a setup did for Dokploy is not asked about.
 - `readOrigins` says where a line comes from: cloud-init by its file in `/etc/sudoers.d`, the initial user by the logins of the setups, and whether a user has a key and becomes root without a password. The step `finalize` writes the same lines to its output and names the review in its note.
 - A line that the owner unticks leaves the expected state and becomes an open finding, so **Fix it** works. Nothing is removed automatically, and no message is sent, because the owner just said it. `isRejected` in the finding keeps every job of Fleet, also a first setup, from making it expected again. When the value of the line changed since the setup, the finding about it gets the mark.
+- Such a finding has a title of its own (`rejectedTitles` in `findingText.ts`) and no sentence about a break-in: a judge puts that in `advice` of the item, and `compare` leaves it out. Once the value changes, `hasChangedSinceReview` brings back the usual title, the sentence and a message.
 
 **Lists to review are one line per machine** (`splitChecks` in `checkText.ts`), with their number. The dashboard has the number as a reason (`tasks` in `health.ts`), which never changes the status of a machine.
 
@@ -1794,7 +1802,7 @@ still counts as seen.
 | `lock_down_machine`, a fix with the role `firewall` | The rules that the role `firewall` wants |
 | `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
 | `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
-| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik`, also as seen from outside, and the ports of Docker Swarm |
+| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik` while its image is the official `traefik`, also as seen from outside, and the ports of Docker Swarm |
 | Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
 
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
@@ -1837,7 +1845,7 @@ targets that were asked count. A target that it left out is a problem, never "cl
 | Services | warning | `services_fail2ban` (`run_sshd_role`), `services_docker` (`run_docker_role`), `services_pulse_agent` (`run_pulse_agent_role`), `services_clock` (`start_time_sync`), `services_journal` (nothing), `audit_program` (`run_audit_role`) |
 | Hostname, DNS | warning | `hostname` (`set_hostname`), `dns_names` (`update_names`) |
 | Performance | warning | `benchmark_results` (nothing). Judged only after a benchmark, never by a full check |
-| Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`) |
+| Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`). Not while the program is missing on a machine that was never locked down, because the lockdown installs it |
 | Storage | critical | `truenas_pools` (nothing) |
 | Hardware and filesystems | critical | `hardware_disks`, `hardware_disk_tests`, `hardware_raid`, `hardware_filesystems`, `hardware_read_only`, `hardware_disk_errors` and `hardware_memory` (nothing) |
 | Hardware and filesystems | warning | `hardware_temperature`, `hardware_crashes` and `hardware_scrubs` (nothing) |

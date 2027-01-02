@@ -221,10 +221,11 @@ test('a list that nobody has looked at is accepted as a whole', async ({ page, s
   await rights.getByRole('checkbox', { name: /90-fleet/ }).uncheck();
   await rights.getByRole('button', { name: 'Save review' }).click();
   await expect(page.getByRole('dialog')).toContainText('Fleet will report this as a finding');
-  await page.getByLabel('Why is it expected?').fill('The rest is');
+  await expect(page.getByRole('dialog')).toContainText('Save this review of cobalt?');
+  await page.getByLabel('Why is something here not expected?').fill('I did not add it');
   await page.getByRole('dialog').getByRole('button', { name: 'Save review' }).click();
   await expect(page.getByText('Review saved')).toBeVisible();
-  await expect(list.getByText('There is a new way to become root')).toBeVisible();
+  await expect(list.getByText('There is a way to become root that you said is not expected')).toBeVisible();
 });
 
 test('the machine that looks from outside is chosen in the settings', async ({ page, startOwnFleet }) => {

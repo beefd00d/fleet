@@ -272,6 +272,15 @@ describe('what puts a finding right', () => {
     }
   });
 
+  it('can stop a container that only has the name of the one with Traefik', () => {
+    const published = valueOf<{ containers: object[] }>(audit, 'exposure.container_ports');
+    const entry = { protocol: 'tcp', port: 80, container_port: 80, address: '0.0.0.0', scope: 'any' };
+    published.containers.push({ ...entry, container: 'dokploy-traefik', image: 'nginx:1' });
+    check();
+    expect(fix('exposure_containers', 'not Traefik')).toMatchObject({ ok: true, start: { kind: 'preview' } });
+    expect(lastChange()).toMatchObject({ access: { kind: 'container', name: 'dokploy-traefik', port: 80 } });
+  });
+
   it('says that Swarm would start its containers again', () => {
     const published = valueOf<{ containers: object[]; services: object[] }>(audit, 'exposure.container_ports');
     const port = { protocol: 'tcp', port: 8090, container_port: 80 };
@@ -348,7 +357,11 @@ describe('what puts a finding right', () => {
     ['ssh_listening', '22'],
     ['recovery_restore_ssh', ''],
   ] as [CheckKey, string][])('says that %s needs a lockdown on a machine that is not closed', (key, text) => {
-    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = false;
+    // Somebody opened it again, so the way back in has to be there.
+    Object.assign(valueOf<object>(audit, 'recovery.lockdown'), {
+      locked_down: false,
+      restore_goes_back_to: '2026-12-01T00:00:00Z',
+    });
     check();
     if (key === 'ssh_listening') {
       add('ssh.listening', {

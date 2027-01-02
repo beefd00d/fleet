@@ -16,13 +16,29 @@ export const joinLines = (lines: string[], separator: string) =>
     separator,
   );
 
+/** What the owner unticked in a review was there already, so it is not new. Every check with a list has one. */
+const rejectedTitles: Partial<Record<CheckKey, string>> = {
+  ssh_keys: 'There is an SSH key that you said is not expected',
+  firewall_rules: 'The firewall has something that you said is not expected',
+  exposure_from_outside: 'A port that you said is not expected responds from outside',
+  exposure_programs: 'A program that you said is not expected listens on a public address',
+  exposure_containers: 'A container port that you said is not expected is public',
+  accounts_logins: 'A user that you said is not expected can log in',
+  accounts_sudo: 'There is a way to become root that you said is not expected',
+};
+const isAsRejected = ({ isRejected, hasChangedSinceReview }: FoundValue) =>
+  Boolean(isRejected) && !hasChangedSinceReview;
+
 const neverClosed = 'Public SSH was never closed';
-type FoundValue = Pick<CheckDifference, 'id' | 'actual'>;
+type FoundValue = Pick<CheckDifference, 'id' | 'actual' | 'isRejected' | 'hasChangedSinceReview'>;
 const isNeverClosed = (key: CheckKey, history: PublicSshHistory, differences: readonly FoundValue[]) =>
   history === 'never_closed' && differences.some((difference) => isSetupOpening({ key, ...difference }));
 /** Of all that the check found. */
 export const titleOfFinding = (key: CheckKey, history: PublicSshHistory, differences: readonly FoundValue[]): string =>
-  isNeverClosed(key, history, differences) ? neverClosed : checkDefinitions[key].problemTitle;
+  isNeverClosed(key, history, differences)
+    ? neverClosed
+    : ((differences.length > 0 && differences.every(isAsRejected) ? rejectedTitles[key] : undefined) ??
+      checkDefinitions[key].problemTitle);
 
 /** One line for the owner, with the findings that it stands for. */
 export interface FindingLine<Difference> {
@@ -34,7 +50,7 @@ export interface FindingLine<Difference> {
 export const sayFromOutside = (key: CheckKey, text: string) =>
   key === 'exposure_from_outside' ? text.replace(' answers from outside ', ' responds from outside ') : text;
 
-type Finding = Pick<CheckDifference, 'id' | 'actual' | 'expected' | 'isIpv6Untested'>;
+type Finding = FoundValue & Pick<CheckDifference, 'expected' | 'isIpv6Untested'>;
 
 /**
  * What is wrong, as a statement. The saved values are compared with the next check, so they never change: only this text is made from them.
@@ -67,7 +83,9 @@ export function describeFindings<Difference extends Finding>(
     const reason =
       history === 'never_closed' && isAboutOpenSsh({ key, ...difference }) ? ', and public SSH was never closed' : '';
     return {
-      text: isOfSshServer ? text.replace(sshListensOn, 'SSH also listens on port ') + reason : `${title}: ${text}`,
+      text: isOfSshServer
+        ? text.replace(sshListensOn, 'SSH also listens on port ') + reason
+        : `${titleOfFinding(key, history, [difference])}: ${text}`,
       differences: [difference],
     };
   });

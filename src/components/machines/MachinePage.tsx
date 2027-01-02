@@ -10,6 +10,7 @@ import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
+import { UnfinishedSetup } from '../checks/UnfinishedSetup';
 import { DokployWarning, MachineInDokploy } from '../dokploy/MachineInDokploy';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { HardwareTab } from '../hardware/HardwareTab';
@@ -91,6 +92,8 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
               <>Fleet checks this storage once you have entered its login on the {tabLink('storage')} tab</>
             ) : machine.isTrueNas ? (
               <>Fleet checks TrueNAS once Pulse reads it. The {tabLink('truenas')} tab explains how</>
+            ) : machine.lifecycle === 'failed' ? (
+              <UnfinishedSetup machine={machine} jobsLink={tabLink('jobs')} />
             ) : (
               'Fleet checks this machine once it is set up'
             )

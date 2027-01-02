@@ -146,6 +146,8 @@ export function readAllLogCounts(database: Reader, machineId?: string): Map<stri
     }),
   );
 }
+/** `savedAt` is when Fleet last tried to count. */
+export const readLogCounts = (database: Reader, machineId: string) => read(database, machineId, countsKey);
 export const saveLogCounts = (transaction: Pick<Transaction, 'insert'>, machineId: string, counts: LogCounts) =>
   save(transaction, machineId, countsKey, counts);
 export const hasMachine = (database: Reader, machineId: string) =>

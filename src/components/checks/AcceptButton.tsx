@@ -11,6 +11,24 @@ interface Seen {
 }
 const none: Seen = { lines: [], marks: [] };
 
+const textOfAcceptance = {
+  question: 'Is this expected on',
+  button: 'This is expected',
+  reason: 'Why is it expected?',
+  missingReason: 'Enter why this is expected',
+  example: 'I added this user for the backup',
+  saved: 'Saved as expected',
+};
+/** With at least one line that the owner does not expect. */
+const textOfReview = {
+  question: 'Save this review of',
+  button: 'Save review',
+  reason: 'Why is something here not expected?',
+  missingReason: 'Enter why something here is not expected',
+  example: 'I did not add this user',
+  saved: 'Review saved',
+};
+
 interface AcceptButtonProps {
   check: Pick<ShownCheck, 'machineId' | 'machineName' | 'key' | 'title'>;
   /** What is accepted, whole, so that the owner never agrees to something that is not shown. */
@@ -35,6 +53,7 @@ export function AcceptButton({
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const { machineId, machineName, key, title } = check;
+  const text = asked?.unexpected.marks.length ? textOfReview : textOfAcceptance;
   const save = async ({ reason }: { reason: string }) => {
     if (!asked) return;
     setIsSaving(true);
@@ -43,7 +62,7 @@ export function AcceptButton({
         acceptCheck({
           data: { machineId, checkKey: key, reason, seen: asked.marks, unexpected: asked.unexpected.marks },
         }),
-      asked.unexpected.marks.length > 0 ? 'Review saved' : 'Saved as expected',
+      text.saved,
     );
     setIsSaving(false);
     setAsked(null);
@@ -55,8 +74,8 @@ export function AcceptButton({
       </Button>
       <Modal
         open={asked !== null}
-        title={`Is this expected on ${machineName}?`}
-        okText={asked?.unexpected.marks.length ? 'Save review' : 'This is expected'}
+        title={`${text.question} ${machineName}?`}
+        okText={text.button}
         onOk={() => form.submit()}
         onCancel={() => setAsked(null)}
         confirmLoading={isSaving}
@@ -71,12 +90,10 @@ export function AcceptButton({
         <Form form={form} layout="vertical" preserve={false} onFinish={(values) => void save(values)}>
           <Form.Item
             name="reason"
-            label="Why is it expected?"
-            rules={[
-              schemaRule(acceptCheckSchema.shape.reason, 'Enter why this is expected', 'Use up to 500 characters'),
-            ]}
+            label={text.reason}
+            rules={[schemaRule(acceptCheckSchema.shape.reason, text.missingReason, 'Use up to 500 characters')]}
           >
-            <Input autoFocus placeholder="I added this user for the backup" />
+            <Input autoFocus placeholder={text.example} />
           </Form.Item>
         </Form>
       </Modal>

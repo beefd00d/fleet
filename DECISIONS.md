@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.143.0 |
+| Version | 0.144.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 05:15 CST |
+| Last modified | 2027-01-02 07:29 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -695,3 +695,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 838 | After the first log server, the job says to set up the second one before **Send from all machines**. Sending to one stays possible | The spec wants two copies, and each machine needs another job for the second one. The guide said so already |
 | 839 | Ports from 32768 to 60999 of `tailscaled` on the tailnet address are not suggested as monitors. Other programs there are | They are another number after each restart. What Tailscale Serve publishes has a chosen port, and a service of the owner can have a high one |
 | 840 | The role is called by its name in Fleet, **Logging**, in forms, cards, messages and guides, and `log` only where the code is meant. The card and the messages read the name from the database | It is the name in the spec and on the form, and the owner can rename it |
+| 841 | Public SSH is told again only when a port opens to more than before. A smaller source that appears or goes beside "open to the internet" is no news. Also for what was accepted | A critical message came each time Tailscale stopped or started, because only then the range of the tailnet was named too. Nothing had opened |
+| 842 | Changes 831: a machine that was never closed, and has the copy of a confirmed lockdown but not its mark, is told at once as a possible break-in. Not while the undo is armed | Someone ran `fleet-restore-ssh` before the next check. The page changed from an unfinished setup to a possible break-in, and no message said so |
+| 843 | `systemd-timesyncd` of the system is left out of the programs that listen, on UDP ports from 32768 and with its own path and unit only | It asks a time server from a port that looks open until the answer comes. That was reported as a possible break-in. Other programs there, and this one on a chosen port, still are |
+| 844 | Changes 830: the ports 80 and 443 belong to Dokploy's proxy only while the container has the official image `traefik`. With another image the container is another finding | Any container with the name `dokploy-traefik` was expected, also one of nginx. The image is in the audit already. A mirror of the image in another registry is a finding once, which the owner can accept |
+| 845 | Changes 839: of the ports that `tailscaled` holds, only those that Tailscale Serve offers are suggested as monitors, whatever their number. An older `fleet-audit` does not say them, and then none is suggested | Its own ports are not only in one range: 61493 was suggested. Fleet sends its own `fleet-audit` with each check, so only the Fleet host can have an older one |
+| 846 | A machine whose setup failed stays without checks. Its tab **Checks** says so, whether SSH is open to the internet, and how to continue | The spec saves the expected state at the end of a setup and only then sets `active`. Without that there is nothing to compare with, and every step that was not reached would be a finding |
+| 847 | What the owner unticked in a review has its own title and question, and no sentence about a break-in, until it changes. Then it is told like anything new | It said "new" and "someone may have broken in" about something the owner had just looked at |
+| 848 | `fleet-restore-ssh` is not missed on a machine whose public SSH was never closed. If it was closed before, or the machine does not say it, the finding stays | The lockdown installs it, so the notice came on every Fleet host right after its installation |
+| 849 | The Fleet host gets the advice of a machine that Fleet manages, whatever its level says | Its level is `monitor`, because the installer sets it up. The page said that Fleet only monitors it, above a button that shows how to close SSH |
+| 850 | The reason for a missing count of errors is not shown when the errors were read after it | The tab said that no line had arrived in 24 hours, above a list of errors |

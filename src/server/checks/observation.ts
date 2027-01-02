@@ -43,6 +43,8 @@ export interface ObservedItem {
   expected: string | null;
   severity: CheckSeverity;
   meaning: string;
+  /** That it may be a break-in. Comes after `meaning`, unless the owner has looked at it and said that it is not expected. */
+  advice?: string;
   origin?: ItemOrigin;
   /** As in `CheckDifference`. */
   answeredAt?: string[];

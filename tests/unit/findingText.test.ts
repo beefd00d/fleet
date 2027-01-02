@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeEvent, describeFindings, describeFound } from '../../src/server/checks/findingText';
+import { describeEvent, describeFindings, describeFound, titleOfFinding } from '../../src/server/checks/findingText';
 import type { PublicSshHistory } from '../../src/server/ssh/publicSshHistory';
 import { checkDefinitions, checkKeys, type CheckDifference, type CheckKey } from '../../src/shared';
 
@@ -21,6 +21,19 @@ it.each(checkKeys)('%s has one title for what is right and another for what is w
   const { title, problemTitle } = checkDefinitions[key];
   expect(problemTitle).not.toBe('');
   expect(problemTitle).not.toBe(title);
+});
+
+const withLists = checkKeys.filter((key) => checkDefinitions[key].appliesFrom === 'reviewed');
+it.each(withLists)('%s calls nothing new that the owner unticked in a review, until it changes', (key) => {
+  const { problemTitle } = checkDefinitions[key];
+  const rejected = finding('something', { isRejected: true });
+  const changed = { ...rejected, hasChangedSinceReview: true };
+  const [text] = textsOf(key, [rejected]);
+  expect(text).toMatch(/you said is not expected.*: something$/);
+  expect(text).not.toMatch(/\b(new|changed|unexpected)\b/i);
+  expect(textsOf(key, [changed, rejected])).toEqual([`${problemTitle}: something`, text]);
+  expect(titleOfFinding(key, 'closed_before', [changed, rejected])).toBe(problemTitle);
+  expect(titleOfFinding(key, 'closed_before', [])).toBe(problemTitle);
 });
 
 describe('the text about public SSH', () => {
