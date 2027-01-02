@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.133.0 |
+| Version | 0.134.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:23 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 ## The web app
 
@@ -117,7 +117,7 @@ The four projects share the server with the three machines, so a test that chang
 | File | Covers |
 |---|---|
 | `tests/integration/containers.test.ts`, `tests/unit/containerEnvironment.test.ts` | What each process can reach, see there |
-| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It saves the times of polls each minute and at the end, and stops cleanly when it cannot |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It saves the times of polls each minute and at the end, and stops cleanly when it cannot. It sends the heartbeat while the built web app runs, and none after that has stopped |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The jobs `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
@@ -130,7 +130,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
-| `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
+| `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, blocked, or replaced also in the moment after it was made, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
 | `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
@@ -307,7 +307,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 | Command | Covers |
 |---|---|
-| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml` |
+| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the central machine's saved answer is renewed, so `ansible-playbook` must be in the `PATH` |
 | `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |

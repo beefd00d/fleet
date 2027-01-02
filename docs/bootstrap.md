@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.95.0 |
+| Version | 0.96.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:49 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1119,6 +1119,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version` and `pulse-backup`, the only two requests that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. Also `dokploy.json`, and with Pulse `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
 
+- The volume `fleet-web-socket` is the folder `/socket` of both containers, in memory, for at most 16 files. The worker asks the web app there whether it works. It holds no data and needs no setting: `docker compose` makes it.
+- **Changed options of a volume need a new name in `compose.yaml`.** Docker keeps a volume that exists as it is, and `docker compose up` ends without an error. The update button runs no role that could remove it. The old one stays, empty, and `sudo docker volume rm <name>` removes it.
 - Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
   another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
@@ -1643,7 +1645,8 @@ Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 
 hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
 `/var/lib/fleet/audit/latest.json`. Other machines get only the script.
 
-- After the role installed another version of the program, it starts the audit once, so that Fleet does not wait for the timer. It does not wait for the end.
+- When the saved answer is missing or older than the program or its service, the role starts the audit once (`renew.yml`), so that the file does not wait for the timer. It compares the ages of the files, because the role `firewall` installs the same program earlier in the play and this role then has nothing to change. It does not wait for the end, and a failed audit does not fail the run: the next run starts it again.
+- Fleet reads the file only with its own tasks: by default hourly for public SSH, UFW and the errors of the kernel, every 6 hours for the other checks, and daily for disks and the specs, and at each start of the worker for the specs. **Check now** on the tab Checks reads it for the checks, and the one on the tab Hardware for the hardware.
 - The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
 - Only root and the group `fleet-audit` can read it. A container needs the **number** of that group
   (`getent group fleet-audit`), and must mount the folder, not the file: each run replaces the file with a new one, and

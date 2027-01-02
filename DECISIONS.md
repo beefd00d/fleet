@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.134.0 |
+| Version | 0.135.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:13 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -663,3 +663,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 798 | The graphs of Settings > Diagnostics are our own SVG and HTML, without a library, with `TimeChart` and `chartScale.ts` for the next ones | The graphs of Benchmarks are made that way, and nothing else here needs a library. Bars, steps and points take little code, follow the theme and keep the page small |
 | 799 | Settings > Diagnostics has four graphs beside its table: the time of each kind of work in total, its typical run, what runs at once against the limits, and the runs of one row over time. The typical run is the median of the runs that succeeded, on a logarithmic axis, and with fewer than three runs it is marked. Jobs that pause are in none of the first three | Asked for by the owner, not in the spec: to see what is slow, what takes time, and whether a limit is too low. One stuck or quickly failed run must not decide the order. Runs go from under a second to an hour, and on an ordinary axis most bars could not be seen. Nobody knows how long a job with pauses worked, and as it stands the wait of a benchmark for the others would be longer than all other work |
 | 806 | Fleet keeps how long its polls took as one row for each poll and hour, with the durations counted in buckets, for 90 days. The worker collects them in memory and saves them once a minute and when it stops. Replaces "nothing for polls" in 278. 271 still holds: no poll writes a `schedule_run` | The owner wants to see which tasks are slow or take much time, and the most frequent ones were missing. A row for each run would be almost a million rows in 90 days, and these are 21,600. The price: a median that is up to 6% off, no single runs, and a crash loses a minute |
+| 800 | The worker asks the web app through a Unix socket in a volume of its own in memory, `fleet-web-socket`, and not through a network. Its path is fixed in `compose.yaml`, so it is no new setting of the machine. Only `GET /healthz` passes. With a `compose.yaml` from before it, the heartbeat is sent without the question and the card in Settings > Integrations says so | The containers are on separate networks on purpose: whatever joins the one of the worker can be root on every server. In the data folder the socket could take the last block of a full disk from SQLite, and `web` crashed at every start. A weaker check that is shown is better than an alarm that never ends |
+| 801 | Before each heartbeat the worker asks the web app once, for at most 5 seconds. Without a good answer no signal is sent and the run fails with the reason. No second try, and no message through Fleet's own channels | The owner wants the alarm also when Fleet cannot be opened. With 5 minutes of grace time the alarm needs about six misses in a row, and a restart of the machine, a removed socket or `fleet restore` cost one each when measured. The price: who chooses a longer interval needs a grace time longer than it. The external service is the alarm |

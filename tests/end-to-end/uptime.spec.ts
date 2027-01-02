@@ -2,8 +2,17 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { jobParametersSchema, saveJobParameters } from '../../src/server/jobs/jobParameters';
-import type { Database } from '../../src/server/database/connection';
-import { incident, location, machine, monitor, monitorState, role } from '../../src/server/database/schema';
+import { openDatabase, type Database } from '../../src/server/database/connection';
+import {
+  incident,
+  integrationState,
+  location,
+  machine,
+  monitor,
+  monitorState,
+  role,
+} from '../../src/server/database/schema';
+import { databaseFileIn } from '../../src/server/settings';
 import type { PlaceResult } from '../../src/shared';
 import { succeeded, type Step } from '../../src/worker/jobContext';
 import {
@@ -204,6 +213,43 @@ test('the address of the heartbeat is entered, tested and removed', async ({ pag
   await saved.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByTestId('heartbeat-state')).toHaveText('Not set');
+  server.closeAllConnections();
+  server.close();
+});
+
+test('a signal that was not sent because of the web app does not blame the ping URL', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const server = createServer((_request, response) => void response.end('OK'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const problem = 'The web app did not respond, so no heartbeat was sent';
+  const withOldSetup = { FLEET_SECRET_KEY: 'a'.repeat(64), FLEET_SOCKET_DIRECTORY: '' };
+  const { address, dataDirectory } = await startOwnFleet({ installer: true, environment: withOldSetup });
+  await openPage(page, `${address}/settings/integrations`);
+  const card = page.getByTestId('heartbeat');
+  const notice = card.getByText('Fleet sends signals even if the web app is down');
+  await expect(notice).toHaveCount(0);
+  await card.getByLabel('Ping URL').fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/example`);
+  await card.getByRole('button', { name: 'Test and save' }).click();
+  await expect(notice).toBeVisible();
+
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  const values = { integration: 'heartbeat', lastAttemptAt: new Date(), problem };
+  database
+    .insert(integrationState)
+    .values(values)
+    .onConflictDoUpdate({ target: integrationState.integration, set: values })
+    .run();
+  database.$client.close();
+  await openPage(page, `${address}/settings/integrations`);
+  await expect(card.getByText(problem)).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await openPage(page, address);
+  const item = page.getByTestId('getting-started').getByRole('listitem').filter({ hasText: problem });
+  await expect(item).toContainText('Last signal not sent');
+  await expect(item).not.toContainText('Not working');
   server.closeAllConnections();
   server.close();
 });

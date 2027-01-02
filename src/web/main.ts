@@ -9,9 +9,16 @@ import { describeError, writeLog } from '../server/log';
 import { diskFullProblem, serverProblem } from '../shared';
 import { keepSchedulesInUtcWhenPossible } from '../server/schedules/convertSchedules';
 import { seedDatabase } from '../server/seed/seedDatabase';
-import { backupDirectoryIn, databaseFileIn, getWebSettings, readDefaultTimezone } from '../server/settings';
+import {
+  backupDirectoryIn,
+  databaseFileIn,
+  getWebSettings,
+  readDefaultTimezone,
+  webSocketFileIn,
+} from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
 import { followSavedTimezone } from '../server/timezone';
+import { listenForWorker } from './listenForWorker';
 
 const browserFilesDirectory = 'dist/client';
 const pageServerFile = 'dist/server/server.js';
@@ -89,6 +96,12 @@ async function start() {
     },
   });
   await server.ready();
+  if (settings.FLEET_SOCKET_DIRECTORY) {
+    listenForWorker(
+      (request, response) => void server.node?.handler(request, response),
+      webSocketFileIn(settings.FLEET_SOCKET_DIRECTORY),
+    );
+  }
   writeLog('info', 'Fleet is ready', { host: settings.FLEET_HOST, port: settings.FLEET_PORT });
 }
 

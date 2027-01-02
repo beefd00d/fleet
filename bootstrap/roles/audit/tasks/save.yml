@@ -39,3 +39,6 @@
     enabled: true
     state: started
   ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the timer does not exist yet.
+
+- name: Renew a result that is older than what makes it
+  ansible.builtin.include_tasks: renew.yml

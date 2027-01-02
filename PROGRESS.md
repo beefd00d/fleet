@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 14:41 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 ## Standing rules for everyone working on this
 
@@ -94,7 +94,7 @@ Open points:
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
-## Phase 3: Monitoring (built and merged into `phase-3`; the acceptance test has run)
+## Phase 3: Monitoring (closed and released as 0.3.0 on 2027-01-01)
 
 | Part | State |
 |---|---|
@@ -106,7 +106,7 @@ Open points:
 | Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
 | Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
-| Fix it and the tab Firewall | Merged. The second test by another agent is running. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
+| Fix it and the tab Firewall | Merged. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Merged: `install.sh --pulse` runs Pulse on the central machine, the worker reads it, a setup and a button install its agent, and the tab Usage shows the values and the traffic of the billing period. Its backups are made with those of Fleet and restored with `fleet restore`. Not tried: a real Proxmox node in Pulse, and the policy for the Service `svc:pulse` |
 | TrueNAS | Merged: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet, and the setup with a temporary admin key (section 8 of the spec). A key in Fleet is an extra that waits for the owner's answer (`TODO.md`). The step for the log servers is 4E |
 | Updates on several machines, the restart window | Merged: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
@@ -114,16 +114,32 @@ Open points:
 | Documentation test by a fresh agent | Done: it planned four changes from `AGENTS.md` and `docs/` alone. The gaps and false statements that it found are fixed |
 | The acceptance test of the phase | Done, on the merged state. What it found is fixed or in `KNOWN_ISSUES.md`. What it could not test is there too (412 to 415), above all Pulse on machines other than the central one |
 
-## Phase 3a to 3d: Hardware, uptime, SFTP storage, benchmarks (built and merged into `phase-3`; tests and fixes are running)
+## Phase 3a to 3d: Hardware, uptime, SFTP storage, benchmarks (closed and released as 0.3.0 on 2027-01-01)
 
 | Part | State |
 |---|---|
 | Foundation | Merged: one migration (`0009_uptime_and_sftp`), shared types, settings and the places where each package adds its work |
 | 3a Hardware health | Merged, with four rounds of fixes after a test on a guest and four reviews. Shown on an Ubuntu 24.04 guest: a degraded array, a stopped filesystem, a flood of kernel messages and a damaged journal. Not shown: real failing disks, ZFS on a real node, and the Ansible role after the last change. What stays open is in `KNOWN_ISSUES.md` 485 to 489 |
-| 3b Uptime monitoring | Merged. The test on a full Fleet with three checking machines found that every "Done when" item holds, and four faults in alerts. Their fixes are merged and shown on guests. A review of those fixes found four more (a missing IPv6 answer of DNS ends an outage, one line of a checking machine can block the worker, and two others), which are being fixed. Not tested: a real public name, IPv6 of a provider, and a real certificate near its end |
+| 3b Uptime monitoring | Merged. The test on a full Fleet with three checking machines found that every "Done when" item holds, and four faults in alerts. Their fixes are merged and shown on guests. A review of those fixes found four more (a missing IPv6 answer of DNS ends an outage, one line of a checking machine can block the worker, and two others). Their fixes are merged too. Not tested: a real public name, IPv6 of a provider, and a real certificate near its end |
 | 3c SFTP storage | Merged, with the fixes after a test on guests. The last fixes were reviewed by nobody but their writer |
-| 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are being written. Not tested: a real Proxmox node and ZFS |
+| 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are merged. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
+
+## After 0.3.0, on `phase-3`
+
+For the next release. The texts for the owner are in `releases/NEXT.md`.
+
+| Change | State |
+|---|---|
+| Benchmarks in the style of the other screens | Merged, with a browser test. See commit `b4b37fbf` |
+| Settings > General | Merged, with a browser test. See the merge commit `1e717da2` |
+| The panel Getting started, which replaces Settings > Setup | Merged, with unit and browser tests. See the merge commit `1e717da2` |
+| All texts reworded, "Fleet host", and the glossary `docs/writing.md` | Merged. See the merge commit `dae8a675`. The terminal texts of `bootstrap/` are not reworded (`KNOWN_ISSUES.md` 570) |
+| The server refuses fixes that the pages do not offer | Merged, with unit tests. See commits `14990d4d` and `c65f8c66` |
+| The heartbeat is sent only while the web app responds, asked through a socket in a volume in memory | Merged, with unit, integration and browser tests. See the merge commit `44715519` and `a01dd300`. What it does not notice is in `KNOWN_ISSUES.md` 575 |
+| Fleet starts on a full disk also after a clean stop | Merged, and already in 0.3.0. Shown on virtual machines in the second round of update tests |
+
+`phase-4` has all of them, and the release commit of 0.3.0 (`3412bbfc`).
 
 ## Phase 4: Services and logs (being built)
 
@@ -138,25 +154,32 @@ Open points:
 
 ## Next
 
-1. Phase 3 is built and its acceptance test has run: four of the six "Done when" items of section 13 of `FLEET_SPEC.md` hold. Live Pulse
-   data holds for the central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in the acceptance test.
-2. The firewall, after the eighth fix. Fleet loads a copy of the files of UFW in a network namespace of its own and refuses a
-   change that would open SSH. It looks before every restart, a package guard keeps an update of packages from loading a line that
-   opens SSH, and `fleet-rollback load` keeps SSH closed with a chain in memory until a look finds it closed without it. A check warns
-   where the package guard is missing, and another where an installation of packages was cut off. The tester now tries exactly two
-   things again: the take-back of `fleet-rollback load`, and the warning about a missing package guard. When both hold, 0.3.0 is
-   released. What is left is written down as limits in `KNOWN_ISSUES.md` (502 to 509).
-3. 3a to 3d: the fixes after the tests of hardware, uptime and benchmarks are merged. Open: one acceptance test of 3a to 3d on the
-   merged state, and the documentation test by a fresh agent.
-4. The Settings pages are alike now: every saved value has a Save button, and no breadcrumb entry is a link. Two switches on a
-   machine's Benchmarks tab and the form of the automatic updates do not follow this yet (known issue 498).
-5. Phase 4 is built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
+1. Phase 4 is built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
    `0010_services_and_certificates`), services, Dokploy in the setup of a machine, the delivery of logs to two log machines, reading
    errors from the logs, the logs of TrueNAS, and the closing of the ports of the log servers to containers. A separate agent tried
    to break the delivery of logs and found ten faults. Running: the log servers are moved from Dokploy to a role with systemd units,
    together with the fixes of those faults. After that: a second short break test, the acceptance test of Phase 4, then Phase 4b.
-6. The provider of the rented test servers has locked the account, so new rented servers cannot be made. Tests run on virtual machines
-   of a Proxmox server. What needs a real public address is recorded as not tested.
+2. The tree view, which is in the Phase 3 scope of `FLEET_SPEC.md`, is not built and moves to a later phase. The owner has been told.
+3. What 0.3.0 was released without testing, listed below.
+
+**Not tested before 0.3.0:**
+
+- One acceptance test of 3a to 3d on the merged state, and the documentation test of 3a to 3d by a fresh reader. Neither was run.
+- Anything on rented servers. The provider of the test servers has locked the account, so the tests ran on virtual machines of a Proxmox
+  server. A real public address and the IPv6 of a provider were not tested.
+- Parts of the update from 0.2.0: the download from GitHub, its signature and the images built by Actions (first tested after the release), an
+  update that restarts the machine, a restart of a Debian 13 machine with a full root disk, a disk that fills between two migrations, and
+  Ubuntu 26.04.
+- A fresh installation of 0.3.0. All test machines were updated from 0.2.0.
+- In the acceptance test of Phase 3, four of the six "Done when" items of section 13 of `FLEET_SPEC.md` held. Live data of Pulse holds for the
+  central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in that test.
+- After the last fixes of the firewall, a repeat of the take-back of `fleet-rollback load`. The package guard was repeated and works: with a line
+  waiting in the files of UFW, a new installation of `openssh-server` opened port 5822 on a machine without the guard and not on one with it.
+  The warning about a missing guard appears, and **Fix it** installs the guard. The known limits are in `KNOWN_ISSUES.md` (502 to 509).
+
+The candidate passed two rounds of update tests, the first as `a1d10426` and the second as `b7dd8ba7`, from the published 0.2.0 on Ubuntu 24.04 and Debian 13 virtual machines on 2027-01-01: `install.sh`, the
+button with a test release, **Go back**, a full disk, and interruptions. Data was kept, closed SSH stayed closed, and the
+saved audit was newer than the program before the run ended.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

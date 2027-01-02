@@ -69,7 +69,9 @@ export function readHeartbeatAccess(database: Reader, settings: SecretSettings):
   const isSet = state === 'set';
   const check = isSet ? readCheck(database) : null;
   const hasArrivedSince = Boolean(check && poll?.lastSuccessAt && poll.lastSuccessAt > new Date(check.checkedAt));
-  const problems = poll?.problem ? [poll.problem] : hasArrivedSince ? [] : (check?.problems ?? []);
+  // A test by hand can be newer than the last run.
+  const isRunNewer = Boolean(check && poll?.lastAttemptAt && poll.lastAttemptAt >= new Date(check.checkedAt));
+  const problems = poll?.problem && isRunNewer ? [poll.problem] : hasArrivedSince ? [] : (check?.problems ?? []);
   return {
     state,
     check: check && { ...check, problems },

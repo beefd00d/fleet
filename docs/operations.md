@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:09 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -248,7 +248,7 @@ The spec's
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
 - **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
 - **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
-- **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. Its grace time at the outside service must be longer than an update of Fleet takes, so 5 minutes.
+- **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. It stops when the machine, the worker or the web app is down, and when the disk is full. Its grace time at the external service must be longer than an update of Fleet takes, so 5 minutes: no signal is sent from the start of the download until the 2 minutes of watching are over. With a slow connection, or when the update is undone, that can take longer, and the alarm comes although nothing is wrong. It ends with the next signal.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Gave up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
 - Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be decrypted. Enter them again.
@@ -337,6 +337,8 @@ What does not work:
 | Seen | Meaning |
 |---|---|
 | "The updater on the Fleet host did not react" | `systemctl status fleet-updater.path`. Run `install.sh` again to repair it |
+| "Fleet sends signals even if the web app is down" in Settings > Integrations | `/opt/fleet/compose.yaml` is older than the images, and the two containers share no `/socket`. Run `install.sh` again |
+| "The web app did not respond, so no heartbeat was sent" or "The web app is not working ..." at the task Heartbeat | The container `web` is stopped, hangs or cannot read the database. If Fleet opens and the text stays for more than 2 minutes, look for "The worker cannot ask" in `sudo docker compose -p fleet logs web`, which has the reason |
 | "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
@@ -425,7 +427,7 @@ is needed only because nothing can be compared. The run writes the missing file 
 
 Notes for a release that has no number yet are collected in `releases/NEXT.md`.
 
-1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it. It needs the headings `## What changed` and `## To do by hand`, and one line
+1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it, and make a new `releases/NEXT.md` with the two headings below and nothing under them. The notes need the headings `## What changed` and `## To do by hand`, and one line
    `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
    existing machines. The owner reads this text in Fleet, so write it in plain language.
    Lines can be wrapped as everywhere: the workflow makes one line of each paragraph, because GitHub shows every line break

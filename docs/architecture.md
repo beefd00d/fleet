@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.132.0 |
+| Version | 0.133.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:13 CST |
+| Last modified | 2027-01-01 20:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -18,7 +18,7 @@
 `src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
 "The database command".
 
-They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
+They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk through it. The one exception is the Unix socket `/socket/web.sock`, through which the worker asks before each heartbeat whether `web` works: see "Uptime". The worker waits until `web` has
 applied every migration that the worker's own version knows.
 
 **The two containers have different variables, files and programs.** Code in `src/server/` can run in both, so it takes the settings that it needs as a parameter, or
@@ -26,11 +26,11 @@ reads only what both have, like `readDefaultTimezone`. `getWebSettings` fails in
 
 | | Only `web` | Only `worker` | Both |
 |---|---|---|---|
-| Variables from `compose.yaml` | `FLEET_OWNER_LOGINS`, `FLEET_TRUSTED_PROXIES`, `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | None | `TZ`, `FLEET_TIMEZONE`, `FLEET_HOST_DIRECTORY`, `FLEET_AUDIT_DIRECTORY`, `FLEET_RELEASES_ADDRESS`, `FLEET_ADMIN_USER`, `FLEET_ADMIN_SSH_KEYS`, `FLEET_BASE_DOMAIN`, `FLEET_SECRET_KEY`, `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` |
+| Variables from `compose.yaml` | `FLEET_OWNER_LOGINS`, `FLEET_TRUSTED_PROXIES`, `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | None | `TZ`, `FLEET_TIMEZONE`, `FLEET_HOST_DIRECTORY`, `FLEET_AUDIT_DIRECTORY`, `FLEET_SOCKET_DIRECTORY`, `FLEET_RELEASES_ADDRESS`, `FLEET_ADMIN_USER`, `FLEET_ADMIN_SSH_KEYS`, `FLEET_BASE_DOMAIN`, `FLEET_SECRET_KEY`, `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` |
 | Variables from the image | `FLEET_HOST`, `FLEET_PORT` | `FLEET_LOCATION_DATABASE_ADDRESS`, `ANSIBLE_COLLECTIONS_PATH`, Ansible in `PATH` | `NODE_ENV`, `FLEET_DATA_DIRECTORY` |
 | Files in the image | `data/` | `bootstrap/`, `/opt/ansible` | `dist/`, `drizzle/`, `package.json`, `node_modules/` |
 | Programs | None | `ssh`, `ssh-keygen`, `ssh-keyscan`, `sshpass`, `python3`, Ansible | |
-| Mounts | None | None | `/data`, `/host/request`, `/host/status` (read-only), `/host/audit` (read-only), `/tmp` in memory |
+| Mounts | None | None | `/data`, `/host/request`, `/host/status` (read-only), `/host/audit` (read-only), `/socket` in memory and shared, `/tmp` in memory |
 | Network | `fleet-private`. Port 22 on the tailnet is closed | `fleet-worker`, also to port 22 on the tailnet | The internet, the names of the tailnet |
 
 The mounts are the same, so `web` could read the sealed SSH keys and logins, but nothing in it does. "What each process can reach" in `docs/testing.md` says how the tests keep it so.
@@ -1368,7 +1368,16 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 
 Two things: the heartbeat, which tells the owner when Fleet itself is down, and the monitors. `src/worker/uptime/` asks, `src/server/uptime/` decides and saves, `src/shared/uptime.ts` has what a target may be.
 
-**The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database. So it stops too when the worker hangs or the disk is full. `web` has no part in it.
+**The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database and a good answer of `web`. So it stops too when the worker hangs, the disk is full, or `web` is down or hangs.
+
+- **The question to `web`** is `GET /healthz` through the Unix socket `/socket/web.sock` (`askWebApp.ts`), because the two containers share no network: see "The worker asks the web app" in `docs/security.md`. The folder is the volume `fleet-web-socket` of `compose.yaml`, in memory. It is not in the data folder, because on a full disk a new file there can take the last block that SQLite needs, and `web` then crashes at every start.
+- **`listenForWorker.ts` opens the socket** and passes `GET /healthz` to the same handler as the port, in `src/web/main.ts` and for `pnpm dev` in `vite.config.ts`. Every other request is refused before the app sees it, most with 404. A connection that stays silent or does not finish its request is closed within about 10 seconds. Every 10 seconds, and right after it made the file, `web` asks for a random path through the file and looks whether that request arrives in its own process. If not, it logs a warning and makes the file again: at once, or at the next look when it had only just made it. Nothing about the file itself is trusted, because another process can replace it in the moment after it was made. The file is made as `web.sock.new` and renamed. A folder at the path is only logged: it has to be removed by hand. After `web` has stopped, its file stays behind, which does no harm.
+- **Without `FLEET_SOCKET_DIRECTORY`,** which means a `compose.yaml` from before it, the worker sends without the question, and the card in Settings > Integrations says so and names `install.sh`. A release brings its own `compose.yaml`, so this happens only where somebody replaced the images alone.
+- **A good answer** is 200 with `{"status":"ok"}` within 5 seconds. It shows that `web` takes requests, runs them through `src/start.ts` and reads a row from the database. It does not show that a page can be drawn, that `web` can write, or that anybody outside the machine reaches it.
+- **Otherwise the run fails** with "The web app did not respond, so no heartbeat was sent" or "The web app is not working (HTTP 503), so no heartbeat was sent", which is on Settings > Schedules and Integrations until a run succeeds. Diagnostics leaves out all tasks that ask a service. Getting started shows it as "Last signal not sent" and not as "Not working", because the ping URL is in order. The reason of a 503 is in the log of `web`.
+- **No second try.** The next minute is the next try. With a period of 1 minute and a grace time of 5, the outside service raises the alarm 6 minutes after the last signal, so single misses do no harm. Measured on test machines at one signal a minute: a restart of the machine cost 1 signal, a removed socket 1, `fleet restore` 1 (about 2 minutes), 2 minutes without `web` 2, and a new container 0. In 31 minutes under load none was missing. With a longer interval one miss lasts a whole interval and raises a false alarm, unless the grace time is longer than that interval.
+- **During an update no heartbeat is sent at all,** as no other task runs, from the download to the end of the 2 minutes in which the updater watches. `web` has worked for those 2 minutes when the signals start again, so the question to `web` makes the gap no longer.
+- **Test and save** sends only the test signal and does not ask `web`, which is what runs it.
 
 **One round** (`monitors_check`, every 30 seconds, only with `NODE_ENV=production`):
 

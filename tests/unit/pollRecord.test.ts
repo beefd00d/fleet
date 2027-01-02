@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { integrationState, pollHour, scheduleRun } from '../../src/server/database/schema';
 import { bucketOf, describeBuckets } from '../../src/server/diagnostics/durationBuckets';
@@ -7,6 +9,7 @@ import { findPollsCountedSince, readPollPoints } from '../../src/server/diagnost
 import { readRunningAtOnce } from '../../src/server/diagnostics/readRunningAtOnce';
 import { describeSpread } from '../../src/server/diagnostics/spread';
 import { readWorkTimes } from '../../src/server/diagnostics/readWorkTimes';
+import { saveHeartbeat } from '../../src/server/integrations/heartbeatAccess';
 import { describePollRun, savePollHours } from '../../src/server/schedules/pollHours';
 import { removeOldRuns, requestTask, type TaskOutcome } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings } from '../../src/server/settings';
@@ -191,6 +194,34 @@ describe('the record of the polls', () => {
     await poll(noon, 100, { end: fail, stop: AbortSignal.abort() });
     savePollRecord(database);
     expect(hoursOf()).toMatchObject([{ runs: 1, succeededRuns: 0, failedRuns: 0, lastState: 'interrupted' }]);
+  });
+
+  it('calls the heartbeat failed, and not skipped, when it is withheld because the web app does not respond', async () => {
+    const received: string[] = [];
+    const server = createServer((request, response) => {
+      received.push(request.url ?? '');
+      response.end('OK');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => void server.close());
+    const settings = parseWorkerSettings({
+      FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+      // Nothing listens in it, as when the web app is down.
+      FLEET_SOCKET_DIRECTORY: createTemporaryDirectory(),
+      FLEET_SECRET_KEY: 'a'.repeat(64),
+    });
+    const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/example`;
+    expect(await saveHeartbeat(database, settings, address, 'test')).toEqual({ ok: true });
+    received.length = 0;
+    requestTask(database, { taskKey: 'heartbeat_send', machineId: null, actor: 'test' });
+    const besideLoop: RunningTasks = new Map();
+    await runDueTasks(database, settings, { signal, besideLoop });
+    await Promise.all(besideLoop.values());
+    savePollRecord(database);
+    expect(received).toEqual([]);
+    expect(hoursOf().filter(({ taskKey }) => taskKey === 'heartbeat_send')).toMatchObject([
+      { runs: 1, succeededRuns: 0, failedRuns: 1, lastState: 'failed' },
+    ]);
   });
 
   it('is written for what the worker runs, and the run itself writes nothing into it', async () => {
