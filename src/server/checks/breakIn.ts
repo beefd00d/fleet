@@ -33,5 +33,6 @@ export function mayBeBreakIn(
   const { area, appliesFrom } = checkDefinitions[finding.key];
   if (notOfBreakIns.includes(finding.key) || !areasOfBreakIns.includes(area)) return false;
   if (appliesFrom === 'reviewed') return true;
-  return history !== 'never_closed' || !(isFirstCheck || isAboutOpenSsh(finding));
+  if (history === 'never_closed') return !isFirstCheck && !isAboutOpenSsh(finding);
+  return history !== 'not_seen' || !isFirstCheck;
 }

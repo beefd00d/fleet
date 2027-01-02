@@ -1,7 +1,7 @@
 import { addressFamilyLabels, checkDefinitions, listPorts, type CheckDifference, type CheckKey } from '../../shared';
 import type { PublicSshHistory } from '../ssh/publicSshHistory';
 import { isAboutOpenSsh } from './breakIn';
-import { openToInternet, sshListensOn } from './judges/ssh';
+import { describeNeverClosed, openToInternet, sshListensOn } from './judges/ssh';
 
 const mostLines = 10;
 const longestLine = 300;
@@ -58,6 +58,23 @@ export function describeFindings<Difference extends Finding>(
     };
   });
 }
+
+/** What to do about the findings of a check, when that is the same for all of them. */
+export const describeAdvice = (
+  key: CheckKey,
+  {
+    history,
+    differences,
+    machine,
+  }: {
+    history: PublicSshHistory;
+    differences: readonly unknown[] | null;
+    machine: Parameters<typeof describeNeverClosed>[0];
+  },
+): string | null =>
+  key === 'ssh_public_ports' && history === 'never_closed' && differences?.length
+    ? `${describeNeverClosed(machine)}.`
+    : null;
 
 const ipv6Untested = 'IPv6 was not tested from outside, see Settings > Checks';
 

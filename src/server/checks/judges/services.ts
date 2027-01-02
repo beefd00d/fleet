@@ -8,7 +8,7 @@ import {
   type CheckKey,
 } from '../../../shared';
 import { formatMoment } from '../../formatMoment';
-import { Evidence, makeId, notThere, showText, type Judge, type ObservedItem } from '../observation';
+import { Evidence, makeId, showText, type Judge, type ObservedItem } from '../observation';
 
 const millisecondsPerDay = 86_400_000;
 const warning = 'warning' as const;
@@ -33,7 +33,7 @@ const judgeUnit =
   (subject) => {
     const evidence = new Evidence(subject);
     const unit = evidence.readIfPresent(name);
-    if (unit === 'missing') return notThere(name, unit);
+    if (unit === 'missing') return evidence.notThere(name, unit);
     if (unit === 'absent') {
       if (!subject.wasThere(key)) return null;
       return evidence.found([problemOf(makeId('unit', 'there'), 'Not installed any more', 'Installed', meaning)]);

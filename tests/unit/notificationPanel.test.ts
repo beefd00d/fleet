@@ -171,6 +171,38 @@ describe('an entry about findings', () => {
     expect(entries()).toEqual([]);
   });
 
+  describe('a message of 0.3.0, which has only its text', () => {
+    const tellOld = (body: string) =>
+      database
+        .update(notification)
+        .set({ findings: null, body, createdAt: new Date(Date.now() + 1000) })
+        .run();
+    const setDifferences = (change: object) => {
+      const where = eq(checkResult.checkKey, 'accounts_logins');
+      const row = database.select().from(checkResult).where(where).get();
+      const differences = (row?.differences ?? []).map((entry) => ({ ...entry, ...change }));
+      database.update(checkResult).set({ differences }).where(where).run();
+    };
+
+    it('finds what it said is gone by the words of that version', () => {
+      check({ users: ['mallory'] });
+      setDifferences({ expected: 'alex', actual: null });
+      tellOld('Only known users can log in: not there any more: alex');
+      expect(openKeys()).toEqual(['accounts_logins']);
+      expect(newest().isOver).toBe(false);
+    });
+
+    it('does not claim that it is over when the value changed since', () => {
+      check({ users: ['mallory'] });
+      const openSince = new Date().toISOString();
+      setDifferences({ openSince, firstSeenAt: new Date(Date.now() + hour).toISOString() });
+      tellOld('Only known users can log in: an older value');
+      expect(newest()).toMatchObject({ isOver: false, openFindings: [] });
+      check();
+      expect(newest().isOver).toBe(true);
+    });
+  });
+
   it('stays open while the machine does not answer', () => {
     check({ users: ['mallory'] });
     check({ problem: 'no answer in time' });

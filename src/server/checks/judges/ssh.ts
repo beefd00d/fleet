@@ -35,12 +35,16 @@ export const sshListensOn = 'SSH listens on port ';
 /** Of the SSH server that comes with the system, which the role `sshd` sets up. */
 export const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
 
-/** What the owner has to know and do about a machine whose public SSH was never closed. */
-export const describeNeverClosed = ({ isCentral, name }: Pick<Subject['machine'], 'isCentral' | 'name'>) =>
-  'This is an unfinished step of the setup, and no new change. ' +
-  (isCentral
+const describeLockdown = ({ isCentral, name }: Pick<Subject['machine'], 'isCentral' | 'name'>) =>
+  isCentral
     ? `To close public SSH, run ./bootstrap/install.sh --lockdown ${name ?? '<name>'} on the workstation that installed Fleet, in the same folder`
-    : 'To close public SSH, press "Close public SSH" on the machine\'s page');
+    : 'To close public SSH, press "Close public SSH" on the machine\'s page';
+
+/** What the owner has to know and do about a machine whose public SSH was never closed. */
+export const describeNeverClosed = (machine: Parameters<typeof describeLockdown>[0]) =>
+  `This is an unfinished step of the setup. ${describeLockdown(machine)}`;
+export const describeNotSeen = (machine: Parameters<typeof describeLockdown>[0]) =>
+  `Fleet has never seen public SSH closed on this machine. ${describeLockdown(machine)}`;
 
 /** The installer can give the central machine another port, and then the settings have only that one. */
 function listExpectedPorts({ machine, roleCode }: Subject, evidence: Evidence): number[] {
@@ -101,13 +105,12 @@ export const judgePublicSsh: Judge = (subject) => {
     }
   }
   evidence.problems.push(...outside.problems);
-  const advice = subject.publicSsh === 'never_closed' ? `${describeNeverClosed(machine)}. ` : '';
   const isIpv6Untested = isIpv6Silent(subject) && ![...items.values()].some(({ item }) => item.id.endsWith('|ipv6'));
   return {
     ...evidence.found(
       [...items.values()].map(({ item, texts }) => ({
         ...item,
-        meaning: `${advice}Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+        meaning: `Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
         ...(isIpv6Untested && { isIpv6Untested }),
       })),
       outside.notChecked.join('. ') || null,

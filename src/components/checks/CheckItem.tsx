@@ -11,7 +11,7 @@ const describeAccepted = ({ found, expected }: ShownDifference) => found ?? `Wit
 
 /** One check of one machine, with what is not as expected and what the owner can do about it. */
 export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck; isWithMachine?: boolean }) {
-  const { machineId, machineName, title, state, severity, differences, note, review, unknownSince } = check;
+  const { machineId, machineName, title, state, severity, advice, differences, note, review, unknownSince } = check;
   return (
     <MachineOfTexts value={machineId}>
       <li className="border-0 border-t border-solid border-border py-3 first:border-t-0">
@@ -28,6 +28,11 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
           )}
           <strong className="min-w-0 wrap-anywhere">{title}</strong>
         </div>
+        {advice && (
+          <div className="mt-2">
+            <LinkedText text={advice} />
+          </div>
+        )}
         {differences.length > 0 && (
           <ul className="m-0 mt-2 flex list-none flex-col gap-3 p-0">
             {differences.map((difference) => (

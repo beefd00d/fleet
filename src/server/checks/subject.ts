@@ -14,7 +14,7 @@ import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import { listPublicAddresses } from '../ssh/lockdownState';
-import { judgePublicSshHistory } from '../ssh/publicSshHistory';
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
 import { readFirewallTemplates } from './ownFirewallFiles';
@@ -90,7 +90,7 @@ export function readSubject(
     logs: null,
     ...found,
     roleCode,
-    publicSsh: judgePublicSshHistory(database, id, { audit: found.audit, roleCode }),
+    publicSsh: readPublicSshHistory(database, id),
     oldAudit: findOldAudit(found.audit, settings),
     missedByOldAudit: new Set(),
     adminUser: settings.FLEET_ADMIN_USER,

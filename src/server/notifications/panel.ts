@@ -47,8 +47,13 @@ const isCheckMessage = (message: Told) => message.findings !== null || isOldChec
 const listOldLines = ({ body }: Told) =>
   body.split('\n').filter((line) => line.includes(': ') && !breakInSentences.includes(line));
 
-/** The value of a finding never changes its words, so it still ends the line. */
-const isLineOf = (line: string, difference: CheckDifference) => line.endsWith(`: ${describeDifference(difference)}`);
+/** The value of a finding never changes its words, so it still ends the line. 0.3.0 had other words for what is gone. */
+const isLineOf = (line: string, difference: CheckDifference) =>
+  line.endsWith(`: ${describeDifference(difference)}`) ||
+  (difference.actual === null && line.endsWith(`: not there any more: ${difference.expected ?? 'unknown'}`));
+/** It had another value when the message was written, which nobody can find in its text now. */
+const hasChangedSince = (difference: CheckDifference, saidAt: string) =>
+  difference.firstSeenAt > saidAt && openSinceOf(difference) <= saidAt;
 const portOfSsh = { id: portId('tcp', defaultSshPort), expected: null, actual: `${sshListensOn}${defaultSshPort}` };
 
 function listTold(message: Told): ToldThing[] {
@@ -69,6 +74,8 @@ function listTold(message: Told): ToldThing[] {
 
 interface PresentState {
   openFindings: OpenToldFinding[];
+  /** Nothing of it is open. False also when nobody can tell. */
+  isOver: boolean;
   /** The text of the message without what `openFindings` says better. */
   body: string;
 }
@@ -99,7 +106,15 @@ function readPresentState(database: Reader, messages: readonly Told[]): (message
       open.some((line) => line.text === text || line.differences.some((difference) => isLineOf(text, difference))) ||
       // It was true when it was sent, but what is open was never closed.
       (isAllOpen && isNeverClosed && (breakInSentences.includes(text) || text.endsWith(`: ${portOfSsh.actual}`)));
+    const mayHaveChanged =
+      isOldCheckMessage(message) &&
+      lines.some(
+        ({ machineId, differences }) =>
+          machineId === message.machineId &&
+          differences.some((difference) => hasChangedSince(difference, message.createdAt.toISOString())),
+      );
     return {
+      isOver: isCheckMessage(message) && open.length === 0 && !mayHaveChanged,
       openFindings: open.flatMap(({ machineId, machineName, key, title, text, differences }) => {
         const [first] = differences;
         return first

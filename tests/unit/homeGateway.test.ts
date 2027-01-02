@@ -290,8 +290,9 @@ describe('a machine behind the gateway', () => {
     await readMachine(reading);
     expect(reads).toMatchObject([{ machineId: serverId, save: expect.any(Number) }]);
     expect(stateOf('ssh_logins')?.state).not.toBe('unknown');
+    // Three sections: nobody has seen SSH of this home from outside, so the mark of a lockdown is read too.
     await quickCheck(reading);
-    expect(reads).toHaveLength(3);
+    expect(reads).toHaveLength(4);
     expect(stateOf('firewall_on')?.state).not.toBe('unknown');
     // No address of the home is asked from the central machine.
     expect(ports.probe).not.toHaveBeenCalled();

@@ -9,7 +9,6 @@ import {
 import {
   cannotTellFromOutside,
   Evidence,
-  notThere,
   placeOf,
   portId,
   showText,
@@ -74,7 +73,7 @@ export const judgePrograms: Judge = (subject) => {
 export const judgeContainers: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const answer = evidence.readIfPresent('exposure.container_ports');
-  if (answer === 'absent') return notThere('exposure.container_ports', answer, 'services_docker');
+  if (answer === 'absent') return evidence.notThere('exposure.container_ports', answer, 'services_docker');
   if (answer === 'missing') evidence.read('exposure.container_ports');
   const { containers = [], services = [] } = answer && answer !== 'missing' ? answer : {};
   const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet. ${advice}`;

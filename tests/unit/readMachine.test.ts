@@ -73,7 +73,7 @@ const answerWithAudit = (text = audit) => {
 const read = () => readMachine({ database, settings, signal, machineId });
 const saved = () => ({
   access: database.select().from(sshAccess).all(),
-  audit: database.select().from(snapshot).all(),
+  audit: database.select().from(snapshot).where(eq(snapshot.integration, 'fleet_audit')).all(),
   details: database.select().from(systemDetails).all(),
   addresses: database.select().from(machineAddress).all(),
   events: database.select().from(event).all(),

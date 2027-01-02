@@ -173,6 +173,7 @@ export interface Subject {
   /** What was slower than usual twice. Null in every check but that of the benchmarks. */
   slowResults: SlowResult[] | null;
   now: Date;
+  /** As it was saved. `saveResults` judges it again before the other checks. */
   publicSsh: PublicSshHistory;
   /** When the `fleet-audit` of the machine is older than that of this Fleet: both versions. Otherwise null. */
   oldAudit: { version: string; wanted: string } | null;
@@ -234,15 +235,6 @@ export const subjectOf = (id: string): string | null => (id.startsWith('port:') 
 /** The same for everything that it does not say, so that a page shows it once. */
 export const unknownToOldAudit = 'The checks program on this machine is older than Fleet, so it does not report this';
 
-const describeAbsence = (name: AuditCheckName, answer: 'absent' | 'missing') =>
-  answer === 'absent' ? `${name} is not on this machine` : unknownToOldAudit;
-
-/** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
-export const notThere = (name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere => ({
-  notThere: describeAbsence(name, answer),
-  ...(answer === 'absent' && saidBy && { saidBy }),
-});
-
 /** The answers of the machine for one check, with everything that it could not say. */
 export class Evidence {
   readonly problems: string[] = [];
@@ -255,8 +247,23 @@ export class Evidence {
   read<Name extends AuditCheckName>(name: Name): AuditValue<Name> | null {
     const answer = this.readIfPresent(name);
     if (answer !== 'absent' && answer !== 'missing') return answer;
-    this.addProblem(describeAbsence(name, answer));
+    this.addProblem(this.describeAbsence(name, answer));
     return null;
+  }
+
+  /** Only an older program has an excuse. One of this version that leaves something out is named as it is. */
+  private describeAbsence(name: AuditCheckName, answer: 'absent' | 'missing'): string {
+    if (answer === 'absent') return `${name} is not on this machine`;
+    return this.subject.oldAudit ? unknownToOldAudit : `${name} is not known to the fleet-audit of this machine`;
+  }
+
+  addMissing(name: AuditCheckName) {
+    this.addProblem(this.describeAbsence(name, 'missing'));
+  }
+
+  /** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
+  notThere(name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere {
+    return { notThere: this.describeAbsence(name, answer), ...(answer === 'absent' && saidBy && { saidBy }) };
   }
 
   addProblem(problem: string) {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:56 CST |
+| Last modified | 2027-01-01 23:16 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -668,4 +668,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 813 | Every check has a second title for what is wrong, `problemTitle`, and all texts about a finding are made from it and the saved values when they are shown. All ports of public SSH are one line | "Public SSH is closed: Port 22: Open to the internet" contradicts itself. The saved values are compared, so new words in them would open again what the owner accepted |
 | 814 | Public SSH that was never closed stays critical, and is called an unfinished setup and not a possible break-in. It is one finding with the port 22 of the SSH server, and is told once. In doubt it counts as closed before | The spec calls open SSH critical, and only the owner can change that. Nothing got worse, so the alarm of a break-in would teach the owner to ignore it. A machine that was closed and is open now is told as before |
 | 815 | Messages from before the panel Notifications arrive in it as read, and the panel takes their findings from their text | An owner who updated saw messages of the day before as news, in old words |
-| 816 | A new check `audit_program` warns when a `fleet-audit` older than Fleet left out something that a check needs. Beyond the spec, asked for by the coordinator of this phase | Each check said it in technical words, and none said what to do. The spec wants a warning for what cannot be checked |
+| 816 | A new check `audit_program` warns when a `fleet-audit` older than Fleet left out something that a check needs. Beyond the spec, and waiting for the owner to confirm it | Each check said it in technical words, and none said what to do. The spec wants a warning for what cannot be checked |

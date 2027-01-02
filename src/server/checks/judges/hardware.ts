@@ -11,7 +11,6 @@ import { correctedMemoryCounter, diskCounter, diskCounters, type Part } from '..
 import {
   Evidence,
   makeId,
-  notThere,
   showText,
   type Judge,
   type Observation,
@@ -71,7 +70,7 @@ const judgeFrom =
   (subject) => {
     const evidence = new Evidence(subject);
     const value = evidence.readIfPresent(name);
-    if (value === 'absent' || value === 'missing') return notThere(name, value);
+    if (value === 'absent' || value === 'missing') return evidence.notThere(name, value);
     if (value === null) return subject.wasThere(key) || hasAnswered(subject) ? evidence.found([]) : null;
     return judge(value, evidence, subject);
   };
@@ -250,8 +249,9 @@ const judgeDiskMessages = judgeFrom('hardware_disk_errors', 'kernel.messages', (
 );
 /** Fleet remembers the messages, so they alone do not show that the log is gone. */
 const judgeDiskErrors: Judge = (subject) => {
-  const log = new Evidence(subject).readIfPresent('kernel.log');
-  return log === 'absent' || log === 'missing' ? notThere('kernel.log', log) : judgeDiskMessages(subject);
+  const evidence = new Evidence(subject);
+  const log = evidence.readIfPresent('kernel.log');
+  return log === 'absent' || log === 'missing' ? evidence.notThere('kernel.log', log) : judgeDiskMessages(subject);
 };
 
 /** A counter that grows is told again only when it has one more digit, and not at each look. */

@@ -233,7 +233,7 @@ export const checkDefinitions = {
   tailscale_key: {
     area: 'tailscale',
     title: 'The Tailscale key does not expire soon',
-    problemTitle: 'The Tailscale key expires soon',
+    problemTitle: 'The Tailscale key has expired or expires soon',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -353,7 +353,7 @@ export const checkDefinitions = {
   // After all checks that read the answer of the program, because they note what it did not say.
   audit_program: {
     area: 'services',
-    title: 'The checks program is up to date',
+    title: 'The checks program reports everything that Fleet needs',
     problemTitle: 'The checks program is older than Fleet',
     severity: 'warning',
     fix: 'run_audit_role',
@@ -404,7 +404,7 @@ export const checkDefinitions = {
   hardware_disks: {
     area: 'hardware',
     title: 'No disk is failing or worn',
-    problemTitle: 'A disk is failing or worn',
+    problemTitle: 'A disk has a problem',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -420,7 +420,7 @@ export const checkDefinitions = {
   hardware_raid: {
     area: 'hardware',
     title: 'Every RAID array is complete',
-    problemTitle: 'A RAID array is not complete',
+    problemTitle: 'A RAID array has a problem',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -444,7 +444,7 @@ export const checkDefinitions = {
   hardware_disk_errors: {
     area: 'hardware',
     title: 'The kernel reports no disk errors',
-    problemTitle: 'The kernel reports disk errors',
+    problemTitle: 'The kernel may have reported disk errors',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -664,6 +664,8 @@ export interface ShownCheck {
   state: ShownCheckState;
   /** Of the worst thing that is open, or of the check itself. */
   severity: CheckSeverity;
+  /** What to do about all that is open, once for the check, or null. */
+  advice: string | null;
   /** With `unknown`, those that were open when the check ran last. */
   differences: ShownDifference[];
   /** Why the check could not run or what it left out, as a sentence, or null. */

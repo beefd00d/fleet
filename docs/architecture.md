@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.134.0 |
+| Version | 0.135.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:56 CST |
+| Last modified | 2027-01-01 23:16 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -895,7 +895,7 @@ follow within seconds, from the loop of the worker.
 | `lock_down_machine`, which **Close public SSH** and **Check it now** start | At its start with `detectMachine`, and after the change with `expectNoOpening`. Both run the whole `fleet-audit` and call `applyDetection` | All under "What is detected" in `docs/data-model.md`, so also specs, disks, addresses and the name on the tailnet |
 | A setup that runs again | In `preflight` and `facts`, and in `lockdown` | The same |
 | `full_check` | Every 6 hours, and after each job that worked on the machine. Every machine of `listCheckedMachines` | The same. The whole answer is kept too: see "Monitoring: the foundation" |
-| `quick_check` | Every hour | The sections `ssh` and `firewall`, and `proxmox` of a node. Saves the results of its two checks and what answered from outside on SSH ports, and no specs |
+| `quick_check` | Every hour | The sections `ssh` and `firewall`, `proxmox` of a node, and `recovery` while Fleet does not know whether public SSH was ever closed. Saves the results of its two checks and what answered from outside on SSH ports, and no specs |
 | `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
 | The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
 
@@ -1713,21 +1713,28 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
 4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks, with the list of its findings. The history of the machine gets `check_changed`.
 
-`quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node) and the keys that have `isQuick`: public SSH, and the firewall being on.
+`quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node, and `recovery` of another machine until Fleet knows whether its public SSH was ever closed) and the keys that have `isQuick`: public SSH, and the firewall being on.
 
 **How a finding is said.** `title` is what is right, and only the list "As expected" and a check without a finding show it. `problemTitle` is what is wrong. Every check needs both, and a test compares them. `describeFindings` in `findingText.ts` makes the lines for the messages, the panel, the daily summary and the history from `problemTitle` and the saved values, and `describeFound` the value on the page.
 All ports of public SSH are one line. **Change words there and never in a judge:** the values are compared with the next check, so a new word in one opens every finding again that the owner accepted. `tests/unit/updateFrom030.test.ts` runs the checks on a database that the code of 0.3.0 made.
 
 **"Someone may have broken in"** is said only for what got worse (`mayBeBreakIn` in `breakIn.ts`): something new in a list that was reviewed, and public SSH that was closed before. Without a lockdown, and for what was there at the first check of a machine, it is not said.
 
-**Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from "closed". It is `closed_before` after a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check that found everything closed. It is `never_closed` only when the machine says that it has no mark and no copy, and nothing else speaks for a lockdown.
-Everything else is `unknown` and treated as closed before, also every Proxmox node, whose firewall leaves no mark. While it is `never_closed`:
+**Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from "closed". `updatePublicSshHistory` judges it with each new result of `ssh_public_ports`, before the other checks:
+
+- `closed_before`: a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check in which nothing was open. For the last, a look from outside that got silence is enough, or rules of the firewall that were read completely. A result of a version that did not save this counts as closed unless it had something open.
+- `never_closed`: a check **saw** SSH open, the machine says that it has no mark and no copy, and no check before it saw SSH closed.
+- `not_seen`: the machine has no mark, but nobody could look yet whether SSH is open. A message then says that Fleet has never seen it closed, and has no word of a break-in only if it is from the first check.
+- `unknown`: everything else, treated as closed before. Also every Proxmox node, whose firewall leaves no mark.
+
+While it is `never_closed`:
 
 - The finding stays critical, as section "Scheduled checks" of the spec wants. It says "Public SSH was never closed" and how to close it.
 - `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there and `ssh_public_ports` has that port. Another program there, or another port, is a finding of its own.
-- It is told once, also when Fleet learns only later that a port answers from outside. A port that is open to more than before is told again.
+- It is told once, also when Fleet learns only later that 22 or 5822 answers from outside after it said that SSH listens on 22. Another port, or one that is open to more than before, is told again.
+- What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 
-**An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence, and `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.
+**An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence. If the version is the one of Fleet, the check names what is missing instead. For an older one, `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.
 
 **Two kinds of checks** (`appliesFrom`). `always` is a rule that holds everywhere, such as "UFW is on": `expected_state` has only the exceptions that the owner accepted. `reviewed` is a list, such as the users: before somebody said what is
 expected, the state is "not reviewed" and nothing alerts. A machine that Fleet sets up gets its lists at the end of the setup (`finishSetup`). For others the owner accepts them once. An empty list that was read completely needs no review, because nothing can hide in it.
@@ -2056,7 +2063,7 @@ type that the worker does not know stays queued.
 | `network_read` | Every 300 seconds | Beside the loop. A poll: see `integration_state` |
 | `home_ports_check` | Every 86,400 seconds | Beside the loop |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
-| `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (and `proxmox` of a node), and the look from outside |
+| `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (`proxmox` of a node, and `recovery` as in "Checks"), and the look from outside |
 | `automatic_updates` | Every 86,400 seconds, for each machine | Never in the worker: the machine keeps it. See "The updates of a machine" |
 | `benchmark` | The 1st of each month between 02:00 and 05:00, for each machine | As `full_check`, without the central machine. Only queues a job. See "Benchmarks" |
 | `steal_read` | Every 86,400 seconds, for each machine | The same machines. Reads two lines of `/proc/stat` |

@@ -117,13 +117,13 @@ describe('a machine whose public SSH was never closed', () => {
     check();
     expect(open()).toEqual(['ssh_public_ports', 'ssh_public_ports']);
     expect(checksOf()[0]).toMatchObject({ title: 'Public SSH was never closed', severity: 'critical' });
-    expect(checksOf()[0]?.differences[0]?.meaning).toContain('This is an unfinished step of the setup');
+    expect(checksOf()[0]?.advice).toContain('This is an unfinished step of the setup');
     expect(checksOf().map(({ key }) => key)).not.toContain('ssh_listening');
     expect(bodies()).toMatchInlineSnapshot(`
       [
         "atlas: a critical finding
       Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4
-      This is an unfinished step of the setup, and no new change. To close public SSH, press "Close public SSH" on the machine's page.",
+      This is an unfinished step of the setup. To close public SSH, press "Close public SSH" on the machine's page.",
       ]
     `);
   });
@@ -135,7 +135,7 @@ describe('a machine whose public SSH was never closed', () => {
       [
         "atlas: a critical finding
       Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4
-      This is an unfinished step of the setup, and no new change. To close public SSH, run ./bootstrap/install.sh --lockdown atlas on the workstation that installed Fleet, in the same folder.",
+      This is an unfinished step of the setup. To close public SSH, run ./bootstrap/install.sh --lockdown atlas on the workstation that installed Fleet, in the same folder.",
       ]
     `);
   });
@@ -150,8 +150,8 @@ describe('a machine whose public SSH was never closed', () => {
     expect(bodies()).toMatchInlineSnapshot(`
       [
         "atlas: a critical finding
-      SSH also listens on port 22, and public SSH was never closed
-      This is an unfinished step of the setup, and no new change. To close public SSH, press "Close public SSH" on the machine's page.",
+      SSH also listens on port 22
+      Fleet has never seen public SSH closed on this machine. To close public SSH, press "Close public SSH" on the machine's page.",
       ]
     `);
     expect(readPanel(database).entries.map(({ openFindings }) => openFindings.map(({ text }) => text))).toEqual([
@@ -165,6 +165,27 @@ describe('a machine whose public SSH was never closed', () => {
     check({ reached: [], openings: openings('203.0.113.0/24') });
     check({ reached: [], openings: openings(null) });
     expect(bodies()).toHaveLength(2);
+  });
+
+  it('tells another port that opens later, also while port 22 is known to listen', () => {
+    const openings = (ports: number[]) => ({
+      status: 'known',
+      value: ports.map((port) => ({ family: 'ipv4', rule: `-A mine ${port}`, source: null, ports: [port] })),
+    });
+    check({ tried: [], openings: { status: 'unknown', reason: 'no answer' } });
+    check({ reached: [], openings: openings([22, 2222]) });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain('2222');
+    expect(bodies()[1]).not.toContain('ports 22');
+  });
+
+  it('has no word of a break-in when a quick check is the first one, nor in the full check after it', () => {
+    check({ keys: ['ssh_public_ports', 'firewall_on'] });
+    check({
+      prepare: (audit) => void Object.assign(valueOf<object>(audit, 'ssh.settings'), { passwordauthentication: 'yes' }),
+    });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies().join('\n')).not.toContain(breakIn);
   });
 
   it('still has a finding of its own for another program on port 22', () => {
@@ -210,6 +231,31 @@ describe('a machine whose public SSH was closed and is open now', () => {
 
   it('is told at once as a possible break-in, also when the mark of the lockdown is gone', () => {
     check(closed);
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is known when it was closed by other means and nobody could try IPv6', () => {
+    addAddress('ipv6');
+    check({ ports: [5822], reached: [], openings: { status: 'unknown', reason: 'no answer' } });
+    expect(bodies()).toEqual([]);
+    check();
+    expectAlarm();
+  });
+
+  it('is known when SSH listened on port 22 behind a closed firewall', () => {
+    check({ reached: [] });
+    expect(open()).toEqual(['ssh_listening']);
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is known from a result of 0.3.0 that was never "ok", with every mark gone', () => {
+    makeCentral();
+    check({ ports: [5822], tried: [], isMarked: true, openings: { status: 'unknown', reason: 'no answer' } });
+    database.delete(snapshot).run();
     database.delete(notification).run();
     check();
     expectAlarm();
@@ -355,6 +401,19 @@ describe('a checks program that is older than Fleet', () => {
     expect(ofProgram()?.differences[0]?.meaning).toContain('Run install.sh again');
     check(closed);
     expect(ofProgram()?.state).toBe('ok');
+  });
+
+  it('is not the reason when a program that is not older leaves something out', () => {
+    check({
+      ...closed,
+      prepare: (audit) => {
+        Object.assign(audit, { script_version: '999.0.0' });
+        prepare(audit);
+      },
+    });
+    expect(ofProgram()?.state).toBe('ok');
+    const notes = readMachineChecks(database, machineId).checks.flatMap(({ note }) => note ?? []);
+    expect(notes).toEqual([expect.stringContaining('ssh.at_next_start is not known to the fleet-audit')]);
   });
 
   it('is also the reason when a part of an answer is missing', () => {

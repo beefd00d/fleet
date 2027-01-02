@@ -8,6 +8,7 @@ import { describeError } from '../../server/log';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { readMainRoleCode } from '../../server/machines/mainRole';
 import { readCentralAudit } from '../../server/setup/centralFacts';
+import { readPublicSshHistory } from '../../server/ssh/publicSshHistory';
 import { defaultSshPort, fleetSshPort, isProxmoxNode, parseAudit, type Audit } from '../../shared';
 import { lookFromOutside } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from '../readMachine/auditAlone';
@@ -54,6 +55,12 @@ export const quickCheck: MachineTask = async (reading) => {
 const isChecked = ({ database, machineId }: MachineReading) =>
   listCheckedMachines(database).some(({ id }) => id === machineId);
 
+/** The mark of a lockdown is in `recovery`. It says whether an open SSH is a change or an unfinished setup. */
+const listSections = ({ isNode, isHistoryKnown }: { isNode: boolean; isHistoryKnown: boolean }) => {
+  if (isNode) return ['ssh', 'firewall', 'proxmox'] as const;
+  return isHistoryKnown ? (['ssh', 'firewall'] as const) : (['ssh', 'firewall', 'recovery'] as const);
+};
+
 async function askMachine(
   reading: MachineReading,
   { isCentral }: typeof machine.$inferSelect,
@@ -68,9 +75,11 @@ async function askMachine(
     return parsed ? { audit: parsed, seenAt } : unknownForm;
   }
   const isNode = isProxmoxNode(readMainRoleCode(reading.database, reading.machineId));
+  const history = readPublicSshHistory(reading.database, reading.machineId);
+  const isHistoryKnown = history === 'closed_before' || history === 'never_closed';
   const audits: Audit[] = [];
   // One after the other, because fleet-audit takes one section at a time.
-  for (const section of isNode ? (['ssh', 'firewall', 'proxmox'] as const) : (['ssh', 'firewall'] as const)) {
+  for (const section of listSections({ isNode, isHistoryKnown })) {
     const answer = await auditAlone(reading, section);
     if ('problem' in answer) return answer;
     const audit = parseAudit(answer.audit);

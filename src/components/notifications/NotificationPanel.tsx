@@ -144,7 +144,7 @@ function SessionList({ timeZone, onRead }: { timeZone: string | undefined; onRea
 }
 
 function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: () => void; onDismiss: () => void }) {
-  const { title, body, at, isRead, machine, isAboutChecks, openFindings } = entry;
+  const { title, body, at, isRead, machine, isAboutChecks, isOver, openFindings } = entry;
   const isOpen = openFindings.length > 0;
   return (
     <Entry
@@ -161,7 +161,7 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
             </div>
           )}
           {isOpen && <OpenFindings findings={openFindings} />}
-          {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any longer.</div>}
+          {isOver && <div className="mt-1 text-text-secondary">None of this is open any longer.</div>}
         </>
       }
     >

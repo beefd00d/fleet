@@ -12,7 +12,7 @@ const endOfProgram = 'END_OF_FLEET_AUDIT';
 
 /** They ask every disk and the log of the kernel. A disk that hangs must not hold up what the rest of Fleet needs to know. */
 const sectionsOfOwnTasks = ['kernel', 'health'] as const;
-export type AuditSection = 'proxmox' | 'ssh' | 'firewall' | (typeof sectionsOfOwnTasks)[number];
+export type AuditSection = 'proxmox' | 'ssh' | 'firewall' | 'recovery' | (typeof sectionsOfOwnTasks)[number];
 
 /** A shell command that runs fleet-audit with these fixed parameters. The program is its input. */
 export function auditCommand({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, parameters: string) {

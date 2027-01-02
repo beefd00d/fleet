@@ -33,7 +33,7 @@ import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
-import { describeFindings, describeFound, titleOfFinding, type FindingLine } from './findingText';
+import { describeAdvice, describeFindings, describeFound, titleOfFinding, type FindingLine } from './findingText';
 import { compareSeverity, readActual, type Actual } from './compare';
 import { listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
@@ -60,12 +60,12 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
     actions.machineIds.filter(isAsked).map((machineId) => [machineId, readPublicSshHistory(database, machineId)]),
   );
   return database
-    .select({ row: checkResult, name: machine.name, label: machine.providerLabel })
+    .select({ row: checkResult, name: machine.name, label: machine.providerLabel, isCentral: machine.isCentral })
     .from(checkResult)
     .innerJoin(machine, eq(checkResult.machineId, machine.id))
     .where(inArray(checkResult.machineId, actions.machineIds.filter(isAsked)))
     .all()
-    .flatMap(({ row, name, label }) => {
+    .flatMap(({ row, name, label, isCentral }) => {
       const { checkKey: key, machineId } = row;
       if (!isCheckKey(key) || !actions.isShown(machineId, key)) return [];
       const history = histories.get(machineId) ?? 'unknown';
@@ -73,6 +73,7 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
         {
           row,
           history,
+          advice: describeAdvice(key, { history, differences: row.differences, machine: { name, isCentral } }),
           key,
           machineName: nameOf(name, label),
           title: row.differences?.length ? titleOfFinding(key, history) : checkDefinitions[key].title,
@@ -116,7 +117,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
       .map((row) => [`${row.machineId} ${row.checkKey}`, row]),
   );
   return results
-    .map(({ row, key, machineName, title, differences }): ShownCheck => {
+    .map(({ row, key, machineName, title, advice, differences }): ShownCheck => {
       const actual = readActual(row);
       const expectation = accepted.get(`${row.machineId} ${key}`);
       return {
@@ -127,6 +128,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
         area: checkDefinitions[key].area,
         state: stateOf(row, actual),
         severity: row.severity,
+        advice,
         differences: differences.map(({ difference, canFix }) => ({
           ...difference,
           found: describeFound(key, difference),

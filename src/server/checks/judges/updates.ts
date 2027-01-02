@@ -1,7 +1,7 @@
 import { isProxmoxNode } from '../../../shared';
 import { identifySystem } from '../../updatesOfMachines/systemSupport';
 import { areListsOld, findUpdateProblems } from '../../updatesOfMachines/updateUrgency';
-import { Evidence, makeId, notThere, showText, type Judge, type ObservedItem, type Subject } from '../observation';
+import { Evidence, makeId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
 
 const mostNames = 10;
 
@@ -27,7 +27,7 @@ export const judgeSecurityUpdates: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const waiting = evidence.readIfPresent('updates.waiting');
   // Only the table knows since when an update waits.
-  if (waiting === 'absent' || waiting === 'missing') return notThere('updates.waiting', waiting);
+  if (waiting === 'absent' || waiting === 'missing') return evidence.notThere('updates.waiting', waiting);
   if (!updates) return null;
   if (areListsOld(updates, now)) {
     evidence.problems.push(
@@ -75,7 +75,7 @@ export const judgeRestart: Judge = (subject) => {
   const { updates } = subject;
   const evidence = new Evidence(subject);
   const restart = evidence.readIfPresent('updates.restart');
-  if (restart === 'absent' || restart === 'missing') return notThere('updates.restart', restart);
+  if (restart === 'absent' || restart === 'missing') return evidence.notThere('updates.restart', restart);
   if (!updates) return null;
   const reasons = showText(updates.restartReasons.slice(0, mostNames).join(', '));
   return evidence.found(

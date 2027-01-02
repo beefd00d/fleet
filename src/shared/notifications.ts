@@ -130,6 +130,8 @@ export interface PanelEntry {
   isRead: boolean;
   machine: { id: string; name: string } | null;
   isAboutChecks: boolean;
+  /** It was about checks, and nothing of it is open any longer. */
+  isOver: boolean;
   /** While there is one, the entry cannot be dismissed. */
   openFindings: OpenToldFinding[];
 }
