@@ -118,6 +118,7 @@ export function adoptOwnChanges(
     key === 'firewall_rules'
       ? adoptOwnFiles(saved, observation.items, {
           templates: subject.firewallTemplates,
+          open: previous.differences ?? [],
           isLocked: isLocked(subject),
           isWeb: mayAnswerOnWebPorts(transaction, subject.machine),
           isCentral: subject.machine.isCentral,

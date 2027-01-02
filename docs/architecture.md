@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.143.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:54 CST |
+| Last modified | 2027-01-02 05:05 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1737,7 +1737,8 @@ All ports of public SSH are one line. **Change words there and never in a judge:
 
 - A check that finds SSH closed while the undo is armed decides nothing (`isWaiting`). It keeps the row and the open finding as they are, saves `waitingFor`, and the check says that the change is not confirmed yet. The next check compares `waitingFor` with `last_run`. Without that record the open ports are told as opened again.
 - The copy for `fleet-restore-ssh` stays after an undo. With the same `saved_at` as the recorded undo it is no copy of a lockdown.
-- A job takes back its `saveClosing` when it saw the whole undo itself (`takeBackClosing`), unless a check came between.
+- A job takes back its `saveClosing` when it saw the whole undo itself (`takeBackClosing`), unless a check came between. A job that was cancelled or cut off never does, so its machine counts as closed before although the undo is recorded.
+- While a check waits, the next one has to read `recovery.undo`. When it cannot, that counts as no record.
 
 What could not be read or tried is no sign: a login or a look that failed neither proves nor breaks anything. In doubt the rule is loud, so one look without an answer makes a machine "closed before" that never was.
 
@@ -1795,10 +1796,10 @@ still counts as seen.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
 - **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. 
-- **Ports 80 and 443 that respond from outside** are expected only when the machine may have them open (role `app` or `prx`, not at home), such a job succeeded, and the container `dokploy-traefik` has that port at this check. The job can be older than the check before, because the first look over IPv6 can come long after it. Any other port, or another program on these, is a finding.
+- **Ports 80 and 443 that respond from outside** are expected only when the machine may have them open (role `app` or `prx`, not at home), such a job succeeded, and the container `dokploy-traefik` has that port at this check. The job can be older than the check before, because the first look over IPv6 can come long after it. Any other port is a finding, and so is one of these while something else has it. After that, another program on them is a finding of `exposure_containers` or `exposure_programs`. When the first check after the job cannot read the containers, the ports are told once (issue 595).
 - **The order of the rules** (`orderOfRules.ts`) is that of the list in the expected state. Two rules can stand wrong only when one packet can fit both (`canFitBoth`) and one of them lets it in and the other does not. The finding names them in words. It is made in each check by `judgeOrder` and never saved as expected.
   A rule that a job added gets its place among the others (`placeRules`), and nothing changes among those, so the finding ends when the owner puts them right. Only **This is expected** on that finding takes the present order.
-- **The files of UFW that the role `firewall` writes are proven by what is in them** (`ownFiles` in `ownFirewallFiles.ts`). Fleet fills in its own templates for this machine, and expects a file that is the same to the last character. No job is needed for that, so it also holds after the installer and for a finding from before.
+- **The files of UFW that the role `firewall` writes are proven by what is in them** (`ownFiles` in `ownFirewallFiles.ts`). Fleet fills in its own templates for this machine, and expects a file that is the same to the last character, unless the owner rejected that very content. No job is needed for that, so it also holds after the installer and for a finding from before.
   `before.init` and `after.init` are whole files of the role. In `after.rules` and `after6.rules` it has a block at the end of the file of the package, so Fleet knows that file too (`packagedUfwFiles.ts`), and any other change in it stays a finding. The price is issue 594.
   A template with something that `fillTemplate` does not know proves nothing. `tests/unit/ownFirewallFiles.test.ts` fills in all of them and compares the list with the tasks of all roles, so a role that writes another file there fails the test.
 

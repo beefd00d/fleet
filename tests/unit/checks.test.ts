@@ -1698,6 +1698,25 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     expect(open()).toEqual(['exposure_from_outside']);
   });
 
+  it('keeps a file that the owner rejected a finding until its content is another one', () => {
+    database.delete(checkResult).run();
+    database.delete(expectedState).run();
+    updateFiles();
+    check();
+    const { review } = read('firewall_rules');
+    const line = review?.lines.find(({ text }) => text.startsWith('after.rules: '));
+    const marks = { seen: [review?.mark ?? ''], unexpected: [line?.mark ?? ''] };
+    const acceptance = { machineId, checkKey: 'firewall_rules', reason: 'x', ...marks } as const;
+    expect(acceptCheck(database, acceptance, 'a')).toEqual({ ok: true });
+    check();
+    expect(open()).toContain('firewall_rules');
+    setFiles({ 'after.rules': 'changed' });
+    check();
+    updateFiles();
+    check();
+    expect(open()).not.toContain('firewall_rules');
+  });
+
   it('expects the web ports also when the first look at an address comes long after the job', () => {
     becomeServer();
     register();

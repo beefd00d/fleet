@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fleetSshPort, type AddressFamily } from '../../shared';
+import { fleetSshPort, type AddressFamily, type CheckDifference } from '../../shared';
 import { toExpected, type ExpectedItem } from './compare';
 import { itemOfFile } from './judges/firewall';
 import type { ObservedItem } from './observation';
@@ -92,17 +92,25 @@ export function fillTemplate(
 /**
  * Expects the files that are, to the last character, what the role `firewall` of this version writes on this machine. That proves by
  * itself who made them, so it also counts after the installer, and for what was a finding before. A file of the package in which somebody
- * changed anything else is never one of them.
+ * changed anything else is never one of them, and neither is the content that the owner rejected in `open`.
  */
 export function adoptOwnFiles(
   expected: readonly ExpectedItem[],
   items: readonly ObservedItem[],
-  { templates: known, ...machine }: { templates: ReadonlyMap<string, string> } & FirewallOfMachine,
+  {
+    templates: known,
+    open,
+    ...machine
+  }: { templates: ReadonlyMap<string, string>; open: readonly CheckDifference[] } & FirewallOfMachine,
 ): ExpectedItem[] {
   const wanted = [...known].flatMap(([name, template]) => {
     const text = fillTemplate(name, template, machine);
     return text === null ? [] : [itemOfFile(name, createHash('sha256').update(text).digest('hex'))];
   });
-  const own = items.filter((item) => wanted.some(({ id, value }) => item.id === id && item.value === value));
+  const isRejected = (item: ObservedItem) =>
+    open.some(({ id, actual, isRejected: byOwner }) => byOwner && id === item.id && actual === item.value);
+  const own = items.filter(
+    (item) => !isRejected(item) && wanted.some(({ id, value }) => item.id === id && item.value === value),
+  );
   return [...expected.filter((entry) => !own.some(({ id }) => id === entry.id)), ...own.map(toExpected)];
 }

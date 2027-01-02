@@ -926,7 +926,7 @@ describe('a lockdown that the machine undid by itself', () => {
     expect(open()).toEqual([]);
   });
 
-  it('does not excuse a closing before the change or after the undo', () => {
+  it('does not excuse a closing before the change', () => {
     check({ ports: [5822], reached: [] });
     check(waiting);
     check({ prepare: afterArming({ last_run: undone }) });
