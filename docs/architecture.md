@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.139.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:03 CST |
+| Last modified | 2027-01-02 00:08 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1727,7 +1727,7 @@ All ports of public SSH are one line. **Change words there and never in a judge:
 
 **Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from "closed". `updatePublicSshHistory` judges it with each new result of `ssh_public_ports`, before the other checks:
 
-- `closed_before`: a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check in which nothing was open. For the last, one of these is enough: a look from outside that got silence, rules of the firewall that were read completely, or an SSH server that listens on 5822 and not on 22. Once it was seen open, silence counts only in two checks in a row in which Fleet could log in, every place that was open was tried and none refused. So a restart, or one look that fails, changes nothing. That only 5822 listens counts only where 22 was open before. A result of a version that did not save this counts as closed unless it had something open.
+- `closed_before`: a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check in which nothing was open. For the last, one of these is enough: a look from outside that got silence, rules of the firewall that were read completely, or an SSH server that listens on 5822 and not on 22. Once it was seen open, silence counts only when it lasts for 45 minutes of looks in which Fleet could log in, every place that was open was tried and none refused. What already looked closed on the machine while SSH answered, such as with a container on port 22, counts for nothing (`signsWhileOpen`). So a restart, or one look that fails, changes nothing. That only 5822 listens counts only where 22 was open before. A result of a version that did not save this counts as closed unless it had something open.
 - `never_closed`: a check **saw** SSH open, the machine says that it has no mark and no copy, and no check before it saw SSH closed.
 - `not_seen`: the machine has no mark, but nobody could look yet whether SSH is open. A message then says that Fleet has never seen it closed, and has no word of a break-in only if it is from the first check.
 - `unknown`: everything else, treated as closed before. Also every Proxmox node, whose firewall leaves no mark.
@@ -1737,7 +1737,7 @@ While it is `never_closed`:
 - The finding stays critical, as section "Scheduled checks" of the spec wants. It says "Public SSH was never closed" and how to close it.
 - `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there, also in a check that could not look from outside. Another program there, or another port, is a finding of its own.
 - It is told once, also when Fleet learns only later that 22 or 5822 answers from outside after it said that SSH listens on 22. Another port, or one that is open to more than before, is told again.
-- **Closed and open again is news, also when the finding could not end in between** (`isReopened`), such as when the look from outside failed while SSH was closed. The row has `closed`, which says whether it was closed when somebody could tell last. The open ports are then told again with the sentence about a break-in, and what the owner accepted before counts no more. The same when a job closed it since the last check, when the mark of a lockdown is there on a machine whose SSH was never seen closed or the mark is newer than the one before, and when a port answers that was silent from outside behind the firewall of a provider.
+- **Closed and open again is news, also when the finding could not end in between** (`isReopened`), such as when the look from outside failed while SSH was closed. The row has `closed`, which says whether it was closed when somebody could tell last. The open ports are then told again with the sentence about a break-in, and what the owner accepted before counts no more. The same when a job closed it since the last check, when the mark of a lockdown is there on a machine whose SSH was never seen closed or that had no mark or an older one before, and when a port answers that was silent from outside behind the firewall of a provider.
 - What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 
 **An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence. If the version is the one of Fleet, the check names what is missing instead. For an older one, `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.

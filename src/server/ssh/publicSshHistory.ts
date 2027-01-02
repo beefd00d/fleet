@@ -25,10 +25,12 @@ const historySchema = z.object({
    * although a rule on the machine lets SSH in, such as behind the firewall of a provider.
    */
   closed: z.enum(['fully', 'from_outside']).nullable().default(null),
-  /** Checks in a row in which nothing answered from outside. One in which nobody looked does not count. */
-  silentChecks: z.number().default(0),
-  /** When the last lockdown was confirmed, as the machine says. */
-  lockedDownAt: z.string().nullable().default(null),
+  /** The first of the looks in a row in which nothing answered from outside. A check in which nobody looked does not end it. */
+  silentSince: z.string().nullable().default(null),
+  /** When the last lockdown was confirmed, as the machine says, or `none`. Null while it did not say it. */
+  lockdownMark: z.string().nullable().default(null),
+  /** What already looked closed on the machine while SSH answered from outside, such as through a container. It proves nothing then. */
+  signsWhileOpen: z.array(z.enum(['firewall', 'port_22'])).default([]),
 });
 type SavedHistory = z.infer<typeof historySchema>;
 type SavedRow = SavedHistory & { fetchedAt: Date };
@@ -142,8 +144,9 @@ const isSilentFromOutside = ({ audit, outside, publicAddresses }: PublicSshCheck
   outside.answers.every(({ answer }) => answer === 'silent') &&
   publicAddresses.every(({ address }) => outside.answers.some((answer) => answer.address === address));
 
-/** One look that gets no answer can have failed by itself. */
-const silentChecksForClosed = 2;
+const noMark = 'none';
+/** One look that gets no answer can have failed by itself, and a quick and a full check can follow each other at once. */
+const silenceMilliseconds = 45 * 60_000;
 
 /**
  * Judges it again from a new check of `ssh_public_ports`, and saves it. `previous` is the result before this one. Only a check that saw SSH
@@ -165,20 +168,31 @@ export function updatePublicSshHistory(
   // At home the rules for IPv4 are left out, so without another address nothing was looked at.
   const isNothingToSee = machine.hosting === 'home' && publicAddresses.length === 0;
   const wasSeenOpen = saved?.history === 'never_closed' || Boolean(saved?.openPlaces.length);
-  const lockedDownAt = (lockdown?.locked_down ? lockdown.confirmed_at : null) ?? saved?.lockedDownAt ?? null;
-  const isLockedDownAgain = Boolean(saved?.lockedDownAt) && lockedDownAt !== saved?.lockedDownAt;
+  const readMark = () =>
+    (lockdown?.locked_down ? lockdown.confirmed_at : lockdown && noMark) ?? saved?.lockdownMark ?? null;
+  const lockdownMark = readMark();
+  const isLockedDownAgain =
+    Boolean(saved?.lockdownMark) && lockdownMark !== noMark && lockdownMark !== saved?.lockdownMark;
   const openPlaces = saved?.openPlaces ?? [];
   const untried = listUntried(openPlaces, check);
-  const silentBefore = saved?.silentChecks ?? 0;
-  const silentAfterLook = isSilentFromOutside(check) ? silentBefore + 1 : 0;
-  const silentChecks = outside.answers.length > 0 ? silentAfterLook : silentBefore;
+  const isSilent = isSilentFromOutside(check);
+  const silentSince = isSilent
+    ? (saved?.silentSince ?? now.toISOString())
+    : outside.answers.length > 0
+      ? null
+      : (saved?.silentSince ?? null);
+  const isSilentForLong =
+    isSilent && silentSince !== null && now.getTime() - Date.parse(silentSince) >= silenceMilliseconds;
+  const signs = [
+    ...(isClosedByFirewall(audit, machine) ? (['firewall'] as const) : []),
+    ...(isLikeAfterLockdown(check, openPlaces) ? (['port_22'] as const) : []),
+  ];
   const isSeenClosed =
     !isOpen &&
     untried.every(isOfOwnServer) &&
-    (isClosedByFirewall(audit, machine) ||
-      isLikeAfterLockdown(check, openPlaces) ||
+    (signs.some((sign) => !saved?.signsWhileOpen.includes(sign)) ||
       // A restart or a look at another address must not turn a machine that is open into one that was closed.
-      (wasSeenOpen ? untried.length === 0 && silentChecks >= silentChecksForClosed : outside.answers.length > 0));
+      (wasSeenOpen ? untried.length === 0 && isSilentForLong : outside.answers.length > 0));
   const isReopened =
     saved !== null &&
     isOpen &&
@@ -191,15 +205,20 @@ export function updatePublicSshHistory(
   const judgeClosed = (): SavedHistory['closed'] => {
     if (isSeenClosed) return 'fully';
     if (answered.length > 0 || isReopened) return null;
-    return isOpen && silentChecks >= silentChecksForClosed ? 'from_outside' : (saved?.closed ?? null);
+    return isOpen && isSilentForLong ? 'from_outside' : (saved?.closed ?? null);
   };
   const closed = judgeClosed();
+  const judgeSignsWhileOpen = () => {
+    if (closed) return [];
+    return answered.length > 0 ? signs : (saved?.signsWhileOpen ?? []);
+  };
   const row = {
     // After an answer, a place that was tried and did not answer is closed.
     openPlaces: closed ? [] : answered.length > 0 ? [...new Set([...untried, ...answered])] : openPlaces,
     closed,
-    silentChecks,
-    lockedDownAt,
+    silentSince,
+    lockdownMark,
+    signsWhileOpen: judgeSignsWhileOpen(),
     fetchedAt: now,
   };
   const wasOpen = Boolean(previous && (readActual(previous).items.length > 0 || previous.differences?.length));

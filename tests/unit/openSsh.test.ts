@@ -55,9 +55,11 @@ interface State {
   lockdown?: AuditAnswer;
   prepare?: (audit: ReturnType<typeof createFullAudit>) => void;
   keys?: CheckKey[];
+  /** Since the check before. */
+  hours?: number;
 }
 
-/** One check, six hours after the one before. Without a mark, as of a machine that was never locked down. */
+/** One check, by default six hours after the one before. Without a mark, as of a machine that was never locked down. */
 function check({
   ports = [22, 5822],
   reached = ports,
@@ -69,8 +71,9 @@ function check({
   lockdown,
   prepare,
   keys,
+  hours = 6,
 }: State = {}) {
-  vi.setSystemTime(Date.now() + 6 * 3_600_000);
+  vi.setSystemTime(Date.now() + hours * 3_600_000);
   const audit = createFullAudit();
   const listening = valueOf<Listening>(audit, 'ssh.listening').filter(({ port }) => ports.includes(port));
   setAnswer(audit, 'ssh.listening', { status: 'known', value: listening });
@@ -399,6 +402,42 @@ describe('a machine whose public SSH was closed and is open now', () => {
     expect(bodies()).toEqual([]);
     check(marked('2026-12-31T13:00:00Z'));
     expectAlarm();
+  });
+
+  it('is told when the installer closed it for the first time and it was opened before the next check', () => {
+    check({ ports: [5822], reached: [] });
+    check();
+    database.delete(notification).run();
+    check({
+      isMarked: true,
+      prepare: (audit) =>
+        void Object.assign(valueOf<object>(audit, 'recovery.lockdown'), { confirmed_at: '2026-12-31T13:00:00Z' }),
+    });
+    expectAlarm();
+  });
+
+  it('is not told again when a look fails while a container answers on port 22 and the machine itself is closed', () => {
+    const state: State = { ports: [5822], reached: [22], isMarked: true };
+    check(state);
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    for (let round = 0; round < 3; round += 1) {
+      check({ ...state, tried: [], problems: ['The other machine did not respond'] });
+      check(state);
+    }
+    expect(bodies()).toEqual([]);
+    expect(open()).toEqual([]);
+  });
+
+  it('is not told again after two looks without an answer within a minute', () => {
+    const value = [{ family: 'ipv4', rule: '-A mine -j ACCEPT', source: null, ports: [22, 5822] }];
+    const openings = { status: 'known', value };
+    check({ openings });
+    database.delete(notification).run();
+    check({ openings, reached: [], keys: ['ssh_public_ports', 'firewall_on'] });
+    check({ openings, reached: [], hours: 1 / 60 });
+    check({ openings });
+    expect(bodies()).toEqual([]);
   });
 
   it('is not told again after a restart while it is open', () => {
