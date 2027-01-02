@@ -907,6 +907,70 @@ describe('a machine that Fleet has set up', () => {
     expect(read('firewall_rules').differences).toEqual([]);
   });
 
+  describe('after a lockdown of the Fleet host by the installer, which is no job', () => {
+    type Rules = { rules: { to_port: string; interface_in: string | null }[] };
+    const isOfSsh = ({ to_port }: { to_port: string }) => ['22', '5822'].includes(to_port);
+    const takeRules = (isTaken: (rule: Rules['rules'][number]) => boolean, loadedText: RegExp) => {
+      const answer = valueOf<Rules>('firewall.ufw_rules');
+      set('firewall.ufw_rules', { ...answer, rules: answer.rules.filter((entry) => !isTaken(entry)) });
+      for (const family of Object.values(valueOf<Record<string, { rules: string[] }>>('firewall.ufw_loaded')))
+        family.rules = family.rules.filter((text) => !loadedText.test(text));
+    };
+    const closeSsh = () => takeRules(isOfSsh, /--dport (22|5822) -j ACCEPT/);
+    const mark = (isLocked: boolean) =>
+      set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLocked });
+    const gone = () => read('firewall_rules').differences.filter(({ actual }) => actual === null);
+    beforeEach(() => {
+      database.update(machine).set({ isCentral: true }).run();
+      mark(false);
+      check();
+      acceptAll();
+    });
+
+    it('expects its rules for public SSH no more, and says so when one comes back', () => {
+      closeSsh();
+      mark(true);
+      check();
+      expect(read('firewall_rules').differences).toEqual([]);
+      addRule(rule('22', 'fleet'));
+      check();
+      expect(read('firewall_rules').differences.some(({ actual }) => actual?.includes('port 22 '))).toBe(true);
+    });
+
+    it('ends what an earlier version found', () => {
+      closeSsh();
+      check();
+      expect(gone()).toHaveLength(8);
+      mark(true);
+      check();
+      expect(read('firewall_rules').differences).toEqual([]);
+    });
+
+    it('misses them without the mark, without an answer about it, and on any other machine', () => {
+      closeSsh();
+      check();
+      expect(gone()).toHaveLength(8);
+      setAnswer('recovery.lockdown', { status: 'unknown', reason: 'no answer' });
+      check();
+      expect(gone()).toHaveLength(8);
+      database.update(machine).set({ isCentral: false }).run();
+      set('recovery.lockdown', { locked_down: true, confirmed_at: null, restore_goes_back_to: null });
+      check();
+      expect(gone()).toHaveLength(8);
+    });
+
+    it('still finds every other rule that is gone or new', () => {
+      closeSsh();
+      takeRules((entry) => entry.interface_in !== null, /-i tailscale0/);
+      addRule(rule('4444', 'fleet'));
+      mark(true);
+      check();
+      expect(gone().length).toBeGreaterThan(0);
+      expect(gone().every(({ expected }) => !/port (22|5822) |--dport (22|5822) /.test(expected ?? ''))).toBe(true);
+      expect(read('firewall_rules').differences.some(({ actual }) => actual?.includes('4444'))).toBe(true);
+    });
+  });
+
   it.each(['hostname', 'sshd'])('takes no rule for the work of a fix with the role %s', (tag) => {
     addRule(rule('4444', 'fleet'));
     finishJob('fix_check', { change: { type: 'role', tag } });
@@ -1886,11 +1950,14 @@ describe('a machine that Fleet made a server of Dokploy', () => {
       withTraefik(image);
       check();
       expect(read('exposure_containers').differences.map(({ actual }) => actual)).toEqual([
-        'TCP port 80: container dokploy-traefik, which is not Traefik, port 80 inside',
-        'TCP port 443: container dokploy-traefik, which is not Traefik, port 443 inside',
+        'TCP port 80: container dokploy-traefik, whose image is not known to be Traefik, port 80 inside',
+        'TCP port 443: container dokploy-traefik, whose image is not known to be Traefik, port 443 inside',
       ]);
       expect(messages()).toHaveLength(before + 1);
       expect(messages().at(-1)?.body).toContain('Someone may have broken in');
+      expect(read('exposure_containers').differences[0]?.meaning.includes('only the ID')).toBe(
+        image.startsWith('sha256'),
+      );
       // The ports as seen from outside are not expected either when they are first seen now.
       answerOutside('ipv4', 80);
       check();
@@ -2242,7 +2309,9 @@ it('has words of its own for a rejected line, and warns again when it changes', 
   expect(acceptCheck(database, acceptance, 'a')).toEqual({ ok: true });
   const rejectedTitle = 'A user that you said is not expected can log in';
   const lastEvent = database.select().from(event).where(eq(event.type, 'check_accepted')).get()?.message;
-  expect(lastEvent).toMatch(/^Reviewed: .*\. Not expected: mallory.*\. Expected: .*Reason: I did not add it$/);
+  expect(lastEvent).toMatch(
+    /^Reviewed: users who can log in\. Not expected: mallory.*\. Expected: .*Reason: I did not add it$/,
+  );
   for (let round = 0; round < 2; round += 1) {
     expect(read('accounts_logins').title).toBe(rejectedTitle);
     expect(read('accounts_logins').differences[0]?.meaning).toContain(rejectedText);

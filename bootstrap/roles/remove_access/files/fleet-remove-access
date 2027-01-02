@@ -63,6 +63,9 @@ NO_LOGIN_SHELL = "/usr/sbin/nologin"
 FIRST_USUAL_USER = 1000
 ADMIN_GROUPS = ("sudo", "admin", "wheel")
 DOKPLOY = "dokploy"
+PROXY = "dokploy-traefik"
+# As in src/server/checks/judges/exposure.ts. Anything can take the name of the container.
+OFFICIAL_TRAEFIK = re.compile(r"(docker\.io/)?(library/)?traefik([:@]|$)")
 SECONDS_PER_DAY = 86400
 # The same as in fleet-audit, which a test compares.
 KEY_LINE = re.compile(
@@ -604,7 +607,9 @@ class Container(Ballast):
         if details is None:
             return [], [f"There is no container {shown} any more"], None
         labels = details["Config"].get("Labels") or {}
-        self.refuse_managed(shown, labels, details["HostConfig"])
+        image = details["Config"]["Image"]
+        is_foreign_proxy = self.name == PROXY and not OFFICIAL_TRAEFIK.match(image)
+        self.refuse_managed(shown, labels, details["HostConfig"], is_foreign_proxy)
         is_running = details["State"]["Running"]
         ports = (details["NetworkSettings"].get("Ports") or {}) if is_running else {}
         published = {
@@ -620,7 +625,7 @@ class Container(Ballast):
             return [], [f"The container {shown} is stopped already"], None
         changes, notes = [], [f"The container {shown}, its image and its data stay"]
         if is_running:
-            changes.append(f"Stops the container {shown}, image {show(details['Config']['Image'])}")
+            changes.append(f"Stops the container {shown}, image {show(image)}")
         if policy_text != "no":
             changes.append(f"Docker does not start {shown} again by itself. That was set to {show(policy_text)}")
         others = sorted(f"{port}/{protocol}" for protocol, port in published - {(self.protocol, self.port)})
@@ -628,14 +633,20 @@ class Container(Ballast):
             notes.append(f"It also publishes {show(', '.join(others))}, which closes too")
         if labels.get("com.docker.compose.project"):
             notes.append(f"\"docker compose up\" in its project {show(labels['com.docker.compose.project'])} starts it again")
+        if is_foreign_proxy:
+            notes.append(
+                f"Its image is not known to be Traefik, so Fleet does not take it for Dokploy's proxy. If it is, the websites behind it stop. "
+                f"Dokploy's own proxy cannot start while this container has its name. Rename it with: docker rename {PROXY} {PROXY}-old. "
+                'Then press "Prepare it again" on the machine\'s page in Fleet'
+            )
         return changes, notes, {"id": details["Id"], "policy": policy_text, "was_running": is_running}
 
     @staticmethod
-    def refuse_managed(shown, labels, settings):
+    def refuse_managed(shown, labels, settings, is_foreign_proxy):
         if any(label.startswith("com.docker.swarm.") for label in labels):
             raise Refusal(f"Swarm would start {shown} again at once. Change the service instead, in Dokploy or with docker service")
         folder = str(labels.get("com.docker.compose.project.working_dir", ""))
-        if re.fullmatch(rf"{DOKPLOY}([-.].*)?", shown) or re.match(rf"/etc/{DOKPLOY}(/|$)", folder):
+        if (re.fullmatch(rf"{DOKPLOY}([-.].*)?", shown) and not is_foreign_proxy) or re.match(rf"/etc/{DOKPLOY}(/|$)", folder):
             raise Refusal(f"Dokploy manages {shown}, and would start it again. Stop it in Dokploy")
         if settings.get("AutoRemove"):
             raise Refusal(f"Docker deletes {shown} when it stops, because it was started with --rm, and Fleet deletes nothing")

@@ -3,7 +3,7 @@ import type { Database, Reader } from '../database/connection';
 import { integrationState, job, jobStep, machine, scheduleRun, taskRequest } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { queueJob, type JobStarted } from '../jobs/changeJobs';
-import { readLogServers } from '../logServers/logServers';
+import { noLogServers, readLogServers } from '../logServers/logServers';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { taskDefinitions } from '../../shared';
 import { harmlessLines } from './errorQuery';
@@ -37,11 +37,13 @@ const isCounting = (database: Reader) =>
       .get(),
   );
 
-/** Why the last counting failed for all machines at once, or null. */
-function readPollProblem(database: Reader): string | null {
+/** Why the last counting failed for all machines at once, and when it began, or null. */
+function readPollProblem(database: Reader) {
   const integration = taskDefinitions.log_counts.integration ?? '';
   const row = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
-  return row?.problem ?? null;
+  // That counting was before the first log server.
+  if (!row?.problem || (row.problem === noLogServers && readLogServers(database)?.length !== 0)) return null;
+  return { text: row.problem, at: row.lastAttemptAt };
 }
 
 /** Everything that the tab Errors shows. Null for a machine whose logs Fleet does not read. */
@@ -54,7 +56,9 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
   const rules = listIgnoreRules(database, machineId);
   const errors = readLogErrors(database, machineId, now);
   // The first lines can arrive after the last count, and then the list of errors knows better why there is no count.
-  const isProblemOver = saved?.counts === null && errors !== null && errors.savedAt > saved.savedAt;
+  const isOver = (at: Date | null | undefined) =>
+    !counts && errors !== null && Boolean(at) && errors.savedAt > (at ?? now);
+  const pollProblem = readPollProblem(database);
   const lastJob = readLastJob(database, machineId);
   return {
     isCollected: readLogServers(database)?.length !== 0,
@@ -74,7 +78,9 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
         }
       : null,
     /** Why the counts are missing or old. */
-    problem: readPollProblem(database) ?? (isProblemOver ? null : (saved?.problem ?? null)),
+    problem:
+      (pollProblem && !isOver(pollProblem.at) ? pollProblem.text : null) ??
+      (isOver(saved?.savedAt) ? null : (saved?.problem ?? null)),
     isCounting: isCounting(database),
     isReading: isActive(lastJob),
     readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It failed') : null,
@@ -109,7 +115,7 @@ export const startErrorReading = (database: Database, machineId: string): JobSta
       if (!listCheckedMachines(transaction).some(({ id }) => id === machineId)) {
         return { ok: false, problem: "Fleet does not read this machine's logs" };
       }
-      if (readLogServers(transaction)?.length === 0) return { ok: false, problem: 'There are no log servers yet' };
+      if (readLogServers(transaction)?.length === 0) return { ok: false, problem: noLogServers };
       const last = readLastJob(transaction, machineId);
       if (last && isActive(last)) return { ok: true, jobId: last.id };
       return { ok: true, jobId: queueJob(transaction, jobType, null, { logErrorsOf: machineId }) };

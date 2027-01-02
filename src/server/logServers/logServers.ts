@@ -9,6 +9,8 @@ import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 
 export const logServersKey = 'log_servers';
 
+export const noLogServers = 'There are no log servers yet';
+
 /** In the order in which they are asked. Null when this version cannot read the list, which is not the same as having none. */
 export function readLogServers(database: Reader): LogServer[] | null {
   const isSaved = database.select({ key: setting.key }).from(setting).where(eq(setting.key, logServersKey)).get();

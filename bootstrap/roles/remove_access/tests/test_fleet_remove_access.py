@@ -262,10 +262,10 @@ class Accounts(Folder):
 
 
 class Containers(unittest.TestCase):
-    def plan(self, name="web", labels=None, port=8088, **settings):
+    def plan(self, name="web", labels=None, port=8088, image="example/web:1", **settings):
         details = {
             "Name": f"/{name}", "Id": "abc", "State": {"Running": True},
-            "Config": {"Labels": labels or {}, "Image": "example/web:1"},
+            "Config": {"Labels": labels or {}, "Image": image},
             "HostConfig": {"RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 3}, **settings},
             "NetworkSettings": {"Ports": {"80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8088"}], "443/tcp": None}},
         }
@@ -282,12 +282,39 @@ class Containers(unittest.TestCase):
     def test_leaves_what_somebody_else_manages(self):
         for case in (
             {"labels": {"com.docker.swarm.service.name": "web"}},
-            {"name": "dokploy-traefik"},
+            {"name": "dokploy-traefik", "image": "traefik:v3.8.3"},
+            # Its tag belongs to a newer image by now, and Docker still says from which one it was started.
+            {"name": "dokploy-traefik", "image": "traefik:v3.8.3@sha256:" + "1" * 64},
+            {"name": "dokploy-traefik", "image": "docker.io/library/traefik"},
+            {"name": "dokploy-traefik", "image": "nginx:1", "labels": {"com.docker.swarm.service.name": "web"}},
+            {"name": "dokploy-other", "image": "nginx:1"},
             {"labels": {"com.docker.compose.project.working_dir": "/etc/dokploy/compose/web"}},
             {"AutoRemove": True},
         ):
             with self.subTest(case), self.assertRaises(access.Refusal):
                 self.plan(**case)
+
+
+    def test_stops_another_container_under_the_name_of_the_proxy(self):
+        for image in ("nginx:1.29-alpine", "mallory/traefik:v3", "traefik-like:1", "sha256:" + "1" * 64):
+            with self.subTest(image):
+                changes, notes, saved = self.plan(name="dokploy-traefik", image=image)
+                self.assertIn(f"image {image}", changes[0])
+                self.assertIn("docker rename dokploy-traefik", notes[-1])
+                target = access.Container({"name": "dokploy-traefik", "protocol": "tcp", "port": 8088})
+                answer = subprocess.CompletedProcess([], 0, "", "")
+                with mock.patch.object(access, "run", return_value=answer) as run, mock.patch.object(target, "release"):
+                    target.change(saved)
+                    target.undo(saved)
+                self.assertEqual(
+                    [call.args[0] for call in run.call_args_list],
+                    [
+                        ["docker", "update", "--restart=no", "abc"], ["docker", "stop", "abc"],
+                        ["docker", "container", "inspect", "--", "abc"],
+                        ["docker", "update", "--restart=on-failure:3", "abc"], ["docker", "start", "abc"],
+                    ],
+                )
+        self.assertNotIn("rename", " ".join(self.plan()[1]))
 
 
 class SshServers(unittest.TestCase):

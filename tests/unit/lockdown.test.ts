@@ -1404,6 +1404,30 @@ describe('closing public SSH', () => {
     });
   });
 
+  it('waits behind a benchmark and runs next, but names any other job that is in the way', () => {
+    const request = { machineId, mayRestart: false, homeNetwork: null };
+    const addJob = (type: JobType, status: 'queued' | 'running') =>
+      database.insert(job).values({ type, machineId, status, parameters: {} }).returning().get().id;
+    const benchmark = addJob('run_benchmark', 'running');
+    expect(turnOffFirstLogin(database, { machineId, username: 'root' }, options())).toMatchObject({ ok: false });
+    const queued = startLockdown(database, request, options());
+    expect(queued).toMatchObject({ ok: true });
+    const types = Object.keys(jobDefinitions);
+    expect(claimJob(database, types)).toBeUndefined();
+    expect(startLockdown(database, request, options())).toEqual({
+      ok: false,
+      problem: 'Another job for this machine is waiting: Close public SSH',
+    });
+    database.update(job).set({ status: 'succeeded' }).where(eq(job.id, benchmark)).run();
+    expect(claimJob(database, types)).toMatchObject({ id: queued.ok && queued.jobId });
+    database.delete(job).run();
+    addJob('install_updates', 'running');
+    expect(startLockdown(database, request, options())).toEqual({
+      ok: false,
+      problem: expect.stringMatching(/^Another job for this machine is running: /),
+    });
+  });
+
   it('refuses a machine that is not on the tailnet', () => {
     database.delete(sshAccess).where(eq(sshAccess.host, tailnetAddress)).run();
     expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toMatchObject({

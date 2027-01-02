@@ -12,6 +12,7 @@ import { connectToTailscale, TailscaleError } from '../../server/integrations/ta
 import { readTailscaleClient, unreadableClientProblem } from '../../server/integrations/tailscaleAccess';
 import { lookUpTailnetAddresses } from '../../server/integrations/tailnetNames';
 import { describeError, writeLog } from '../../server/log';
+import { noLogServers } from '../../server/logServers/logServers';
 import { findOnTailnet, readTailnetSuffix, suggestTailnetAddress } from '../../server/machines/tailnet';
 import { hideSecrets } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
@@ -80,7 +81,6 @@ const lateKeyPauseMilliseconds = 3000;
 /** Longer in all than the minute in which TrueNAS counts logins, because it refuses all of them after too many. */
 const proofPauses = [0, 3000, 15_000, 45_000];
 
-const noLogServers = 'There are no log servers yet';
 const isDifferent = 'Something has changed since you approved the changes. Check again';
 
 /** Throws unless the owner has approved each of these changes. */

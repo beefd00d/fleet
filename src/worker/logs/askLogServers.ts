@@ -6,7 +6,7 @@ import {
   type LogRow,
 } from '../../server/integrations/victoriaLogs';
 import type { Reader } from '../../server/database/connection';
-import { logServerAccess, readLogServers } from '../../server/logServers/logServers';
+import { logServerAccess, noLogServers, readLogServers } from '../../server/logServers/logServers';
 import { lineTimesQuery } from '../../server/logs/errorQuery';
 import type { WorkerSettings } from '../../server/settings';
 import type { TaskSkip } from '../../server/schedules/schedules';
@@ -24,7 +24,7 @@ export interface LogServers {
 export function openLogServers(database: Reader, settings: WorkerSettings): LogServers | TaskSkip {
   const servers = readLogServers(database);
   if (!servers) throw new Error('This version of Fleet cannot read its list of log servers');
-  if (servers.length === 0) return { skipped: 'There are no log servers yet' };
+  if (servers.length === 0) return { skipped: noLogServers };
   const saved = logServerAccess.read(settings);
   if (saved.state === 'set') return { servers, readToken: saved.access.readToken };
   throw new Error(

@@ -898,6 +898,32 @@ describe('a machine where Tailscale stops and starts', () => {
   });
 });
 
+it('says who can reach SSH, with every source and its rule', () => {
+  const meanings = () =>
+    checksOf().flatMap(({ key, differences }) =>
+      key === 'ssh_public_ports' ? differences.map(({ meaning }) => meaning) : [],
+    );
+  const rules = (...sources: (string | null)[]): AuditAnswer => ({
+    status: 'known',
+    value: sources.map((source) => ({ family: 'ipv4', rule: `-A mine ${source}`, source, ports: [5822] })),
+  });
+  check({ reached: [], openings: rules('9.9.9.9/32') });
+  expect(meanings()).toEqual([
+    expect.stringMatching(/^Whoever connects from 9\.9\.9\.9\/32 can try to log in there\. .*9\.9\.9\.9/),
+  ]);
+  check({ reached: [], openings: rules('9.9.9.9/32', '198.51.100.0/24') });
+  expect(meanings()).toEqual([
+    expect.stringMatching(
+      /^Whoever connects from 9\.9\.9\.9\/32 and 198\.51\.100\.0\/24 can .*mine 9\.9\.9\.9\/32\. .*mine 198\.51/,
+    ),
+  ]);
+  check({ reached: [], openings: rules('9.9.9.9/32', null) });
+  expect(meanings()).toEqual([expect.stringMatching(/^Anyone on the internet can try .*mine null\.$/)]);
+  const many = Array.from({ length: 7 }, (_, number) => `198.51.100.${number}/32`);
+  check({ reached: [], openings: rules(...many) });
+  expect(meanings()).toEqual([expect.stringMatching(/and 2 more can try .*And 2 more rules\.$/)]);
+});
+
 describe('a machine that is open on purpose, and accepted', () => {
   beforeEach(() => {
     check();

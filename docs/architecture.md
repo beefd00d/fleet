@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.144.0 |
+| Version | 0.145.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:43 CST |
+| Last modified | 2027-01-02 09:52 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1451,6 +1451,7 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
    A run of the schedule whose turn did not come is queued for the next night (`queueNextNight`). A repetition that waits while the schedule comes takes its place, so it then measures the network too.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
+   While it runs, other jobs of the machine are refused, except closing public SSH, which waits in the queue and runs next (`findBusyProblem`).
    **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.
@@ -1729,7 +1730,7 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 **How a finding is said.** `title` is what is right, and only the list "As expected" and a check without a finding show it. `problemTitle` is what is wrong. Every check needs both, and a test compares them. `describeFindings` in `findingText.ts` makes the lines for the messages, the panel, the daily summary and the history from `problemTitle` and the saved values, and `describeFound` the value on the page.
 All ports of public SSH are one line. **Change words there and never in a judge:** the values are compared with the next check, so a new word in one opens every finding again that the owner accepted. `tests/unit/updateFrom030.test.ts` runs the checks on a database that the code of 0.3.0 made.
 
-**A container that is named `dokploy-traefik` but has another image** is another finding than Traefik (`nameContainer` in `judges/exposure.ts`), so it also alerts long after its ports were expected. Every other container is known by its name alone.
+**A container that is named `dokploy-traefik` but has another image** is another finding than Traefik (`nameContainer` in `judges/exposure.ts`), so it also alerts long after its ports were expected. Its text says only that the image is not known to be Traefik, because Docker gives an ID for an image whose tag has moved. **Fix it** stops it: `fleet-remove-access` looks at the image that the container was started from, and the commands for the Fleet host (`describeCentralFix`) let the owner look first. Every other container is known by its name alone.
 
 **The time program of the system is no listener** (`isAskingForTime`). While `systemd-timesyncd` waits for an answer, `ss` lists its port like one that listens. It is left out only on a changing UDP port, and only with the right program and unit.
 
@@ -1803,6 +1804,7 @@ still counts as seen.
 | `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
 | `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
 | `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik` while its image is the official `traefik`, also as seen from outside, and the ports of Docker Swarm |
+| No job: `install.sh --lockdown` on the Fleet host (`listLockdownOfInstaller`) | Nothing. While the machine says that it is locked down, Fleet's own rules for public SSH may be gone, and what was loaded for them. Every other rule that is gone is a finding, and so is every new one |
 | Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
 
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.

@@ -1,7 +1,7 @@
 import { addressFamilyLabels, checkDefinitions, listPorts, type CheckDifference, type CheckKey } from '../../shared';
 import type { PublicSshHistory } from '../ssh/publicSshHistory';
 import { isAboutOpenSsh, isSetupOpening } from './breakIn';
-import { describeNeverClosed, sshListensOn } from './judges/ssh';
+import { describeNeverClosed, describeSource, sshListensOn } from './judges/ssh';
 import { openToInternet } from './observation';
 
 const mostLines = 10;
@@ -25,6 +25,16 @@ const rejectedTitles: Partial<Record<CheckKey, string>> = {
   exposure_containers: 'A container port that you said is not expected is public',
   accounts_logins: 'A user that you said is not expected can log in',
   accounts_sudo: 'There is a way to become root that you said is not expected',
+};
+/** What is in such a list, for a review in which something was unticked. */
+export const reviewedLists: Partial<Record<CheckKey, string>> = {
+  ssh_keys: 'SSH keys',
+  firewall_rules: 'firewall rules',
+  exposure_from_outside: 'ports that respond from outside',
+  exposure_programs: 'programs that listen on a public address',
+  exposure_containers: 'public container ports',
+  accounts_logins: 'users who can log in',
+  accounts_sudo: 'ways to become root',
 };
 const isAsRejected = ({ isRejected, hasChangedSinceReview }: FoundValue) =>
   Boolean(isRejected) && !hasChangedSinceReview;
@@ -129,11 +139,6 @@ function readOpenings(actual: string | null): Opening[] | null {
     openings.some((entry) => entry.source === null && entry.port === port && entry.family === family);
   return openings.length === 0 ? null : openings.filter((entry) => entry.source === null || !isWide(entry));
 }
-
-/** The lists of addresses that Proxmox makes for its firewall, by their names in the kernel. */
-const managementList = /^ipset PVEFW-\d+-management-v[46]$/;
-const describeSource = (source: string) =>
-  managementList.test(source) ? "the management addresses of Proxmox's firewall" : source;
 
 const describePorts = (ports: readonly string[]) =>
   ports.includes('any') ? 'every port' : listPorts(ports.map(Number).sort((first, second) => first - second));

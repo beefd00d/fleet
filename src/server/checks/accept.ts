@@ -13,7 +13,7 @@ import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { isFirewallLeftOut, readCheckActions } from './checkActions';
 import { readActual, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
-import { describeFindings, joinLines } from './findingText';
+import { describeFindings, joinLines, reviewedLists } from './findingText';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 import {
   findItemsToReview,
@@ -104,7 +104,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         const textOf = (list: ExpectedItem[]) => shortList(list.map(({ value }) => value));
         message =
           rejected.length > 0
-            ? `Reviewed: ${definition.title}. Not expected: ${textOf(rejected)}${reviewed.length > 0 ? `. Expected: ${textOf(reviewed)}` : ''}`
+            ? `Reviewed: ${reviewedLists[checkKey] ?? definition.title}. Not expected: ${textOf(rejected)}${reviewed.length > 0 ? `. Expected: ${textOf(reviewed)}` : ''}`
             : `Accepted as expected: ${definition.title}: ${textOf(reviewed)}`;
       } else {
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));

@@ -10,6 +10,7 @@ import type { Database } from '../../src/server/database/connection';
 import {
   checkResult,
   event,
+  integrationState,
   job,
   jobStep,
   logIgnoreRule,
@@ -456,6 +457,25 @@ describe('reading the latest errors', () => {
     await wait(2);
     await count();
     expect(describeOf(atlas).problem).toContain('No line from this machine has arrived');
+  });
+
+  it('does not say what the counting said before the errors were read, or before the first log server', async () => {
+    const { atlas } = await prepare();
+    const save = (problem: string, lastAttemptAt: Date) =>
+      database
+        .insert(integrationState)
+        .values({ integration: 'logs', problem, lastAttemptAt })
+        .onConflictDoUpdate({ target: integrationState.integration, set: { problem, lastAttemptAt } })
+        .run();
+    const hourAgo = new Date(Date.now() - hour);
+    save('There are no log servers yet', hourAgo);
+    expect(describeOf(atlas)).toMatchObject({ counts: null, reading: null, problem: null });
+    save('The log servers do not answer', hourAgo);
+    expect(describeOf(atlas).problem).toBe('The log servers do not answer');
+    await read(atlas);
+    expect(describeOf(atlas)).toMatchObject({ counts: null, problem: null });
+    save('The log servers do not answer', new Date(Date.now() + minute));
+    expect(describeOf(atlas).problem).toBe('The log servers do not answer');
   });
 
   it('says that it cannot tell what is new when a day fails or the server has nothing older', async () => {
