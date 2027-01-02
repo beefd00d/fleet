@@ -10,11 +10,13 @@ import { machine, schedule, scheduleRun } from '../../src/server/database/schema
 import { installTriggers } from '../../src/server/database/triggers';
 import { getDatabase, isReadingFromCopy } from '../../src/server/database';
 import { hasRoomForWork, isDiskFull, readDiskState } from '../../src/server/disk';
+import { writeSavedSetting } from '../../src/server/savedSettings';
 import { saveWhenPossible } from '../../src/server/saveWhenPossible';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
 import { keepSchedulesInUtc, keepSchedulesInUtcWhenPossible } from '../../src/server/schedules/convertSchedules';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { followSavedTimezone } from '../../src/server/timezone';
 import { runDueTasks } from '../../src/worker/scheduledTasks';
 import { saveUntilItWorks } from '../../src/worker/saveUntilItWorks';
 import {
@@ -115,7 +117,8 @@ it('starts without writing when nothing has changed, from a copy that has the la
 it('starts with schedules that cannot be converted yet, and converts them when there is room', async () => {
   const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const database = await createDatabase();
-  vi.stubEnv('FLEET_TIMEZONE', 'Asia/Tokyo');
+  writeSavedSetting(database, 'timezone', { timezone: 'Asia/Tokyo' });
+  followSavedTimezone(database);
   database.insert(schedule).values({ taskKey: 'specs_refresh', cronExpression: '0 3 * * 0' }).run();
   const readExpressions = () => database.select({ expression: schedule.cronExpression }).from(schedule).all();
   const refuse = vi.spyOn(database, 'transaction').mockImplementation(() => {

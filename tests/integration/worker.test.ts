@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,19 +32,19 @@ it('converts the schedules of an older Fleet before the first page, once', async
 }, 40_000);
 
 /**
- * A disk without room for a new file, after a clean stop. The folder is where SQLite makes its `-shm` file, so it cannot open the
- * database, as on a disk that is really full. A Fleet that was killed has left that file, and starts without this.
+ * A disk without room for a new file, after a clean stop. The link leads nowhere, so SQLite cannot make its `-shm` file and
+ * refuses to open the database, as on a disk that is really full. A Fleet that was killed has left that file, and starts without this.
  */
 function fillDisk(dataDirectory: string) {
   const sideFile = join(dataDirectory, 'fleet.sqlite-shm');
   expect(existsSync(sideFile)).toBe(false);
-  mkdirSync(sideFile);
+  symlinkSync(join(dataDirectory, 'no-such-folder', 'file'), sideFile);
   const freeSpaceFile = join(createTemporaryDirectory(), 'free-space');
   writeFileSync(freeSpaceFile, '0');
   return {
     environment: { NODE_OPTIONS: '--import=./tests/fakeFreeSpace.mjs', FAKE_FREE_SPACE_FILE: freeSpaceFile },
     makeRoom: () => {
-      rmdirSync(sideFile);
+      rmSync(sideFile);
       writeFileSync(freeSpaceFile, '5000000000');
     },
   };
