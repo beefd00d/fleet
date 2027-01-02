@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { event, job, machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -242,6 +242,9 @@ describe('settleUpdate', () => {
   });
 
   it('starts no scheduled task that is due during a change', async () => {
+    // On some days of the month more tasks are due.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-20T12:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
     const { database, hostDirectory, report } = await prepareFleet();
     const settings = parseWorkerSettings({
       FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
