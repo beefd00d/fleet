@@ -79,8 +79,13 @@ export const judgePublicSsh: Judge = (subject) => {
   const { machine, outside, publicAddresses } = subject;
   const evidence = new Evidence(subject);
   const isHome = machine.hosting === 'home';
-  const items = new Map<string, { item: ObservedItem; texts: string[] }>();
-  const add = (family: AddressFamily, port: number | string, value: string, text: string, place?: string) => {
+  const items = new Map<string, { item: ObservedItem; source: string | null; texts: string[] }>();
+  const add = (
+    { family, port, source }: { family: AddressFamily; port: number | string; source: string | null },
+    text: string,
+    place?: string,
+  ) => {
+    const value = source === null ? openToInternet : `Open to ${showText(source)}`;
     const label = `Port ${port} over ${addressFamilyLabels[family]}: ${value}`;
     const known = items.get(label) ?? {
       item: {
@@ -90,6 +95,7 @@ export const judgePublicSsh: Judge = (subject) => {
         severity: 'critical' as const,
         meaning: '',
       },
+      source,
       texts: [],
     };
     known.texts.push(text);
@@ -100,9 +106,7 @@ export const judgePublicSsh: Judge = (subject) => {
   for (const answer of outside.answers) {
     if (answer.answer === 'open' && (answer.isSsh || isTried(answer.port))) {
       add(
-        answer.family,
-        answer.port,
-        openToInternet,
+        { family: answer.family, port: answer.port, source: null },
         `It responds from outside at ${answer.address}.`,
         placeOf(answer),
       );
@@ -114,19 +118,18 @@ export const judgePublicSsh: Judge = (subject) => {
   for (const { family, rule, source, ports } of openings) {
     if (!isOpeningToInternet({ family, source }, machine)) continue;
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
-    const value = source === null ? openToInternet : `Open to ${showText(source)}`;
     for (const port of listPortsOfRule(ports)) {
       if (isHome && !hasPublicIpv6) withoutAddress.push(portId('tcp', port, family));
-      else add(family, port, value, text);
+      else add({ family, port, source }, text);
     }
   }
   evidence.problems.push(...outside.problems);
   const isIpv6Untested = isIpv6Silent(subject) && ![...items.values()].some(({ item }) => item.id.endsWith('|ipv6'));
   return {
     ...evidence.found(
-      [...items.values()].map(({ item, texts }) => ({
+      [...items.values()].map(({ item }) => ({
         ...item,
-        meaning: `Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+        meaning: describeOpening([...items.values()].filter((entry) => entry.item.id === item.id)),
         ...(isIpv6Untested && { isIpv6Untested }),
       })),
       outside.notChecked.join('. ') || null,
@@ -135,6 +138,31 @@ export const judgePublicSsh: Judge = (subject) => {
     cannotTell: (item) => withoutAddress.includes(item.id) || cannotTellFromOutside(outside)(item),
   };
 };
+
+const mostRulesShown = 5;
+
+/** Who gets in on one port, and why. Beside an opening for everybody a smaller one says nothing. */
+function describeOpening(openings: { source: string | null; texts: string[] }[]): string {
+  const wide = openings.filter(({ source }) => source === null);
+  const counting = wide.length > 0 ? wide : openings;
+  const texts = [...new Set(counting.flatMap((opening) => opening.texts))];
+  const sources = counting.flatMap(({ source }) => (source === null ? [] : [describeSource(showText(source))]));
+  const shownSources =
+    sources.length > mostRulesShown
+      ? [...sources.slice(0, mostRulesShown), `${sources.length - mostRulesShown} more`]
+      : sources;
+  const who = wide.length > 0 ? 'Anyone on the internet' : `Whoever connects from ${joinWords(shownSources)}`;
+  const more = texts.length > mostRulesShown ? ` And ${texts.length - mostRulesShown} more rules.` : '';
+  return `${who} can try to log in there. ${texts.slice(0, mostRulesShown).join(' ')}${more}`;
+}
+
+const joinWords = (words: string[]) =>
+  words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join('');
+
+/** The lists of addresses that Proxmox makes for its firewall, by their names in the kernel. */
+const managementList = /^ipset PVEFW-\d+-management-v[46]$/;
+export const describeSource = (source: string) =>
+  managementList.test(source) ? "the management addresses of Proxmox's firewall" : source;
 
 /** The machine has a public IPv6 address and SSH listens there, but no other machine tried it. */
 function isIpv6Silent({ audit, outside, publicAddresses, isOnlyFromOutside }: Subject): boolean {

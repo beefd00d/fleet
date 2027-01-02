@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.103.0 |
+| Version | 0.104.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 09:52 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1028,7 +1028,7 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 |---|---|---|
 | `user` | Locked, expired, shell `nologin`, out of all other groups. After the confirmation its programs end, except when it has the number of root or of the admin user, which the preview says. A service that runs as this user is only named | `root`, the admin user, a user from a directory |
 | `key` | The lines with this key leave the file | A key with which Fleet or the owner log in as the admin user, and there the one with the comment `dokploy` |
-| `container` | Stopped, and its restart policy is `no` | Swarm services, what Dokploy manages, one started with `--rm` |
+| `container` | Stopped, and its restart policy is `no` | Swarm services, what Dokploy manages, one started with `--rm`. A `dokploy-traefik` that was not started from the official image `traefik` is not Dokploy's, so it is stopped. It keeps its name, and a note says to rename it before Dokploy's own can start |
 | `ssh_server` | An SSH server other than the machine's own is stopped and disabled. One that a user or a schedule started ends, and its port has to be closed then | The port of Fleet, the units of the machine's own server and `tailscaled`, a server in a container, and every program that only leads to an SSH server, such as `docker-proxy` or nginx |
 
 - **`fleet-rollback` knows nothing of users and keys, so `/usr/local/sbin/fleet-remove-access` has an undo of its own.** `apply` saves what was there and starts a timer before it changes anything, `confirm` moves that file to `/var/lib/fleet/removed-access`, and without it the timer puts everything back.

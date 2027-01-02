@@ -16,8 +16,8 @@ import { endChecks } from '../checks/endChecks';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, sftpEndpoint, taskRequest } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { busyProblem, queueJob, type JobStarted } from '../jobs/changeJobs';
-import { hasJobAhead } from '../jobs/runningJobs';
+import { queueJob, type JobStarted } from '../jobs/changeJobs';
+import { findBusyProblem } from '../jobs/runningJobs';
 import { requestTask } from '../schedules/schedules';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { readFleetPublicKeys } from '../ssh/fleetKeys';
@@ -65,7 +65,8 @@ export function saveSftpAccess(
   const result = database.transaction(
     (transaction): JobStarted => {
       if (!isActiveStorage(transaction, machineId)) return { ok: false, problem: noStorageProblem };
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       if (entered.authMethod === 'fleet_key' && !readFleetPublicKeys(transaction)) {
         return { ok: false, problem: 'Fleet has no SSH key yet. The worker creates it when it starts' };
       }
@@ -133,7 +134,8 @@ function startJob(
       const endpoint = readSftpEndpoint(transaction, machineId);
       if (!isActiveStorage(transaction, machineId)) return { ok: false, problem: noStorageProblem };
       if (!endpoint) return { ok: false, problem: noLoginProblem };
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       const problem = findProblem(endpoint);
       return problem ? { ok: false, problem } : { ok: true, jobId: queueJob(transaction, type, machineId, {}) };
     },
@@ -166,7 +168,8 @@ export function confirmSftpHostKey(
       if (!shown || fingerprintOf(shown) !== fingerprint) {
         return { ok: false, problem: 'The storage now shows a different fingerprint. Reload the page and compare it' };
       }
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       updateEndpoint(transaction, machineId, { hostKey: shown, status: 'untested' });
       saveSftpSnapshot(transaction, machineId, { ...snapshot, shownHostKey: null, problem: null });
       recordEvent(transaction, {
@@ -271,7 +274,8 @@ export function removeSftpAccess(
     (transaction): ChangeResult => {
       const endpoint = readSftpEndpoint(transaction, machineId);
       if (!endpoint) return { ok: false, problem: noLoginProblem };
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       recordEvent(transaction, {
         machineId,
         type: 'sftp_changed',

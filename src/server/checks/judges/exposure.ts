@@ -25,12 +25,13 @@ const timeProgram = { executable: '/usr/lib/systemd/systemd-timesyncd', unit: 's
 
 /** The container in which Dokploy runs its proxy. */
 export const dokployTraefik = 'dokploy-traefik';
-const officialTraefik = /^(docker\.io\/)?(library\/)?traefik([:@]|$)/;
+export const officialTraefik = /^(docker\.io\/)?(library\/)?traefik([:@]|$)/;
 /** Anything can take the name of the container. Docker gives an image only its ID when its tag belongs to another one by now. */
 export const isOfficialTraefik = (image: string) => officialTraefik.test(image);
+const isOnlyId = (image: string) => /^(sha256:)?[0-9a-f]{12,64}$/.test(image);
 /** What this one container may have open is expected by its name, so another program behind the name has to be another finding. */
 export const nameContainer = ({ container, image }: { container: string; image: string }) =>
-  `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', which is not Traefik' : ''}`;
+  `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', whose image is not known to be Traefik' : ''}`;
 
 type Listening = AuditValue<'exposure.listening'>[number];
 
@@ -94,6 +95,9 @@ export const judgePrograms: Judge = (subject) => {
   return evidence.found(items);
 };
 
+const onlyIdMeaning =
+  'Docker gives only the ID of an image when its name was not used or now belongs to a newer image. That also happens to a container that nobody changed.';
+
 export const judgeContainers: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const answer = evidence.readIfPresent('exposure.container_ports');
@@ -107,7 +111,9 @@ export const judgeContainers: Judge = (subject) => {
     value: `${showText(protocol).toUpperCase()} port ${port}: ${what}, port ${inside} inside`,
     expected: null,
     severity: 'critical',
-    meaning: image ? `Its image is ${showText(image)}. ${meaning}` : meaning,
+    meaning: image
+      ? `Its image is ${showText(image)}. ${isOnlyId(image) ? `${onlyIdMeaning} ` : ''}${meaning}`
+      : meaning,
     advice,
   });
   return evidence.found([

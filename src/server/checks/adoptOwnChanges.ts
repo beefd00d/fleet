@@ -24,6 +24,8 @@ interface OwnChange {
   values?: ReadonlySet<string> | undefined;
   /** Rules that the owner took away with it. */
   removed?: readonly UfwRule[];
+  /** It can only have taken these away, and brought nothing. */
+  takesOnly?: ReadonlySet<string>;
   /** Runs the role `firewall`, which also sets the level of logging, and takes away its own rules that are not in its list. */
   isWholeFirewall?: boolean;
 }
@@ -94,6 +96,27 @@ function readSshPort({ audit, machine }: Subject): number | undefined {
   return 'value' in answer ? answer.value.port.find((port) => port !== defaultSshPort) : undefined;
 }
 
+/**
+ * The lockdown of the central machine, which no job does, so the mark on the machine is the evidence. It covers only Fleet's own rules for
+ * public SSH that are gone, as Fleet knows them: a mark that somebody forged can hide that SSH was closed, and nothing that opens.
+ */
+function listLockdownOfInstaller(transaction: Transaction, subject: Subject): OwnChange[] {
+  const { machine, audit, now } = subject;
+  const answer = 'problem' in audit ? null : readAuditCheck(audit, 'recovery.lockdown');
+  if (!machine.isCentral || !answer || !('value' in answer) || !answer.value.locked_down) return [];
+  const [open, locked] = [false, true].map((isLockedDown) => readFleetRules(transaction, machine, isLockedDown));
+  const stays = new Set(locked?.map((rule) => itemOfRule(rule).value));
+  const sshPort = readSshPort(subject);
+  const takesOnly = new Set(
+    (open ?? [])
+      .filter((rule) => !stays.has(itemOfRule(rule).value))
+      .flatMap((rule) => [rule, ...(sshPort ? [{ ...rule, to_port: String(sshPort) }] : [])])
+      .map((rule) => itemOfRule(rule).value)
+      .filter((value) => !stays.has(value)),
+  );
+  return [{ key: 'firewall_rules', origin: 'fleet', startedAt: now, values: new Set(), takesOnly }];
+}
+
 /** Whether the job made the machine a server of Dokploy. A setup can have skipped that step. */
 const hasPrepared = (transaction: Transaction, jobId: string): boolean =>
   transaction
@@ -153,6 +176,7 @@ export function adoptOwnChanges(
         ...ofDokploy.map((change): OwnChange => ({ ...change, origin: undefined, startedAt, removed: [] })),
       ];
     })
+    .concat(listLockdownOfInstaller(transaction, subject))
     .filter((change) => change.key === key);
   if (changes.length === 0) return expected;
   const { items, problem } = observation;
@@ -169,7 +193,10 @@ export function adoptOwnChanges(
     problem === null &&
     !isThere(entry) &&
     changes.some(
-      ({ origin, values, removed }) => entry.origin === origin && removed === undefined && !values?.has(entry.value),
+      ({ origin, values, removed, takesOnly }) =>
+        entry.origin === origin &&
+        removed === undefined &&
+        (takesOnly ? takesOnly.has(entry.value) : !values?.has(entry.value)),
     );
   const adopted = [
     ...expected.filter((entry) => !own.some(({ id }) => id === entry.id) && !isTakenAway(entry)),

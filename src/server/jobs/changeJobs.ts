@@ -81,7 +81,7 @@ import {
 } from '../updatesOfMachines/updateRun';
 import { jobParametersSchema, saveJobParameters, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
-import { hasJobAhead, isSaveUndone } from './runningJobs';
+import { findBusyProblem, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 export type JobStarted = ChangeResult<{ jobId: string }>;
@@ -120,7 +120,6 @@ const tailscalePortProblem =
 const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
-export const busyProblem = 'Another job for this machine is waiting or running';
 const noLoginProblem = 'Fleet has no working login on this machine';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -139,9 +138,7 @@ export function startHostKeyReading(
 ): JobStarted {
   return database.transaction(
     (transaction) => {
-      const problem =
-        findSetupProblem(transaction, machineId, settings) ??
-        (hasJobAhead(transaction, machineId) ? busyProblem : null);
+      const problem = findSetupProblem(transaction, machineId, settings) ?? findBusyProblem(transaction, machineId);
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
@@ -197,7 +194,7 @@ function startWithLogin(
   return withLogin(database, settings, login, (transaction) => {
     const problem =
       findSetupProblem(transaction, machineId, settings) ??
-      (hasJobAhead(transaction, machineId) ? busyProblem : null) ??
+      findBusyProblem(transaction, machineId) ??
       findRefusalProblem(transaction, machineId, tryAnyway);
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
@@ -440,7 +437,8 @@ export function startNamesFix(
     (transaction) => {
       const problem = findFixProblem(transaction, { machineId, ...finding });
       if (problem) return { ok: false, problem };
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       const jobId = queueNamesUpdate(transaction, machineId, { actor, settings, finding });
       return jobId
         ? { ok: true, jobId }
@@ -499,7 +497,7 @@ function queueWithFleetKey(
   type: JobType,
   { machineId, actor, parameters, findProblem, findAccess: findLogin }: FleetKeyJob,
 ): JobStarted {
-  const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
+  const problem = findProblem(transaction) ?? findBusyProblem(transaction, machineId, type);
   if (problem) return { ok: false, problem };
   const access = findLogin(transaction);
   if (!access?.hostKey) return { ok: false, problem: noLoginProblem };
@@ -647,12 +645,13 @@ export function runJobAgain(
       timesContinued: _times,
       ...repeated
     } = parameters.data;
-    if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+    const type = target.type as JobType;
+    const busyProblem = findBusyProblem(transaction, machineId, type);
+    if (busyProblem) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
       return { ok: false, problem: 'Fleet cannot log in automatically yet. Enter the login again' };
     }
-    const type = target.type as JobType;
     const problem =
       findRepetitionProblem(transaction, target, { machineId, parameters: parameters.data, settings }) ??
       (jobsWithoutLogin.includes(type) ? null : findRefusalProblem(transaction, machineId, tryAnyway));

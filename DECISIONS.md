@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.144.0 |
+| Version | 0.145.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 09:52 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -705,3 +705,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 848 | `fleet-restore-ssh` is not missed on a machine whose public SSH was never closed. If it was closed before, or the machine does not say it, the finding stays | The lockdown installs it, so the notice came on every Fleet host right after its installation |
 | 849 | The Fleet host gets the advice of a machine that Fleet manages, whatever its level says | Its level is `monitor`, because the installer sets it up. The page said that Fleet only monitors it, above a button that shows how to close SSH |
 | 850 | The reason for a missing count of errors is not shown when the errors were read after it | The tab said that no line had arrived in 24 hours, above a list of errors |
+| 851 | **Fix it** stops a container named `dokploy-traefik` that was not started from the image `traefik`. It is not removed or renamed, and the preview says how to bring back Dokploy's own proxy. On the Fleet host the owner gets the commands | It was refused because "Dokploy manages it", which was false. Fleet deletes nothing, and the stopped container keeps the name, so Dokploy's own proxy cannot start before it is renamed |
+| 852 | Changes 850: a problem of the whole counting is not shown either when the errors were read after it, and "There are no log servers yet" never while there is one | The tab said so above a list of errors, right after the first log server was installed |
+| 853 | The finding about public SSH names every source that gets in, and no longer says "anyone on the internet" when the rules let in only some addresses | It said "anyone" for a rule for one address, and named only the first of two rules |
+| 854 | Changes the text of 844 to "whose image is not known to be Traefik". The text is the saved value, so a container that an earlier build of Phase 4 reported, or that was accepted there, is told once more. No release has the old text | Docker gives only an ID when the tag of the image has moved, and then it can be Dokploy's own proxy |
+| 855 | **Close public SSH** is accepted while a benchmark runs on the machine, and begins after it. It does not stop the benchmark. Every other job is refused, and the refusal names the job in the way | SSH stayed open until the owner tried again. The spec says nothing of this. Two jobs never run on one machine at once, and a benchmark that the owner started is not thrown away. It can be cancelled |
+| 856 | The mark of a lockdown on the Fleet host is enough to expect no more Fleet's own rules for public SSH that are gone. Only there, and only those rules | `install.sh --lockdown` is no job, so eight critical findings said that somebody had removed them. Root can forge the mark, but it then hides only that SSH was closed, and nothing that opens |
