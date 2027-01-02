@@ -58,8 +58,9 @@ export function readPollSums(
       .map((last) => [last.work, last]),
   );
   const add = (column: Parameters<typeof sum>[0]) => sum(column).mapWith(Number);
+  // They are JSON already. To let SQLite read and write them again takes four times as long.
   const listBuckets = (column: typeof pollHour.succeededBuckets | typeof pollHour.failedBuckets) =>
-    sql<string>`json_group_array(json(${column}))`;
+    sql<string>`'[' || group_concat(${column}) || ']'`;
   return database
     .select({
       work: pollHour.taskKey,

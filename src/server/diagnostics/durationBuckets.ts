@@ -19,7 +19,7 @@ function middleOf(bucket: number) {
 
 export function addBuckets(...parts: readonly DurationBuckets[]): DurationBuckets {
   const sum: DurationBuckets = {};
-  for (const part of parts) for (const [bucket, runs] of Object.entries(part)) sum[bucket] = (sum[bucket] ?? 0) + runs;
+  for (const part of parts) for (const bucket in part) sum[bucket] = (sum[bucket] ?? 0) + (part[bucket] ?? 0);
   return sum;
 }
 

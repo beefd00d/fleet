@@ -1182,16 +1182,16 @@ move through the values. The times of the axis come from `readTimeAxis`.
 `json_group_array` does not take from an index. `EXPLAIN QUERY PLAN` does not show the difference, only a measurement does. `drizzle-kit` breaks an expression with a comma in an index. The table reads one kind of work after the other, because `web` has 512 MB:
 90 days of 100 machines with a row for each (575,706 runs) needed about 145 MB more with a heap of 256 MB.
 
-With 50 machines, the first schedules, two SFTP storages and 90 days (331,275 runs, 3,000 jobs, 15,127 hours of polls), on a workstation with a load of 4 to 6 on 32 cores, the median of nine in ms:
+With 50 machines, the first schedules, two SFTP storages and 90 days (331,275 runs, 3,000 jobs, 15,124 hours of polls), on a workstation with a load of 8 to 10 on 32 cores, the median of three rounds of nine in ms:
 
 | | 24 hours | 7 days | 30 days | 90 days |
 |---|---|---|---|---|
-| Totals and typical runs | 4 | 13 | 45 | 130 |
-| Running at once | 28 | 37 | 68 | 133 |
-| The runs of `quick_check` on all machines | 3 | 9 | 29 | 67 |
-| The hours of `pulse_read` | 1 | 4 | 7 | 12 |
-| The table of all tasks | 3 | 16 | 64 | 195 |
-| The same with a row for each machine | 4 | 20 | 80 | 232 |
+| Totals and typical runs | 4 | 12 | 42 | 129 |
+| Running at once | 27 | 35 | 62 | 128 |
+| The runs of `quick_check` on all machines | 3 | 7 | 23 | 67 |
+| The hours of `pulse_read` | 1 | 4 | 7 | 14 |
+| The table of all tasks | 3 | 14 | 63 | 195 |
+| The same with a row for each machine | 4 | 18 | 80 | 244 |
 
 Before that index, the same table took 620 ms for 90 days. While another period is read, the page keeps the old numbers under a spinner.
 
@@ -1200,7 +1200,7 @@ Before that index, the same table took 620 ms for 90 days. While another period 
 `measurePoll` (`src/worker/pollRecord.ts`) goes around each poll and adds its time to a sum in memory. Once a minute, and when the worker stops, `savePollRecord` adds these sums to `poll_hour` in one transaction
 (`savePollHours`), and then forgets them. So:
 
-- **A poll waits for no write of its own.** Measured with a poll that does nothing: 0.19 ms before and 0.20 ms with the record, of which the record itself is 0.002 ms. One saving for all seven polls takes 1.4 ms, once a minute.
+- **A poll waits for no write of its own.** Measured with a poll that does nothing: 0.19 ms before and about 0.01 ms more with the record, of which the record itself is 0.002 ms. One saving for all seven polls takes 1.3 ms, once a minute, and seldom up to 18 ms.
 - **A crash loses at most the last minute,** and a stop in good order nothing. What could not be saved, such as on a full disk, stays in memory for the next minute.
 - **Nothing counts twice.** All seven rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
 - **The time of a poll includes a stall of Fleet,** because all of the worker shares one thread. While another process locked the database for 5 seconds, a poll of 50 ms was recorded with 5 s. So a single slow run says little, and the median more.
@@ -1210,7 +1210,7 @@ Before that index, the same table took 620 ms for 90 days. While another period 
 
 **The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), eight for each doubling, so each is 9% wide. Its middle stands for all in it, so a median or 95% is about 4% off, and at most 9% for a few milliseconds, which are rounded. The sums, the numbers of runs and the slowest run are exact.
 
-Seven polls make at most 7 x 24 x 90 = 15,120 rows in 90 days, about 4 MB with the indexes. All are tasks of Fleet itself, so the number of machines does not matter. `removeOldRuns` removes older ones.
+Seven polls make at most 7 x 24 x 90 = 15,120 rows in 90 days, about 5 MB with the indexes. All are tasks of Fleet itself, so the number of machines does not matter. `removeOldRuns` removes older ones.
 
 ### The updates of a machine
 
