@@ -10,6 +10,7 @@ export type EventType =
   | 'address_changed'
   | 'address_removed'
   | 'benchmark_changed'
+  | 'certificate_changed'
   | 'check_accepted'
   | 'check_changed'
   | 'dns_changed'
