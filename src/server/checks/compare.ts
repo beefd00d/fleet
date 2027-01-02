@@ -142,6 +142,7 @@ export function compare(
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 
+  const adviceOf = (id: string) => items.find((item) => item.id === id)?.advice;
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
     .map(
@@ -178,11 +179,18 @@ export function compare(
   const seen = [...found, ...missing].map((difference) => {
     const before = open.find((entry) => isNoNews(key, difference, entry));
     const same = before ?? open.find(({ id }) => id === difference.id);
-    if (!same) return difference;
+    const advice = adviceOf(difference.id);
+    const withAdvice = { ...difference, meaning: [difference.meaning, ...(advice ? [advice] : [])].join(' ') };
+    if (!same) return withAdvice;
     const openSince = openSinceOf(same);
     const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
-    const ofOwner = same.isRejected ? { meaning: `${rejectedText} ${difference.meaning}`, isRejected: true } : {};
-    return { ...difference, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
+    const hasChanged = !before || Boolean(before.hasChangedSinceReview);
+    const ofOwner = same.isRejected && {
+      meaning: `${rejectedText} ${(hasChanged ? withAdvice : difference).meaning}`,
+      isRejected: true,
+      ...(hasChanged && { hasChangedSinceReview: true }),
+    };
+    return { ...withAdvice, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.
   const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>

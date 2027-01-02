@@ -25,6 +25,7 @@ import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import {
   checkResult,
+  event,
   expectedState,
   job,
   jobStep,
@@ -224,6 +225,55 @@ describe('a machine that Fleet has set up', () => {
       lockedDown(false);
       check();
       expect(restoreProgram()).toHaveLength(1);
+    });
+  });
+
+  describe('whose public SSH was never closed', () => {
+    const answers: OutsideLook['answers'] = [22, 5822].map((port) => ({
+      address: '192.0.2.7',
+      family: 'ipv4',
+      port,
+      answer: 'open',
+      isSsh: true,
+    }));
+    const removeProgram = () => {
+      set('recovery.fleet_restore_ssh', { present: false });
+      const [first] = valueOf<object[]>('ssh.listening');
+      set('ssh.listening', [...valueOf<object[]>('ssh.listening'), { ...first, port: 22 }]);
+      set('firewall.ssh_openings', [{ family: 'ipv4', rule: '-A x', source: null, ports: [22, 5822] }]);
+    };
+    beforeEach(() => {
+      database.delete(snapshot).run();
+      database.delete(checkResult).run();
+      database.update(machine).set({ isCentral: true, manageLevel: 'monitor' }).run();
+      const answer = { locked_down: false, confirmed_at: null, restore_goes_back_to: null };
+      set('recovery.lockdown', answer);
+      removeProgram();
+      outside.answers = answers;
+    });
+
+    it('needs no way back in yet, and says how the Fleet host is closed', () => {
+      check();
+      expect(read('ssh_public_ports').title).toBe('Public SSH was never closed');
+      expect(read('ssh_public_ports').advice).toContain('./bootstrap/install.sh --lockdown atlas');
+      expect(read('ssh_public_ports').advice).not.toContain('only monitors');
+      expect(open()).not.toContain('recovery_restore_ssh');
+    });
+
+    it('needs one when SSH was closed before, also when the mark is gone', () => {
+      set('recovery.lockdown', {
+        locked_down: false,
+        confirmed_at: null,
+        restore_goes_back_to: '2026-12-01T00:00:00Z',
+      });
+      check();
+      expect(open()).toContain('recovery_restore_ssh');
+    });
+
+    it('needs one when the machine does not say whether it was closed', () => {
+      setAnswer('recovery.lockdown', { status: 'unknown', reason: 'no answer' });
+      check();
+      expect(open()).toContain('recovery_restore_ssh');
     });
   });
 
@@ -2175,6 +2225,39 @@ it('lets the owner untick a line of a list that nobody has confirmed', () => {
   check();
   expect(read('accounts_logins').differences.map(({ actual }) => actual)).toEqual([mallory?.text]);
   expect(messages()).toEqual([]);
+});
+
+it('has words of its own for a rejected line, and warns again when it changes', () => {
+  addUser('mallory');
+  check();
+  const { review } = read('accounts_logins');
+  const mallory = review?.lines.find(({ text }) => text.includes('mallory'));
+  const marks = { seen: [review?.mark ?? ''], unexpected: [mallory?.mark ?? ''] };
+  const acceptance = { machineId, checkKey: 'accounts_logins', reason: 'I did not add it', ...marks } as const;
+  expect(acceptCheck(database, acceptance, 'a')).toEqual({ ok: true });
+  const rejectedTitle = 'A user that you said is not expected can log in';
+  const lastEvent = database.select().from(event).where(eq(event.type, 'check_accepted')).get()?.message;
+  expect(lastEvent).toMatch(/^Reviewed: .*\. Not expected: mallory.*\. Expected: .*Reason: I did not add it$/);
+  for (let round = 0; round < 2; round += 1) {
+    expect(read('accounts_logins').title).toBe(rejectedTitle);
+    expect(read('accounts_logins').differences[0]?.meaning).toContain(rejectedText);
+    expect(read('accounts_logins').differences[0]?.meaning).not.toContain('broken in');
+    check();
+  }
+  expect(read('accounts_logins').differences[0]?.meaning).toContain('This user can log in');
+  expect(listFindings(database, now).map(({ title }) => title)).toContain(rejectedTitle);
+  expect(messages()).toEqual([]);
+  const setPassword = (password: string) => {
+    const users = valueOf<{ name: string }[]>('accounts.login_users');
+    Object.assign(users.find(({ name }) => name === 'mallory') ?? {}, { password });
+  };
+  setPassword('empty');
+  for (let round = 0; round < 2; round += 1) {
+    check();
+    expect(read('accounts_logins').title).toBe('A new user can log in');
+    expect(read('accounts_logins').differences[0]?.meaning).toContain('Someone may have broken in');
+    expect(messages()).toHaveLength(1);
+  }
 });
 
 it('lets no job of Fleet make a rejected line expected again', () => {

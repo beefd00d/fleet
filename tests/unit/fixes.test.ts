@@ -348,7 +348,11 @@ describe('what puts a finding right', () => {
     ['ssh_listening', '22'],
     ['recovery_restore_ssh', ''],
   ] as [CheckKey, string][])('says that %s needs a lockdown on a machine that is not closed', (key, text) => {
-    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = false;
+    // Somebody opened it again, so the way back in has to be there.
+    Object.assign(valueOf<object>(audit, 'recovery.lockdown'), {
+      locked_down: false,
+      restore_goes_back_to: '2026-12-01T00:00:00Z',
+    });
     check();
     if (key === 'ssh_listening') {
       add('ssh.listening', {

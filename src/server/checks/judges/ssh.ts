@@ -52,13 +52,15 @@ const describeLockdown = ({ isCentral, name }: LockdownTarget) =>
 const monitoredAdvice =
   'Fleet only monitors this machine, and has never seen public SSH closed on it. Close it on the machine, or mark it as expected if it is meant to be open';
 
+/** The installer sets up the Fleet host, so its level says nothing. */
+const isSetUpByFleet = ({ isCentral, manageLevel }: Pick<LockdownTarget, 'isCentral' | 'manageLevel'>) =>
+  isCentral || manageLevel === 'manage';
+
 /** What the owner has to know and do about a machine whose public SSH was never closed. */
 export const describeNeverClosed = (machine: LockdownTarget) =>
-  machine.manageLevel === 'manage'
-    ? `This is an unfinished step of the setup. ${describeLockdown(machine)}`
-    : monitoredAdvice;
+  isSetUpByFleet(machine) ? `This is an unfinished step of the setup. ${describeLockdown(machine)}` : monitoredAdvice;
 export const describeNotSeen = (machine: LockdownTarget) =>
-  machine.manageLevel === 'manage'
+  isSetUpByFleet(machine)
     ? `Fleet has never seen public SSH closed on this machine. ${describeLockdown(machine)}`
     : monitoredAdvice;
 
@@ -206,17 +208,14 @@ export const judgeSshListening: Judge = (subject) => {
 /** systemd holds the port where `ssh.socket` starts the server. */
 const ownServerPrograms: readonly string[] = ['/usr/sbin/sshd', '/usr/lib/systemd/systemd'];
 
-function describeOwnServer(
-  port: number,
-  { machine: { isCentral, manageLevel }, publicSsh }: Pick<Subject, 'machine' | 'publicSsh'>,
-) {
+function describeOwnServer(port: number, { machine, publicSsh }: Pick<Subject, 'machine' | 'publicSsh'>) {
   if (port !== defaultSshPort) return "The machine's own SSH server is set to listen on this port too.";
   // Not from the mark on the machine, which somebody who broke in can take away.
   if (publicSsh === 'closed_before')
     return "The machine's own SSH server listens on this port, although public SSH was closed.";
-  if (manageLevel !== 'manage') return "The machine's own SSH server also listens on this port.";
+  if (!isSetUpByFleet(machine)) return "The machine's own SSH server also listens on this port.";
   return `The machine's own SSH server also listens on this port. Fleet's setup leaves it open until public SSH is closed. ${
-    isCentral
+    machine.isCentral
       ? 'To close it, run install.sh with --lockdown'
       : "To close it, use Close public SSH on the machine's page"
   }.`;
@@ -313,8 +312,8 @@ export const judgeSshKeys: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const { adminUser, adminFingerprints, fleetFingerprints } = subject;
   const files = evidence.read('ssh.authorized_keys') ?? [];
-  const meaning =
-    'Anyone with this key can log in. Someone may have broken in, so check the machine before you change anything.';
+  const meaning = 'Anyone with this key can log in.';
+  const advice = 'Someone may have broken in, so check the machine before you change anything.';
   const items = files.flatMap(({ user, path, keys, invalid_lines: invalidLines }): ObservedItem[] => {
     const who = user === null ? allUsers : showText(user);
     const isOfAdmin = user !== null && user === adminUser;
@@ -333,6 +332,7 @@ export const judgeSshKeys: Judge = (subject) => {
             expected: null,
             severity: 'critical',
             meaning: `${comment ? `The comment of the key is "${showText(comment)}". ` : ''}It is in ${showText(path)}. ${meaning}`,
+            advice,
             ...(isFleets && { origin: 'fleet' as const }),
           };
         }),
@@ -344,6 +344,7 @@ export const judgeSshKeys: Judge = (subject) => {
               expected: null,
               severity: 'critical' as const,
               meaning: `Fleet cannot read them in ${showText(path)}. The SSH server may understand more than Fleet does. ${meaning}`,
+              advice,
             },
           ]
         : []),
@@ -362,6 +363,7 @@ export const judgeSshKeys: Judge = (subject) => {
       expected: null,
       severity: 'critical',
       meaning: `Fleet cannot see which keys these are. ${meaning}`,
+      advice,
     });
   }
   return evidence.found(items);

@@ -163,8 +163,9 @@ describe('a machine whose public SSH was never closed', () => {
     `);
   });
 
-  it('names the command for the Fleet host', () => {
+  it.each(['manage', 'monitor'] as const)('names the command for the Fleet host, at the level %s', (manageLevel) => {
     makeCentral();
+    database.update(machine).set({ manageLevel }).run();
     check();
     expect(bodies()).toMatchInlineSnapshot(`
       [

@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { setTimeout as wait } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
@@ -437,6 +438,24 @@ describe('reading the latest errors', () => {
         .all()
         .filter(({ type }) => type === 'log_rules_changed'),
     ).toHaveLength(2);
+  });
+
+  it('does not say that no line has arrived above errors that it read after that count', async () => {
+    const { atlas, server } = await prepare();
+    setServers({ machineId: atlas, port: (await startLogServer()).port });
+    await count();
+    expect(describeOf(atlas)).toMatchObject({ counts: null, reading: null });
+    expect(describeOf(atlas).problem).toContain('No line from this machine has arrived');
+    setServers({ machineId: atlas, port: server.port });
+    await wait(2);
+    await read(atlas);
+    expect(describeOf(atlas).reading?.groups).toHaveLength(3);
+    expect(describeOf(atlas)).toMatchObject({ counts: null, problem: null });
+    // A count after that is about the time since then.
+    setServers({ machineId: atlas, port: (await startLogServer()).port });
+    await wait(2);
+    await count();
+    expect(describeOf(atlas).problem).toContain('No line from this machine has arrived');
   });
 
   it('says that it cannot tell what is new when a day fails or the server has nothing older', async () => {

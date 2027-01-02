@@ -28,6 +28,9 @@ export const dokployTraefik = 'dokploy-traefik';
 const officialTraefik = /^(docker\.io\/)?(library\/)?traefik([:@]|$)/;
 /** Anything can take the name of the container. Docker gives an image only its ID when its tag belongs to another one by now. */
 export const isOfficialTraefik = (image: string) => officialTraefik.test(image);
+/** What this one container may have open is expected by its name, so another program behind the name has to be another finding. */
+export const nameContainer = ({ container, image }: { container: string; image: string }) =>
+  `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', which is not Traefik' : ''}`;
 
 type Listening = AuditValue<'exposure.listening'>[number];
 
@@ -84,7 +87,8 @@ export const judgePrograms: Judge = (subject) => {
         value: `${showText(protocol).toUpperCase()} port ${isChanging ? 'that changes' : port}: ${program}`,
         expected: null,
         severity: 'critical',
-        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still block them. ${advice}`,
+        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still block them.`,
+        advice,
       };
     });
   return evidence.found(items);
@@ -96,27 +100,22 @@ export const judgeContainers: Judge = (subject) => {
   if (answer === 'absent') return evidence.notThere('exposure.container_ports', answer, 'services_docker');
   if (answer === 'missing') evidence.read('exposure.container_ports');
   const { containers = [], services = [] } = answer && answer !== 'missing' ? answer : {};
-  const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet. ${advice}`;
+  const meaning =
+    "Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet.";
   const describe = (protocol: string, port: number, inside: number, what: string, image = ''): ObservedItem => ({
     id: portId(protocol, port, what),
     value: `${showText(protocol).toUpperCase()} port ${port}: ${what}, port ${inside} inside`,
     expected: null,
     severity: 'critical',
     meaning: image ? `Its image is ${showText(image)}. ${meaning}` : meaning,
+    advice,
   });
   return evidence.found([
     ...containers
       .filter(({ scope }) => openScopes.includes(scope))
       .map(({ protocol, port, container_port: inside, container, image }) =>
         // Not the image in the value, because every update of a container has another one.
-        describe(
-          protocol,
-          port,
-          inside,
-          // What this name may have open is expected, so another program behind it has to be another finding.
-          `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', which is not Traefik' : ''}`,
-          image,
-        ),
+        describe(protocol, port, inside, nameContainer({ container, image }), image),
       ),
     ...services.map(({ protocol, port, container_port: inside, service }) =>
       describe(protocol, port, inside, `service ${showText(service)}`),
@@ -183,7 +182,8 @@ export const judgeFromOutside: Judge = (subject) => {
         value: describeOutsidePort(port, family),
         expected: null,
         severity: 'critical',
-        meaning: `Anyone on the internet can reach it, for example at ${address}.${behind} ${advice}`,
+        meaning: `Anyone on the internet can reach it, for example at ${address}.${behind}`,
+        advice,
         answeredAt: [placeOf(answer)],
       };
     });
