@@ -45,6 +45,9 @@ interface State {
   ports?: number[];
   /** Those that answer from outside. */
   reached?: number[];
+  /** Why the look from outside failed. */
+  problems?: string[];
+  loginFails?: boolean;
   /** Over which the machine was tried. */
   tried?: Family[];
   isMarked?: boolean;
@@ -59,6 +62,8 @@ function check({
   ports = [22, 5822],
   reached = ports,
   tried = ['ipv4'],
+  problems = [],
+  loginFails = false,
   isMarked = false,
   openings = { status: 'known', value: [] },
   lockdown,
@@ -84,11 +89,16 @@ function check({
       return { address: addresses[family], family, port, answer, isSsh: isOpen };
     }),
   );
-  const outside = { answers, problems: [], notChecked: tried.length > 0 ? [] : ['Nobody looked from outside'] };
+  const outside = { answers, problems, notChecked: tried.length > 0 ? [] : ['Nobody looked from outside'] };
   database.transaction((transaction) =>
     saveResults(
       transaction,
-      readSubject(transaction, settings, { machine: target, audit: parsed, outside, now: new Date() }),
+      readSubject(transaction, settings, {
+        machine: target,
+        audit: loginFails ? { problem: 'no login' } : parsed,
+        outside,
+        now: new Date(),
+      }),
       keys ? { keys } : {},
     ),
   );
@@ -179,6 +189,20 @@ describe('a machine whose public SSH was never closed', () => {
     expect(bodies()[1]).not.toContain('ports 22');
   });
 
+  it('stays so after a restart, and after a look that did not try the open address', () => {
+    addAddress('ipv6');
+    const openings = { status: 'unknown', reason: 'no answer' };
+    check({ openings });
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    check({ openings, loginFails: true, reached: [] });
+    check({ openings, tried: ['ipv6'], reached: [] });
+    check({ openings });
+    expect(bodies()).toEqual([]);
+    expect(checksOf()[0]?.key).toBe('ssh_public_ports');
+    expect(open()).toEqual([]);
+  });
+
   it('has no word of a break-in when a quick check is the first one, nor in the full check after it', () => {
     check({ keys: ['ssh_public_ports', 'firewall_on'] });
     check({
@@ -250,6 +274,33 @@ describe('a machine whose public SSH was closed and is open now', () => {
     database.delete(notification).run();
     check();
     expectAlarm();
+  });
+
+  it.each([[22, 5822], [5822]])(
+    'is known from the firewall while the look from outside fails, with port %i',
+    (...ports) => {
+      check({ ports, tried: [], problems: ['The other machine did not respond'] });
+      database.delete(notification).run();
+      check();
+      expectAlarm();
+    },
+  );
+
+  it('is known from the SSH server that did not listen on port 22', () => {
+    check({ ports: [5822], tried: [], openings: { status: 'unknown', reason: 'no answer' } });
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is known from the firewall at home, before the home has an IPv6 address', () => {
+    database.update(machine).set({ hosting: 'home' }).run();
+    check({ tried: [] });
+    database.delete(notification).run();
+    addAddress('ipv6');
+    check({ tried: ['ipv6'] });
+    expect(bodies()).toEqual([expect.stringContaining(breakIn)]);
+    expect(bodies()[0]).toContain('Public SSH is open');
   });
 
   it('is known from a result of 0.3.0 that was never "ok", with every mark gone', () => {

@@ -104,8 +104,8 @@ function readPresentState(database: Reader, messages: readonly Told[]): (message
     );
     const isSaidBelow = (text: string) =>
       open.some((line) => line.text === text || line.differences.some((difference) => isLineOf(text, difference))) ||
-      // It was true when it was sent, but what is open was never closed.
-      (isAllOpen && isNeverClosed && (breakInSentences.includes(text) || text.endsWith(`: ${portOfSsh.actual}`)));
+      // The warning of a break-in stays as it was sent: nobody can tell what an older version saw.
+      (isAllOpen && isNeverClosed && text.endsWith(`: ${portOfSsh.actual}`));
     const mayHaveChanged =
       isOldCheckMessage(message) &&
       lines.some(

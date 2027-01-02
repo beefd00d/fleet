@@ -1,8 +1,9 @@
 import { and, eq, like, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { isProxmoxNode, readAuditCheck } from '../../shared';
+import { defaultSshPort, fleetSshPort, isProxmoxNode, readAuditCheck } from '../../shared';
 import { readActual } from '../checks/compare';
-import type { Observation, Subject } from '../checks/observation';
+import { isOpeningToInternet, isReachable } from '../checks/judges/ssh';
+import { placeOf, type Observation, type Subject } from '../checks/observation';
 import type { Database, Reader } from '../database/connection';
 import { event, snapshot, type checkResult } from '../database/schema';
 import { publicSshClosed, readLockdownState } from './lockdownState';
@@ -15,8 +16,12 @@ export type PublicSshHistory = 'closed_before' | 'never_closed' | 'not_seen' | '
 
 /** The row of `snapshot` that keeps it. Once it says `closed_before`, nothing on the machine can change that. */
 const historyKey = 'public_ssh_history';
-const historySchema = z.object({ history: z.enum(['closed_before', 'never_closed', 'not_seen']) });
-type SavedHistory = z.infer<typeof historySchema>['history'];
+const historySchema = z.object({
+  history: z.enum(['closed_before', 'never_closed', 'not_seen']),
+  /** With `never_closed`: each address and port that ever answered from outside, as `placeOf` writes it. */
+  openPlaces: z.array(z.string()).default([]),
+});
+type SavedHistory = z.infer<typeof historySchema>;
 /** How the event began, before this row existed, when the finding about public SSH ended. */
 const closedAgainMessage = 'As expected again, Public SSH is closed%';
 
@@ -26,15 +31,19 @@ function readSaved(database: Reader, machineId: string): SavedHistory | null {
     .from(snapshot)
     .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, historyKey)))
     .get();
-  return historySchema.safeParse(row?.payload).data?.history ?? null;
+  return historySchema.safeParse(row?.payload).data ?? null;
 }
 
 export function readPublicSshHistory(database: Reader, machineId: string): PublicSshHistory {
-  return readSaved(database, machineId) ?? 'unknown';
+  return readSaved(database, machineId)?.history ?? 'unknown';
 }
 
-function save(database: Pick<Database, 'insert'>, machineId: string, history: SavedHistory, fetchedAt: Date) {
-  const values = { payload: { history }, fetchedAt };
+function save(
+  database: Pick<Database, 'insert'>,
+  machineId: string,
+  { history, openPlaces = [], fetchedAt }: z.input<typeof historySchema> & { fetchedAt: Date },
+) {
+  const values = { payload: { history, openPlaces }, fetchedAt };
   database
     .insert(snapshot)
     .values({ machineId, integration: historyKey, ...values })
@@ -58,14 +67,40 @@ const hasClosedEvent = (database: Reader, machineId: string) =>
     .limit(1)
     .get() !== undefined;
 
+type PreviousResult = typeof checkResult.$inferSelect | undefined;
+
 interface PublicSshCheck {
   machine: Pick<Subject['machine'], 'id' | 'hosting'>;
   roleCode: string | null;
   audit: Subject['audit'];
   outside: Subject['outside'];
-  isOnlyFromOutside?: Subject['isOnlyFromOutside'];
   publicAddresses: Subject['publicAddresses'];
   now: Date;
+}
+
+function isClosedByFirewall(audit: Subject['audit'], machine: Pick<Subject['machine'], 'hosting'>): boolean {
+  const openings = 'sections' in audit ? readAuditCheck(audit, 'firewall.ssh_openings') : null;
+  return openings?.status === 'known' && !openings.value.some((opening) => isOpeningToInternet(opening, machine));
+}
+
+/** Until the lockdown, the SSH server listens on both ports. */
+function isLikeAfterLockdown(audit: Subject['audit']): boolean {
+  const listening = 'sections' in audit ? readAuditCheck(audit, 'ssh.listening') : null;
+  if (listening?.status !== 'known') return false;
+  const ports = listening.value.filter(({ scope }) => isReachable(scope)).map(({ port }) => port);
+  return ports.includes(fleetSshPort) && !ports.includes(defaultSshPort);
+}
+
+/** An address that the machine no longer has is not waited for. */
+function isSilentWhereOpen(
+  openPlaces: string[],
+  { audit, outside, publicAddresses }: Pick<PublicSshCheck, 'audit' | 'outside' | 'publicAddresses'>,
+): boolean {
+  if (!('sections' in audit) || outside.answers.length === 0) return false;
+  const tried = new Set(outside.answers.map(placeOf));
+  return openPlaces.every(
+    (place) => tried.has(place) || !publicAddresses.some(({ address }) => place.startsWith(`${address} `)),
+  );
 }
 
 /**
@@ -74,19 +109,25 @@ interface PublicSshCheck {
  */
 export function updatePublicSshHistory(
   database: Reader & Pick<Database, 'insert'>,
-  { machine, roleCode, audit, outside, isOnlyFromOutside, publicAddresses, now }: PublicSshCheck,
-  { found, previous }: { found: Observation; previous: typeof checkResult.$inferSelect | undefined },
+  { machine, roleCode, audit, outside, publicAddresses, now }: PublicSshCheck,
+  { found, previous }: { found: Observation; previous: PreviousResult },
 ): PublicSshHistory {
   const { id } = machine;
   const saved = readSaved(database, id);
-  if (saved === 'closed_before') return saved;
+  if (saved?.history === 'closed_before') return saved.history;
   const answer = 'sections' in audit ? readAuditCheck(audit, 'recovery.lockdown') : null;
   const lockdown = answer?.status === 'known' ? answer.value : null;
   const isOpen = found.items.length > 0;
   // At home the rules for IPv4 are left out, so without another address nothing was looked at.
   const isNothingToSee = machine.hosting === 'home' && publicAddresses.length === 0;
-  const isFirewallRead = found.problem === null && !isOnlyFromOutside;
-  const isSeenClosed = !isOpen && !isNothingToSee && (isFirewallRead || outside.answers.length > 0);
+  const isSeenClosed =
+    !isOpen &&
+    (isClosedByFirewall(audit, machine) ||
+      isLikeAfterLockdown(audit) ||
+      // One restart or a look at another address must not turn a machine that was never closed into one that was.
+      (saved?.history === 'never_closed'
+        ? isSilentWhereOpen(saved.openPlaces, { audit, outside, publicAddresses })
+        : outside.answers.length > 0));
   const wasOpen = Boolean(previous && (readActual(previous).items.length > 0 || previous.differences?.length));
   if (
     // The copy of the open state outlives the mark that the undo takes away.
@@ -97,17 +138,19 @@ export function updatePublicSshHistory(
     readLockdownState(database, id)?.isLockedDown ||
     hasClosedEvent(database, id)
   ) {
-    save(database, id, 'closed_before', now);
+    save(database, id, { history: 'closed_before', fetchedAt: now });
     return 'closed_before';
   }
-  if (saved === 'never_closed') return saved;
   // A node closes SSH with the firewall of Proxmox, which leaves no such mark.
   const isUnmarked = lockdown !== null && !isProxmoxNode(roleCode);
-  if (isOpen && isUnmarked) {
-    save(database, id, 'never_closed', now);
+  if (saved?.history === 'never_closed' || (isOpen && isUnmarked)) {
+    const openPlaces = [
+      ...new Set([...(saved?.openPlaces ?? []), ...found.items.flatMap(({ answeredAt = [] }) => answeredAt)]),
+    ];
+    save(database, id, { history: 'never_closed', openPlaces, fetchedAt: now });
     return 'never_closed';
   }
   if (isOpen) return 'unknown';
-  save(database, id, 'not_seen', now);
+  save(database, id, { history: 'not_seen', fetchedAt: now });
   return isUnmarked ? 'not_seen' : 'unknown';
 }

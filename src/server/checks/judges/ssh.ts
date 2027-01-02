@@ -18,7 +18,6 @@ import {
   placeOf,
   portId,
   showText,
-  subjectOf,
   type Judge,
   type ObservedItem,
   type Subject,
@@ -26,6 +25,12 @@ import {
 
 const isPrivateSource = (source: string | null) =>
   source !== null && describeAddress(source.split('/')[0] ?? '').scope === 'private';
+
+/** At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in. */
+export const isOpeningToInternet = (
+  { family, source }: Pick<AuditValue<'firewall.ssh_openings'>[number], 'family' | 'source'>,
+  { hosting }: Pick<Subject['machine'], 'hosting'>,
+) => hosting !== 'home' || (family === 'ipv6' && !isPrivateSource(source));
 
 const portsSchemaOf = (ports: unknown): number[] =>
   Array.isArray(ports) ? ports.filter((port): port is number => typeof port === 'number') : [];
@@ -94,8 +99,7 @@ export const judgePublicSsh: Judge = (subject) => {
   const withoutAddress: string[] = [];
   const hasPublicIpv6 = publicAddresses.some(({ family }) => family === 'ipv6');
   for (const { family, rule, source, ports } of openings) {
-    // At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in.
-    if (isHome && (family === 'ipv4' || isPrivateSource(source))) continue;
+    if (!isOpeningToInternet({ family, source }, machine)) continue;
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
     const value = source === null ? openToInternet : `Open to ${showText(source)}`;
     const listed = portsSchemaOf(ports);
@@ -133,25 +137,19 @@ function isIpv6Silent({ audit, outside, publicAddresses, isOnlyFromOutside }: Su
   );
 }
 
-const isReachable = (scope: string) => scope !== 'loopback' && scope !== 'tailnet';
+export const isReachable = (scope: string) => scope !== 'loopback' && scope !== 'tailnet';
 
 /**
- * Until the lockdown, the SSH server of the system keeps port 22 open. The finding about public SSH says so already, so this one is left out
- * then. Any other program on that port is a finding of its own.
+ * Until the lockdown, the SSH server of the system keeps port 22 open. The finding about public SSH says so already, also when this check
+ * could not look at it again, so this one is left out then. Any other program on that port is a finding of its own.
  */
 function isSaidByPublicSsh(subject: Subject, { port, processes }: AuditValue<'ssh.listening'>[number]): boolean {
   return (
     subject.publicSsh === 'never_closed' &&
     port === defaultSshPort &&
     processes.some(({ unit }) => ownSshUnits.includes(unit ?? '')) &&
-    processes.every(({ program }) => program === 'sshd' || program === 'systemd') &&
-    isPublicSshOpen(subject, port)
+    processes.every(({ program }) => program === 'sshd' || program === 'systemd')
   );
-}
-
-function isPublicSshOpen(subject: Subject, port: number): boolean {
-  const found = judgePublicSsh(subject);
-  return Boolean(found && 'items' in found && found.items.some(({ id }) => subjectOf(id) === portId('tcp', port)));
 }
 
 export const judgeSshListening: Judge = (subject) => {

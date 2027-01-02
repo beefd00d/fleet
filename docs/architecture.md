@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.135.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:16 CST |
+| Last modified | 2027-01-01 23:27 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1722,7 +1722,7 @@ All ports of public SSH are one line. **Change words there and never in a judge:
 
 **Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from "closed". `updatePublicSshHistory` judges it with each new result of `ssh_public_ports`, before the other checks:
 
-- `closed_before`: a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check in which nothing was open. For the last, a look from outside that got silence is enough, or rules of the firewall that were read completely. A result of a version that did not save this counts as closed unless it had something open.
+- `closed_before`: a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check in which nothing was open. For the last, one of these is enough: a look from outside that got silence, rules of the firewall that were read completely, or an SSH server that listens on 5822 and not on 22. Once it is `never_closed`, silence counts only when Fleet could log in and every place that was open was tried, so a restart changes nothing. A result of a version that did not save this counts as closed unless it had something open.
 - `never_closed`: a check **saw** SSH open, the machine says that it has no mark and no copy, and no check before it saw SSH closed.
 - `not_seen`: the machine has no mark, but nobody could look yet whether SSH is open. A message then says that Fleet has never seen it closed, and has no word of a break-in only if it is from the first check.
 - `unknown`: everything else, treated as closed before. Also every Proxmox node, whose firewall leaves no mark.
@@ -1730,7 +1730,7 @@ All ports of public SSH are one line. **Change words there and never in a judge:
 While it is `never_closed`:
 
 - The finding stays critical, as section "Scheduled checks" of the spec wants. It says "Public SSH was never closed" and how to close it.
-- `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there and `ssh_public_ports` has that port. Another program there, or another port, is a finding of its own.
+- `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there, also in a check that could not look from outside. Another program there, or another port, is a finding of its own.
 - It is told once, also when Fleet learns only later that 22 or 5822 answers from outside after it said that SSH listens on 22. Another port, or one that is open to more than before, is told again.
 - What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 

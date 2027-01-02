@@ -81,7 +81,11 @@ async function askMachine(
   // One after the other, because fleet-audit takes one section at a time.
   for (const section of listSections({ isNode, isHistoryKnown })) {
     const answer = await auditAlone(reading, section);
-    if ('problem' in answer) return answer;
+    if ('problem' in answer) {
+      // The checks need the others. Without this one Fleet takes public SSH for closed before.
+      if (section === 'recovery') break;
+      return answer;
+    }
     const audit = parseAudit(answer.audit);
     if (!audit) return unknownForm;
     audits.push(audit);

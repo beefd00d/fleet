@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.149.0 |
+| Version | 0.150.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:56 CST |
+| Last modified | 2027-01-01 23:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -398,3 +398,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 580 | With a very large database, `web` does not start on a full disk, because its read-only copy counts against the 512 MB memory limit. It worked at 323 MB and was killed again and again at 624 MB, without a line in the log. The databases in the tests were 23 MB. When `/tmp` is too small for the copy, `web` restarts in a loop and logs `ENOSPC` with `copyfile` | No pages until there is space | Free some space. Fleet then starts by itself |
 | 581 | After an update that failed on a full disk, `fleet status` still says "Putting back Fleet 0.2.0 failed too", although 0.2.0 runs again | The text is out of date | Look at the version and the state of `web` and `worker` in the same output |
 | 582 | With the data folder on a filesystem of its own, `fleet status` shows the free space of the root disk and no problem when the data folder is full | The number is misleading. `install.sh` never sets a machine up that way | `df -h /var/lib/fleet` |
+| 590 | Public SSH that was closed without a job of Fleet, such as with `install.sh --lockdown`, then opened and reported by 0.3.0, is called "never closed" after the update if the marks of the lockdown are gone from the machine too. 0.3.0 did not save that it was closed | The finding stays critical and the old message keeps its warning of a break-in, but the page calls it an unfinished setup | If you did close public SSH on that machine, treat it as a possible break-in |

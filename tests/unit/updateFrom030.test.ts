@@ -126,6 +126,8 @@ describe('the first checks after an update from 0.3.0', () => {
     expect(countUnread(database)).toBe(0);
     check('atlas', '192.0.2.7');
     const { entries } = readPanel(database);
+    // As it was sent: nobody can tell any more whether an older version saw public SSH closed.
+    const warning = 'Somebody may have broken in. Look at the machine before you change anything.';
     const open = 'Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4';
     expect(
       entries.map(({ title, body, isRead, isAboutChecks, openFindings }) => ({
@@ -144,9 +146,9 @@ describe('the first checks after an update from 0.3.0', () => {
         isAboutChecks: true,
         open: [],
       },
-      { title: 'atlas: 2 critical findings', body: '', isRead: true, isAboutChecks: true, open: [open] },
+      { title: 'atlas: 2 critical findings', body: warning, isRead: true, isAboutChecks: true, open: [open] },
       // It was about a part of the same thing, which has no finding of its own now.
-      { title: 'atlas: a critical finding', body: '', isRead: true, isAboutChecks: true, open: [open] },
+      { title: 'atlas: a critical finding', body: warning, isRead: true, isAboutChecks: true, open: [open] },
     ]);
   });
 
