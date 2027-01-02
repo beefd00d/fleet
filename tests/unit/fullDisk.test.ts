@@ -14,6 +14,7 @@ import { writeSavedSetting } from '../../src/server/savedSettings';
 import { saveWhenPossible } from '../../src/server/saveWhenPossible';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
+import { saveSchedule } from '../../src/server/schedules/changeSchedules';
 import { keepSchedulesInUtc, keepSchedulesInUtcWhenPossible } from '../../src/server/schedules/convertSchedules';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { followSavedTimezone } from '../../src/server/timezone';
@@ -129,9 +130,15 @@ it('starts with schedules that cannot be converted yet, and converts them when t
   expect(log.mock.calls.join()).toContain('not in UTC yet');
   // The worker waits with all tasks until this works: see `cleanUp`.
   expect(() => keepSchedulesInUtc(database)).toThrow('full');
+  const timing = { intervalSeconds: null, cronExpression: '0 10 * * *', windowStart: null, windowEnd: null };
+  const save = () =>
+    saveSchedule(database, { taskKey: 'fleet_backup', machineId: null, enabled: true, timing }, 'owner@example.dev');
+  expect(save).toThrow('full');
   refuse.mockRestore();
-  keepSchedulesInUtcWhenPossible(database);
-  expect(readExpressions()).toEqual([{ expression: '0 18 * * 6' }]);
+  // What the owner saves before the worker is there is in UTC, and stays as it is.
+  expect(save()).toEqual({ ok: true });
+  keepSchedulesInUtc(database);
+  expect(readExpressions()).toEqual([{ expression: '0 18 * * 6' }, { expression: '0 10 * * *' }]);
 });
 
 it('opens a copy when no new file can be made, and the real database again when there is room', async () => {

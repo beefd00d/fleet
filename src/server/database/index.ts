@@ -37,9 +37,15 @@ export function getDatabase(): Database {
   return database;
 }
 
-/** The start of `web` leaves this out when it has only a copy. Before the first request can save a schedule. */
+/** The start of `web` leaves this out when it has only a copy. */
 function convert(opened: Database) {
-  keepSchedulesInUtcWhenPossible(opened);
+  try {
+    keepSchedulesInUtcWhenPossible(opened);
+  } catch (error) {
+    // The next call opens another one.
+    opened.$client.close();
+    throw error;
+  }
   return opened;
 }
 

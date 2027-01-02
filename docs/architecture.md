@@ -149,8 +149,9 @@ No test runs two versions together. Check a change to one of these by hand in bo
 - **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers`, `keepSchedulesInUtc` and `seedDatabase` look
   before they write. SQLite also refuses `BEGIN IMMEDIATE` on the copy, before anything is written, so look outside the transaction first.
   When a migration, a changed trigger or the first data is needed on a full disk, `web` does not start and says why.
-- **Schedules that are not in UTC yet** do not stop `web`. Its pages then show their times shifted by the offset of the timezone, and nothing can be
-  saved. `getDatabase` converts them when it opens the real database, and the worker does it in `cleanUp`, before its first task.
+- **Schedules that are not in UTC yet** do not stop `web`. Its pages then show their times shifted by the offset of the timezone. They are
+  converted as soon as there is space: by `getDatabase` when it opens the real database, by the worker in `cleanUp`, before its first task, and
+  before a schedule is saved. Otherwise the new one would be converted too.
 - **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
   transaction, so nothing is half saved. The locked file with the keys of an integration is replaced or
   removed after the database has saved its part: see `saveRest` of `writeSealedFile`.
