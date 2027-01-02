@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { expect, it } from 'vitest';
 import {
   fillTemplate,
@@ -37,7 +38,7 @@ it('knows every program of the roles that has to do with the files of UFW', () =
     /\/etc\/ufw\b/.test(readFileSync(file, 'utf8')),
   );
   // They read these files, or put back a copy of all of them. One that writes something new belongs in `ownFirewallFiles`.
-  expect(programs.map((file) => file.split('/').at(-1)).sort()).toEqual([
+  expect(programs.map((file) => basename(file)).sort()).toEqual([
     'fleet-audit',
     'fleet-firewall-rules',
     'fleet-rollback',
