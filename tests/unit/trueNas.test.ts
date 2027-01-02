@@ -654,6 +654,7 @@ describe('jobs', () => {
     'point_name',
     'try_monitor',
     'read_log_errors',
+    'issue_certificate',
   ];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
@@ -699,6 +700,9 @@ describe('jobs', () => {
       'test_sftp_login',
       // Asks only Dokploy.
       'test_dokploy_keys',
+      // Nothing starts these two yet.
+      'deliver_certificate',
+      'protect_private_name',
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(saveAutomaticUpdates(database, { machineId, isOn: true, time: null }, { actor, settings })).toEqual(refusal);

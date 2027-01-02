@@ -2,6 +2,7 @@ import type { CheckKey } from '../../../shared';
 import type { Judge } from '../observation';
 import { judgeLogins, judgeSudo } from './accounts';
 import { judgeBenchmarks } from './benchmarks';
+import { judgeCertificates } from './certificates';
 import { judgeContainers, judgeFromOutside, judgePrograms } from './exposure';
 import {
   judgeDockerRules,
@@ -14,6 +15,7 @@ import { hardwareJudges } from './hardware';
 import { judgeHomePorts } from './home';
 import { judgeLogSilence } from './logs';
 import { judgeNames } from './names';
+import { judgePrivateNames } from './privateNames';
 import {
   judgeClock,
   judgeDocker,
@@ -85,5 +87,7 @@ export const judges: Readonly<Record<CheckKey, Judge>> = {
   ...hardwareJudges,
   ...sftpJudges,
   logs_silent: judgeLogSilence,
+  https_certificate: judgeCertificates,
+  private_name_refused: judgePrivateNames,
   benchmark_results: judgeBenchmarks,
 };

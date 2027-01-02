@@ -94,6 +94,10 @@ export const jobParametersSchema = z.object({
   monitorTry: monitorTrySchema.optional(),
   /** The machine whose latest errors to read. The job itself belongs to none, so that it waits for no other job of the machine. */
   logErrorsOf: idSchema.optional(),
+  /** The row of the certificate to get or renew. */
+  certificateId: idSchema.optional(),
+  /** The row that says where to bring a certificate, and which. */
+  certificateTargetId: idSchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
   /**

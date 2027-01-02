@@ -4,6 +4,7 @@ import type { JsonValue } from '../../../shared/documents';
 import type { OutsideRecord } from '../../../shared/domains';
 import {
   certificateDeliveryMethods,
+  certificateProxies,
   certificateStatuses,
   dnsAddressModes,
   dnsChangeResults,
@@ -137,7 +138,7 @@ export const certificateTarget = sqliteTable(
     machineId: machineReference(),
     method: text({ enum: certificateDeliveryMethods }).notNull(),
     // Which one to reload, for the method `files`.
-    proxy: text(),
+    proxy: text({ enum: certificateProxies }),
     externalId: text(),
     deliveredFingerprint: text(),
     deliveredAt: timestamp(),

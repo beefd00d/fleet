@@ -114,4 +114,7 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   deploy_log_server: guideLinks.logProblems,
   test_log_servers: guideLinks.logProblems,
   read_log_errors: null,
+  issue_certificate: null,
+  deliver_certificate: null,
+  protect_private_name: null,
 };

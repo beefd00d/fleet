@@ -26,6 +26,7 @@ import {
 } from '../shared';
 import { queueBenchmarkTask } from './benchmarks/queueBenchmarkTask';
 import { readSteal } from './benchmarks/readSteal';
+import { renewCertificates } from './certificates/renewCertificates';
 import { checkHardware } from './hardware/checkHardware';
 import { checkKernel } from './hardware/checkKernel';
 import { testDisksLong, testDisksShort } from './hardware/testDisks';
@@ -36,6 +37,7 @@ import { findSilentMachines } from './logs/findSilentMachines';
 import { readLogSpace } from './logServers/readLogSpace';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { measurePoll } from './pollRecord';
+import { checkPrivateNames } from './privateNames/checkPrivateNames';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
 import { sendNotifications } from './sendNotifications';
@@ -105,6 +107,8 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   log_counts: countLogErrors,
   log_silence: findSilentMachines,
   log_space: readLogSpace,
+  certificates_renew: renewCertificates,
+  private_names_check: checkPrivateNames,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {

@@ -31,6 +31,8 @@ const everyFleetTaskKey = [
   'log_counts',
   'log_silence',
   'log_space',
+  'certificates_renew',
+  'private_names_check',
 ] as const;
 export type FleetTaskKey = (typeof everyFleetTaskKey)[number];
 
@@ -293,6 +295,21 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Log space usage',
     first: every(day),
     ...dailyMinimum,
+  },
+  certificates_renew: {
+    title: 'Renew certificates',
+    first: every(12 * hour),
+    minimumSeconds: hour,
+    minimumReason: "Let's Encrypt limits how often it can be asked",
+    isBuilt: false,
+    offWarning: 'Certificates expire, and browsers then refuse to open the sites',
+  },
+  private_names_check: {
+    title: 'Check that private names are refused from the internet',
+    first: every(6 * hour),
+    ...checkMinimum,
+    isBuilt: false,
+    offWarning: 'Fleet does not notice if a private service can be reached from the internet',
   },
   kernel_check: {
     title: 'Kernel errors and read-only disks',
