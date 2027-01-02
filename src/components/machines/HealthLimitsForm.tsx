@@ -16,6 +16,7 @@ export function HealthLimitsForm() {
   const { data: limits } = useSuspenseQuery(healthLimitsQuery());
   return (
     <SettingCard
+      title="Limits for a warning"
       name="health-limits"
       saved={limits}
       toTyped={toTexts<keyof HealthLimits>}
@@ -24,6 +25,7 @@ export function HealthLimitsForm() {
       first={firstHealthLimits}
       save={(data) => saveLimits({ data })}
     >
+      <p className="mb-4">A machine gets the Warning status when it reaches one of these limits.</p>
       {fields.map(({ name, label, unit }) => (
         <Form.Item key={name} name={name} label={label} rules={[numberRule(healthLimitsSchema.shape[name])]}>
           <Input inputMode="numeric" autoComplete="off" suffix={unit} className="max-w-40" />

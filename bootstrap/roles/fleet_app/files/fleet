@@ -127,6 +127,10 @@ class FleetError(Exception):
     """Something the owner should read. The message says it in plain words."""
 
 
+class NotFoundError(FleetError):
+    """The server has no such file."""
+
+
 class DiskFullError(FleetError):
     """Goes away by itself when there is space, so the service tries again."""
 
@@ -431,6 +435,8 @@ def download(address):
                 raise FleetError(f"{address} is larger than a release can be")
             return content
         except urllib.error.HTTPError as error:
+            if error.code == 404:
+                raise NotFoundError(f"{address} answers with HTTP 404") from error
             if error.code < 500 or attempt == DOWNLOAD_ATTEMPTS:
                 raise FleetError(f"{address} answers with HTTP {error.code}") from error
         except OSError as error:
@@ -440,12 +446,16 @@ def download(address):
     raise AssertionError("unreachable")
 
 
-def signer_arguments(settings, version):
-    if settings["publicKeyFile"]:
-        return ["--key", settings["publicKeyFile"], "--rekor-threshold=0", "--timestamp-threshold=0"]
+def find_signer(settings, version):
     # The certificate names the workflow and the tag it ran for, so a release cannot pass as another one.
-    identity = f"https://github.com/{settings['repository']}/{RELEASE_WORKFLOW}@refs/tags/v{version}"
-    return ["--certificate-identity", identity, "--certificate-oidc-issuer", SIGNATURE_ISSUER]
+    return settings["publicKeyFile"] or f"https://github.com/{settings['repository']}/{RELEASE_WORKFLOW}@refs/tags/v{version}"
+
+
+def signer_arguments(settings, version):
+    signer = find_signer(settings, version)
+    if settings["publicKeyFile"]:
+        return ["--key", signer, "--rekor-threshold=0", "--timestamp-threshold=0"]
+    return ["--certificate-identity", signer, "--certificate-oidc-issuer", SIGNATURE_ISSUER]
 
 
 def run_cosign(arguments, what):
@@ -484,13 +494,20 @@ def fetch_release(settings, version, report):
     os.makedirs(folder, mode=0o700)
     try:
         for name in (RELEASE_FILE, SIGNATURE_FILE):
+            try:
+                content = download(f"{settings['releasesAddress']}/v{version}/{name}")
+            except NotFoundError as error:
+                if name == RELEASE_FILE:
+                    raise
+                raise FleetError(f"Release {version} has no signature, so nothing was installed. Details: {error}") from error
             with open(f"{folder}/{name}", "wb") as file:
-                file.write(download(f"{settings['releasesAddress']}/v{version}/{name}"))
+                file.write(content)
         signer = signer_arguments(settings, version)
         run_cosign(
             ["verify-blob", "--bundle", f"{folder}/{SIGNATURE_FILE}", *signer, f"{folder}/{RELEASE_FILE}"],
             f"release {version}",
         )
+        log(f"The signature of release {version} was accepted. Signed by {find_signer(settings, version)}")
         release = check_release(read_text(f"{folder}/{RELEASE_FILE}"), version, settings["imageName"])
     finally:
         shutil.rmtree(folder, ignore_errors=True)

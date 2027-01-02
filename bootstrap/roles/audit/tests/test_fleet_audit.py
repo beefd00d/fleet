@@ -2253,6 +2253,17 @@ sys.exit(plan.get("code", 0))
 
         self.assertEqual([read(True, True), read(True, False), read(False, False)], [True, False, None])
 
+    def test_whether_the_setup_started_the_system(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            audit, run_command=lambda *_, **__: "", read_last_start=dict, OWN_START_FILE=f"{folder}/own-start",
+        ):
+            place = pathlib.Path(audit.OWN_START_FILE)
+            self.assertIs(audit.read_boot()["started_by_setup"], False)
+            place.write_text("11111111-2222-3333-4444-555555555555\n")
+            self.assertIs(audit.read_boot()["started_by_setup"], False)
+            place.write_bytes(pathlib.Path("/proc/sys/kernel/random/boot_id").read_bytes())
+            self.assertIs(audit.read_boot()["started_by_setup"], True)
+
 
 class Checks(unittest.TestCase):
     def test_a_failed_check_is_unknown(self):

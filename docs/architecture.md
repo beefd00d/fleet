@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.135.0 |
+| Version | 0.136.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2027-01-01 22:37 CST |
 
@@ -1082,7 +1082,7 @@ The code for this is in `src/components/connection/`. Three things failed before
   because it may have worked: the owner is told to look.
 - **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
 - **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
-  an empty page while Fleet is away.
+  an empty page while Fleet is away. `src/web/main.ts` answers 404 without a page for everything in `/assets/` that is not there. A machine's page asks for 25 files, a browser without HTTP/2 sends six requests at a time, and the question to `/healthz` waits behind them.
 - **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
   text and are not sent to the server.
 - `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
@@ -1190,7 +1190,7 @@ are always about all machines. A press on a bar sets the view and the work of th
 |---|---|---|
 | **Where the time goes** | `readWorkTimes` | The sum of the durations of each task and type of job, failed runs apart, the first ten and the rest as one. The same numbers as the column Total time |
 | **Longest typical run** | `readWorkTimes`, in the same pass | The median and the 95% of the runs that succeeded, the first ten. The table also counts failed runs in its median. One with fewer than three runs is listed and dashed |
-| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits |
+| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits. The highest number of each part is a level line with nothing between two parts, because work in every hour otherwise filled the whole graph |
 | **Duration over time**, above the runs of a row | `readRunPoints` | Each run as a point, with its wait below |
 | **Duration over time** of a poll, in place of its runs | `readPollPoints` | The median, the slowest run and the slowest failed one of each hour, or of 2 or 6 hours in the two longer periods |
 
@@ -1240,7 +1240,7 @@ Before that index, the same table took 620 ms for 90 days. While another choice 
 - **While the database cannot be written, such as on a full disk,** the sums stay in memory and are tried again each minute, with one line in the log. No work starts on a full disk, so they hardly grow. For any other reason the memory holds 2,000 hours of single polls, about eight days of all ten, and then drops the oldest. A worker that stops or crashes before it could save loses all that it still held: it tries once at the end and does not wait. `web` reads `poll_hour` from its copy on a full disk, without what the worker still holds.
 - **Nothing counts twice.** All rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
 - **The time of a poll includes a stall of Fleet,** because all of the worker shares one thread. While another process locked the database for 5 seconds, a poll of 50 ms was recorded with 5 s. So a single slow run says little, and the median more.
-- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show.
+- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show, as for TrueNAS without an API key.
 - After the clock was set back, hours that lie ahead are left out until they have come.
 - A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
 
@@ -1624,6 +1624,8 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
+- **"Not on this machine"** is the tag of a task that Fleet always skips there, such as the benchmark on the central machine. The card then has only the reason, and nothing to change. `readAlwaysSkipped` (`alwaysSkipped.ts`) has the rules and the reasons, and the tasks give the same ones. Such a machine is also left out of the
+  default in Settings: its next runs, its last run and the preview in the form. A reason that can pass by itself, such as a login that does not work, stays the result of a run.
 - **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
 - **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
@@ -1811,7 +1813,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
 Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array. Each critical finding says to check the backup first.
 
 1. `kernel_check` and `hardware_check` read one section of `fleet-audit` each (`src/worker/hardware/readHardware.ts`). For the central machine they read `latest.json`, and are skipped while the program there is too old to have the section.
-2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran. The first look only sets the start. A machine that may be switched off has no finding for a restart.
+2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran and that `install.sh` did not ask for (`kernel.boot.started_by_setup`). The first look only sets the start. A machine that may be switched off has no finding for a restart.
 3. `judges/hardware.ts` judges the ten checks from the section and that history.
 
 - **A number that grows is not in the `value` of a finding.** The value is part of its identity, so it would be reported again each time. Counts are in `meaning`. Where a finding has a `state`, only that counts and not the value. An array has the number of its working disks in both, and a filesystem or pool that counts errors has how many digits the count has, and its state, in `state`. So an accepted "5 of 6 disks work" does not cover 4 of 6. Beside it, `harm` says how bad it is, in numbers, and of which disk or array (`of`): when it is the same one, a number is lower than before and none is higher, the open finding changes without an event or a message. What was accepted is then lowered too, so it is news when it gets worse again. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
@@ -2147,7 +2149,7 @@ value when there is none, and saves it with `writeSavedSetting` and an event. No
 `docs/data-model.md`.
 
 Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsForm`. Give it the saved value, the fields, the two conversions between the value and what the fields hold, and the
-schema of the server. It makes the card, the form and the button:
+schema of the server. It makes the card, the form and the button. Every card has a title, and what the owner reads first is inside it, above the fields:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
   A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Fill in the defaults** on a `SettingCard` only fills in the fields, and **Save** is still needed. Filters that only change what is shown are no settings.

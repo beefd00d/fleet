@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2027-01-01 22:37 CST |
 
@@ -29,7 +29,7 @@ changed settings.
 damaged or left over, and starts Fleet. It changes nothing when Fleet works, and fails with the reason when it cannot repair it, such as when the backup of the change is gone. The
 same happens at every start of the machine and whenever the updater runs, so **a Fleet that you stopped by hand runs again after that**.
 
-`journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
+`journalctl -u fleet-updater` has every update, also refused ones, and who signed each release that was accepted. `docker compose --project-directory /opt/fleet logs`
 has the app's log.
 
 ### What can run at the same time
@@ -340,6 +340,7 @@ What does not work:
 | "Fleet sends signals even if the web app is down" in Settings > Integrations | `/opt/fleet/compose.yaml` is older than the images, and the two containers share no `/socket`. Run `install.sh` again |
 | "The web app did not respond, so no heartbeat was sent" or "The web app is not working ..." at the task Heartbeat | The container `web` is stopped, hangs or cannot read the database. If Fleet opens and the text stays for more than 2 minutes, look for "The worker cannot ask" in `sudo docker compose -p fleet logs web`, which has the reason |
 | "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
+| "Release ... has no signature" | The release has no file with its signature: its workflow did not finish, or someone made the release by hand. Nothing was installed. Look at the run of the release workflow |
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
@@ -429,7 +430,7 @@ Notes for a release that has no number yet are collected in `releases/NEXT.md`.
 
 1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it, and make a new `releases/NEXT.md` with the two headings below and nothing under them. The notes need the headings `## What changed` and `## To do by hand`, and one line
    `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
-   existing machines. The owner reads this text in Fleet, so write it in plain language.
+   existing machines. The owner reads this text in Fleet, so write it in plain language. Fleet leaves that one line out, and for `changed` shows a tag and the command for `install.sh` instead.
    Lines can be wrapped as everywhere: the workflow makes one line of each paragraph, because GitHub shows every line break
    in the notes of a release. `node scripts/release.mjs notes X.Y.Z <file>` writes the same text.
 2. Set the version in `package.json` and in `bootstrap/VERSION`. A test compares them.

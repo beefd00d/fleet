@@ -1,6 +1,5 @@
-import { InfoCircleOutlined } from '@ant-design/icons';
-import { Button, Popover } from 'antd';
 import type { RoleChoice } from '../../server/catalog/listRoles';
+import { MoreInformation } from '../common/MoreInformation';
 import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 
@@ -27,17 +26,10 @@ export function RoleHintList({ role }: { role: RoleChoice }) {
   );
 }
 
-/** Opens when the mouse is over it, and with a tap on a phone. */
 export function RoleHintsButton({ role }: { role: RoleChoice }) {
   return (
-    <Popover
-      trigger={['hover', 'click']}
-      placement="bottomRight"
-      title={role.name}
-      content={<RoleHintList role={role} />}
-      styles={{ root: { maxWidth: 'min(28rem, calc(100vw - 32px))' } }}
-    >
-      <Button type="text" icon={<InfoCircleOutlined />} aria-label={`What ${role.name} needs`} />
-    </Popover>
+    <MoreInformation title={role.name} label={`What ${role.name} needs`}>
+      <RoleHintList role={role} />
+    </MoreInformation>
   );
 }

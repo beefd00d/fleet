@@ -19,7 +19,7 @@ import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
 import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
-import { readKnownReleases } from './releases';
+import { readKnownReleases, withoutSetupLine } from './releases';
 import { readInstalledVersion, readUpdateReport, removeUpdateRequest, writeUpdateRequest } from './updaterFiles';
 
 const requestKey = 'fleet_update';
@@ -62,7 +62,11 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
     newerReleases:
       known?.releases
         .filter((release) => compareVersions(release.version, version) > 0)
-        .map((release) => ({ ...release, publishedAt: formatMoment(new Date(release.publishedAt)) })) ?? [],
+        .map((release) => ({
+          ...release,
+          notes: withoutSetupLine(release.notes),
+          publishedAt: formatMoment(new Date(release.publishedAt)),
+        })) ?? [],
     checkedAt: known ? formatMoment(new Date(known.checkedAt)) : null,
     checkProblem: known?.problem ?? null,
     previous:

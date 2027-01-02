@@ -154,6 +154,12 @@ const healPool = (healthy: unknown) => {
   trueNas.answers['alert.list'] = [];
 };
 
+it('does not count as a run while Fleet has no API key', async () => {
+  expect(await poll()).toEqual({ isNotSetUp: true });
+  await connect();
+  expect(await poll()).toBeUndefined();
+});
+
 describe('the certificate', () => {
   it('comes before the key, which nobody gets who shows another one', async () => {
     enter();

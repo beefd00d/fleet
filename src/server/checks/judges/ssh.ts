@@ -108,13 +108,26 @@ export const judgeSshListening: Judge = (subject) => {
       .filter((port) => !isOwnPort(port) && !now.some((entry) => entry.port === port))
       .map((port) => ({ unit, port })),
   );
+  // Only for the text, so what cannot be read is no problem of this check.
+  const forText = new Evidence(subject);
+  const settings = forText.readIfPresent('ssh.settings');
+  const lockdown = forText.readIfPresent('recovery.lockdown');
+  const isLockedDown = lockdown !== null && typeof lockdown === 'object' && lockdown.locked_down;
+  const isOwnServer = ({ port, processes }: AuditValue<'ssh.listening'>[number]) =>
+    settings !== null &&
+    typeof settings === 'object' &&
+    settings.port.includes(port) &&
+    processes.length > 0 &&
+    processes.every(({ executable }) => ownServerPrograms.some((program) => program === executable));
   const common = { expected: `Only ${listPorts(expected)}`, severity: 'critical' } as const;
   return evidence.found([
-    ...now.map(({ port, processes }) => ({
+    ...now.map((entry) => ({
       ...common,
-      id: portId('tcp', port),
-      value: `SSH listens on port ${port}`,
-      meaning: `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(processes)}.`,
+      id: portId('tcp', entry.port),
+      value: `SSH listens on port ${entry.port}`,
+      meaning: isOwnServer(entry)
+        ? describeOwnServer(entry.port, subject.machine, isLockedDown)
+        : `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(entry.processes)}.`,
     })),
     ...later.map(({ port, unit }) => ({
       ...common,
@@ -124,6 +137,24 @@ export const judgeSshListening: Judge = (subject) => {
     })),
   ]);
 };
+
+/** systemd holds the port where `ssh.socket` starts the server. */
+const ownServerPrograms: readonly string[] = ['/usr/sbin/sshd', '/usr/lib/systemd/systemd'];
+
+function describeOwnServer(
+  port: number,
+  { isCentral, manageLevel }: Pick<Subject['machine'], 'isCentral' | 'manageLevel'>,
+  isLockedDown: boolean,
+) {
+  if (port !== defaultSshPort) return "The machine's own SSH server is set to listen on this port too.";
+  if (isLockedDown) return "The machine's own SSH server listens on this port again, although public SSH was closed.";
+  if (manageLevel !== 'manage') return "The machine's own SSH server also listens on this port.";
+  return `The machine's own SSH server also listens on this port. Fleet's setup leaves it open until public SSH is closed. ${
+    isCentral
+      ? 'To close it, run install.sh with --lockdown'
+      : "To close it, use Close public SSH on the machine's page"
+  }.`;
+}
 
 const describePrograms = (processes: AuditValue<'ssh.listening'>[number]['processes']) =>
   [...new Set(processes.map(({ executable, program }) => showText(executable ?? program ?? 'unknown')))].join(', ') ||

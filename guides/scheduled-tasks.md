@@ -1,15 +1,15 @@
 ---
 title: Scheduled tasks
-version: 1.8.0
+version: 1.9.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 20:55 CST
+modified: 2027-01-01 22:20 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its **Schedules** tab.
 
-The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
+The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. If a task never runs on a machine, its card on the **Schedules** tab says **Not on this machine**, and why. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
 
 ## The timezone
 

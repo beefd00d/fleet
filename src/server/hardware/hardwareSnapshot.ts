@@ -695,8 +695,11 @@ function addSection(
     if (finishedAt) scrubs[scrubReference(found.references, { name, type })] = finishedAt;
   }
 
-  const restarts = [...before.restarts];
-  if (hasRestarted && alwaysOn) {
+  // Without an orderly end, something else stopped the machine, also when the setup had just asked for a restart.
+  const isBySetup = boot?.started_by_setup === true && boot.stopped_in_order !== false;
+  // The machine can say it later than the restart itself: after a slow start, or when this setup brought the program that says it.
+  const restarts = before.restarts.filter(({ bootId }) => !isBySetup || bootId !== boot.id);
+  if (hasRestarted && alwaysOn && !isBySetup) {
     const at = findStart(audit, boot.started_at, now);
     if (!hasJobAt(database, machineId, at)) {
       restarts.push({ bootId: boot.id, at: at.toISOString(), wasInOrder: boot.stopped_in_order });

@@ -3,6 +3,7 @@ import {
   benchmarkChoiceSchema,
   benchmarkSettingsSchema,
   firstBenchmarkSettings,
+  isProxmoxNode,
   type BenchmarkChoice,
   type BenchmarkSettings,
   type ChangeResult,
@@ -37,10 +38,20 @@ export const saveBenchmarkSettings = (database: Database, settings: BenchmarkSet
     { behavior: 'immediate' },
   );
 
-const readChoices = (database: Reader) => readSavedSetting(database, choicesKey, choicesSchema) ?? {};
+/** By machine. One that the owner never changed is not in it. */
+export const readBenchmarkChoices = (database: Reader): Partial<Record<string, BenchmarkChoice>> =>
+  readSavedSetting(database, choicesKey, choicesSchema) ?? {};
 
 export const readBenchmarkChoice = (database: Reader, machineId: string): BenchmarkChoice =>
-  readChoices(database)[machineId] ?? {};
+  readBenchmarkChoices(database)[machineId] ?? {};
+
+/** Why no benchmark starts on a schedule, or null. Off on a Proxmox node until the owner turns it on, because its guests would notice. */
+export function findScheduleProblem(choice: BenchmarkChoice | undefined, mainRoleCode: string | null): string | null {
+  if (choice?.schedule === false) return 'You turned off scheduled benchmarks on the Benchmarks tab';
+  return choice?.schedule === undefined && isProxmoxNode(mainRoleCode)
+    ? 'On a Proxmox node, scheduled benchmarks are off until you turn them on, on the Benchmarks tab'
+    : null;
+}
 
 const choiceNames: Readonly<Record<keyof BenchmarkChoice, string>> = {
   network: 'Benchmark network test',
@@ -62,7 +73,7 @@ export const saveBenchmarkChoice = (
           .map(({ id }) => id),
       );
       if (!existing.has(machineId)) return { ok: false, problem: 'This machine no longer exists' };
-      const choices = readChoices(transaction);
+      const choices = readBenchmarkChoices(transaction);
       const kept = Object.entries({ ...choices, [machineId]: { ...choices[machineId], [key]: isOn } });
       writeSavedSetting(transaction, choicesKey, Object.fromEntries(kept.filter(([id]) => existing.has(id))));
       const message = `${choiceNames[key]}: turned ${isOn ? 'on' : 'off'}`;

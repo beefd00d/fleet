@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { saveBenchmarkChoice } from '../../src/server/benchmarks/benchmarkSettings';
 import type { Database } from '../../src/server/database/connection';
 import { event, schedule, scheduleRun, sftpEndpoint, taskRequest } from '../../src/server/database/schema';
 import { listJudgedMachines } from '../../src/server/checks/judgedMachines';
@@ -221,6 +222,39 @@ describe('the next runs', () => {
   });
 });
 
+describe('a task that Fleet always skips on a machine', () => {
+  const notHere = (machineId: string) =>
+    listMachineSchedules(database, machineId).flatMap(({ taskKey, notHere: reason }) => (reason ? [taskKey] : []));
+
+  it('says so there, with the choice of the owner for a Proxmox node', () => {
+    const values = { lifecycle: 'active', manageLevel: 'manage' } as const;
+    const fleetHost = machines.addMachine({ ...values, name: 'atlas', isCentral: true });
+    const watched = machines.addMachine({ ...values, name: 'boreas', manageLevel: 'monitor' });
+    const node = machines.addNode({ ...values, name: 'copper' });
+    expect(notHere(fleetHost.id)).toEqual(['disk_test_short', 'disk_test_long', 'benchmark', 'steal_read']);
+    expect(notHere(watched.id)).toEqual(['disk_test_short', 'disk_test_long', 'benchmark']);
+    expect(notHere(node.id)).toEqual(['benchmark']);
+    expect(notHere(addManaged('dune'))).toEqual([]);
+    saveBenchmarkChoice(database, { machineId: node.id, key: 'schedule', isOn: true }, actor);
+    expect(notHere(node.id)).toEqual([]);
+  });
+
+  it('has no run there among the next runs of the default, and no last one', () => {
+    const { id } = machines.addMachine({ name: 'atlas', lifecycle: 'active', isCentral: true });
+    const benchmark = () => listSchedules(database).find(({ taskKey }) => taskKey === 'benchmark');
+    database
+      .insert(scheduleRun)
+      .values({ taskKey: 'benchmark', machineId: id, dueAt: new Date(), startedAt: new Date(), result: 'skipped' })
+      .run();
+    expect(benchmark()).toMatchObject({ nextRuns: [], lastRun: null });
+    expect(previewSchedule(database, { taskKey: 'benchmark', machineId: null, timing: cron('0 3 1 * *') })).toEqual({
+      runs: [],
+    });
+    addManaged('boreas');
+    expect(new Set(benchmark()?.nextRuns.map(({ machineName }) => machineName))).toEqual(new Set(['boreas']));
+  });
+});
+
 describe('Run now', () => {
   it('asks for one task, or for one on every machine', () => {
     expect(runTaskNow(database, { taskKey: 'full_check', machineId: null }, actor)).toMatchObject({ ok: false });
@@ -233,6 +267,18 @@ describe('Run now', () => {
       ['fleet_backup', null],
     ]);
     expect(listSchedules(database).filter(({ isWaiting }) => isWaiting)).toHaveLength(2);
+  });
+
+  it('leaves out machines on which Fleet always skips the task, and says so when none is left', () => {
+    machines.addMachine({ name: 'atlas', lifecycle: 'active', isCentral: true });
+    const target = { taskKey: 'benchmark', machineId: null } as const;
+    expect(runTaskNow(database, target, actor)).toEqual({
+      ok: false,
+      problem: 'Fleet always skips this task on all of your machines',
+    });
+    const id = addManaged('boreas');
+    expect(runTaskNow(database, target, actor)).toEqual({ ok: true });
+    expect(database.select().from(taskRequest).all()).toMatchObject([{ taskKey: 'benchmark', machineId: id }]);
   });
 });
 
@@ -255,6 +301,15 @@ it('keeps a notice while something important is off', () => {
   });
   resetSchedule(database, { taskKey: 'full_check', machineId }, actor);
   expect(listOffTasks(database)).toHaveLength(1);
+});
+
+it('gives no notice where Fleet would skip the task anyway', () => {
+  const monthly = cron('0 3 1 * *');
+  save('disk_test_long', monthly, { enabled: false, machineId: addManaged('boreas') });
+  expect(listOffTasks(database)).toHaveLength(1);
+  const { id } = machines.addMachine({ name: 'atlas', lifecycle: 'active', isCentral: true });
+  save('disk_test_long', monthly, { enabled: false, machineId: id });
+  expect(listOffTasks(database)).toMatchObject([{ machine: { name: 'boreas' } }]);
 });
 
 describe('a schedule in words', () => {

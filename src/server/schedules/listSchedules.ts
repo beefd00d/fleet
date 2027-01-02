@@ -25,6 +25,7 @@ import {
   showValues,
   type ScheduleValues,
 } from './changeSchedules';
+import { readAlwaysSkipped } from './alwaysSkipped';
 import { readFirstSchedule } from './firstSchedules';
 import { countFrom, findLastRun, isTarget, readLastRuns, type Schedule } from './schedules';
 import { listNextRuns, spreadOf } from './timing';
@@ -51,12 +52,7 @@ type CheckedMachine = ReturnType<typeof listCheckedMachines>[number];
 
 /** All schedules for the page in Settings: those of Fleet, and the defaults of the machines. */
 export function listSchedules(database: Reader, now = new Date()) {
-  const machinesOf = readTaskMachines(database);
-  const listMachines = (taskKey: TaskKey) => {
-    if (!isMachineTask(taskKey)) return [];
-    const machines = machinesOf(taskKey);
-    return taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, machines) : machines;
-  };
+  const listMachines = readWorkingMachines(database);
   return [...fleetTaskKeys, ...machineTaskKeys].map((taskKey) =>
     describeSchedule(database, { taskKey, machineId: null }, { machines: listMachines(taskKey), now }),
   );
@@ -65,12 +61,26 @@ export function listSchedules(database: Reader, now = new Date()) {
 /** The schedules that count for one machine. Empty for one on which Fleet does nothing by itself. */
 export function listMachineSchedules(database: Reader, machineId: string, now = new Date()) {
   const machinesOf = readTaskMachines(database);
+  const findAlwaysSkipped = readAlwaysSkipped(database);
   return machineTaskKeys
     .filter((taskKey) => findTargetProblem(database, { taskKey, machineId }) === null)
     .map((taskKey) => {
       const machines = machinesOf(taskKey).filter(({ id }) => id === machineId);
-      return describeSchedule(database, { taskKey, machineId }, { machines, now });
+      const [target] = machines;
+      const notHere = target ? findAlwaysSkipped(taskKey, target) : null;
+      return describeSchedule(database, { taskKey, machineId }, { machines, now, notHere });
     });
+}
+
+/** Gives the machines on which a task does something: not one that it always skips. Reads them once for all tasks. */
+function readWorkingMachines(database: Reader) {
+  const machinesOf = readTaskMachines(database);
+  const findAlwaysSkipped = readAlwaysSkipped(database);
+  return (taskKey: TaskKey): CheckedMachine[] => {
+    if (!isMachineTask(taskKey)) return [];
+    const machines = machinesOf(taskKey).filter((target) => findAlwaysSkipped(taskKey, target) === null);
+    return taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, machines) : machines;
+  };
 }
 
 function listChangeableMachines(database: Reader, machines: CheckedMachine[]): CheckedMachine[] {
@@ -103,7 +113,7 @@ const readRows = (database: Reader, taskKey: TaskKey): Map<string | null, Schedu
 function describeSchedule(
   database: Reader,
   target: ScheduleTarget,
-  { machines, now }: { machines: CheckedMachine[]; now: Date },
+  { machines, now, notHere = null }: { machines: CheckedMachine[]; now: Date; notHere?: string | null },
 ) {
   const { taskKey, machineId } = target;
   const { title, offWarning, isKeptByMachine = false, needsWindow = false } = taskDefinitions[taskKey];
@@ -129,6 +139,8 @@ function describeSchedule(
     ...target,
     title,
     enabled,
+    /** Why Fleet always skips the task on this machine, whatever the schedule says. */
+    notHere,
     /** In UTC. */
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
     /** The one that the times are shown and entered in, and how far it is ahead of UTC now. */
@@ -272,8 +284,7 @@ export function previewSchedule(
   const problem = findTargetProblem(database, target) ?? findTimingProblem(target, timing);
   if (problem) return { problem };
   const { taskKey } = target;
-  const checked = isMachineTask(taskKey) ? readTaskMachines(database)(taskKey) : [];
-  const machines = taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, checked) : checked;
+  const machines = readWorkingMachines(database)(taskKey);
   const rows = readRows(database, taskKey);
   const lastRuns = readLastRuns(
     database,
@@ -296,6 +307,7 @@ export interface OffTask {
 export function listOffTasks(database: Reader): OffTask[] {
   const rows = database.select().from(schedule).where(eq(schedule.enabled, false)).all();
   const machinesOf = readTaskMachines(database);
+  const findAlwaysSkipped = readAlwaysSkipped(database);
   return [...fleetTaskKeys, ...machineTaskKeys].flatMap((taskKey) => {
     const { title, offWarning: warning } = taskDefinitions[taskKey];
     if (!warning) return [];
@@ -304,7 +316,9 @@ export function listOffTasks(database: Reader): OffTask[] {
       .flatMap(({ machineId }): OffTask[] => {
         if (machineId === null) return [{ taskKey, title, warning, machine: null }];
         const target = isMachineTask(taskKey) && machinesOf(taskKey).find(({ id }) => id === machineId);
-        return target && findTargetProblem(database, { taskKey, machineId }) === null
+        return target &&
+          findTargetProblem(database, { taskKey, machineId }) === null &&
+          findAlwaysSkipped(taskKey, target) === null
           ? [{ taskKey, title, warning, machine: { id: target.id, name: target.name } }]
           : [];
       });

@@ -14,6 +14,7 @@ export const listCheckedMachines = (database: Reader) =>
       id: machine.id,
       name: machine.name,
       isCentral: machine.isCentral,
+      manageLevel: machine.manageLevel,
       kind: machine.kind,
       roleCode: role.code,
     })
@@ -31,6 +32,7 @@ export const listSftpStorage = (database: Reader) =>
       id: machine.id,
       name: machine.name,
       isCentral: machine.isCentral,
+      manageLevel: machine.manageLevel,
       kind: machine.kind,
       roleCode: role.code,
     })
