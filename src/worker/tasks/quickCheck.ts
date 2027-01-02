@@ -15,7 +15,7 @@ import type { MachineTask } from './task';
 
 const notChecked = 'Fleet no longer checks this machine';
 
-/** Whether public SSH is closed and the firewall is on. Reads only those two parts of the machine, and saves only those two checks. */
+/** Whether public SSH is closed and the firewall is on. Reads only the parts of the machine that say it, and saves only those two checks. */
 export const quickCheck: MachineTask = async (reading) => {
   const { database, settings, machineId, signal } = reading;
   const startedAt = new Date();
@@ -54,6 +54,10 @@ export const quickCheck: MachineTask = async (reading) => {
 const isChecked = ({ database, machineId }: MachineReading) =>
   listCheckedMachines(database).some(({ id }) => id === machineId);
 
+/** The mark of a lockdown is in `recovery`. It says whether an open SSH is a change or an unfinished setup. */
+const sectionsOfMachine = ['ssh', 'firewall', 'recovery'] as const;
+const sectionsOfNode = ['ssh', 'firewall', 'proxmox'] as const;
+
 async function askMachine(
   reading: MachineReading,
   { isCentral }: typeof machine.$inferSelect,
@@ -70,9 +74,13 @@ async function askMachine(
   const isNode = isProxmoxNode(readMainRoleCode(reading.database, reading.machineId));
   const audits: Audit[] = [];
   // One after the other, because fleet-audit takes one section at a time.
-  for (const section of isNode ? (['ssh', 'firewall', 'proxmox'] as const) : (['ssh', 'firewall'] as const)) {
+  for (const section of isNode ? sectionsOfNode : sectionsOfMachine) {
     const answer = await auditAlone(reading, section);
-    if ('problem' in answer) return answer;
+    if ('problem' in answer) {
+      // The checks need the others. Without this one Fleet takes public SSH for closed before.
+      if (section === 'recovery') break;
+      return answer;
+    }
     const audit = parseAudit(answer.audit);
     if (!audit) return unknownForm;
     audits.push(audit);

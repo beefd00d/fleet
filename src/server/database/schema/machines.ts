@@ -13,6 +13,7 @@ import {
   guestKinds,
   hostingKinds,
   linkMatchMethods,
+  lookupSources,
   machineKinds,
   machineLifecycles,
   manageLevels,
@@ -46,6 +47,8 @@ export const machine = sqliteTable(
     tailnetName: text(),
     fqdn: text(),
     detectedLocation: text(),
+    // Null for one from before this column, which DB-IP found.
+    detectedLocationSource: text({ enum: lookupSources }),
     detectedNetwork: text(),
     os: text(),
     arch: text(),
@@ -210,6 +213,26 @@ export const machineAddress = sqliteTable(
     index('machine_address_address_index').on(table.address),
   ],
 );
+
+/**
+ * What iplocate.io last said about an address, or the network that GeoLite2 has for one without an answer of iplocate.io. Not a part of
+ * `machine_address`, because an address is looked up before its machine is added. Empty with DB-IP alone.
+ */
+export const addressLookup = sqliteTable('address_lookup', {
+  ...baseColumns(),
+  address: text().notNull().unique(),
+  source: text({ enum: lookupSources }).notNull(),
+  country: text(),
+  region: text(),
+  city: text(),
+  networkNumber: text(),
+  networkName: text(),
+  isHosting: flag(),
+  hostingProvider: text(),
+  hostingRegion: text(),
+  hostingService: text(),
+  lookedUpAt: timestamp().notNull(),
+});
 
 /** How Fleet logs in. Holds no secrets. */
 export const sshAccess = sqliteTable(

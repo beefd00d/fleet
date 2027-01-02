@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { saveCpuTime, type CpuTime } from '../../server/benchmarks/steal';
 import { machine } from '../../server/database/schema';
+import { alwaysSkippedReasons } from '../../server/schedules/alwaysSkipped';
 import { canLogInAlone, findWayIn } from '../../server/ssh/access';
 import { loginWithFleetKey } from '../setUpMachine/login';
 import { runSsh, writeKnownSshFiles } from '../ssh';
@@ -38,7 +39,7 @@ export function readCpuTime(output: string): CpuTime | undefined {
 /** The counters of the kernel once a day, from which the average steal of a whole day comes. */
 export const readSteal: MachineTask = async ({ database, settings, signal, machineId }) => {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target || target.isCentral) return { skipped: 'Fleet never measures the Fleet host' };
+  if (!target || target.isCentral) return { skipped: alwaysSkippedReasons.steal.fleetHost };
   const access = findWayIn(database, machineId, settings.FLEET_ADMIN_USER);
   if (!access?.hostKey || !canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
     return { skipped: 'Fleet has no working login there' };

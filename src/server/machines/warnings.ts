@@ -3,6 +3,7 @@ import { findSetupExclusion, isProxmoxNode } from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, role, sshAccess } from '../database/schema';
 import { listMachinesReachedFromOutside } from '../ssh/lockdownState';
+import { listServiceWarnings } from '../services/serviceWarnings';
 import { listMonitorWarnings } from '../uptime/readUptime';
 
 /**
@@ -50,5 +51,6 @@ export function listWarnings(database: Reader): Map<string, string[]> {
     warn(id, 'The fingerprint of its SSH server has changed'),
   );
   listMonitorWarnings(database).forEach(({ machineId, text }) => warn(machineId, text));
+  listServiceWarnings(database).forEach(({ machineId, text }) => warn(machineId, text));
   return warnings;
 }

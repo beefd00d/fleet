@@ -13,9 +13,9 @@ import {
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { job, jobStep } from '../database/schema';
-import { busyProblem, queueJob, recordJobEvent, withLogin, type JobStarted } from '../jobs/changeJobs';
+import { queueJob, recordJobEvent, withLogin, type JobStarted } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
-import { hasJobAhead } from '../jobs/runningJobs';
+import { findBusyProblem } from '../jobs/runningJobs';
 import { isLoginLeft, type SecretSettings } from '../secrets/queuedLogins';
 import { isActiveTrueNas, noSecretKeyProblem, notTrueNasProblem } from './trueNasAccess';
 import { listTrueNasAddresses } from './trueNasSnapshot';
@@ -33,7 +33,7 @@ function findStartProblem(database: Reader, { machineId, address }: { machineId:
   if (!listTrueNasAddresses(database, machineId).includes(address)) {
     return 'This address does not belong to the machine. Add it on the Addresses tab first';
   }
-  return hasJobAhead(database, machineId) ? busyProblem : null;
+  return findBusyProblem(database, machineId);
 }
 
 /** Reads the certificate, for the owner to compare. Fleet has no key yet, and sends nothing. */

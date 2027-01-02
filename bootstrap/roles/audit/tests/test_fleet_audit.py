@@ -1507,6 +1507,54 @@ class Updates(unittest.TestCase):
         self.assertEqual(audit.describe_automatic_run([], None), never)
 
 
+class LogDelivery(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = pathlib.Path(folder.name) / "state.json"
+
+    def read(self, state):
+        self.file.write_text(json.dumps(state))
+        return audit.run_check(lambda: audit.read_log_delivery(str(self.file)))
+
+    def test_a_machine_that_sends_its_logs_nowhere(self):
+        self.assertEqual(audit.run_check(lambda: audit.read_log_delivery(str(self.file)))["reason"], audit.NOT_INSTALLED)
+        self.assertEqual(self.read({"urls": []})["reason"], audit.NOT_INSTALLED)
+
+    def test_before_the_first_look(self):
+        self.assertEqual(self.read({"urls": ["http://192.0.2.10:9427/insert/native"]})["reason"], audit.NOT_RUNNING)
+
+    def test_log_servers_that_changed_after_the_last_look(self):
+        answer = self.read({
+            "urls": ["http://192.0.2.10:9427/insert/native", "http://192.0.2.11:9427/insert/native"],
+            "delivery": {"servers": [
+                {"url": "http://192.0.2.10:9427", "waiting_bytes": 5}, {"url": "http://192.0.2.12:9427", "waiting_bytes": 7},
+            ]},
+        })
+        self.assertEqual(
+            [(server["address"], server["waiting_bytes"]) for server in answer["value"]["servers"]],
+            [("http://192.0.2.10:9427", 5), ("http://192.0.2.11:9427", 0)],
+        )
+
+    def test_what_was_lost(self):
+        answer = self.read({
+            "urls": ["http://192.0.2.10:9427/insert/native"],
+            "delivery": {
+                "servers": [{
+                    "url": "http://192.0.2.10:9427", "counters": {"started": 1.0}, "waiting_bytes": 5,
+                    "behind_since": "2027-01-01T08:00:00Z", "overflow_bytes": 7, "overflow_bytes_at": "2027-01-01T09:00:00Z",
+                }],
+                "buffer_bytes": 536871040, "looked_at": "2027-01-01T09:00:00Z", "suppressed_lines": 3,
+                "suppressed_from": "app --password=made-up-secret",
+            },
+        })
+        self.assertEqual(answer["status"], "known")
+        server = answer["value"]["servers"][0]
+        self.assertEqual((server["address"], server["waiting_bytes"], server["overflow_bytes"]), ("http://192.0.2.10:9427", 5, 7))
+        self.assertEqual((server["overflow_at"], server["refused_blocks"], server["bytes_per_day"]), ("2027-01-01T09:00:00Z", 0, None))
+        self.assertNotIn("made-up-secret", json.dumps(answer))
+
+
 class SystemFacts(unittest.TestCase):
     def test_last_start(self):
         self.assertEqual(audit.parse_last_start("cpu 1\nbtime 1798723758\n"), {"started_at": "2026-12-31T13:29:18Z"})
@@ -1586,6 +1634,19 @@ class Tailscale(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(audit.Unknown) as failure:
                 audit.find_tailnet_name({**status, **changes})
             self.assertEqual(failure.exception.reason, reason)
+
+    def test_serve_ports(self):
+        serve = {
+            "TCP": {"8443": {"HTTPS": True}, "443": {"HTTPS": True}},
+            "Web": {"atlas.example-tailnet.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}},
+            # These have addresses of their own.
+            "Services": {"svc:pulse": {"TCP": {"444": {"HTTPS": True}}}},
+            "Foreground": {"0123": {"TCP": {"40000": {"TCPForward": "127.0.0.1:5432"}, "443": {"HTTPS": True}}}},
+        }
+        self.assertEqual(audit.list_serve_ports(serve), [443, 8443, 40000])
+        for nothing in [None, {}, {"TCP": None, "Foreground": None}]:
+            with self.subTest(nothing=nothing):
+                self.assertEqual(audit.list_serve_ports(nothing), [])
 
 
 class Greetings(unittest.TestCase):
@@ -2216,6 +2277,17 @@ sys.exit(plan.get("code", 0))
                 return audit.read_boot()["stopped_in_order"]
 
         self.assertEqual([read(True, True), read(True, False), read(False, False)], [True, False, None])
+
+    def test_whether_the_setup_started_the_system(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            audit, run_command=lambda *_, **__: "", read_last_start=dict, OWN_START_FILE=f"{folder}/own-start",
+        ):
+            place = pathlib.Path(audit.OWN_START_FILE)
+            self.assertIs(audit.read_boot()["started_by_setup"], False)
+            place.write_text("11111111-2222-3333-4444-555555555555\n")
+            self.assertIs(audit.read_boot()["started_by_setup"], False)
+            place.write_bytes(pathlib.Path("/proc/sys/kernel/random/boot_id").read_bytes())
+            self.assertIs(audit.read_boot()["started_by_setup"], True)
 
 
 class Checks(unittest.TestCase):

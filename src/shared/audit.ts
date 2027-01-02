@@ -9,6 +9,8 @@ const knownSchemaVersion = 1;
 /** The reason that `fleet-audit` gives for something that the machine does not have. */
 const absentReason = 'not installed';
 
+/** A machine that was taken over must not fill the page. */
+const mostServersInAudit = 10;
 const count = z.number().int().nonnegative();
 const text = z.string();
 const maybeText = text.nullable();
@@ -292,6 +294,7 @@ const presentChecks = {
   }),
   'tailscale.name': z.object({ full_name: text }),
   'tailscale.ssh': z.object({ on: z.boolean() }),
+  'tailscale.serve': z.object({ ports: z.array(port) }),
 
   'services.fail2ban': unit,
   'services.docker': unit,
@@ -350,6 +353,44 @@ const kernelMessage = z.object({
 const laterChecks = {
   'system.timezone': z.object({ name: text }),
   'system.last_start': z.object({ started_at: moment }),
+  /** A copy of a virtual machine has the same one until somebody changes it. */
+  'system.machine_id': z.object({ id: z.string().regex(/^[0-9a-f]{32}$/) }),
+  /** What the role `logs` counted. The machine is without it while it sends its logs nowhere. */
+  'services.log_delivery': z.object({
+    servers: z
+      .array(
+        z.object({
+          /** Such as `http://192.0.2.10:9427`. */
+          address: text,
+          waiting_bytes: count,
+          waiting_since: moment.nullable(),
+          /** Null until vlagent has run for an hour. */
+          bytes_per_day: count.nullable(),
+          /** Lines that were thrown away because the buffer was full. */
+          overflow_bytes: count,
+          overflow_at: moment.nullable(),
+          /** Blocks of lines that the server refused for good. */
+          refused_blocks: count,
+          refused_at: moment.nullable(),
+        }),
+      )
+      .max(mostServersInAudit),
+    /** For each server. */
+    buffer_bytes: count.nullable(),
+    looked_at: moment.nullable(),
+    /** When vlagent last answered. */
+    answered_at: moment.nullable(),
+    uploaded_until: moment.nullable(),
+    /** When the journal had deleted lines that were not sent yet. */
+    journal_gap_at: moment.nullable(),
+    /** Against the log servers, when it was more than an hour. Less than 0 when it was behind. */
+    clock_ahead_seconds: z.int().nullable(),
+    clock_wrong_at: moment.nullable(),
+    /** Lines that the journal refused, because one service wrote too many in a short time. */
+    suppressed_lines: count,
+    suppressed_at: moment.nullable(),
+    suppressed_from: maybeText,
+  }),
 
   /** Only on a physical machine. */
   'hardware.maker': z.object({ maker: maybeText, model: maybeText, serial: maybeText, bios_version: maybeText }),
@@ -530,7 +571,13 @@ const laterChecks = {
       state: maybeText,
     }),
   ),
-  'kernel.boot': z.object({ id: text, started_at: moment, stopped_in_order: z.boolean().nullable() }),
+  'kernel.boot': z.object({
+    id: text,
+    started_at: moment,
+    stopped_in_order: z.boolean().nullable(),
+    /** The installer asked for this start. Missing in an older `fleet-audit`. */
+    started_by_setup: z.boolean().optional(),
+  }),
 
   'health.virtualization': z.object({ type: text, is_container: z.boolean() }),
   'health.disks': z.array(
@@ -610,19 +657,22 @@ const answerSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unknown'), reason: text, detail: maybeText.optional() }),
 ]);
 
+/** An older program can also leave out a part that Fleet needs. */
+export const unexpectedAnswer = 'unexpected answer';
+
 /** One check of an audit. A value in an unexpected form is `unknown`, and never taken for something that is right. */
 export function readAuditCheck<Name extends AuditCheckName>(audit: Audit, name: Name): AuditAnswer<AuditValue<Name>> {
   const [section = '', check = ''] = name.split('.');
   const found = audit.sections[section]?.[check];
   if (found === undefined) return { status: 'missing' };
   const answer = answerSchema.safeParse(found).data;
-  if (!answer) return { status: 'unknown', reason: 'unexpected answer' };
+  if (!answer) return { status: 'unknown', reason: unexpectedAnswer };
   if (answer.status === 'unknown') {
     if (answer.reason === absentReason) return { status: 'absent' };
     return { status: 'unknown', reason: answer.detail ? `${answer.reason}: ${answer.detail}` : answer.reason };
   }
   const value = auditChecks[name].safeParse(answer.value);
-  if (!value.success) return { status: 'unknown', reason: 'unexpected answer' };
+  if (!value.success) return { status: 'unknown', reason: unexpectedAnswer };
   const data = value.data as AuditValue<Name>;
   return answer.status === 'known'
     ? { status: 'known', value: data }

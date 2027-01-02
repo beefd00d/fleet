@@ -21,25 +21,34 @@ import type { Database, Reader } from '../database/connection';
 import { job, jobStep, machine, scheduleRun } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { interruptedNote } from '../jobs/claimJob';
+import { addBuckets, describeBuckets } from './durationBuckets';
+import { listOf, nothingListed, parseList } from './lists';
+import { readPollSums } from './readPolls';
 import { describeSpread } from './spread';
-
-const dayMilliseconds = 86_400_000;
+import { dayMilliseconds } from './timeAxis';
 
 type State = DiagnosticsRow['lastState'];
-type Scope = Pick<DiagnosticsRequest, 'view' | 'period' | 'machine'> & { work: string | null; step?: string | null };
+export type Scope = Pick<DiagnosticsRequest, 'view' | 'period' | 'machine'> & {
+  work: string | null;
+  step?: string | null;
+};
+
+/**
+ * A job that looks again later leaves its place to others meanwhile, for seconds or for hours, and only its first start and its end are kept.
+ * So nobody can say how long it worked. Every benchmark has this mark, because it begins at a set time or after another one.
+ */
+export const hasJobPaused = sql<number>`(json_extract(${job.parameters}, '$.notBefore') is not null)`;
 
 /** The same columns for each view, so that one function counts them and one lists them. Moments are in milliseconds. */
-function describeView(database: Reader, { view, period, machine: machineFilter, work, step }: Scope) {
+export function describeView(database: Reader, { view, period, machine: machineFilter, work, step }: Scope) {
   const since = new Date(Date.now() - diagnosticPeriods[period] * dayMilliseconds);
   const isMachine = (column: typeof job.machineId | typeof scheduleRun.machineId) => {
     if (machineFilter === null) return undefined;
     return machineFilter === fleetItself ? isNull(column) : eq(column, machineFilter);
   };
   if (view === 'tasks') {
-    // The plus keeps SQLite, which knows nothing about how many rows there are, from the index that begins with the task. For all
-    // machines the one with the start is many times faster.
-    const taskKey = machineFilter === null ? sql`+${scheduleRun.taskKey}` : sql`${scheduleRun.taskKey}`;
-    const isCutOff = sql`json_extract(${scheduleRun.timings}, '$.isCutOff') is not null`;
+    // As in `schedule_run_times_index`. With `json_extract`, which `json_group_array` does not take from an index, all rows would be read.
+    const isCutOff = sql`${scheduleRun.timings} ->> '$.isCutOff' is not null`;
     return {
       work: scheduleRun.taskKey,
       step: sql<string | null>`null`,
@@ -47,14 +56,15 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
       state: sql<State>`case when ${scheduleRun.result} = 'failed' and ${isCutOff} then 'interrupted' else ${scheduleRun.result} end`,
       startedAt: scheduleRun.startedAt,
       finishedAt: scheduleRun.finishedAt,
-      waited: sql<number | null>`json_extract(${scheduleRun.timings}, '$.waited')`,
+      waited: sql<number | null>`${scheduleRun.timings} ->> '$.waited'`,
+      hasPaused: sql<number>`0`,
       from: scheduleRun,
       where: and(
         gte(scheduleRun.startedAt, since),
         isMachine(scheduleRun.machineId),
         // What an older or newer version left has no title.
-        sql`${taskKey} in ${Object.keys(taskDefinitions)}`,
-        work === null ? undefined : sql`${taskKey} = ${work}`,
+        inArray(scheduleRun.taskKey, Object.keys(taskDefinitions)),
+        work === null ? undefined : eq(scheduleRun.taskKey, work),
       ),
     };
   }
@@ -91,6 +101,7 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
       startedAt: job.startedAt,
       finishedAt: job.finishedAt,
       waited: sql<number | null>`${job.startedAt} - ${job.queuedAt}`,
+      hasPaused: hasJobPaused,
       from: job,
       where: and(
         gte(job.startedAt, since),
@@ -109,27 +120,18 @@ function describeView(database: Reader, { view, period, machine: machineFilter, 
     finishedAt: jobStep.finishedAt,
     // The steps follow each other at once, so there is nothing to tell.
     waited: sql<number | null>`null`,
+    // The only step of such a job that never looks again.
+    hasPaused: sql<number>`(${hasJobPaused} and ${jobStep.key} <> ${'change_records' satisfies JobStepKey})`,
     from: jobStep,
     where: and(gte(jobStep.startedAt, since), step ? eq(jobStep.key, step) : undefined, jobsWhere),
   };
 }
 
-const titleOf = (view: Scope['view'], work: string, step: string | null) => {
+export const titleOf = (view: Scope['view'], work: string, step: string | null) => {
   if (view === 'tasks') return taskDefinitions[work as TaskKey].title;
   if (step === null) return jobTitles[work as JobType];
   return step in jobStepTitles ? jobStepTitles[step as JobStepKey] : step;
 };
-
-/** The database gives numbers for what is no plain column. */
-type Counted = [
-  work: string,
-  step: string | null,
-  machineId: string | null,
-  state: State,
-  startedAt: number,
-  finishedAt: number | null,
-  waited: number | null,
-];
 
 interface Group {
   work: string;
@@ -138,78 +140,155 @@ interface Group {
   runs: number;
   failed: number;
   durations: number[];
+  totalTime: number | null;
   waits: number[];
   lastAt: number;
   lastState: State;
 }
 
 /** Only of what came to its own end. A skipped run did not do its work, and one that was cut off ended with Fleet. */
-const measuredStates: readonly State[] = ['succeeded', 'failed'];
+export const measuredStates: readonly State[] = ['succeeded', 'failed'];
 
-/** One row for each task, type of job or step, and for each machine when that is asked for. Slowest of all: 30 days of 100 machines. */
-export function readDiagnostics(database: Database, request: DiagnosticsRequest): DiagnosticsRow[] {
-  const view = describeView(database, request);
-  const fields = {
-    work: view.work,
-    step: view.step,
-    machineId: view.machineId,
-    state: view.state,
-    startedAt: view.startedAt,
-    finishedAt: view.finishedAt,
-    waited: view.waited,
-  };
-  const query =
-    view.from === jobStep
-      ? database.select(fields).from(jobStep).innerJoin(job, eq(jobStep.jobId, job.id)).where(view.where)
-      : database.select(fields).from(view.from).where(view.where);
-  const { sql: text, params } = query.toSQL();
-  const groups = new Map<string, Group>();
-  // One after the other, because all of them at once would take much memory.
-  const rows = database.$client
-    .prepare<unknown[], Counted>(text)
-    .raw()
-    .iterate(...params);
-  for (const [work, step, machineId, state, startedAt, finishedAt, waited] of rows) {
-    const id = JSON.stringify([work, step, request.perMachine ? machineId : null]);
+/** The runs of one kind of work, each column as `listOf` hands it over. */
+type RunLists = [
+  work: string,
+  steps: string,
+  machines: string,
+  states: string,
+  starts: string,
+  ends: string,
+  waits: string,
+  pauses: string,
+];
+
+/** One group for each step and machine in the lists. */
+function groupRuns([
+  work,
+  stepList,
+  machineList,
+  stateList,
+  startList,
+  endList,
+  waitList,
+  pauseList,
+]: RunLists): Group[] {
+  const steps = parseList<string>(stepList);
+  const machines = parseList<string | null>(machineList);
+  const states = parseList<State>(stateList);
+  const ends = parseList<number | null>(endList);
+  const waits = parseList<number | null>(waitList);
+  const pauses = parseList<number>(pauseList);
+  const groups = new Map<string | null, Group>();
+  for (const [index, startedAt] of parseList<number>(startList).entries()) {
+    const step = steps[index] ?? null;
+    const machineId = machines[index] ?? null;
+    const state = states[index] ?? 'running';
+    const finishedAt = ends[index] ?? null;
+    const waited = waits[index] ?? null;
+    // To join texts for each of a quarter of a million runs takes longer than all else here.
+    const id = step !== null && machineId !== null ? `${step} ${machineId}` : (step ?? machineId);
     let group = groups.get(id);
     if (!group) {
-      group = { work, step, machineId, runs: 0, failed: 0, durations: [], waits: [], lastAt: 0, lastState: state };
+      const empty = { runs: 0, failed: 0, durations: [], totalTime: null, waits: [] };
+      group = { work, step, machineId, ...empty, lastAt: 0, lastState: state };
       groups.set(id, group);
     }
     group.runs += 1;
     if (state === 'failed') group.failed += 1;
-    if (finishedAt !== null && measuredStates.includes(state))
-      group.durations.push(Math.max(0, finishedAt - startedAt));
+    if (finishedAt !== null && measuredStates.includes(state)) {
+      const duration = Math.max(0, finishedAt - startedAt);
+      group.durations.push(duration);
+      if (!pauses[index]) group.totalTime = (group.totalTime ?? 0) + duration;
+    }
     if (waited !== null) group.waits.push(waited);
     if (startedAt >= group.lastAt) {
       group.lastAt = startedAt;
       group.lastState = state;
     }
   }
+  return [...groups.values()];
+}
+
+/** One row for each task, type of job or step, and for each machine when that is asked for. */
+export function readDiagnostics(database: Database, request: DiagnosticsRequest): DiagnosticsRow[] {
+  const view = describeView(database, request);
+  const isStep = view.from === jobStep;
+  // In the order of `RunLists`.
+  const fields = {
+    work: view.work,
+    steps: isStep ? listOf(view.step) : nothingListed,
+    machines: request.perMachine ? listOf(view.machineId) : nothingListed,
+    states: listOf(view.state),
+    starts: listOf(view.startedAt),
+    ends: listOf(view.finishedAt),
+    waits: isStep ? nothingListed : listOf(view.waited),
+    pauses: request.view === 'tasks' ? nothingListed : listOf(view.hasPaused),
+  };
+  const query = (
+    isStep
+      ? database.select(fields).from(jobStep).innerJoin(job, eq(jobStep.jobId, job.id))
+      : database.select(fields).from(view.from)
+  )
+    .where(view.where)
+    .groupBy(view.work);
+  const { sql: text, params } = query.toSQL();
+  const groups: Group[] = [];
+  // One kind after the other, because the lists of all at once would take much memory.
+  const kinds = database.$client
+    .prepare<unknown[], RunLists>(text)
+    .raw()
+    .iterate(...params);
+  for (const lists of kinds) groups.push(...groupRuns(lists));
   const names = readMachineNames(database);
-  return [...groups].map(([id, { work, step, machineId, runs, failed, durations, waits, lastAt, lastState }]) => ({
-    id,
-    work,
-    step,
-    title: titleOf(request.view, work, step),
-    jobTitle: step === null ? null : jobTitles[work as JobType],
-    machine: request.perMachine
-      ? { id: machineId ?? fleetItself, name: machineId ? (names.get(machineId) ?? unnamed) : fleetName }
-      : null,
-    runs,
-    failed,
-    duration: describeSpread(durations),
-    waiting: describeSpread(waits),
-    lastAt,
-    lastText: formatMoment(new Date(lastAt)),
-    lastState,
+  return [
+    ...groups.map(({ work, step, machineId, durations, waits, ...group }) => ({
+      id: `${work} ${step ?? ''} ${machineId ?? ''}`,
+      work,
+      step,
+      title: titleOf(request.view, work, step),
+      jobTitle: step === null ? null : jobTitles[work as JobType],
+      machine: request.perMachine
+        ? { id: machineId ?? fleetItself, name: machineId ? (names.get(machineId) ?? unnamed) : fleetName }
+        : null,
+      ...group,
+      duration: describeSpread(durations),
+      waiting: describeSpread(waits),
+      lastText: formatMoment(new Date(group.lastAt)),
+      isPoll: false,
+    })),
+    ...readPollRows(database, request),
+  ];
+}
+
+/** All of them are tasks of Fleet itself. */
+function readPollRows(database: Database, { view, period, work, perMachine, ...filter }: DiagnosticsRequest) {
+  if (view !== 'tasks' || (filter.machine !== null && filter.machine !== fleetItself)) return [];
+  return readPollSums(database, { period, work }).map((sums): DiagnosticsRow => ({
+    id: sums.work,
+    work: sums.work,
+    step: null,
+    title: titleOf(view, sums.work, null),
+    jobTitle: null,
+    machine: perMachine ? { id: fleetItself, name: fleetName } : null,
+    runs: sums.runs,
+    failed: sums.failedRuns,
+    duration: describeBuckets(
+      addBuckets(sums.succeededBuckets, sums.failedBuckets),
+      Math.max(sums.slowestSucceeded, sums.slowestFailed),
+    ),
+    totalTime: sums.succeededRuns + sums.failedRuns > 0 ? sums.succeededTime + sums.failedTime : null,
+    waiting: null,
+    lastAt: sums.lastAt,
+    lastText: formatMoment(new Date(sums.lastAt)),
+    lastState: sums.lastState,
+    isPoll: true,
   }));
 }
 
 const fleetName = 'Fleet itself';
-const unnamed = 'No name';
+export const unnamed = 'No name';
 
-const readMachineNames = (database: Reader) =>
+export const readMachineNames = (database: Reader) =>
   new Map(
     database
       .select({ id: machine.id, name: machine.name })

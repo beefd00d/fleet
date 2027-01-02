@@ -1,26 +1,31 @@
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
 import { defaultSshPort, readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRule } from '../../shared';
+import { markReviewed } from './reviewLists';
 import type { Transaction } from '../database/connection';
-import { job, type checkResult } from '../database/schema';
-import { readFleetRules } from '../firewall/fleetRules';
+import { job, jobStep, type checkResult } from '../database/schema';
+import { mayAnswerOnWebPorts, readFleetRules } from '../firewall/fleetRules';
 import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo, readRulesOfLoaded } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { readActual, toExpected, type ExpectedItem } from './compare';
 import { itemOfRule, readLoadedText } from './judges/firewall';
 import type { ItemOrigin, Observation, ObservedItem, Subject } from './observation';
 import { isRuleOfUfw, isSame, placeRules } from './orderOfRules';
+import { listDokployChanges } from './dokployChanges';
 import { adoptOwnFiles } from './ownFirewallFiles';
 
 type ResultRow = typeof checkResult.$inferSelect;
 
 interface OwnChange {
   key: CheckKey;
-  origin: ItemOrigin;
+  /** None for what anybody could have made. Then `values` has to name it. */
+  origin: ItemOrigin | undefined;
   startedAt: Date;
   /** For rules: which ones are its work. Others with the same comment are not. */
   values?: ReadonlySet<string> | undefined;
   /** Rules that the owner took away with it. */
   removed?: readonly UfwRule[];
+  /** It can only have taken these away, and brought nothing. */
+  takesOnly?: ReadonlySet<string>;
   /** Runs the role `firewall`, which also sets the level of logging, and takes away its own rules that are not in its list. */
   isWholeFirewall?: boolean;
 }
@@ -91,6 +96,35 @@ function readSshPort({ audit, machine }: Subject): number | undefined {
   return 'value' in answer ? answer.value.port.find((port) => port !== defaultSshPort) : undefined;
 }
 
+/**
+ * The lockdown of the Fleet host, which no job does, so the mark on the machine is the evidence. It covers only Fleet's own rules for
+ * public SSH that are gone, as Fleet knows them: a mark that somebody forged can hide that SSH was closed, and nothing that opens.
+ */
+function listLockdownOfInstaller(transaction: Transaction, subject: Subject): OwnChange[] {
+  const { machine, audit, now } = subject;
+  const answer = 'problem' in audit ? null : readAuditCheck(audit, 'recovery.lockdown');
+  if (!machine.isCentral || !answer || !('value' in answer) || !answer.value.locked_down) return [];
+  const [open, locked] = [false, true].map((isLockedDown) => readFleetRules(transaction, machine, isLockedDown));
+  const stays = new Set(locked?.map((rule) => itemOfRule(rule).value));
+  const sshPort = readSshPort(subject);
+  const takesOnly = new Set(
+    (open ?? [])
+      .filter((rule) => !stays.has(itemOfRule(rule).value))
+      .flatMap((rule) => [rule, ...(sshPort ? [{ ...rule, to_port: String(sshPort) }] : [])])
+      .map((rule) => itemOfRule(rule).value)
+      .filter((value) => !stays.has(value)),
+  );
+  return [{ key: 'firewall_rules', origin: 'fleet', startedAt: now, values: new Set(), takesOnly }];
+}
+
+/** Whether the job made the machine a server of Dokploy. A setup can have skipped that step. */
+const hasPrepared = (transaction: Transaction, jobId: string): boolean =>
+  transaction
+    .select({ id: jobStep.id })
+    .from(jobStep)
+    .where(and(eq(jobStep.jobId, jobId), eq(jobStep.key, 'dokploy'), eq(jobStep.status, 'succeeded')))
+    .get() !== undefined;
+
 /** A thing that a job of Fleet made or took away since the last check is expected. */
 export function adoptOwnChanges(
   transaction: Transaction,
@@ -107,7 +141,10 @@ export function adoptOwnChanges(
     key === 'firewall_rules'
       ? adoptOwnFiles(saved, observation.items, {
           templates: subject.firewallTemplates,
+          open: previous.differences ?? [],
           isLocked: isLocked(subject),
+          isWeb: mayAnswerOnWebPorts(transaction, subject.machine),
+          isCentral: subject.machine.isCentral,
           sshPort: readSshPort(subject),
         })
       : saved;
@@ -115,8 +152,10 @@ export function adoptOwnChanges(
     key === 'firewall_rules'
       ? readFleetRules(transaction, subject.machine, isLocked(subject)).map((rule) => itemOfRule(rule).value)
       : [];
+  // A look from outside can come long after the job, such as the first one over IPv6.
+  const isSeenLate = key === 'exposure_from_outside';
   const changes = transaction
-    .select({ type: job.type, parameters: job.parameters, startedAt: job.startedAt })
+    .select({ id: job.id, type: job.type, parameters: job.parameters, startedAt: job.startedAt })
     .from(job)
     .where(
       and(
@@ -124,17 +163,28 @@ export function adoptOwnChanges(
         // One that failed was undone or can have changed nothing, and then nothing here is its work.
         eq(job.status, 'succeeded'),
         isNotNull(job.startedAt),
-        gt(job.finishedAt, previous.checkedAt),
+        ...(isSeenLate ? [] : [gt(job.finishedAt, previous.checkedAt)]),
       ),
     )
     .all()
-    .flatMap(({ startedAt, ...row }) => (startedAt ? listOwnChanges({ ...row, startedAt }, new Set(fleetRules)) : []))
+    .flatMap(({ id, startedAt, ...row }): OwnChange[] => {
+      if (!startedAt) return [];
+      const ofDokploy = hasPrepared(transaction, id) ? listDokployChanges(transaction, subject) : [];
+      return [
+        ...listOwnChanges({ ...row, startedAt }, new Set(fleetRules)),
+        // `removed` is empty, so that nothing else without an origin counts as taken away by it.
+        ...ofDokploy.map((change): OwnChange => ({ ...change, origin: undefined, startedAt, removed: [] })),
+      ];
+    })
+    .concat(listLockdownOfInstaller(transaction, subject))
     .filter((change) => change.key === key);
   if (changes.length === 0) return expected;
   const { items, problem } = observation;
   // What was a finding before the job is not its work, and only the owner ends it. A check while it ran can have found its work already.
   const wasOpen = ({ id }: { id: string }, { startedAt }: OwnChange) =>
-    (previous.differences ?? []).some((entry) => entry.id === id && new Date(entry.firstSeenAt) < startedAt);
+    (previous.differences ?? []).some(
+      (entry) => entry.id === id && (entry.isRejected || new Date(entry.firstSeenAt) < startedAt),
+    );
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const isWorkOf = (item: ObservedItem) => (change: OwnChange) =>
     item.origin === change.origin && (!change.values || change.values.has(item.value)) && !wasOpen(item, change);
@@ -143,11 +193,14 @@ export function adoptOwnChanges(
     problem === null &&
     !isThere(entry) &&
     changes.some(
-      ({ origin, values, removed }) => entry.origin === origin && removed === undefined && !values?.has(entry.value),
+      ({ origin, values, removed, takesOnly }) =>
+        entry.origin === origin &&
+        removed === undefined &&
+        (takesOnly ? takesOnly.has(entry.value) : !values?.has(entry.value)),
     );
   const adopted = [
     ...expected.filter((entry) => !own.some(({ id }) => id === entry.id) && !isTakenAway(entry)),
-    ...own.map(toExpected),
+    ...own.map((item) => markReviewed(key, toExpected(item))),
   ];
   if (key !== 'firewall_rules' || problem !== null) return adopted;
   return adoptLoaded(adopted, {

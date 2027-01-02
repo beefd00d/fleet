@@ -1,10 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { event, job, machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { checkForReleases, parseGithubReleases, readKnownReleases } from '../../src/server/updates/releases';
+import {
+  checkForReleases,
+  parseGithubReleases,
+  readKnownReleases,
+  withoutSetupLine,
+} from '../../src/server/updates/releases';
 import {
   getCurrentVersion,
   getUpdateState,
@@ -111,6 +116,14 @@ describe('the list of releases', () => {
       ['0.9.0', false],
       ['0.8.0', false],
     ]);
+  });
+
+  it.each([
+    ['Text\r\n\r\nMachine setup: changed\r\n', 'Text'],
+    ['Text\n\nMachine setup: unchanged', 'Text'],
+    ['If it says Machine setup: changed, run it', 'If it says Machine setup: changed, run it'],
+  ])('shows the notes %j without the line for the program', (notes, shown) => {
+    expect(withoutSetupLine(notes)).toBe(shown);
   });
 
   it('keeps the known releases when GitHub does not answer', async () => {
@@ -229,6 +242,9 @@ describe('settleUpdate', () => {
   });
 
   it('starts no scheduled task that is due during a change', async () => {
+    // On some days of the month more tasks are due.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-20T12:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
     const { database, hostDirectory, report } = await prepareFleet();
     const settings = parseWorkerSettings({
       FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
@@ -242,7 +258,7 @@ describe('settleUpdate', () => {
     expect(database.select().from(scheduleRun).all()).toEqual([]);
     report({ result: 'succeeded' });
     await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
-    expect(database.select().from(scheduleRun).all()).toHaveLength(7);
+    expect(database.select().from(scheduleRun).all()).toHaveLength(9);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {

@@ -1,7 +1,7 @@
 import { Alert } from 'antd';
 import type { LocationSuggestion } from '../../shared';
-
-const lookupSourceAddress = 'https://db-ip.com';
+import { LinkedText } from '../common/LinkedText';
+import { LookupSourceLink } from './LookupSourceLink';
 
 interface DetectedLocationProps {
   /** Null when the server gave no answer. */
@@ -15,17 +15,23 @@ interface DetectedLocationProps {
 export function DetectedLocation({ suggestion, isLoading, disagreement }: DetectedLocationProps) {
   if (isLoading) return <p className="mb-4">Looking up the address...</p>;
   if (!suggestion?.detected) {
-    return <p className="mb-4">{suggestion?.note ?? 'The lookup failed. Choose the location yourself'}.</p>;
+    const reason = suggestion?.note ?? 'The lookup failed. Choose the location yourself';
+    return (
+      <p className="mb-4">
+        <LinkedText text={reason} />.
+      </p>
+    );
   }
   return (
     <div className="mb-4">
       <p className="mb-2">
-        Detected from IP: <strong>{suggestion.detected}</strong>. {/* The license of the lookup's data asks for it. */}
-        <a href={lookupSourceAddress} target="_blank" rel="noreferrer">
-          IP Geolocation by DB-IP
-        </a>
+        Detected from IP: <strong>{suggestion.detected}</strong>. <LookupSourceLink source={suggestion.source} />
       </p>
-      {suggestion.note && <p className="mb-4">{suggestion.note}.</p>}
+      {suggestion.note && (
+        <p className="mb-4">
+          <LinkedText text={suggestion.note} />.
+        </p>
+      )}
       {disagreement && (
         <Alert
           type="warning"

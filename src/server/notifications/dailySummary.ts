@@ -2,7 +2,11 @@ import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import { checkAreas, checkDefinitions, checkSeverities, isCheckKey, type CheckSeverity } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { checkResult, notification } from '../database/schema';
+import { worstOf } from '../checks/compare';
+import { describeFindings } from '../checks/findingText';
 import { listJudgedMachines } from '../checks/judgedMachines';
+import { formatMoment } from '../formatMoment';
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { cleanText, cutText } from './messageText';
 import { notify } from './notify';
 import { isSentAlone, longestWaitMilliseconds } from './outbox';
@@ -105,24 +109,23 @@ function listOpenFindings(
     return !message.sentAt || isYoung(message.sentAt);
   };
   const lines = listResults(database).flatMap(({ machineName, result }) => {
-    const { machineId, checkKey, status, lastKnownStatus, differences, firstSeenAt } = result;
+    const { machineId, checkKey, status, severity, lastKnownStatus, differences, firstSeenAt } = result;
     // A machine that does not answer hides no open finding.
     const isOpen = status === 'changed' || (status === 'unknown' && lastKnownStatus === 'changed');
     if (!isOpen || !isCheckKey(checkKey)) return [];
-    const { title, area } = checkDefinitions[checkKey];
+    const { problemTitle, area } = checkDefinitions[checkKey];
     const place = `${machineName}, ${checkAreas[area]}`;
     if (!differences?.length) {
-      const severity = (status === 'unknown' ? result.lastKnownSeverity : null) ?? result.severity;
-      return isNews(machineId, severity, firstSeenAt)
-        ? []
-        : [{ severity, text: `${place}: not as expected: ${title}` }];
+      const known = (status === 'unknown' ? result.lastKnownSeverity : null) ?? severity;
+      return isNews(machineId, known, firstSeenAt) ? [] : [{ severity: known, text: `${place}: ${problemTitle}` }];
     }
-    return differences
-      .filter((difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)))
-      .map(({ severity, meaning, actual }) => ({
-        severity,
-        text: `${place}: ${meaning}${actual === null ? '' : ` Found: ${actual}`}`,
-      }));
+    const old = differences.filter(
+      (difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)),
+    );
+    return describeFindings(checkKey, old, readPublicSshHistory(database, machineId)).map((line) => ({
+      severity: worstOf(line.differences, severity),
+      text: `${place}: ${line.text}. ${[...new Set(line.differences.map(({ meaning }) => meaning))].join(' ')}`,
+    }));
   });
   return { lines, repeatedIds };
 }
@@ -153,15 +156,15 @@ function listResults(database: Reader) {
 
 /** One line for each machine, because one that is away fails all of its checks. */
 function listUnansweredMachines(database: Reader, now: Date): Line[] {
-  const counts = new Map<string, number>();
+  const unread = new Map<string, Date[]>();
   for (const { machineName, result } of listResults(database)) {
     const { status, unknownSince } = result;
     if (status !== 'unknown' || !unknownSince || now.getTime() - unknownSince.getTime() < dayMilliseconds) continue;
-    counts.set(machineName, (counts.get(machineName) ?? 0) + 1);
+    unread.set(machineName, [...(unread.get(machineName) ?? []), unknownSince]);
   }
-  return [...counts].map(([machineName, count]) => ({
+  return [...unread].map(([machineName, times]) => ({
     severity: 'warning',
-    text: `${machineName}: ${count === 1 ? '1 check has' : `${count} checks have`} not worked for more than 24 hours`,
+    text: `${machineName}: ${times.length === 1 ? '1 check' : `${times.length} checks`} cannot be read since ${formatMoment(new Date(Math.min(...times.map(Number))))}`,
   }));
 }
 

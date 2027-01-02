@@ -29,6 +29,9 @@ describe('splitPageReferences', () => {
       { text: 'Settings > Health limits', reference: { path: '/settings/health' } },
     ]);
     expect(linksOf('Settings > General')).toEqual([['Settings > General', '/settings/general']]);
+    expect(linksOf('on the Register the Fleet host page')).toEqual([
+      ['Register the Fleet host', '/machines/fleet-host'],
+    ]);
   });
 
   it('leaves a text without a page as it is', () => {

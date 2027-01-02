@@ -4,6 +4,7 @@ import { serve, type ServerMiddleware } from 'srvx';
 import { staticMiddleware } from 'srvx/static';
 import { openDatabaseOrCopy } from '../server/database/connection';
 import { migrateDatabase } from '../server/database/migrate';
+import { startPanel } from '../server/notifications/startPanel';
 import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
 import { diskFullProblem, serverProblem } from '../shared';
@@ -32,6 +33,12 @@ const browserFiles = staticMiddleware({ dir: browserFilesDirectory, maxAge: oneY
 
 /** TanStack Start fails on a server function without a name before it checks the sign-in. */
 const nameOfServerFunctionMissing = /^\/+_serverFn\/*$/;
+
+/**
+ * `browserFiles` has answered for each file that exists. After an update a page that is still open asks for many that are gone, and a
+ * whole page that says so for each of them held up the request from which it learns that it has to be loaded again.
+ */
+const browserFileMissing = /^\/assets\//;
 
 /** Keeps another site from showing Fleet in a frame and tricking the owner into pressing its buttons. */
 const protectPages: ServerMiddleware = async (request, next) => {
@@ -65,6 +72,7 @@ async function start() {
     followSavedTimezone(database);
     // Here and in the worker, so that no page shows or saves a schedule before. `getDatabase` does it when this is only a copy.
     if (!isCopy) keepSchedulesInUtcWhenPossible(database);
+    if (!isCopy) startPanel(database);
     const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
     for (const loss of losses) writeLog('warning', loss);
     writeLog('info', 'The database is up to date', { ...migration, isSeeded });
@@ -86,10 +94,12 @@ async function start() {
     maxRequestBodySize: largestRequestBytes,
     silent: true,
     middleware: [protectPages, browserFiles],
-    fetch: (request) =>
-      nameOfServerFunctionMissing.test(new URL(request.url).pathname)
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      return nameOfServerFunctionMissing.test(pathname) || browserFileMissing.test(pathname)
         ? new Response(null, { status: notFound })
-        : pages.fetch(request),
+        : pages.fetch(request);
+    },
     error: (error) => {
       writeLog('error', 'A request failed', { error: describeError(error) });
       return new Response(serverProblem, { status: internalServerError });

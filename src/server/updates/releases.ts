@@ -23,6 +23,10 @@ const githubReleasesSchema = z.array(
 /** The line that `scripts/release.mjs` demands in the notes of every release. */
 const changedSetupLine = /^Machine setup: changed\r?$/m;
 
+/** It is for the program. The page says what it means. */
+export const withoutSetupLine = (notes: string) =>
+  notes.replace(/^Machine setup: (?:changed|unchanged)\r?$/gm, '').trim();
+
 /** The published releases, newest first. A tag that is not a version, such as one for a test, is left out. */
 export function parseGithubReleases(answer: unknown): Release[] {
   return githubReleasesSchema

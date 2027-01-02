@@ -1,7 +1,7 @@
-import { and, eq, gte, or } from 'drizzle-orm';
-import { parseAudit, type Audit, type JsonValue } from '../../shared';
+import { and, eq, gte, ne, or, sql } from 'drizzle-orm';
+import { parseAudit, readAuditCheck, type Audit, type JsonValue } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
-import { job, snapshot } from '../database/schema';
+import { job, machine, snapshot } from '../database/schema';
 import { isHeldByWorker } from '../jobs/runningJobs';
 
 /** The name in the table `snapshot`. */
@@ -27,6 +27,27 @@ export function readSavedAudit(database: Reader, machineId: string): { audit: Au
     .get();
   const audit = parseAudit(row?.payload);
   return row && audit ? { audit, seenAt: row.seenAt } : null;
+}
+
+/** The names of other machines that gave the same `/etc/machine-id` in their last answer, as copies of one virtual machine do. */
+export function findSameMachineId(database: Reader, machineId: string, audit: Audit): string[] {
+  const answer = readAuditCheck(audit, 'system.machine_id');
+  if (answer.status !== 'known') return [];
+  return database
+    .select({ name: machine.name })
+    .from(snapshot)
+    .innerJoin(machine, eq(snapshot.machineId, machine.id))
+    .where(
+      and(
+        ne(machine.id, machineId),
+        eq(machine.lifecycle, 'active'),
+        eq(snapshot.integration, auditIntegration),
+        eq(sql`json_extract(${snapshot.payload}, '$.sections.system.machine_id.value.id')`, answer.value.id),
+      ),
+    )
+    .orderBy(machine.name)
+    .all()
+    .map(({ name }) => name ?? 'a machine without a name');
 }
 
 /** Whether a job worked on the machine at any moment since then. What was read in between can be half of a change. */

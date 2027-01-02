@@ -3,19 +3,23 @@ import DatabaseDriver from 'better-sqlite3';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { openDatabaseOrCopy, type Database } from '../../src/server/database/connection';
 import { job, jobStep } from '../../src/server/database/schema';
+import { readDiagnostics } from '../../src/server/diagnostics/readDiagnostics';
+import { readPollPoints } from '../../src/server/diagnostics/readPolls';
+import { readWorkTimes } from '../../src/server/diagnostics/readWorkTimes';
 import { applyDetection } from '../../src/server/detection/applyDetection';
 import { readPorkbunAccess, savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readTailscaleAccess, saveTailscaleClient } from '../../src/server/integrations/tailscaleAccess';
 import { listMachineJobs, readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { readSetupPlan } from '../../src/server/jobs/setupPlan';
 import { readMachine } from '../../src/server/machines/readMachine';
+import { describePollRun, savePollHours } from '../../src/server/schedules/pollHours';
 import { databaseFileIn, parseWebSettings } from '../../src/server/settings';
 import { readMachineAccess, saveAccess } from '../../src/server/ssh/access';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { exampleClient, startFakeTailscale } from '../fakeTailscale';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
-it('shows jobs, integrations, disks and ways into a machine from a copy', async () => {
+it('shows jobs, integrations, disks, ways into a machine and the times of polls from a copy', async () => {
   const directory = createTemporaryDirectory();
   const database = await createDatabase(directory);
   const { id: machineId } = prepareMachines(database).addMachine({ name: 'atlas' });
@@ -46,7 +50,15 @@ it('shows jobs, integrations, disks and ways into a machine from a copy', async 
   expect(await saveTailscaleClient(database, settings, exampleClient, actor)).toEqual({ ok: true });
   const audit: unknown = JSON.parse(readFileSync('tests/recorded/fleetAudit/disks-zfs-mirror.json', 'utf8'));
   expect(applyDetection(database, { machineId, audit })).toMatchObject({ ok: true });
+  const now = Date.now();
+  savePollHours(database, [
+    describePollRun({ taskKey: 'pulse_read', startedAt: new Date(now), duration: 100, state: 'succeeded' }),
+  ]);
+  const week = { view: 'tasks', period: 'week', perMachine: false, machine: null, work: null } as const;
   const readPages = (from: Database) => ({
+    diagnostics: readDiagnostics(from, week),
+    workTimes: readWorkTimes(from, { period: 'week' }),
+    polls: readPollPoints(from, { period: 'day', work: 'pulse_read' }, now),
     job: readJob(from, jobId, settings),
     log: readJobLog(from, jobId, null),
     jobs: listMachineJobs(from, machineId),
@@ -66,6 +78,9 @@ it('shows jobs, integrations, disks and ways into a machine from a copy', async 
   expect(pages).toEqual(readPages(database));
   expect(pages).toMatchObject({ job: { state: 'running' }, machine: { name: 'atlas' }, jobs: [{ id: jobId }] });
   expect(pages.log.lines).toHaveLength(1);
+  expect(pages.diagnostics).toMatchObject([{ work: 'pulse_read', runs: 1 }]);
+  expect(pages.workTimes.totals).toHaveLength(1);
+  expect(pages.polls.parts).toHaveLength(1);
   expect(pages.machine?.storage.disks?.length).toBeGreaterThan(0);
   expect(pages.porkbun.check?.problems).toEqual([]);
   expect(pages.tailscale.check?.problems).toEqual([]);

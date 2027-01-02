@@ -21,6 +21,7 @@ class Renew(unittest.TestCase):
         self.folder = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
         self.program, self.service = self.folder / "fleet-audit", self.folder / "fleet-audit.service"
+        self.sender = self.folder / "vlagent.service"
         self.result = self.folder / "latest.json"
         copy = self.folder / "roles/audit"
         for part in ("tasks", "defaults", "vars"):
@@ -37,7 +38,7 @@ class Renew(unittest.TestCase):
         os.utime(file, (modified_at, modified_at))
 
     def starts_audit(self, *options):
-        variables = {"audit_folder": str(self.folder), "audit_result_sources": [str(self.program), str(self.service)]}
+        variables = {"audit_folder": str(self.folder), "audit_result_sources": [str(self.program), str(self.service), str(self.sender)]}
         environment = {**os.environ, "ANSIBLE_ROLES_PATH": str(self.folder / "roles"), "ANSIBLE_HOME": str(self.folder / "home"),
                        "ANSIBLE_LOCAL_TEMP": str(self.folder / "temporary"), "ANSIBLE_NOCOLOR": "1",
                        "ANSIBLE_CONFIG": str(ROLE.parents[1] / "ansible.cfg")}
@@ -59,6 +60,16 @@ class Renew(unittest.TestCase):
                 self.write(self.result, LATER + 1)
                 self.assertFalse(self.starts_audit())
 
+    def test_new_log_servers_renew_it_once(self):
+        self.write(self.program, EARLIER - 60)
+        self.write(self.service, EARLIER - 60)
+        self.write(self.result, EARLIER)
+        self.assertFalse(self.starts_audit())
+        self.write(self.sender, LATER)
+        self.assertTrue(self.starts_audit())
+        self.write(self.result, LATER + 1)
+        self.assertFalse(self.starts_audit())
+
     def test_a_machine_without_a_result(self):
         self.write(self.program, EARLIER)
         self.write(self.service, EARLIER)
@@ -68,7 +79,12 @@ class Renew(unittest.TestCase):
         self.assertFalse(self.starts_audit("--check"))
 
 
-class Handler(unittest.TestCase):
+class Role(unittest.TestCase):
+    def test_looks_at_the_unit_that_the_role_logs_writes_before(self):
+        self.assertIn("/etc/systemd/system/vlagent.service\n", (ROLE / "vars/main.yml").read_text(encoding="utf-8"))
+        play = (ROLE.parents[1] / "central.yml").read_text(encoding="utf-8")
+        self.assertLess(play.index("role: logs,"), play.index("role: audit,"))
+
     def test_the_role_has_the_handler_that_is_asked_for(self):
         self.assertIn(f"notify: {HANDLER}\n", (ROLE / "tasks/renew.yml").read_text(encoding="utf-8"))
         self.assertIn(f"- name: {HANDLER}\n", (ROLE / "handlers/main.yml").read_text(encoding="utf-8"))

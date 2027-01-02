@@ -55,7 +55,7 @@ function queue(keys: string[]) {
 
 function run(
   steps: Record<string, Step>,
-  options: { stopping?: AbortSignal } & Pick<JobDefinition, 'begin' | 'end' | 'optionalStep'> = {},
+  options: { stopping?: AbortSignal } & Pick<JobDefinition, 'begin' | 'end' | 'optionalSteps'> = {},
 ) {
   const claimed = claimJob(database, [type]);
   if (!claimed) throw new Error('There is no job');
@@ -67,7 +67,7 @@ function run(
         steps,
         ...(options.begin && { begin: options.begin }),
         ...(options.end && { end: options.end }),
-        ...(options.optionalStep && { optionalStep: options.optionalStep }),
+        ...(options.optionalSteps && { optionalSteps: options.optionalSteps }),
       },
     },
     stopping: options.stopping ?? new AbortController().signal,
@@ -202,20 +202,37 @@ describe('runJob', () => {
       protectSecret('hidden-word');
       return Promise.reject(new StepFailure('Refused: hidden-word'));
     };
-    await run({ first: fail, second: () => Promise.resolve(succeeded) }, { optionalStep: 'first' });
+    await run({ first: fail, second: () => Promise.resolve(succeeded) }, { optionalSteps: ['first'] });
     expect(read(id)).toMatchObject({
       state: 'succeeded',
       steps: [{ state: 'skipped', note: /went on without it. Refused/ }, { state: 'succeeded' }],
     });
     const { parameters } = database.select().from(job).where(eq(job.id, id)).get() ?? {};
-    expect(parameters).toMatchObject({ optionalStepProblem: expect.stringContaining('Refused') as string });
+    expect(parameters?.optionalStepProblems).toEqual({ first: expect.stringContaining('Refused') as string });
+    expect(read(id).withoutSteps).toEqual([expect.objectContaining({ key: 'first' })]);
     expect(JSON.stringify([parameters, read(id)])).not.toContain('hidden-word');
+  });
+
+  it('keeps the reason of each step that may fail, and forgets one that worked the next time', async () => {
+    const id = queue(['first', 'second', 'third']);
+    const fail: Step = () => Promise.reject(new StepFailure('Refused'));
+    const work: Step = () => Promise.resolve(succeeded);
+    const optionalSteps = ['first', 'second'];
+    const problems = () => database.select().from(job).where(eq(job.id, id)).get()?.parameters;
+    await run({ first: fail, second: fail, third: fail }, { optionalSteps });
+    expect(problems()).toMatchObject({ optionalStepProblems: { first: 'Refused', second: 'Refused' } });
+    expect(read(id)).toMatchObject({ state: 'failed', withoutSteps: [] });
+    expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, { actor, settings })).toMatchObject({
+      ok: true,
+    });
+    await run({ first: work, second: fail, third: work }, { optionalSteps });
+    expect(read(id)).toMatchObject({ state: 'succeeded', withoutSteps: [{ key: 'second', problem: 'Refused' }] });
   });
 
   it('does not take a cancelled job or a stopped worker for a failure that may happen', async () => {
     const next = vi.fn(() => Promise.resolve(succeeded));
     const cancelled = queue(['first', 'second']);
-    const running = run({ first: waitForAbort, second: next }, { optionalStep: 'first' });
+    const running = run({ first: waitForAbort, second: next }, { optionalSteps: ['first'] });
     await vi.waitFor(() => expect(read(cancelled).steps[0]?.state).toBe('running'));
     cancelJob(database, cancelled, { actor, settings });
     await running;
@@ -223,7 +240,10 @@ describe('runJob', () => {
 
     const stopped = queue(['first', 'second']);
     const stopping = new AbortController();
-    const stoppedRun = run({ first: waitForAbort, second: next }, { optionalStep: 'first', stopping: stopping.signal });
+    const stoppedRun = run(
+      { first: waitForAbort, second: next },
+      { optionalSteps: ['first'], stopping: stopping.signal },
+    );
     stopping.abort();
     await stoppedRun;
     expect(read(stopped)).toMatchObject({

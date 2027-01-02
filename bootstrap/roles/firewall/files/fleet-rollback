@@ -1257,10 +1257,12 @@ keep_ssh_open() {
 reserve_last_run() { [ -e "$LAST_RUN" ] || printf "%-${LAST_RUN_BYTES}s" ' ' > "$LAST_RUN_SPARE"; }
 
 write_last_run() {
-  local from=$1 result=$2 saved_state=$3 ssh=$4 text
+  local from=$1 result=$2 saved_state=$3 ssh=$4 text unconfirmed=false
+  # The state in saved/ is there only until a confirmation. The copy for fleet-restore-ssh has the same time, and its run undoes a lockdown that was confirmed.
+  if [ "$from" != "$KEPT" ] && [ -e "$SAVED/complete" ] && [ "$(time_of "$from")" = "$(time_of "$SAVED")" ]; then unconfirmed=true; fi
   [ -e "$LAST_RUN" ] || mv "$LAST_RUN_SPARE" "$LAST_RUN" 2>/dev/null
-  text=$(printf '{"finished_at":"%s","saved_at":"%s","result":"%s","failures":%d,"saved_state":"%s","ssh":"%s"}' \
-    "$(date -u +%FT%TZ)" "$(time_of "$from")" "$result" "$failures" "$saved_state" "$ssh")
+  text=$(printf '{"finished_at":"%s","saved_at":"%s","result":"%s","failures":%d,"saved_state":"%s","ssh":"%s","was_unconfirmed":%s}' \
+    "$(date -u +%FT%TZ)" "$(time_of "$from")" "$result" "$failures" "$saved_state" "$ssh" "$unconfirmed")
   printf "%-$((LAST_RUN_BYTES - 1))s\n" "$text" | dd of="$LAST_RUN" bs="$LAST_RUN_BYTES" conv=notrunc status=none ||
     warn "could not write $LAST_RUN: $text"
 }

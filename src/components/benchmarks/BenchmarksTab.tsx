@@ -93,9 +93,10 @@ function Choices({ machineId, data }: { machineId: string; data: Benchmarks }) {
         machineId={machineId}
         choice="schedule"
         title="Schedule"
-        label="Benchmark this node on schedule"
+        label={`Benchmark this ${isProxmoxNode ? 'node' : 'machine'} on schedule`}
         isOn={isOnSchedule}
-        canChange={isProxmoxNode}
+        // It can have been turned off while the machine was a node.
+        canChange={isProxmoxNode || !isOnSchedule}
       >
         {isProxmoxNode && (isOnSchedule ? 'On. ' : 'Off. ')}
         {isScheduleOn && isOnSchedule ? (

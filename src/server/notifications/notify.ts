@@ -5,7 +5,7 @@ import { isSentAlone } from './outbox';
 
 type NewNotification = Pick<
   typeof notification.$inferInsert,
-  'dedupeKey' | 'kind' | 'severity' | 'machineId' | 'title' | 'body'
+  'dedupeKey' | 'kind' | 'severity' | 'machineId' | 'title' | 'body' | 'findings'
 >;
 
 /**

@@ -9,7 +9,7 @@ INSTALLER = pathlib.Path(__file__).parents[3] / "install.sh"
 SCRIPT = INSTALLER.read_text(encoding="utf-8")
 FUNCTIONS = SCRIPT[SCRIPT.index("saved_answer() {"):SCRIPT.index("# The ports of a machine")]
 NOT_GIVEN = {
-    "allow_downgrade": "false", "build": "false", "pulse": "false", "auth_key": "", "playbook_given": "false", "playbook": "central", "owner_login": "",
+    "allow_downgrade": "false", "build": "false", "pulse": "false", "logs": "false", "auth_key": "", "playbook_given": "false", "playbook": "central", "owner_login": "",
     "name": "", "location": "", "admin_user": "", "domain": "", "domain_given": "false", "timezone": "", "roles": "", "admin_key_file": "",
 }
 ANSWERS = """fleet_name: "atlas"

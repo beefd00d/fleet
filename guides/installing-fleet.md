@@ -1,8 +1,8 @@
 ---
 title: Installing Fleet
-version: 1.5.0
+version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 17:31 CST
+modified: 2027-01-02 00:25 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: A key was used instead of the Tailscale sign-in link. IPv6 and a computer with macOS were not tested.
@@ -60,5 +60,6 @@ Public SSH is still open, only for logins with a key. Close it after closing it 
 - **It says that the machine is in use:** reinstall the VPS in the provider's panel. That erases everything on it.
 - **The link was not opened in time:** run the same command again. It shows a new one.
 - **Fleet's address does not open:** wait 2 minutes, because the certificate is created on the first visit. Then check that this device is on your tailnet, and that you use the Tailscale account that approved the machine.
+- **It says that the machine has no HTTPS certificate:** Let's Encrypt limits how many it issues. Fleet runs, but its address does not open until the time that the message gives. You do not have to run anything again.
 - **Fleet says that you are not allowed to use it:** only the Tailscale login that approved the machine is. To set a different one, run the same command again with `--owner-login` and that login, before `root@<ip>`. If it says that a different login is saved on the machine, change `fleet_owner_login` in `/etc/fleet/bootstrap.yml` on the machine, and run the command again.
 - **Anything else:** the last lines say which step failed. It is safe to run the command again.

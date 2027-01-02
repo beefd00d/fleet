@@ -73,6 +73,12 @@ const sharedSettings = {
   FLEET_BASE_DOMAIN: z.hostname().toLowerCase().optional(),
   // The IPv4 host of Porkbun, because a key can be limited to the address of this machine. See docs/integrations.md.
   FLEET_PORKBUN_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api-ipv4.porkbun.com/api/json/v3'),
+  /** Only the tests set it: a directory in place of both of Let's Encrypt. */
+  FLEET_ACME_DIRECTORY: z.url({ protocol: /^https?$/ }).optional(),
+  /** Only the tests change it. */
+  FLEET_IPLOCATE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://iplocate.io/api'),
+  /** Only the tests change it. */
+  FLEET_MAXMIND_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://updates.maxmind.com'),
   // What the installer was told, and what a new machine gets too.
   FLEET_ADMIN_USER: z
     .string()
@@ -165,4 +171,6 @@ export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirec
 export const webSocketFileIn = (socketDirectory: string) => join(socketDirectory, 'web.sock');
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
 export const integrationKeysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'integrations');
+/** The private keys of certificates. Never in the folder of the backups, and never in the database. */
+export const certificatesDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'certificates');
 export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');

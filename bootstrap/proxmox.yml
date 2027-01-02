@@ -16,6 +16,7 @@
     - { role: proxmox_users, tags: [proxmox_users] }
     - { role: tailscale, tags: [tailscale] }
     - { role: proxmox_dns, tags: [tailscale, proxmox_dns] }
+    - { role: logs, tags: [logs] }
     - { role: audit, tags: [audit] }
     - { role: benchmark, tags: [benchmark, never] }
     - { role: proxmox_ssh, tags: [proxmox_ssh, never] }

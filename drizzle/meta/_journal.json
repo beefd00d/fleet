@@ -71,6 +71,34 @@
       "when": 1798772017922,
       "tag": "0009_uptime_and_sftp",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798792662399,
+      "tag": "0010_services_and_certificates",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798834545921,
+      "tag": "0011_notification_panel",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798840728498,
+      "tag": "0012_address_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798852419876,
+      "tag": "0013_poll_hours",
+      "breakpoints": true
     }
   ]
 }

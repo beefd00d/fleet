@@ -10,12 +10,14 @@ import {
   integrationState,
   job,
   jobStep,
+  pollHour,
   schedule,
   scheduleRun,
   setting,
   taskRequest,
 } from '../../src/server/database/schema';
 import { saveHeartbeat } from '../../src/server/integrations/heartbeatAccess';
+import { requestTask } from '../../src/server/schedules/schedules';
 import { queuedLoginsDirectoryIn, type WorkerSettings } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
 import { signedHeaders, startFleet, startProcess } from '../startFleet';
@@ -124,6 +126,66 @@ describe('a start on a full disk after a clean stop', () => {
 });
 
 describe('the worker', () => {
+  it('saves how long its polls took when it stops', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      // A poll of a new Fleet is due only after its first interval.
+      requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
+      const worker = await startWorker(fleet.dataDirectory);
+      const listPolls = () => database.select().from(integrationState).all();
+      await vi.waitFor(() => expect(listPolls()).toMatchObject([{ problem: expect.any(String) as string }]), {
+        timeout: 20_000,
+      });
+      expect(database.select().from(pollHour).all()).toEqual([]);
+      expect(await worker.stop()).toBe(0);
+      expect(database.select().from(pollHour).all()).toMatchObject([{ taskKey: 'pulse_read', runs: 1 }]);
+      database.$client.close();
+    } finally {
+      expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
+  it('saves how long its polls took each minute', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
+      const worker = await startWorker(fleet.dataDirectory, { NODE_OPTIONS: '--import=./tests/shortMinutes.mjs' });
+      await vi.waitFor(
+        () => expect(database.select().from(pollHour).all()).toMatchObject([{ taskKey: 'pulse_read', runs: 1 }]),
+        { timeout: 20_000 },
+      );
+      expect(await worker.stop()).toBe(0);
+      expect(database.select().from(pollHour).all()).toMatchObject([{ runs: 1 }]);
+      database.$client.close();
+    } finally {
+      expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
+  it('stops in good order when it cannot save how long its polls took', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
+      database.$client.exec(
+        "create trigger refuse before insert on poll_hour begin select raise(abort, 'database or disk is full'); end",
+      );
+      const worker = await startWorker(fleet.dataDirectory);
+      await vi.waitFor(() => expect(database.select().from(integrationState).all()).toHaveLength(1), {
+        timeout: 20_000,
+      });
+      expect(await worker.stop()).toBe(0);
+      expect(worker.output()).toContain('The times of the polls could not be saved yet');
+      expect(worker.output()).toContain('The worker stopped');
+      expect(database.select().from(pollHour).all()).toEqual([]);
+      database.$client.close();
+    } finally {
+      expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
   it('makes its keys, takes no job it does not know, and stops cleanly', async () => {
     const fleet = await startFleet();
     try {

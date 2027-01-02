@@ -31,6 +31,15 @@ export const jobTypes = [
   'read_sftp_host_key',
   'test_sftp_login',
   'run_benchmark',
+  'register_in_dokploy',
+  'test_dokploy_keys',
+  'send_logs',
+  'deploy_log_server',
+  'test_log_servers',
+  'read_log_errors',
+  'issue_certificate',
+  'deliver_certificate',
+  'protect_private_name',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -61,6 +70,15 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   read_sftp_host_key: 'Read the storage fingerprint',
   test_sftp_login: 'Test the storage login',
   run_benchmark: 'Run a benchmark',
+  register_in_dokploy: 'Prepare the machine for Dokploy',
+  test_dokploy_keys: 'Test the Dokploy API keys',
+  send_logs: 'Send logs to the log servers',
+  deploy_log_server: 'Install the log server',
+  test_log_servers: 'Test a log server',
+  read_log_errors: 'Read the latest errors',
+  issue_certificate: 'Get a certificate',
+  deliver_certificate: 'Deliver a certificate to the machine',
+  protect_private_name: 'Close a private name to the internet',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -77,10 +95,10 @@ export const jobStepKeys = {
     'firewall',
     'docker',
     'logs',
-    'dokploy',
     'facts',
     'lockdown',
-    // Pulse must never keep public SSH open.
+    // Neither Dokploy nor Pulse may ever keep public SSH open.
+    'dokploy',
     'pulse',
     'finalize',
   ],
@@ -118,15 +136,35 @@ export const jobStepKeys = {
   update_machines: ['update_machines'],
   look_at_truenas: ['look_at_truenas'],
   // The temporary key is deleted last, because everything before needs it.
-  set_up_truenas: ['truenas_check', 'truenas_tailscale', 'truenas_user', 'truenas_pulse', 'truenas_temporary_key'],
+  set_up_truenas: [
+    'truenas_check',
+    'truenas_tailscale',
+    'truenas_user',
+    'truenas_pulse',
+    'truenas_logs',
+    'truenas_temporary_key',
+  ],
   try_monitor: ['try_monitor'],
   read_sftp_host_key: ['read_sftp_host_key'],
   test_sftp_login: ['test_sftp_login'],
   run_benchmark: ['run_benchmark'],
+  // The same steps as in a setup.
+  register_in_dokploy: ['dokploy'],
+  test_dokploy_keys: ['test_dokploy_keys'],
+  send_logs: ['logs'],
+  deploy_log_server: ['deploy_log_server'],
+  test_log_servers: ['test_log_servers'],
+  read_log_errors: ['read_log_errors'],
+  issue_certificate: ['issue_certificate'],
+  deliver_certificate: ['deliver_certificate'],
+  protect_private_name: ['protect_private_name'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
 const domainJobTypes = ['read_domains', 'check_service', 'change_records', 'point_name'] as const satisfies JobType[];
+/** Nothing starts these yet, so nobody can choose them. */
+export const jobTypesToCome: readonly JobType[] = ['issue_certificate', 'deliver_certificate', 'protect_private_name'];
+
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The only job that changes a TrueNAS system. Every other one refuses such a machine. */
@@ -183,11 +221,19 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   truenas_tailscale: 'Install the Tailscale app',
   truenas_user: 'Create the user for Pulse',
   truenas_pulse: 'Give Pulse a key and test it',
+  truenas_logs: 'Send logs to the log servers',
   truenas_temporary_key: 'Delete the temporary key and verify',
   try_monitor: 'Check it once from each location',
   read_sftp_host_key: 'Read the fingerprint from the storage',
   test_sftp_login: 'Log in and list the folder',
   run_benchmark: 'Measure, then delete the test file',
+  test_dokploy_keys: 'Test both keys with Dokploy',
+  deploy_log_server: 'Install VictoriaLogs and its gateway',
+  test_log_servers: 'Stop it for a few minutes and compare',
+  read_log_errors: 'Read from a log server',
+  issue_certificate: 'Prove control of the name and get the certificate',
+  deliver_certificate: 'Install the certificate and check that it is served',
+  protect_private_name: 'Close the name and test it from outside',
 };
 
 /**
@@ -389,6 +435,8 @@ export interface JobPage extends JobSummary {
   failureReason: FailureReason | null;
   /** Refused logins to this machine in the last `refusedLoginMinutes`. */
   refusedLogins: number;
+  /** The steps that a job which succeeded went on without, and why. */
+  withoutSteps: { key: string; title: string; problem: string }[];
   /** Whether the temporary key of a setup of TrueNAS still exists there. Null for other jobs, and while the job is active. */
   temporaryKey: { isGone: boolean; text: string } | null;
 }

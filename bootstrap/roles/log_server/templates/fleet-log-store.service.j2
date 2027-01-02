@@ -1,0 +1,33 @@
+[Unit]
+Description=Keeps the logs of all machines (VictoriaLogs)
+Documentation=https://docs.victoriametrics.com/victorialogs/
+StartLimitIntervalSec=0
+
+[Service]
+User=fleet-log-store
+Group=fleet-log-store
+StateDirectory=fleet-log-store
+StateDirectoryMode=0700
+RuntimeDirectory=fleet-log-store
+RuntimeDirectoryMode=0700
+LoadCredential=store-password:{{ log_server_access_folder }}/store-password
+# With "1d", the least that it can do, lines of tomorrow are the only ones from the future. With more, it could have two days after today. It always
+# keeps the two newest days, so when the disk limit is reached it would delete today and refuse every new line.
+# Everything from other machines comes through the gateway and the reader of syslog, and the password keeps other programs of this machine from going around it.
+ExecStart=/usr/local/bin/victoria-logs \
+  -storageDataPath=/var/lib/fleet-log-store \
+  -retentionPeriod={{ log_server_retention_days }}d \
+  -futureRetention=1d \
+  -retention.maxDiskSpaceUsageBytes={{ log_server_limit }} \
+  -storage.minFreeDiskSpaceBytes={{ log_server_free_space }} \
+  -memory.allowedPercent=60 \
+  -httpListenAddr=unix:/run/fleet-log-store/http.sock \
+  -httpAuth.username=fleet \
+  -httpAuth.password=file://%d/store-password
+MemoryMax={{ log_server_memory }}
+LimitNOFILE=262144
+# It saves what it has in memory first.
+TimeoutStopSec=2min
+{% set answers_on_tailnet = false %}
+{% set started_files = ['/etc/systemd/system/fleet-log-store.service', '/usr/local/bin/victoria-logs', log_server_access_folder ~ '/store-password'] %}
+{% include 'hardening.j2' %}

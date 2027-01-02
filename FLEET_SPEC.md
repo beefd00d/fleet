@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 2.20.0 |
+| Version | 2.21.0 |
 | Created | 2026-12-28 12:17 CST |
-| Last modified | 2026-12-29 04:53 CST |
+| Last modified | 2027-01-01 10:24 CST |
 
 ## 0. Instructions for the builder
 
@@ -56,7 +56,7 @@ Fleet must not:
 | DNS | Porkbun API | The place to manage records for all of the owner's domains |
 | HTTPS certificates | Let's Encrypt, using DNS checks | Gets, delivers and renews them |
 
-Fleet runs on the central machine as its own Docker Compose app, installed by the installer in `bootstrap/`. It does not run through Dokploy, so it can be installed before Dokploy is set up and keeps working when Dokploy is broken. Pulse is deployed through Dokploy. VictoriaLogs does not run there. It runs on two separate log machines, also deployed through Dokploy. Dokploy itself is installed and updated by the same installer, because it cannot deploy itself.
+Fleet runs on the central machine as its own Docker Compose app, installed by the installer in `bootstrap/`. It does not run through Dokploy, so it can be installed before Dokploy is set up and keeps working when Dokploy is broken. Pulse is deployed through Dokploy. VictoriaLogs does not run there. It runs on two separate log machines, installed by a role of the bootstrap. Dokploy itself is installed and updated by the same installer, because it cannot deploy itself.
 
 **Key principle:** Fleet's own database defines which machines exist. Integrations only enrich them. A machine with no integrations at all must still display properly, and an integration being down must never break a page.
 
@@ -901,7 +901,7 @@ Logs must survive the loss of either log server. Every machine sends a full copy
 - Set the journal to persistent storage with a size limit (default 1 GB).
 - Give both servers the same retention: `-retentionPeriod=30d`, plus `-retention.maxDiskSpaceUsageBytes`. The VictoriaLogs default is only 7 days.
 - Both servers accept logs from the tailnet only.
-- Log machines are added through the normal bootstrap, then VictoriaLogs is deployed to them through Dokploy. They also send their own logs to both servers.
+- Log machines are added through the normal bootstrap, then a role of the bootstrap installs VictoriaLogs on them. They also send their own logs to both servers.
 - Suggested size for each: 1 to 2 vCPU, 2 GB RAM, and as much disk as retention needs. Measure a week of real logs before settling on the size.
 - Fleet warns when a machine has sent no logs to a server for 15 minutes, checking each server separately.
 - If a log server is rebuilt, it receives new logs only. Copy older days from the other one using VictoriaLogs partition snapshots, and document the steps.

@@ -204,7 +204,7 @@ describe('applyDetection', () => {
       .map(({ address }) => address)
       .sort();
   const enter = (address: string, label: string | null = null) => {
-    const origin = { actor, detectedLocation: null };
+    const origin = { actor, detectedLocation: null, detectedLocationSource: null };
     expect(addAddress(database, { machineId, address, label }, origin)).toMatchObject({ ok: true });
   };
   const detectionEvents = () => database.select().from(event).where(eq(event.type, 'machine_detected')).all();

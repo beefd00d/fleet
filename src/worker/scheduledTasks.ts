@@ -7,6 +7,7 @@ import { hasRoomForWork } from '../server/disk';
 import { oneAtATime } from '../server/dns/oneAtATime';
 import { readDomains } from '../server/dns/readDomains';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
+import { refreshAddressFacts } from '../server/locations/addressLookups';
 import { describeError, writeLog } from '../server/log';
 import { listBusyMachines } from '../server/machines/checkedMachines';
 import { findDueTasks, removeOldRuns, runScheduledTask, type DueTask } from '../server/schedules/schedules';
@@ -16,7 +17,7 @@ import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
 import {
-  taskDefinitions,
+  isPoll,
   type FleetTaskKey,
   type MachineRead,
   type MachineTaskKey,
@@ -25,21 +26,29 @@ import {
 } from '../shared';
 import { queueBenchmarkTask } from './benchmarks/queueBenchmarkTask';
 import { readSteal } from './benchmarks/readSteal';
+import { renewCertificates } from './certificates/renewCertificates';
 import { checkHardware } from './hardware/checkHardware';
 import { checkKernel } from './hardware/checkKernel';
 import { testDisksLong, testDisksShort } from './hardware/testDisks';
 import { checkHomePorts } from './home/checkHomePorts';
 import { readNetwork } from './home/readNetwork';
+import { countLogErrors } from './logs/countLogErrors';
+import { findSilentMachines } from './logs/findSilentMachines';
+import { readLogSpace } from './logServers/readLogSpace';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
+import { measurePoll } from './pollRecord';
+import { checkPrivateNames } from './privateNames/checkPrivateNames';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
 import { sendNotifications } from './sendNotifications';
+import { readDokploy } from './services/readDokploy';
 import { checkSftpFolders } from './sftp/checkSftpFolders';
 import { checkSftpLogin } from './sftp/checkSftpLogin';
 import { checkSftpSpace } from './sftp/checkSftpSpace';
 import { quickCheck } from './tasks/quickCheck';
 import { readPulse } from './tasks/readPulse';
 import { readTailscale } from './tasks/readTailscale';
+import { refreshGeoLite } from './tasks/refreshGeoLite';
 import { refreshLocationDatabase } from './tasks/refreshLocationDatabase';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
@@ -68,10 +77,12 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
       throw new Error(problem);
     }
   },
-  specs_refresh: async (database, { FLEET_AUDIT_DIRECTORY, NODE_ENV }, signal) => {
+  specs_refresh: async (database, settings, signal) => {
+    const { FLEET_AUDIT_DIRECTORY, NODE_ENV } = settings;
     // First, because the other part does not depend on fleet-audit and must also run when that has no answer.
     if (mayLookUpNames(NODE_ENV)) {
       await refreshReverseNames(database, lookUpReverseNames);
+      await refreshAddressFacts(database, settings, signal);
       await lookAtLockedMachines(database, signal);
     }
     refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
@@ -82,6 +93,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
     if (result.status === 'failed') throw new Error(result.problem);
   },
   location_database_refresh: refreshLocationDatabase,
+  geolite_refresh: refreshGeoLite,
   daily_summary: sendDailySummary,
   notifications_send: sendNotifications,
   pulse_read: readPulse,
@@ -91,6 +103,12 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   truenas_read: readTrueNas,
   monitors_check: checkMonitors,
   heartbeat_send: sendHeartbeat,
+  dokploy_read: readDokploy,
+  log_counts: countLogErrors,
+  log_silence: findSilentMachines,
+  log_space: readLogSpace,
+  certificates_renew: renewCertificates,
+  private_names_check: checkPrivateNames,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {
@@ -172,7 +190,6 @@ const pollProblems = new Map<TaskKey, string>();
 /** Never throws. */
 async function runTask(database: Database, settings: WorkerSettings, due: DueTask, signal: AbortSignal) {
   const { taskKey, machineId } = due;
-  const isPoll = taskDefinitions[taskKey].integration !== undefined;
   const details = { task: taskKey, ...(machineId && { machineId }) };
   const reads: MachineRead[] = [];
   const timings: RunTimings = takeWaits(due);
@@ -186,14 +203,23 @@ async function runTask(database: Database, settings: WorkerSettings, due: DueTas
     }
   };
   try {
-    const outcome = await runScheduledTask(database, due, task, signal, timings);
+    const outcome = await runScheduledTask(
+      database,
+      due,
+      isPoll(taskKey) ? () => measurePoll(taskKey, task, signal) : task,
+      signal,
+      timings,
+    );
     pollProblems.delete(taskKey);
-    if (!isPoll)
-      writeLog('info', 'A scheduled task finished', { ...details, ...(outcome && { skipped: outcome.skipped }) });
+    if (!isPoll(taskKey))
+      writeLog('info', 'A scheduled task finished', {
+        ...details,
+        ...(outcome && 'skipped' in outcome && { skipped: outcome.skipped }),
+      });
   } catch (error) {
     const problem = describeError(error);
-    if (isPoll && pollProblems.get(taskKey) === problem) return;
-    if (isPoll) pollProblems.set(taskKey, problem);
+    if (isPoll(taskKey) && pollProblems.get(taskKey) === problem) return;
+    if (isPoll(taskKey)) pollProblems.set(taskKey, problem);
     writeLog('error', 'A scheduled task failed', { ...details, error: problem });
   }
 }

@@ -380,7 +380,7 @@ For TrueNAS 25.10, at home or elsewhere. After setup, Fleet only reads from it.
 You need two, on different machines and preferably different providers. Neither should be the central machine.
 
 1. **You:** choose the role `log` when adding each machine (G3).
-2. **Fleet:** deploys VictoriaLogs through Dokploy, private to the tailnet, with 30 days of retention and a disk limit of 70%.
+2. **Fleet:** installs VictoriaLogs, private to the tailnet, with 30 days of retention and a disk limit of 70%.
 3. **Fleet:** offers to start sending logs from all machines. **You:** choose **Yes**.
 4. **Fleet:** tests it by stopping one server for a few minutes and checking that nothing is missing afterwards. TrueNAS may leave a gap.
 5. **Fleet:** after a week, reports how much space logs use and suggests a limit.

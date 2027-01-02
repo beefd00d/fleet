@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""Backs up the data of Pulse on the central machine, and restores it. Needs only Python and Docker.
+"""Backs up the data of Pulse on the Fleet host, and restores it. Needs only Python and Docker.
 
   fleet-pulse-backup backup           Makes a backup now
   fleet-pulse-backup restore <file>   Goes back to a backup

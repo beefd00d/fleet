@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   fleetSshPort,
   readAuditCheck,
+  type AuditValue,
   type MonitorChoices,
   type MonitorSuggestion,
   type PlaceChoice,
@@ -10,6 +11,8 @@ import { listPortsThatAnswered } from '../checks/portsThatAnswered';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain, location, machine, machineAddress, monitor } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
+import { isWildcardHost, normalizeHost } from '../dokploy/hostNames';
+import { listDokployServices } from '../services/saveDokployServices';
 import { machineNamePurpose } from '../dns/machineNames';
 import { wholeName } from '../dns/planRecords';
 import { listCheckedMachines } from '../machines/checkedMachines';
@@ -20,6 +23,7 @@ const suggestedPlaces = 2;
 const webPorts: readonly number[] = [80, 443];
 const defaultNames: Readonly<Record<number, string>> = { 22: 'SSH', [fleetSshPort]: 'SSH' };
 const wildcard = '*';
+const tailscaleProgram = 'tailscaled';
 
 /** What the form offers. Nothing of it is added without the owner. */
 export function readMonitorChoices(database: Reader, adminUser: string | undefined): MonitorChoices {
@@ -83,12 +87,45 @@ function listSuggestions(database: Reader): MonitorSuggestion[] {
       .all()
       .map(({ target, port }) => `${target} ${port ?? ''}`),
   );
-  const names = listWebNames(database);
+  const inDns = listWebNames(database);
+  const watchedHosts = new Set([...existing.keys(), ...inDns.map(({ target }) => target)].map(readHost));
+  const names = [...inDns, ...listDokployNames(database).filter(({ target }) => !watchedHosts.has(readHost(target)))];
   const withWebsite = new Set(names.map(({ machineId }) => machineId));
   const ports = listOpenPorts(database).filter(
     ({ machineId, port }) => !withWebsite.has(machineId) || port === null || !webPorts.includes(port),
   );
   return [...names, ...ports].filter(({ target, port }) => !existing.has(`${target} ${port ?? ''}`));
+}
+
+/** Null for a target that is no website. */
+const readHost = (target: string) =>
+  /^https?:/.test(target) && URL.canParse(target) ? new URL(target).hostname : null;
+
+/** The domains in Dokploy, also those whose records Fleet does not have. Of a name on two machines the first one. */
+function listDokployNames(database: Reader): MonitorSuggestion[] {
+  const names = new Map<string, MonitorSuggestion>();
+  const machineNames = new Map(
+    database
+      .select({ id: machine.id, name: machine.name })
+      .from(machine)
+      .all()
+      .map(({ id, name }) => [id, name]),
+  );
+  for (const { domains, machineId } of listDokployServices(database)) {
+    for (const name of domains.map(normalizeHost)) {
+      if (names.has(name) || isWildcardHost(name)) continue;
+      names.set(name, {
+        name,
+        type: 'http',
+        target: `https://${name}/`,
+        port: null,
+        reach: 'internet',
+        machineId,
+        machineName: machineNames.get(machineId) ?? 'A machine without a name',
+      });
+    }
+  }
+  return [...names.values()].sort((first, second) => first.name.localeCompare(second.name));
 }
 
 /** The names that were pointed at a machine. Not those that every machine has for itself. */
@@ -128,6 +165,12 @@ function listWebNames(database: Reader): MonitorSuggestion[] {
   return [...names.values()].sort((first, second) => first.name.localeCompare(second.name));
 }
 
+/** Tailscale has ports of its own, which are others after each restart. Only what Tailscale Serve offers is worth a monitor. */
+const isOwnPortOfTailscale = (
+  { port, processes }: AuditValue<'exposure.listening'>[number],
+  portsOfServe: readonly number[],
+) => processes.some(({ program }) => program === tailscaleProgram) && !portsOfServe.includes(port);
+
 /** What answered from outside at the last check, and what listens only on the tailnet address. */
 function listOpenPorts(database: Reader): MonitorSuggestion[] {
   const addresses = database
@@ -142,7 +185,11 @@ function listOpenPorts(database: Reader): MonitorSuggestion[] {
     const audit = readSavedAudit(database, id)?.audit;
     const check = audit && readAuditCheck(audit, 'exposure.listening');
     const listening = check && 'value' in check ? check.value : [];
-    const onTailnet = listening.filter(({ protocol, scope }) => protocol === 'tcp' && scope === 'tailnet');
+    const serve = audit && readAuditCheck(audit, 'tailscale.serve');
+    const portsOfServe = serve && 'value' in serve ? serve.value.ports : [];
+    const onTailnet = listening.filter(
+      (one) => one.protocol === 'tcp' && one.scope === 'tailnet' && !isOwnPortOfTailscale(one, portsOfServe),
+    );
     const describe = (port: number, reach: MonitorSuggestion['reach'], target: string): MonitorSuggestion => ({
       name: `${name ?? 'Machine'} ${defaultNames[port] ?? `port ${port}`}`,
       type: 'tcp',

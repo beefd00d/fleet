@@ -34,7 +34,7 @@ function readLastJob(database: Reader, machineId: string) {
     isTest: row.type === 'test_sftp_login',
     isActive: row.status === 'queued' || row.status === 'running',
     /** Why it failed, or null. */
-    problem: row.status === 'failed' ? (step?.error ?? 'It ended with an error') : null,
+    problem: row.status === 'failed' ? (step?.error ?? 'It failed') : null,
   };
 }
 

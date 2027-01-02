@@ -199,12 +199,13 @@ export async function listResources<Schema extends z.ZodType>(
   get: Get,
   question: string,
   schema: Schema,
+  pages = mostPages,
 ): Promise<z.infer<Schema>[]> {
   const readPage = async (page: number) =>
     readAnswer(pageSchema, await get(`/api/resources?${question}&limit=${itemsPerPage}&page=${page}`));
   const first = await readPage(1);
   const found = [...first.data];
-  if (first.meta.totalPages > mostPages) throw new PulseError('Pulse lists more than Fleet can read');
+  if (first.meta.totalPages > pages) throw new PulseError('Pulse lists more than Fleet can read');
   for (let page = 2; page <= first.meta.totalPages; page += 1) found.push(...(await readPage(page)).data);
   return readAnswer(z.array(schema), found);
 }

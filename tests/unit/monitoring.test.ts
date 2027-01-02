@@ -156,7 +156,7 @@ describe('what the checks found', () => {
     });
     expect(read()).toMatchObject({
       status: 'at_risk',
-      reasons: ['Critical finding: SSH', 'Checks have not worked for over a day'],
+      reasons: ['Critical finding: SSH', expect.stringMatching(/^Checks cannot be read since /)],
     });
   });
 

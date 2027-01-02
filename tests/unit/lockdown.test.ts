@@ -15,7 +15,13 @@ import {
   sshAccess,
   snapshot,
 } from '../../src/server/database/schema';
-import { cancelJob, runJobAgain, startLockdown, turnOffFirstLogin } from '../../src/server/jobs/changeJobs';
+import {
+  cancelJob,
+  runJobAgain,
+  startLockdown,
+  startUpdates,
+  turnOffFirstLogin,
+} from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -31,6 +37,7 @@ import {
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
+import { readPublicSshHistory } from '../../src/server/ssh/publicSshHistory';
 import { turnOffCommand, turnOnCommand } from '../../src/server/ssh/userCommands';
 import { jobDiskFullProblem, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -357,9 +364,15 @@ describe('closing public SSH', () => {
     });
 
     it('sees the undo there, on each address and both ports', async () => {
+      const payload = { history: 'never_closed' };
+      database
+        .insert(snapshot)
+        .values({ machineId, integration: 'public_ssh_history', payload, fetchedAt: new Date() })
+        .run();
       const { state, note, output } = stepOf(await lockDown());
       expect(state).toBe('failed');
       expect(note).toContain('restored its firewall and SSH settings at 2026-12-30T08:15:00Z, so you can log in');
+      expect(readPublicSshHistory(database, machineId)).toBe('never_closed');
       for (const host of [publicAddress, publicIpv6]) {
         for (const port of [22, 5822]) expect(output).toContain(`port ${port} of ${host}`);
       }
@@ -1325,6 +1338,18 @@ describe('closing public SSH', () => {
     expect(state).toBe('failed');
     expect(note).toContain('cannot use sudo');
     expect(has('tags')).toBe(false);
+    expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(false);
+    expect(readPublicSshHistory(database, machineId)).toBe('unknown');
+  });
+
+  it('may have changed something when a login fails after the change', async () => {
+    let time = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
+    onTestFinished(() => void vi.restoreAllMocks());
+    set('break-sudo-with-the-role');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(true);
+    expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
   });
 
   it('waits for the undo of a lockdown that was cut off, and then starts again', async () => {
@@ -1382,6 +1407,32 @@ describe('closing public SSH', () => {
     expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toEqual({
       ok: false,
       problem: expect.stringContaining(problem),
+    });
+  });
+
+  it('waits behind a benchmark, but names any other job that is in the way', () => {
+    const request = { machineId, mayRestart: false, homeNetwork: null };
+    const addJob = (type: JobType, status: 'queued' | 'running') =>
+      database.insert(job).values({ type, machineId, status, parameters: {} }).returning().get().id;
+    const benchmark = addJob('run_benchmark', 'running');
+    changeMachine({ manageLevel: 'manage' });
+    const other = startUpdates(database, { machineId, scope: 'all' }, options());
+    expect(other).toEqual({ ok: false, problem: 'Another job for this machine is running: Run a benchmark' });
+    const queued = startLockdown(database, request, options());
+    expect(queued).toMatchObject({ ok: true });
+    const types = Object.keys(jobDefinitions);
+    expect(claimJob(database, types)).toBeUndefined();
+    expect(startLockdown(database, request, options())).toEqual({
+      ok: false,
+      problem: 'Another job for this machine is waiting: Close public SSH',
+    });
+    database.update(job).set({ status: 'succeeded' }).where(eq(job.id, benchmark)).run();
+    expect(claimJob(database, types)).toMatchObject({ id: queued.ok && queued.jobId });
+    database.delete(job).run();
+    addJob('install_updates', 'running');
+    expect(startLockdown(database, request, options())).toEqual({
+      ok: false,
+      problem: expect.stringMatching(/^Another job for this machine is running: /),
     });
   });
 

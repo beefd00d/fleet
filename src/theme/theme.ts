@@ -41,6 +41,7 @@ const readableComponents: Readonly<Record<ColorScheme, NonNullable<ThemeConfig['
       defaultHoverBorderColor: '#4096ff',
       dangerColor: '#141414',
     },
+    Badge: { colorError: '#c9302c' },
     Dropdown: { colorError: '#c9302c' },
     Menu: { subMenuItemSelectedColor: '#69b1ff' },
     Pagination: { itemActiveColor: '#69b1ff', itemActiveColorHover: '#69b1ff' },

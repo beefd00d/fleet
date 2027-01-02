@@ -20,6 +20,7 @@ const facts: MachineFacts = {
   sources: [pulse(true), tailscale(true)],
   criticals: [],
   warnings: [],
+  tasks: [],
   comparableMilliseconds: 15 * minute,
 };
 const critical = 'Critical finding: SSH';

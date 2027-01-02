@@ -2,7 +2,7 @@ import { Button, Card, Empty, Pagination, Select, Table, type TableColumnsType }
 import { useState } from 'react';
 import type { DiagnosticsRow } from '../../shared';
 import { JobStateText } from '../jobs/jobText';
-import { describeSpread, formatOptional } from './diagnosticsText';
+import { approximately, describeSpread, formatOptional } from './diagnosticsText';
 
 const rowsOnPage = 25;
 
@@ -19,6 +19,7 @@ const byText =
 /** The ways to sort on a phone, which has no heads of columns. */
 const phoneOrders: readonly { value: string; label: string; compare: Compare }[] = [
   { value: 'name', label: 'By name', compare: byText(({ title }) => title) },
+  { value: 'total', label: 'Most total time first', compare: byNumber(({ totalTime }) => -(totalTime ?? -1)) },
   { value: 'slowest', label: 'Slowest first', compare: byNumber(({ duration }) => -(duration?.slowest ?? -1)) },
   { value: 'waited', label: 'Longest wait first', compare: byNumber(({ waiting }) => -(waiting?.slowest ?? -1)) },
   { value: 'failed', label: 'Most failures first', compare: byNumber(({ failed }) => -failed) },
@@ -48,7 +49,10 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       align: 'right',
       width: 110,
       sorter: byNumber((row) => row[key]?.[part]),
-      render: (_, row) => formatOptional(row[key]?.[part]),
+      render: (_, row) => {
+        const text = formatOptional(row[key]?.[part]);
+        return row.isPoll && row[key] && part !== 'slowest' ? approximately(text) : text;
+      },
     }));
   const columns: TableColumnsType<DiagnosticsRow> = [
     {
@@ -71,6 +75,14 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       : []),
     { title: 'Runs', dataIndex: 'runs', align: 'right', width: 80, sorter: byNumber(({ runs }) => runs) },
     { title: 'Failed', dataIndex: 'failed', align: 'right', width: 85, sorter: byNumber(({ failed }) => failed) },
+    {
+      title: 'Total time',
+      key: 'total',
+      align: 'right',
+      width: 115,
+      sorter: byNumber(({ totalTime }) => totalTime ?? undefined),
+      render: (_, { totalTime }) => formatOptional(totalTime),
+    },
     { title: 'Duration', children: spreadColumns('duration') },
     ...(hasWaiting ? [{ title: 'Wait before start', children: spreadColumns('waiting') }] : []),
     {
@@ -134,7 +146,8 @@ function RowCards({ rows, hasWaiting, onOpen }: Pick<DiagnosticsListProps, 'rows
               <div>
                 Runs: {row.runs}, failed: {row.failed}
               </div>
-              <div>Took {describeSpread(row.duration)}</div>
+              <div>Total time {formatOptional(row.totalTime)}</div>
+              <div>Took {describeSpread(row.duration, row.isPoll)}</div>
               {hasWaiting && <div>Waited {describeSpread(row.waiting)}</div>}
               <div className="flex flex-wrap gap-x-3 text-text-secondary">
                 Last {row.lastText} <JobStateText state={row.lastState} />

@@ -5,6 +5,8 @@ import { machine } from '../../server/database/schema';
 import type { ShownStatus } from '../../server/machines/health';
 import { readMonitoring } from '../../server/machines/monitoring';
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
+import type { WorkerSettings } from '../../server/settings';
+import { findDomainInDokploy } from '../dokploy/findDomainInDokploy';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { hasAnswered } from '../ssh';
 import {
@@ -18,10 +20,10 @@ import {
 } from './lookAtSite';
 
 /** Looks at the machine and asks it for the service. Changes nothing. The page shows the result before the owner saves. */
-export const checkService: Step = async ({ database, job, log, signal }) => {
+export const checkService: Step = async ({ database, settings, job, log, signal }) => {
   const { check } = jobParametersSchema.parse(job.parameters);
   if (!check) throw new StepFailure('This job does not say what to check');
-  const result = await lookAtService(database, check, signal);
+  const result = await lookAtService(database, settings, check, signal);
   result.lines.forEach(({ text }) => log(text));
   database.transaction((transaction) => saveJobParameters(transaction, job.id, { checkResult: result }), {
     behavior: 'immediate',
@@ -29,7 +31,12 @@ export const checkService: Step = async ({ database, job, log, signal }) => {
   return succeeded;
 };
 
-async function lookAtService(database: Database, check: CheckRequest, signal: AbortSignal): Promise<ServiceCheck> {
+async function lookAtService(
+  database: Database,
+  settings: WorkerSettings,
+  check: CheckRequest,
+  signal: AbortSignal,
+): Promise<ServiceCheck> {
   const { name, machineId, runsOnMachineId, targets, current } = check;
   const machineIds = new Set([machineId, runsOnMachineId ?? machineId]);
   const lines: ServiceCheck['lines'] = [...machineIds].map((id) => describeMachine(database, id));
@@ -45,7 +52,7 @@ async function lookAtService(database: Database, check: CheckRequest, signal: Ab
     const present = current.find((other) => other.family === family) ?? current[0];
     answers[family] = await lookAtSite({ name, address, present: present?.address ?? null }, { add, signal });
   }
-  add('unchecked', `Whether Dokploy has ${name} set up on the new machine: not checked yet. Check this yourself`);
+  lines.push(await findDomainInDokploy(database, settings, { name, machineId: runsOnMachineId ?? machineId }, signal));
   add(
     'unchecked',
     'Whether the certificate is on the new machine: not checked yet, because Fleet does not deploy certificates yet. If it is not there, ' +

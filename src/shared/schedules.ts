@@ -17,6 +17,7 @@ const everyFleetTaskKey = [
   'proxmox_refresh',
   'domains_read',
   'location_database_refresh',
+  'geolite_refresh',
   'daily_summary',
   'notifications_send',
   'pulse_read',
@@ -26,6 +27,12 @@ const everyFleetTaskKey = [
   'truenas_read',
   'monitors_check',
   'heartbeat_send',
+  'dokploy_read',
+  'log_counts',
+  'log_silence',
+  'log_space',
+  'certificates_renew',
+  'private_names_check',
 ] as const;
 export type FleetTaskKey = (typeof everyFleetTaskKey)[number];
 
@@ -76,8 +83,8 @@ export interface TaskDefinition {
   /** The longest time that is allowed, for a task that does not work with a longer one, and why. */
   maximum?: { seconds: number; reason: string };
   /**
-   * The key in `integration_state` for a poll. Its runs are only in that table, because a row in `schedule_run` for each of them
-   * would fill the database.
+   * The key in `integration_state` for a poll. How the last one went is only in that table, and the time of all in the sums of `poll_hour`, because a row in
+   * `schedule_run` for each of them would fill the database.
    */
   integration?: string;
   /** True when the machine keeps the time itself. The worker then never runs the task and only brings the time to the machine. */
@@ -89,6 +96,9 @@ export interface TaskDefinition {
   /** What the owner reads before turning the task off, and as long as it is off. */
   offWarning?: string;
 }
+
+/** One that runs so often that Fleet keeps only the sums of each hour. */
+export const isPoll = (key: TaskKey) => taskDefinitions[key].integration !== undefined;
 
 /** Once a day is all that a machine which keeps the time itself can do. The groups are the minute and the hour. */
 export const dailyExpression = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
@@ -158,6 +168,14 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Location database refresh',
     first: at('0 4 2 * *'),
     ...dailyMinimum,
+  },
+  geolite_refresh: {
+    title: 'GeoLite2 database refresh',
+    first: every(day),
+    ...dailyMinimum,
+    minimumReason: 'MaxMind publishes a new version every few days',
+    maximum: { seconds: week, reason: "MaxMind's license does not allow outdated databases" },
+    offWarning: 'Fleet stops using GeoLite2 when its databases are 30 days old, as their license requires',
   },
   daily_summary: {
     title: 'Daily summary of findings',
@@ -251,6 +269,47 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumReason: 'Once a minute is enough. The external service must use the same interval',
     integration: 'heartbeat',
     offWarning: 'No one is alerted if Fleet itself is down',
+  },
+  dokploy_read: {
+    title: 'Read Dokploy',
+    first: every(minute),
+    ...serviceMinimum,
+    integration: 'dokploy',
+  },
+  log_counts: {
+    title: 'Count log errors',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'Each time, a log server reads the lines of a whole day',
+    integration: 'logs',
+  },
+  log_silence: {
+    title: 'Find machines that send no logs',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'A machine counts as silent after 15 minutes, so checking more often finds nothing new',
+    integration: 'log_silence',
+    offWarning: "Fleet does not notice if a machine's logs stop arriving",
+  },
+  log_space: {
+    title: 'Log space usage',
+    first: every(day),
+    ...dailyMinimum,
+  },
+  certificates_renew: {
+    title: 'Renew certificates',
+    first: every(12 * hour),
+    minimumSeconds: hour,
+    minimumReason: "Let's Encrypt limits how often it can be asked",
+    isBuilt: false,
+    offWarning: 'Certificates expire, and browsers then refuse to open the sites',
+  },
+  private_names_check: {
+    title: 'Check that private names are refused from the internet',
+    first: every(6 * hour),
+    ...checkMinimum,
+    isBuilt: false,
+    offWarning: 'Fleet does not notice if a private service can be reached from the internet',
   },
   kernel_check: {
     title: 'Kernel errors and read-only disks',

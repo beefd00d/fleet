@@ -70,6 +70,29 @@ test('says what closing public SSH means, and starts it', async ({ page, startOw
   await expect(page.locator('.ant-page-header').getByText('Close public SSH')).toBeVisible();
 });
 
+test('says on the Checks tab of a machine whose setup failed that SSH is still open', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    installer: true,
+    prepare: (database) => {
+      addReadyMachine(database);
+      database.update(machine).set({ lifecycle: 'failed' }).run();
+    },
+  });
+  await openPage(page, address);
+  await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
+  await openTab(page, 'Checks');
+  const text = page.getByText('The setup of this machine failed');
+  await expect(text).toContainText('SSH is open to the internet, on ports 22 and 5822.');
+  await expect(page.getByRole('button', { name: 'Set up', exact: true })).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'checks-setup-failed');
+  await text.getByRole('link', { name: 'Jobs' }).click();
+  await expect(page).toHaveURL(/tab=jobs/);
+});
+
 test('shows on the open page of the machine what a job has changed', async ({ page, startOwnFleet }) => {
   const { address, dataDirectory } = await startOwnFleet({ installer: true, prepare: addReadyMachine });
   await openPage(page, address);

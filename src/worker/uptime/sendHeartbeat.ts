@@ -12,7 +12,7 @@ import { askWebApp } from './askWebApp';
  */
 export const sendHeartbeat: FleetTask = async (_database, settings, signal) => {
   const saved = readHeartbeatAddress(settings);
-  if (saved.state === 'missing') return;
+  if (saved.state === 'missing') return { isNotSetUp: true };
   if (saved.state === 'unreadable') throw new Error('The heartbeat ping URL cannot be decrypted. Enter it again');
   // An older compose.yaml does not share the folder. An alarm without end would be worse than a weaker check, which the card tells.
   if (settings.FLEET_SOCKET_DIRECTORY) {
@@ -21,4 +21,5 @@ export const sendHeartbeat: FleetTask = async (_database, settings, signal) => {
   }
   const problem = await sendSignal(saved.address, signal);
   if (problem !== null) throw new Error(problem);
+  return undefined;
 };

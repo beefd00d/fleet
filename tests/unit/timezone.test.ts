@@ -243,8 +243,11 @@ describe('another timezone', () => {
       'src/functions/general.ts',
       'src/functions/schedules.ts',
       'src/functions/system.ts',
+      'src/server/diagnostics/timeAxis.ts',
       'src/server/formatMoment.ts',
       'src/server/integrations/heartbeatAccess.ts',
+      // Only so that the browser writes the times of its own messages in it.
+      'src/server/notifications/panel.ts',
       'src/server/schedules/changeSchedules.ts',
       // Once, for what an older Fleet saved.
       'src/server/schedules/convertSchedules.ts',

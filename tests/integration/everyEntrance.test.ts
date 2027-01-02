@@ -130,6 +130,12 @@ describe('every entrance', () => {
     });
   });
 
+  it('says without a page that a file for the browser is gone', async () => {
+    const response = await request('/assets/gone.js', 'GET', signedHeaders);
+    expect(response.status).toBe(notFound);
+    expect(await response.text()).toBe('');
+  });
+
   it('answers the owner', async () => {
     const response = await request('/', 'GET', signedHeaders);
     expect(response.status).toBe(200);

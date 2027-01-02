@@ -31,6 +31,18 @@ const connectionShape = {
   state: z.enum(connectionStates).default('unknown'),
 };
 
+const trueNasLogsSchema = z.object({
+  /** The log servers of Fleet that TrueNAS sends to, or will. `host` is as TrueNAS writes it, with the port. */
+  servers: z.array(z.object({ name: z.string(), host: z.string(), isThere: z.boolean() })),
+  /** What else TrueNAS sends its logs to. Fleet keeps all of it. */
+  others: z.array(z.string()),
+  turnsOnAudit: z.boolean(),
+  /** Why a log server gets no logs of this system, or only some. */
+  problem: z.string().nullable(),
+});
+export type TrueNasLogs = z.infer<typeof trueNasLogsSchema>;
+export const noTrueNasLogs: TrueNasLogs = { servers: [], others: [], turnsOnAudit: false, problem: null };
+
 /** What the setup would do now. Everything in it was read by Fleet, and nothing is secret. */
 export const trueNasPlanSchema = z.object({
   tailscale: z.discriminatedUnion('action', [
@@ -61,6 +73,7 @@ export const trueNasPlanSchema = z.object({
   unsure: z.array(z.object(connectionShape)).default([]),
   /** Names of other connections of this system that do not work now and stay as they are. */
   losingKey: z.array(z.string()).default([]),
+  logs: trueNasLogsSchema.default(noTrueNasLogs),
   /** Why the setup cannot be done now. */
   problems: z.array(z.string()),
   notes: z.array(z.string()),
@@ -93,11 +106,28 @@ export function findUndecided({ key, pulse, unsure }: Omit<Undecided, 'losingKey
   return `Fleet would delete the API key "${pulseKeyName}" in TrueNAS, but cannot tell whether Pulse uses it for ${names}`;
 }
 
+interface SetupChoice {
+  /** The owner goes on without the app, which Fleet would install or cannot. */
+  withoutTailscale: boolean;
+}
+
+/** The log servers answer only on the tailnet, which TrueNAS reaches through the app. */
+export const reachesLogServers = ({ tailscale }: Pick<TrueNasPlan, 'tailscale'>, { withoutTailscale }: SetupChoice) =>
+  tailscale.action === 'none' || (tailscale.action === 'install' && !withoutTailscale);
+
+/** Why not every log server gets the logs of this system, or null. */
+export function findTrueNasLogsProblem(
+  plan: Pick<TrueNasPlan, 'tailscale' | 'logs'>,
+  choice: SetupChoice,
+): string | null {
+  if (plan.logs.servers.length === 0 || reachesLogServers(plan, choice)) return plan.logs.problem;
+  return 'The log servers are reachable only on your tailnet, and TrueNAS reaches your tailnet only through the Tailscale app';
+}
+
 /** Every change, as the owner approves it. The job stops before a change whose text is not among the approved ones. */
-export function listTrueNasChanges(
-  { tailscale, user, key, pulse, unsure, losingKey }: TrueNasPlan,
-  { withoutTailscale }: { withoutTailscale: boolean },
-): string[] {
+export function listTrueNasChanges(plan: TrueNasPlan, choice: SetupChoice): string[] {
+  const { tailscale, user, key, pulse, unsure, losingKey, logs } = plan;
+  const { withoutTailscale } = choice;
   const changes: string[] = [];
   if (tailscale.action === 'install' && !withoutTailscale) {
     changes.push(
@@ -128,7 +158,18 @@ export function listTrueNasChanges(
       `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.isChosen ? 'which you identified as this system' : connectionStateTexts.broken}. It gets a working address, the user "${pulseUsername}", that key and the fingerprint, and is turned on with everything that Pulse can monitor`,
     );
   }
+  if (reachesLogServers(plan, choice)) changes.push(...listLogChanges(logs));
   return changes;
+}
+
+function listLogChanges({ servers, others, turnsOnAudit }: TrueNasLogs): string[] {
+  const added = servers.filter(({ isThere }) => !isThere).map(({ name, host }) => `${name} (${host})`);
+  const kept = others.length > 0 ? `. It continues sending to ${others.join(' and ')}` : '';
+  const alsoTo = others.length > 0 ? `, which then also reach ${others.join(' and ')}` : '';
+  return [
+    ...(added.length > 0 ? [`In TrueNAS: sends its logs to ${added.join(' and ')} over TCP${kept}`] : []),
+    ...(turnsOnAudit ? [`In TrueNAS: also sends its audit logs, such as logins and changes${alsoTo}`] : []),
+  ];
 }
 
 /** What Fleet knows about the temporary key on TrueNAS. */

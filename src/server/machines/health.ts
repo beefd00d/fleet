@@ -41,6 +41,8 @@ export interface MachineFacts {
   criticals: string[];
   /** Everything else that needs the owner. */
   warnings: string[];
+  /** What the owner should do some time. It changes no status. */
+  tasks: string[];
   /** Readings that are further apart are about different moments, so the newer one counts and they do not disagree. */
   comparableMilliseconds: number;
 }
@@ -71,7 +73,7 @@ function explainUnknown(sources: SourceState[]): string | null {
  * Down needs every service that knows anything now to say so. The spec names two, but one of them can be missing or stopped.
  */
 export function describeStatus(facts: MachineFacts): MachineStatus {
-  const { lifecycle, alwaysOn, sources, criticals, warnings, comparableMilliseconds } = facts;
+  const { lifecycle, alwaysOn, sources, criticals, warnings, tasks, comparableMilliseconds } = facts;
   if (lifecycle !== 'active')
     return { status: lifecycle, isDown: false, reasons: [lifecycleReasons[lifecycle]], unknownReason: null };
 
@@ -97,11 +99,16 @@ export function describeStatus(facts: MachineFacts): MachineStatus {
   ];
   if (problems.length === 0) {
     return unknown
-      ? { status: 'unknown', isDown, reasons: [unknown], unknownReason: unknown }
-      : { status: 'healthy', isDown, reasons: [`Online, ${says(up)} ${listLabels(up)}`], unknownReason: null };
+      ? { status: 'unknown', isDown, reasons: [unknown, ...tasks], unknownReason: unknown }
+      : {
+          status: 'healthy',
+          isDown,
+          reasons: [`Online, ${says(up)} ${listLabels(up)}`, ...tasks],
+          unknownReason: null,
+        };
   }
   const status = criticals.length > 0 ? 'at_risk' : isDown ? 'down' : 'warning';
   // Without any service there is nothing old that the owner could take for new.
   const unknownReason = sources.length > 0 ? unknown : null;
-  return { status, isDown, reasons: unknownReason ? [...problems, unknownReason] : problems, unknownReason };
+  return { status, isDown, reasons: [...problems, ...(unknownReason ? [unknownReason] : []), ...tasks], unknownReason };
 }

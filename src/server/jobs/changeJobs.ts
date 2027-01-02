@@ -20,7 +20,6 @@ import {
   type SetupJobType,
   type SetupStart,
   type UpdateRunStart,
-  type TemporaryKey,
   type UpdatesInstall,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -35,10 +34,18 @@ import { pointsOneName } from '../dns/pointedName';
 import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
+import { findDeployProblem, findSendingProblem, findTestProblem } from '../logServers/findLogProblem';
+import { findRegistrationProblem } from '../dokploy/registration';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
 import { describeError, writeLog } from '../log';
-import { eraseQueuedLogin, queueLogin, type JobRun, type SecretSettings } from '../secrets/queuedLogins';
+import {
+  eraseQueuedLogin,
+  queueLogin,
+  type JobRun,
+  type QueuedSecret,
+  type SecretSettings,
+} from '../secrets/queuedLogins';
 import {
   canLogInAlone,
   countRefusedLogins,
@@ -74,7 +81,7 @@ import {
 } from '../updatesOfMachines/updateRun';
 import { jobParametersSchema, saveJobParameters, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
-import { hasJobAhead, isSaveUndone } from './runningJobs';
+import { findBusyProblem, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 export type JobStarted = ChangeResult<{ jobId: string }>;
@@ -113,7 +120,6 @@ const tailscalePortProblem =
 const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
-export const busyProblem = 'Another job for this machine is waiting or running';
 const noLoginProblem = 'Fleet has no working login on this machine';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -132,9 +138,7 @@ export function startHostKeyReading(
 ): JobStarted {
   return database.transaction(
     (transaction) => {
-      const problem =
-        findSetupProblem(transaction, machineId, settings) ??
-        (hasJobAhead(transaction, machineId) ? busyProblem : null);
+      const problem = findSetupProblem(transaction, machineId, settings) ?? findBusyProblem(transaction, machineId);
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
@@ -190,7 +194,7 @@ function startWithLogin(
   return withLogin(database, settings, login, (transaction) => {
     const problem =
       findSetupProblem(transaction, machineId, settings) ??
-      (hasJobAhead(transaction, machineId) ? busyProblem : null) ??
+      findBusyProblem(transaction, machineId) ??
       findRefusalProblem(transaction, machineId, tryAnyway);
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
@@ -256,6 +260,43 @@ export function startPulseInstallation(
     actor,
     parameters: {},
     findProblem: (transaction) => findPulseProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+}
+
+const logProblemFinders = {
+  send_logs: findSendingProblem,
+  deploy_log_server: findDeployProblem,
+  test_log_servers: findTestProblem,
+} as const satisfies Partial<Record<JobType, unknown>>;
+type LogJobType = keyof typeof logProblemFinders;
+const isLogJob = (type: JobType): type is LogJobType => type in logProblemFinders;
+
+export const startLogJob = (
+  database: Database,
+  type: LogJobType,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings & PulseSettings },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => logProblemFinders[type](transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+
+/** For a machine that is set up already. The setup of a machine does the same in one of its steps. */
+export function startRegistration(
+  database: Database,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return startWithFleetKey(database, 'register_in_dokploy', {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => findRegistrationProblem(transaction, machineId, settings),
     findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 }
@@ -396,7 +437,8 @@ export function startNamesFix(
     (transaction) => {
       const problem = findFixProblem(transaction, { machineId, ...finding });
       if (problem) return { ok: false, problem };
-      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const busyProblem = findBusyProblem(transaction, machineId);
+      if (busyProblem) return { ok: false, problem: busyProblem };
       const jobId = queueNamesUpdate(transaction, machineId, { actor, settings, finding });
       return jobId
         ? { ok: true, jobId }
@@ -455,7 +497,7 @@ function queueWithFleetKey(
   type: JobType,
   { machineId, actor, parameters, findProblem, findAccess: findLogin }: FleetKeyJob,
 ): JobStarted {
-  const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
+  const problem = findProblem(transaction) ?? findBusyProblem(transaction, machineId, type);
   if (problem) return { ok: false, problem };
   const access = findLogin(transaction);
   if (!access?.hostKey) return { ok: false, problem: noLoginProblem };
@@ -468,11 +510,11 @@ function queueWithFleetKey(
   };
 }
 
-/** Saves the login or the temporary key for the job that `change` queues, before the worker can see that job. */
+/** Saves the secrets for the job that `change` queues, before the worker can see that job. */
 export function withLogin(
   database: Database,
   settings: SecretSettings,
-  login: Login | TemporaryKey | null,
+  login: QueuedSecret | null,
   change: (transaction: Transaction) => JobStarted,
 ): JobStarted {
   let queuedFor: JobRun | undefined;
@@ -603,12 +645,13 @@ export function runJobAgain(
       timesContinued: _times,
       ...repeated
     } = parameters.data;
-    if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
+    const type = target.type as JobType;
+    const busyProblem = findBusyProblem(transaction, machineId, type);
+    if (busyProblem) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
       return { ok: false, problem: 'Fleet cannot log in automatically yet. Enter the login again' };
     }
-    const type = target.type as JobType;
     const problem =
       findRepetitionProblem(transaction, target, { machineId, parameters: parameters.data, settings }) ??
       (jobsWithoutLogin.includes(type) ? null : findRefusalProblem(transaction, machineId, tryAnyway));
@@ -699,6 +742,8 @@ function findRepetitionProblem(
     );
   }
   if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
+  if (isLogJob(type)) return logProblemFinders[type](database, machineId, settings);
+  if (type === 'register_in_dokploy') return findRegistrationProblem(database, machineId, settings);
   if (type === 'run_benchmark') return `Start a new one with "Benchmark now" on the machine's Benchmarks tab`;
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);

@@ -20,6 +20,7 @@ import {
   notification,
   sshAccess,
 } from '../../src/server/database/schema';
+import { saveAudit } from '../../src/server/detection/savedAudit';
 import { machineNamePurpose } from '../../src/server/dns/machineNames';
 import { listWarnings } from '../../src/server/machines/warnings';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
@@ -35,7 +36,7 @@ import {
 } from '../../src/server/uptime/changeMonitors';
 import { readMonitorChoices } from '../../src/server/uptime/readMonitorChoices';
 import { listUnsureMonitors, readUptime } from '../../src/server/uptime/readUptime';
-import { saveMonitorSchema, type AddressFamily, type MonitorSettings } from '../../src/shared';
+import { parseAudit, saveMonitorSchema, type AddressFamily, type MonitorSettings } from '../../src/shared';
 import { checkFrom, faultOfFleet } from '../../src/worker/uptime/checkFrom';
 import { checkDueMonitors, checkMonitors } from '../../src/worker/uptime/checkMonitors';
 import { openPlaces } from '../../src/worker/uptime/openPlaces';
@@ -48,6 +49,7 @@ import {
   type SeenAddress,
 } from '../../src/worker/uptime/place';
 import { createRemotePlace } from '../../src/worker/uptime/remotePlace';
+import { expectReadableEntries } from '../readableEntries';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -204,10 +206,20 @@ describe('one alert for an outage', () => {
     answers = {};
     await look(4);
     expect(messages()).toEqual(['Shop is down', 'Shop works again']);
+    expectReadableEntries(database, [/^Shop is down$/, /^Shop works again$/]);
     expect(database.select().from(incident).all()).toMatchObject([
       { cause: 'No response in time', locationsFailing: ['atlas', 'copper'], endedAt: expect.any(Date) as Date },
     ]);
     expect(atlas.isCentral).toBe(true);
+  });
+
+  it('has one of its own for a certificate that ends soon', async () => {
+    addMachines();
+    addMonitor();
+    answers = { atlas: () => ({ ...works, certificateExpiresAt: new Date(now + 3 * 24 * 3600 * second) }) };
+    await look(2);
+    expect(messages()).toEqual(['The certificate of Shop expires soon']);
+    expectReadableEntries(database, [/expires soon$/]);
   });
 
   it('comes for a status that is not expected, and for a port that should be closed', async () => {
@@ -316,6 +328,7 @@ describe('the monitors of one machine', () => {
     answers = { atlas: (probe) => (probe.address === address ? works : silent) };
     await look(14);
     expect(messages()).toEqual(['All 2 monitors of harbor are down', 'The monitors of harbor work again in part']);
+    expectReadableEntries(database, [/are down$/, /again in part$/]);
     answers = {};
     await look(4);
     expect(messages().at(-1)).toBe('Blog works again');
@@ -795,6 +808,55 @@ describe('the form', () => {
     ]);
   });
 
+  it.each<[string, object, (number | null)[]]>([
+    ['with Tailscale Serve', { serve: { status: 'known', value: { ports: [8443, 50_000] } } }, [8443, 50_000, 40_000]],
+    ['with an audit that could not ask for it', { serve: { status: 'unknown', reason: 'timed out' } }, [40_000]],
+    ['with an audit that does not know it yet', {}, [40_000]],
+  ])('suggests what listens on the tailnet, and of tailscaled only what Serve offers: %s', (_, tailscale, ports) => {
+    const { copper } = addMachines();
+    database
+      .insert(machineAddress)
+      .values({
+        machineId: copper.id,
+        address: '100.64.0.7',
+        family: 'ipv4',
+        scope: 'tailnet',
+        source: 'detected',
+        isPrimary: true,
+        firstSeenAt: new Date(now),
+      })
+      .run();
+    const listener = (port: number, program: string) => ({
+      protocol: 'tcp',
+      address: '100.64.0.7',
+      interface: 'tailscale0',
+      port,
+      scope: 'tailnet',
+      processes: [{ program }],
+    });
+    const audit = parseAudit({
+      schema_version: 1,
+      sections: {
+        exposure: {
+          listening: {
+            status: 'known',
+            // The first two are ports of its own, one of them outside the usual range for that.
+            value: [
+              ...[59_376, 61_493, 8443, 50_000].map((port) => listener(port, 'tailscaled')),
+              listener(40_000, 'postgres'),
+            ],
+          },
+        },
+        tailscale,
+      },
+    });
+    if (!audit) throw new Error('The audit has another form');
+    database.transaction((transaction) => saveAudit(transaction, copper.id, audit, new Date(now)));
+    expect(readMonitorChoices(database, 'ubuntu').suggestions.map(({ port, reach }) => [port, reach])).toEqual(
+      ports.map((port) => [port, 'tailnet']),
+    );
+  });
+
   it('suggests the names that point at a machine, until they have a monitor', () => {
     const { copper, harbor } = addMachines();
     const at = { machineId: copper.id, source: 'entered', isPrimary: true, firstSeenAt: new Date(now) } as const;
@@ -869,6 +931,7 @@ describe('a fault of Fleet', () => {
     );
     expect(messages()).toEqual(['Fleet cannot check some of your monitors']);
     expect(database.select().from(notification).get()?.body).toContain(problem);
+    expectReadableEntries(database, [/^Fleet cannot check/]);
     now += 24 * 3600 * second;
     await expect(look()).rejects.toThrow(problem);
     expect(messages()).toHaveLength(2);

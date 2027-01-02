@@ -1,0 +1,36 @@
+ExecStartPre={% include 'roles/logs/templates/remember-start.j2' %}
+
+# It must never give up, whatever goes wrong.
+Restart=always
+RestartSec={{ restart_seconds | default(5) }}
+# Whatever the firewall says. Containers of this machine have neither address.
+IPAddressDeny=any
+IPAddressAllow=localhost{{ ' 100.64.0.0/10' if answers_on_tailnet }}
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+# The program "ip" asks the kernel over the last one.
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+# The store asks with mincore whether a part of a file is in memory. What else is not listed fails, and does not end the program.
+SystemCallFilter=@system-service mincore
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

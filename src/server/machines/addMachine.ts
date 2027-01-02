@@ -13,7 +13,7 @@ import {
 import type { Database, Reader } from '../database/connection';
 import { location, machine, machineAddress, role } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { addAddressTo, findAddressProblem } from './addresses';
+import { addAddressTo, findAddressProblem, type DetectedLocation } from './addresses';
 import { findOrAddProvider } from './changeMachine';
 import {
   findIdentifierProblem,
@@ -25,11 +25,8 @@ import {
   releaseUnusedLocations,
 } from './labelRules';
 
-interface Origin {
-  actor: string;
-  /** What the lookup said about the address, kept for reference only. Null at home, where nothing is looked up. */
-  detectedLocation: string | null;
-}
+/** Nothing is detected at home, where nothing is looked up. */
+type Origin = { actor: string } & DetectedLocation;
 
 const applicationRoleCode = 'app';
 
@@ -57,7 +54,7 @@ function describeAdded(input: NewMachine, address: string | null) {
 export function addMachine(
   database: Database,
   input: NewMachine,
-  { actor, detectedLocation }: Origin,
+  { actor, detectedLocation, detectedLocationSource }: Origin,
 ): ChangeResult<{ machineId: string }> {
   return database.transaction(
     (transaction) => {
@@ -104,11 +101,13 @@ export function addMachine(
           // The order card tells the owner to use the name there.
           providerLabel: isOrder(input) ? input.name : null,
           detectedLocation,
+          detectedLocationSource,
+          ...('providerName' in input &&
+            input.providerName && { providerId: findOrAddProvider(transaction, input.providerName) }),
           ...('alwaysOn' in input && { alwaysOn: input.alwaysOn }),
           ...('notes' in input && { notes: input.notes }),
           ...('productName' in input && { productName: input.productName }),
           ...(input.kind === 'sftp' && {
-            providerId: input.providerName && findOrAddProvider(transaction, input.providerName),
             priceCents: input.priceCents,
             termMonths: input.termMonths,
             renewalDate: input.renewalDate,

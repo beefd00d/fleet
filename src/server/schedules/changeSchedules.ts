@@ -18,6 +18,7 @@ import { readTaskMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { readOffsetMinutes } from '../timezone';
+import { readAlwaysSkipped } from './alwaysSkipped';
 import { keepSchedulesInUtc } from './convertSchedules';
 import { readFirstSchedule } from './firstSchedules';
 import { isTarget, readSchedule, requestTask } from './schedules';
@@ -180,8 +181,11 @@ export function runTaskNow(database: Database, target: ScheduleTarget, actor: st
     requestTask(database, { taskKey, machineId, actor });
     return { ok: true };
   }
-  const machines = readTaskMachines(database)(taskKey);
-  if (machines.length === 0) return refuse('Fleet does not check any machines yet');
+  const checked = readTaskMachines(database)(taskKey);
+  if (checked.length === 0) return refuse('Fleet does not check any machines yet');
+  const findAlwaysSkipped = readAlwaysSkipped(database);
+  const machines = checked.filter((candidate) => findAlwaysSkipped(taskKey, candidate) === null);
+  if (machines.length === 0) return refuse('Fleet always skips this task on all of your machines');
   database.transaction((transaction) =>
     machines.forEach(({ id }) => requestTask(transaction, { taskKey, machineId: id, actor })),
   );

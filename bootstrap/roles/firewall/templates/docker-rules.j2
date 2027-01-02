@@ -25,6 +25,12 @@ COMMIT
 {% if fleet_firewall_allows_worker_ssh | bool and docker_rules_family == 'ipv4' %}
 {# Only Fleet's worker is on this bridge. By interface, because a container on another network can forge its address. #}
 -A fleet-tailnet -d 100.64.0.0/10 -i {{ firewall_worker_bridge }} -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j RETURN
+-A fleet-tailnet -d 100.64.0.0/10 -i {{ firewall_worker_bridge }} -o tailscale0 -p tcp -m tcp --dport 9427 -m comment --comment fleet -j RETURN
 {% endif %}
 -A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP
+{# The log servers: syslog on 5514 has no login, and only Fleet's worker and programs outside containers send to 9427 or read there. On the
+log machine itself the programs listen without Docker, so its containers meet the other rules of UFW, and the units refuse them too. #}
+{% for port in [5514, 9427] %}
+-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport {{ port }} -m comment --comment fleet -j DROP
+{% endfor %}
 COMMIT

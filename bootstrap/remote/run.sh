@@ -69,7 +69,15 @@ install_ansible() {
   printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
 }
 
+# Only for a warning of Fleet, so a full disk must not stop the run here.
+remember_own_start() {
+  [ -s "$RESTARTING_FILE" ] || return 0
+  if ! cmp -s "$RESTARTING_FILE" "$BOOT_ID_FILE"; then cat "$BOOT_ID_FILE" > "$OWN_START_FILE" || true; fi
+  rm -f "$RESTARTING_FILE"
+}
+
 run=$(cat "$PENDING_FILE")
+remember_own_start
 case "$run" in
   "$LOCKDOWN_RESTARTED")
     # The role must not run twice. Only the login from outside is left, which install.sh does.
@@ -105,6 +113,7 @@ if [ -e "$RESTART_FILE" ]; then
   refuse_restart_that_opens_ssh
   if [ "$run" = lockdown ]; then printf '%s\n' "$LOCKDOWN_RESTARTED" > "$PENDING_FILE"; fi
   echo "=== $(date -u +%FT%TZ) Restarting the machine. The setup continues by itself afterwards"
+  cat "$BOOT_ID_FILE" > "$RESTARTING_FILE" || true
   systemctl reboot
   # Stay active until the shutdown stops this service, so that nobody mistakes the pause for the end.
   # exec also drops the traps, so the run stays pending.

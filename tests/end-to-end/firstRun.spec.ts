@@ -18,8 +18,8 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await takeScreenshot(page, 'dashboard-empty');
   const panel = page.getByTestId('getting-started');
   const lines = panel.getByRole('list', { name: 'Not set up yet' }).getByRole('listitem');
-  await expect(lines).toHaveCount(5);
-  await expect(lines.getByText('Not set up', { exact: true })).toHaveCount(5);
+  await expect(lines).toHaveCount(8);
+  await expect(lines.getByText('Not set up', { exact: true })).toHaveCount(8);
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await panel.getByRole('link', { name: 'Fleet host' }).click();
@@ -167,7 +167,10 @@ test('each line of the panel leads to the place where it is entered', async ({ p
     { title: 'Reserved names', url: '/settings/general#reserved-names-card', card: 'reserved_names' },
     { title: 'Tailscale', url: '/settings/integrations#tailscale-card', card: 'tailscale' },
     { title: 'Porkbun', url: '/settings/integrations#porkbun-card', card: 'porkbun' },
+    { title: 'Dokploy', url: '/settings/integrations#dokploy-card', card: 'dokploy' },
     { title: 'Heartbeat', url: '/settings/integrations#heartbeat-card', card: 'heartbeat' },
+    { title: 'Log servers', url: '/settings/integrations#log-servers-card', card: 'log-servers' },
+    { title: 'Location lookup', url: '/settings/integrations#location-lookup-card', card: 'location-lookup' },
   ];
   for (const { title, url, card } of places) {
     await openPage(page, address);
@@ -240,11 +243,13 @@ test('lines can be skipped and brought back, and the panel goes with the last on
   await skipped.getByRole('button', { name: 'Bring back Tailscale' }).click();
   await expect(skipped).toHaveCount(0);
 
-  for (const title of ['Fleet host', 'Reserved names', 'Tailscale', 'Porkbun']) {
+  for (const title of ['Fleet host', 'Reserved names', 'Tailscale', 'Porkbun', 'Dokploy', 'Heartbeat']) {
     await skip(title);
     await expect(panel.getByRole('button', { name: `Skip ${title}` })).toHaveCount(0);
   }
-  await skip('Heartbeat');
+  // The location lookup stays open, and does not keep the panel, because Fleet works without it.
+  await expect(panel.getByRole('link', { name: 'Location lookup' })).toBeVisible();
+  await skip('Log servers');
   await expect(panel).toHaveCount(0);
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
@@ -262,7 +267,7 @@ test('lines can be skipped and brought back, and the panel goes with the last on
   await expect(central.getByText('Registered as atlas (mgt01.utc)')).toBeVisible();
 });
 
-test('an installation that finished the setup of an earlier version shows no panel', async ({
+test('an installation that finished the setup of an earlier version sees only what is new, until it is skipped', async ({
   page,
   startOwnFleet,
 }) => {
@@ -274,6 +279,13 @@ test('an installation that finished the setup of an earlier version shows no pan
     },
   });
   await openPage(page, address);
+  const lines = panelOf(page).getByRole('list', { name: 'Not set up yet' }).getByRole('link');
+  await expect(lines).toHaveText(['Dokploy', 'Log servers', 'Location lookup']);
+  await panelOf(page).getByRole('button', { name: 'Skip Dokploy' }).click();
+  await expect(lines).toHaveCount(2);
+  await panelOf(page).getByRole('button', { name: 'Skip Log servers' }).click();
+  await expect(panelOf(page)).toHaveCount(0);
+  await page.reload({ waitUntil: 'networkidle' });
   await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
   await expect(panelOf(page)).toHaveCount(0);
 });

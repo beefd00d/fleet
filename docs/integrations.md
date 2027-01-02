@@ -2,13 +2,15 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 23:42 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 | Service | Client |
 |---|---|
+| iplocate.io | `src/server/integrations/iplocate.ts`. The saved key: `iplocateAccess.ts` |
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| MaxMind GeoLite2 | `src/server/integrations/geoLite.ts`. The saved keys and the choice: `maxmindAccess.ts` |
 | Reverse DNS | `src/server/integrations/reverseDns.ts` |
 | Porkbun | `src/server/integrations/porkbun.ts`, behind the interface in `dnsProvider.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
@@ -20,13 +22,33 @@
 | Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
 | Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
-| Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
+| Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the Fleet host |
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | SFTP storage | `src/worker/sftp/sftpClient.ts`, over `ssh` |
-| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
+| Dokploy | `src/server/integrations/dokploy.ts`, for the worker only. The two keys: `src/server/dokploy/dokployAccess.ts`. `fleet-pulse` on the Fleet host has a small client of its own |
+| Let's Encrypt | No client yet. The addresses: `src/server/certificates/certificateSettings.ts` |
+| VictoriaLogs | `src/server/integrations/victoriaLogs.ts`. The servers and tokens: `src/server/logServers/logServers.ts` |
+| Tailscale otherwise | None in the app. The roles use the commands on the machine |
 
-A new client goes into `src/server/integrations/`. For Dokploy, and for the Services of Tailscale, this file records what was
+A new client goes into `src/server/integrations/`. For the setup of Dokploy, and for the Services of Tailscale, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes a client.
+
+## Let's Encrypt
+
+ACME (RFC 8555). The addresses were read on 2027-01-02. Fleet does not ask it yet.
+
+| Service | Directory |
+|---|---|
+| Let's Encrypt | `https://acme-v02.api.letsencrypt.org/directory` |
+| Staging | `https://acme-staging-v02.api.letsencrypt.org/directory` |
+
+What was learned about the library `acme-client` 5.4.0, which the spec names and only the tests use so far, and from an order at Pebble 2.8.0, the test server of Let's Encrypt:
+
+- **It cannot ask when to renew** (ARI, RFC 9773). Both directories have `renewalInfo`: ask `<that address>/<key ID of the authority>.<serial number>`, both in base64url, without a signature. `renewalIdOf` in `tests/testCertificates.ts` makes that name. The answer has `suggestedWindow` with `start` and `end`, and `retry-after` in seconds.
+- **It repeats a request up to 5 times by itself after 429 and after an error of the server,** and waits as long as `retry-after` says, which can be hours. `acme.axios.defaults.acmeSettings.retryMaxAttempts = 0` turns that off, for the whole process.
+- A name and its wildcard are two proofs at the same `_acme-challenge` name with two values. The authorization of a wildcard has the name without the star, and `wildcard: true`.
+- Let's Encrypt refuses an order with a name and a wildcard that covers it, such as `shop.example.dev` with `*.example.dev`. Known from its forum, not tried. Pebble accepts it.
+- After `finalize` an order is `processing` first. The certificate comes with the one of the authority behind it, in PEM.
 
 ## Webhook, ntfy and Discord
 
@@ -48,21 +70,72 @@ A GET to the address that the owner entered, 10 seconds, no redirect. Tested on 
 - healthchecks.io answers with 200 also when it does **not** know the check: the text is then `OK (not found)`, or `OK (rate limited)` when signals come too often. Fleet reads the text and calls both a failure.
 - After Fleet was stopped, a check with a period and a grace time of 1 minute each went to `down` within 2 minutes of the last signal.
 
+## Location lookup
+
+Who says where an address is, in this order:
+
+1. **iplocate.io**, when the owner entered its API key.
+2. **The fallback database** on Fleet's own machine: DB-IP City Lite, which needs no key and is what a new Fleet uses, or GeoLite2 of MaxMind, which the owner can choose once its keys work.
+3. **DB-IP City Lite in place of GeoLite2**, while the owner chose GeoLite2 and Fleet has no file of it that it may use.
+
+The next one is asked when the one before does not work, and after iplocate.io also when that does not know the city. An address that the chosen database does not have has no place. `lookUpLocation` (`src/server/locations/suggestLocation.ts`) and
+`findPlaceLocally` (`src/server/locations/fallbackDatabase.ts`) do this. No failure blocks a page or a setup.
+Each value is shown with a link to who said it (`LookupSourceLink`), which DB-IP and MaxMind require. iplocate.io requires none for its API.
+
+Every kind of machine but those at home is looked up. The installer does not use any of this: it asks the web service of DB-IP, see `docs/bootstrap.md`.
+
+## iplocate.io
+
+Says where an address is, which network has it and who hosts it. Optional. Read on 2027-01-01: <https://www.iplocate.io/docs>, <https://www.iplocate.io/pricing>, <https://www.iplocate.io/legal> and the official client `iplocate/node-iplocate`.
+**Tested on 2027-01-01 without a key**, with three addresses of public DNS servers. Never with a real key: see `KNOWN_ISSUES.md` (571).
+
+| | |
+|---|---|
+| Request | `GET https://iplocate.io/api/lookup/<address>`, one address each. Asking for several at once needs a paid plan |
+| Key | In the header `X-API-Key`. It also works as `?apikey=`, which would end up in logs. It has no permissions to choose. One that is limited to a website does not work for Fleet |
+| Limit | 1,000 requests a day with the free key, 50 without one. The answer has `x-ratelimit-limit`, `-remaining` and `-reset` |
+| Failures | The daily run goes on after one address that fails, and stops when a whole group of 10 does |
+| Time for an answer | 3 seconds. After a failure Fleet waits 10 minutes before it asks again |
+| Terms | The data may be received, stored, processed and shown. No public API may be built from it |
+
+An answer, with made-up names and without what Fleet does not read:
+
+```json
+{
+  "ip": "192.0.2.10",
+  "country_code": "US",
+  "subdivision": "New York",
+  "city": "New York City",
+  "asn": { "asn": "AS64500", "name": "Example Network", "route": "192.0.2.0/24" },
+  "privacy": { "is_hosting": true },
+  "hosting": { "provider": "Example Cloud", "region": "us-east-1", "service": "EC2" }
+}
+```
+
+- **What is sent** is in `docs/security.md`. An answer is kept in `address_lookup` and used for 12 hours. The task `specs_refresh` asks again once a day for each public address, and the worker within seconds for a new one. Opening a page sends nothing: the tab Storage uses only an answer that is saved already (`savedOnly`). Forms ask for the address that was typed.
+- `hosting.region` and `hosting.service` come only for providers that publish which of their networks is what, such as the large clouds. **None of the three answers had them**, and the names here are from the documentation.
+- `hosting` is missing when the provider is not known, also when `privacy.is_hosting` is true. Fleet then shows "a datacenter of an unknown provider". There is no name of a datacenter in any field: "Datacenter detection" on its website is this yes or no.
+- The city of a hosting provider can be that of its office. Public DNS servers have one place, although they are in many.
+- New York is `New York City` here. `placeNames.ts` knows that.
+- An IPv6 address comes back in its long form, so Fleet keeps the one that it asked about.
+- Errors: 400, 401, 404, 429 and 500 with `{"error": "..."}`. The documentation says 401 for a wrong key and its own clients expect 403, so Fleet takes both. 404 is an answer: nothing is known.
+- Most pages of its documentation refuse programs. Read them in a browser.
+
 ## DB-IP City Lite
 
-Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
+The fallback database that needs no key. Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
 
 | | |
 |---|---|
 | Address | `https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz`, a new one each month. No key |
 | Size | 59 MB, 125 MB unpacked, in the MaxMind DB format |
 | Kept as | `dbip-city-lite.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
-| Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
+| License | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
-**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
-when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
+**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker looks at its start and then every hour (`keepLocationDatabases`), and makes it
+when the file is missing or damaged. Damaged
 means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
-the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. When that fails, the old file stays, and the next try is a month later or **Run now**.
+the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. Both do nothing while GeoLite2 is in use, and the old file stays until then. When that fails, the old file stays, and the next try is a month later or **Run now**. Settings > Integrations shows a failure only while there is no file.
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -71,7 +144,7 @@ the worker image sets, so tests and `pnpm dev` never download. The task `locatio
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
 - `web` and the worker read only the few hundred places of the file that an answer needs, about 1 millisecond for each
-  lookup, and keep nothing. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
+  lookup, and keep nothing. `readIpDatabase` in `ipDatabase.ts` opens the file, also those of GeoLite2. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
   library calls. Compare that when its version changes. For 20,000 random addresses the answers were those of the whole file in memory.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
@@ -83,6 +156,40 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## MaxMind GeoLite2
+
+The other fallback database: GeoLite2 City for the place, and GeoLite2 ASN for the network. Optional, needs a free account. **Never tested with a real account**: see `KNOWN_ISSUES.md` (572). Read on 2027-01-01:
+<https://dev.maxmind.com/geoip/updating-databases/>, <https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/>, <https://www.maxmind.com/en/geolite2/eula>, and the source of MaxMind's own updater, `maxmind/geoipupdate` version 8, because the
+documentation does not describe the first of the two requests.
+
+| | |
+|---|---|
+| Which version is the newest | `GET https://updates.maxmind.com/geoip/updates/metadata?edition_id=GeoLite2-City`, with `md5` and `build_epoch` in the answer. Counts as no download, so it is also the test of the keys |
+| Download | `GET https://updates.maxmind.com/geoip/databases/GeoLite2-City/download?build_epoch=<number>&suffix=tar.gz` |
+| Login | Basic, with the account ID and the license key. |
+| Limit | 30 downloads a day. Fleet makes at most two in a run, and only when there is a newer version |
+| New versions | City on Tuesdays and Fridays, ASN on working days |
+| Size | About 60 MB and 10 MB, as a compressed archive |
+| Kept as | `geolite2-city.mmdb` and `geolite2-asn.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
+
+- **The download redirects** to a storage at Cloudflare. `fetch` does not send the login there, and a test holds it to that.
+- The checksum is the MD5 of the database in the archive, not of the archive. With another one, or a file that does not open, the old file stays.
+- The worker does all downloads, in the task `geolite_refresh`: once a day, and at once after GeoLite2 was chosen or its keys were saved or tested. Also at its start when the files are missing, as after a restore.
+- 401 is a wrong account ID or license key, 403 an account that may not download it, 429 the limit.
+- A database that failed to download is no reason to stop using the old one, as long as the license allows that.
+
+**What its license asks, and how Fleet does it.** [GeoLite End User License Agreement](https://www.maxmind.com/en/geolite2/eula):
+
+| Section | Asks | In Fleet |
+|---|---|---|
+| 3 | Name MaxMind as the source, for example with "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com" | This sentence in Settings > Integrations while GeoLite2 is chosen. "GeoLite Data created by MaxMind", with the link, beside each value |
+| 5 | Do not use it to find a household, a person or a street | Fleet looks up servers, never machines at home, and shows no more than a city |
+| 6.1, 6.2 | Do not give it to others, and protect it | The files can be read only by Fleet's user. No backup, release or test has a part of them |
+| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used when it was made more than 30 days ago.** The worker deletes it within an hour after that, also while the daily task is turned off. That is earlier than the license asks, because Fleet cannot know of a new version while its downloads fail |
+| 6.3 | Destroy everything when the license ends | Going back to DB-IP, and removing the keys, deletes the files at once. **When you end the license at MaxMind, do one of both** |
+
+"Everything" also covers what was read from the files. So each `geolite_refresh` looks up again what Fleet keeps of them (`renewPlaces`, `renewLocalNetworks`), and going back replaces it with what DB-IP says or deletes it. A backup of Fleet's database can have such a place or network for the 14 days that it is kept.
 
 ## Reverse DNS
 
@@ -102,7 +209,7 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 
 After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
 
-1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
+1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the Fleet host.
 2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver that is waited for gives the new addresses. Never about a type that was removed.
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
@@ -134,7 +241,7 @@ and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `
 |---|---|
 | Address | `https://api-ipv4.porkbun.com/api/json/v3`. **Differs from the spec**, which has `api.porkbun.com` |
 | Login | Headers `X-API-Key` and `X-Secret-API-Key` |
-| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the central machine |
+| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the Fleet host |
 | Limits | 20 requests in 2 seconds for each key, 429 with `Retry-After` in seconds. The headers said `X-RateLimit-Mode: observe`, so it was only counted |
 
 | Purpose | Call |
@@ -242,12 +349,12 @@ in `src/shared/integrations.ts`:
 },
 ```
 
-- The central machine needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
+- The Fleet host needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
   type ask for it with `--advertise-tags`, which works only for an owner of the tag in the policy.
 - The network rules of the policy (`grants` or `acls`) must also let `tag:fleet` reach `tag:server`.
 - **`accept`, not `check`.** With `check`, Tailscale waits until somebody approves the login in a browser.
 - The login uses the SSH method `none`, so plain `ssh` works, and `ssh-keyscan` reads the host key of the machine.
-- Traffic of a container is rewritten to the address of the central machine, so Tailscale sees that machine and its tag.
+- Traffic of a container is rewritten to the address of the Fleet host, so Tailscale sees that machine and its tag.
 - Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
 - When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
 
@@ -304,6 +411,8 @@ from the documentation, not proven.
   Tailscale address. If it holds 443, Docker cannot publish `0.0.0.0:443` ("address already in use"), so Traefik
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
+- `tailscale serve status --json` answers `{}` without Serve (seen with 1.106.6). `fleet-audit` reads the ports from `TCP`, also below `Foreground`, which is
+  for a command that still runs in a terminal. `Services` is left out, because those have addresses of their own.
 - To take part as a Service host, a device must have a tag.
 - **Tailscale's install script stops on a Proxmox node without a subscription,** because `apt-get update` fails with 401 from
   `enterprise.proxmox.com`. By then the script has added its own source and apt has read it, so the join command for a node
@@ -356,6 +465,17 @@ A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scop
 - **A machine that stopped keeps its last values.** Its source is `stale` after about 40 seconds and it is `offline` after about 165. Fleet then shows it as offline without values.
 - One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
 - Pulse kept one entry for a machine that got another machine ID and an empty state of the agent. If it ever shows one twice, `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
+
+### Containers
+
+`GET /api/resources?type=app-container&limit=100&page=N`, read by `src/server/integrations/pulseContainers.ts`, at most 100 pages. Recorded in `tests/recorded/pulseContainers.json`.
+
+- `parentId` is the `id` of the machine's item. That item has `docker.containerCount`, so Fleet sees when containers are missing in the list. The apps of TrueNAS have the same type and a parent without `docker`.
+- **`docker.containerState` is the state** (`running`, `exited`, `created`, `paused`, `restarting`). `status` is not: it is `warning` for a container that runs on a machine that is silent.
+- `docker.labels` has `com.docker.swarm.service.name`, and `docker.composeProject` the project. The other labels can hold passwords, and Fleet reads none of them. Environment variables are not in the answer.
+- `metrics.cpu.value` is in percent of the whole machine, and `docker.cpuRawPercent` of one processor. **`metrics.cpu.percent` is left out when it is 0**, and a container that just started has 0 too.
+- **When the agent stops, every container keeps its state and its numbers.** Only `lastSeen` stays behind, and `sourceStatus.docker.status` becomes `stale`. Fleet goes by `lastSeen`.
+- Swarm keeps the stopped containers of earlier starts, so an application that was restarted has one that runs and others that do not.
 
 ### What Pulse says about a TrueNAS system
 
@@ -449,6 +569,8 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 | The user | `user.create` with `group` of `truenas_readonly_administrators` | Has exactly the role `READONLY_ADMIN`. Its key works with `password_disabled` |
 | Its key | `api_key.create` | Names are unique in the whole system |
 | Give it to Pulse | `POST /api/truenas/connections/test`, then `POST /api/truenas/connections` or `PUT .../<id>`, then `POST .../<id>/test` | A test that cannot connect answers 400. Pulse gives up after 10 seconds |
+| Send the logs | `system.advanced.config`, `system.advanced.update` | `syslogservers`: at most two of `{host: "<address>:<port>", transport: "UDP", "TCP" or "TLS", tls_certificate}`, **replaced as a whole**. `syslog_audit` adds the audit logs, for all of them. Both are empty and off at first |
+| Which session is this | `auth.sessions` with `[["current", "=", true]]` | Its `id` is `TNAUDIT.sess` in the lines of the audit log about this login |
 | Delete the temporary key | `api_key.delete`, then a new login | The number before the first `-` of a key is its ID |
 
 - `GET /api/truenas/connections` returns `fingerprint`, `insecureSkipVerify` and `username` of each connection, with the key hidden. Pulse compares the fingerprint only when `insecureSkipVerify` is true, so one that differs says nothing without it.
@@ -460,7 +582,9 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 - **`tailscale0` is in no answer about interfaces.** So Fleet proves the join by reaching TrueNAS at its Tailscale address with the same certificate.
 - A user that is deleted leaves its keys behind, revoked and without a user name.
 - About 20 logins in a short time are refused for a while (`EBUSY Rate Limit Exceeded`).
-- The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the central machine reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
+- **Two entries with the same address are refused,** also with another transport, and so are three. A refused change leaves everything as it was. Before 25.10 there was one field `syslogserver` with a text, as its documentation says; that was not tried.
+- The change works at once, without a restart of TrueNAS. The audit log hides the secrets of a call (`"********"`).
+- The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the Fleet host reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
 
 ## SFTP storage
 
@@ -524,6 +648,7 @@ when working on it:
 | API key | `POST user.createApiKey` `{name,metadata:{organizationId},rateLimitEnabled:false}`. The key is shown once, in `key` |
 | SSH key | `POST sshKey.generate` `{type:"ed25519"}`, then `POST sshKey.create` `{name,description,privateKey,publicKey,organizationId}` |
 | Add a server | `POST server.create` `{name,description,ipAddress,port:5822,username,sshKeyId,serverType:"deploy",enableDockerCleanup:false}` |
+| Change a server | `POST server.update` `{serverId,name,ipAddress,port,username,sshKeyId,serverType,enableDockerCleanup}`. All but the last are required |
 | Test the connection | `GET server.checkConnection?serverId=` |
 | Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
 | Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
@@ -531,10 +656,16 @@ when working on it:
 | Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it begins. `compose.one?composeId=` has `deployments[]` with `deploymentId` and `status` (`running`, `done`, `error`) |
 | Compose files that exist | `project.all`, in `environments[].compose[]` with `composeId`, `name` and `composeStatus` |
 
+- The page of a service in the panel is `/project/<projectId>?environmentId=<id>&service=<id>`. The address of older versions, `/dashboard/project/…/services/…`, leads there with 307.
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
   step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:
   Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.
-- `server.setup` answers only when it is done: 36 seconds here with Docker already installed.
+- `server.setup` answers only when it is done: 17 to 36 seconds here with Docker already installed. Node's `fetch` gives up after 5 minutes without an answer, so Fleet waits 4, and then asks `server.validate` while Dokploy goes on.
+- A service keeps the status of the deployment before until the new one begins. Compare the `deploymentId`s from before and after (`listDeployments`).
+- **`server.update` without `enableDockerCleanup` turns it on**, also when it was off. Send it back each time.
+- Dokploy accepts a second server with the same address, and answers 200.
+- For a machine that it cannot reach, `server.validate` answers 400 and `server.setup` answers 200 with the body `false`, both after 20 seconds.
+- `sshKey.create` answers with the private key too.
 - `enableDockerCleanup` defaults to true, which schedules image cleanup on the machine.
 - The first request after a deploy can get "Bad Gateway" for a second or two.
 
@@ -544,11 +675,41 @@ A key with `access:{"type":"readOnly","resources":null}` cannot write, but it al
 `server.getServices`** ("You are not allowed to access resource: server"). The spec polls those with a read-only
 key. What such a key can read:
 
-- `server.withSSHKey`: ID, name and address of each server
+- `server.withSSHKey`: ID, name and address of each server **that has an SSH key**. One without a key is only in `server.all`, which needs a full key. Ask that before you add a server, or an address can be there twice
 - `project.all`: services with their status, without the server
-- `application.one`: includes `serverId`, but also environment variables and build secrets. Drop those at once
+- `application.one`, `compose.one` and the same for each kind of database: `serverId` (null for Dokploy's own server), `appName`, and `domains`, which databases do not have
 
-So either join through `application.one`, or poll with a full key, which can change everything.
+**Secrets in these answers are `[redacted]` for such a key** (tried on 2027-01-01 with v0.32.1): `env`, `buildArgs`, `buildSecrets`, `composeFile`, `databasePassword` and the token of the agent. A full key gets them in clear. On 2026-12-29
+we wrote that the read-only key gets them too. Fleet does not rely on the difference.
+
+So the read-only key is enough for all reading. `tests/recorded/dokploy.json` has the answers to both keys, and `tests/fakeDokploy.ts` plays them.
+
+- `project.all` has no `appName`, no server and no domains, so each new service needs a question of its own.
+- In the panel: the part **API keys**, **Add API key**, with the access **Read-only** or **Full access**, and **Create key**. The rate limit is off unless it is turned on. Read from the texts in the image of v0.32.1, not clicked through.
+- Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. To learn whether a key can change something, Fleet sends `project.create` with `{}`: a read-only key gets 403 before the request is read, a full one 400 because the name is missing. Nothing is made.
+- A service that is gone answers 404. A wrong key answers 401.
+- Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
+
+### Certificates
+
+Tried on 2027-01-02 with v0.32.1 and Traefik v3.8.3, on Dokploy's own server and on a remote one over SSH, in containers. The client of Fleet made, replaced and removed a certificate on both.
+
+| Purpose | Call |
+|---|---|
+| List | `GET certificates.all`. Full key only: a read-only key gets 401 |
+| Make | `POST certificates.create` `{name,certificateData,privateKey,organizationId,serverId?}`. Without `organizationId` it answers 400 |
+| Replace | `POST certificates.update` `{certificateId,name?,certificateData?,privateKey?}`. **It takes no `serverId`**, so a certificate cannot be moved: make a new one on the other server |
+| Remove | `POST certificates.remove` `{certificateId}`, answers `true` |
+
+- **Every answer but that of `remove` has the private key in it,** in clear. Fleet keeps the ID, the name and the server.
+- Dokploy writes `chain.crt`, `privkey.key` and `certificate.yml` to `/etc/dokploy/traefik/dynamic/certificates/<its own name>/` on the server. Traefik served a new certificate about 2 seconds later, without a restart, also when the folder `certificates` was not there before.
+- **The key file has mode 0644.** See `KNOWN_ISSUES.md` 610.
+- **Nothing is checked.** A key of another certificate, or a text that is no certificate, is answered with 200. Traefik then shows its own default certificate.
+- **Dokploy saves first and writes the files after that.** When the server cannot be reached, `create` answers 500 and the certificate is in the list, and `update` answers 500 with the new one in Dokploy and the old one on the server. So after an error look in the list by name and server, and never make a second one blindly.
+  Only what the machine serves says that a delivery worked.
+- A server that refuses the connection gives the 500 at once. One that says nothing gives it after 2 minutes and 15 seconds, so Fleet waits 3 minutes. Removing fails in the same way, and the certificate stays in the list.
+- An ID that is gone answers 404.
+- **Traefik prefers a certificate that it got by itself.** When `acme.json` has one for the name, `create` and `update` name it in `certificateConflicts`, and Traefik goes on serving its own. Dokploy has `settings.fixCertificateConflicts` `{serverId?,hosts}` for this, which takes it out of the file and **restarts Traefik**. Read in its source, not tried.
 
 ### What server setup does to the remote machine
 
@@ -577,3 +738,64 @@ a problem. **Tailnet names do not resolve inside the container**, so register se
 
 Do not turn off `AllowStreamLocalForwarding` in the remote's `sshd`. The panel receives monitoring data through a
 forwarded socket on the same SSH connection (read from the source, not tested by turning it off).
+
+## VictoriaLogs
+
+Tried on 2027-01-01 on Debian 13 and Ubuntu 24.04, with two servers and machines that send over the tailnet.
+
+| What | Version |
+|---|---|
+| `victoria-logs`, in `victoria-logs-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `f4f6b09eb65ce29570ab80db615c324192069be4eeed80f5db5077bd9ac4273c`, arm64 `896d1f0a13f9c40563e947548b113b842cc9d50e1280478cf85404ff7a02fb9b` |
+| `vmauth`, the gateway, in `vmutils-linux-<amd64 or arm64>-v1.159.0.tar.gz` of the releases of VictoriaMetrics | SHA-256 of the archive: amd64 `e1a46285b8336b9f626a4e4291c8dc51d690f69e2dc7405bc6c14ec052c8715b`, arm64 `314c108d5858f5c8e1d5c3fa21cfb2fb77594374926ad0a9c646b921cdf26b16` |
+| `vlagent`, in `vlutils-linux-<amd64 or arm64>-v1.57.0.tar.gz` of the releases of VictoriaLogs | SHA-256 of the archive: amd64 `67f7d3088925e38785639f1f630ab9b57050b22417b8955b8e14824a521d9af9`, arm64 `df73871f96e56d8279bd16043df1b35007616f55c4d7e1edf5a7bd03c03f727d` |
+
+### The gateway and the store
+
+- **`vmauth` answers about itself on its own port without a token,** unless `-httpInternalListenAddr` names another place for that. With a socket there, the port answers 401 for every path.
+- `vmauth` cannot reach a store behind a socket, and does not use a name and password in `url_prefix`. A header `Authorization: Basic` works, and only inside each entry of `url_map`.
+- `-httpAuth.password=file://...` of VictoriaLogs covers every path but `/health`.
+- Both end at once when the address to listen on is missing.
+- VictoriaLogs calls `mincore`, which `@system-service` of systemd does not list.
+- It says that it has a line up to 5 seconds before the line is on its disk.
+
+### Syslog of TrueNAS
+
+Measured with TrueNAS 25.10.10 on 2027-01-01, over TCP and the tailnet.
+
+- **The lines reach the log machine from the tailnet address of TrueNAS itself,** seen with `tcpdump` on `tailscale0` on Debian 13 and Ubuntu 24.04.
+- **`remote_ip` is that address,** because no Docker passes the port on. Nothing in Fleet uses it, and nothing may decide by it.
+- **After a restart TrueNAS dials the log servers before its Tailscale app runs,** through its normal network. Where that leads nowhere, the lines of the start waited and arrived 4 minutes after the power was back. Where a router leads to the tailnet, the connection is made and then hangs when Tailscale starts: nothing arrived for 16 minutes, and then what had waited came.
+- The format is RFC 5424. `hostname` is the name in TrueNAS, and `app_name` the program, such as `systemd` or `kernel`.
+- Lines of the audit log have `app_name` `TNAUDIT_MIDDLEWARE`, `TNAUDIT_SYSTEM` and so on, no message, and the fields `TNAUDIT.event`, `.event_data`, `.user`, `.addr`, `.success` and `.sess`.
+- Logs of apps do not come.
+- **TrueNAS keeps nothing for a log machine that is off:** of 90 seconds without power nothing came afterwards, and new lines did within 4 minutes.
+- **A line without an end** filled the memory of VictoriaLogs 1.57.0 (1 GB) after 254 MB, and the kernel killed it. `vlagent` with 128 MiB stopped after 8 to 48 MB, six times, and was back each time within seconds, while the lines of TrueNAS went on arriving.
+- A line of 1 MB or 20 MB does not arrive in either, and the lines after it do.
+
+### Reading
+
+`POST /select/logsql/query` with `query`, `start`, `end`, `limit` and `timeout`, and the read token as `Authorization: Bearer`. The answer has one object of JSON in each line, and every value is a text, also numbers.
+
+- **A text in a question goes through `quoteForLogsQl`.** The form of JSON is what LogsQL reads too: a line with `" or * | x \ end` was found by its exact text, and `a" or *` found nothing.
+- A question that cannot be read answers 400 and repeats the question. So Fleet never shows that text.
+- `collapse_nums at _msg prettify` makes `run=a n=<N>` from `run=a n=17`. It knows UUIDs, IPv4 addresses, dates and times. It does not know IPv6 and MAC addresses, e-mail addresses, IDs of letters and digits, or `10MB`, so Fleet has patterns of its own for these. Names stay as they are.
+- `decolorize` takes no `if`. A question with one is refused.
+- `row_max` gives a text of JSON with the wanted field in it. Counts are texts too.
+- An empty line is saved as `missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field`. So is a line of 10 MB in the journal: its text is lost, and its priority stays.
+- VictoriaLogs adds a field `level` from the priority. Fleet does not use it, because for a container it says nothing.
+- Lines of a container have `CONTAINER_ID`, `CONTAINER_NAME`, and for a cut line `CONTAINER_PARTIAL_ORDINAL` from 1.
+- **Time,** on 4 processors: counting 3,000,000 lines took 3.4 seconds, and grouping 3.9. 100,000 different errors took 0.2 and 2.3.
+
+### Sending
+
+`systemd-journal-upload` sends the journal to `vlagent` at `http://127.0.0.1:9429/insert/journald`, in a network that only the two have,, and adds `/upload` itself. `vlagent` sends it to each server at `/insert/native`.
+
+- **Two servers do not wait for each other.** While one was away, the other got everything, and the first got the rest after its start.
+- **What a server answers decides:** after 401, 403, 413, 429, 502 and 503 `vlagent` tries again, and nothing was lost. **After 400 and 404 it throws the block away.** A missing route of `vmauth` answers 400.
+- **The order of the servers must not change while something waits.** The folder of what waits has the position and a hash of the address in its name. After the order was changed, what waited was lost, also when the order was put back.
+- **A `vlagent` that is killed loses what was in its memory:** 628 of 30,000 lines without a remedy. Blocks that are being sent are in no file and in no number of what waits, and while a server is away they stay there. See "fleet-logs" in `docs/bootstrap.md`.
+- `systemd-journal-upload` got stuck on none of 13 strange entries, such as fields with binary data, empty ones, a name of 64 letters and lines of 10 MB. A line above 256 KB arrives without its text.
+- While `vlagent` was away for 65 minutes, the upload waited in the journal and then sent everything. A line can arrive twice, with the same `_time` and fields. `count_uniq_hash(_time, CONTAINER_ID, SYSLOG_IDENTIFIER, _msg)` counts it once, and took 5.2 instead of 4.6 seconds over 3 million lines.
+- The package `systemd-journal-remote` also has a receiver. It was off on both systems, and nothing listened on 19532.
+- `vmauth` answers `/metrics` to both tokens, with its own numbers. Those of VictoriaLogs are at `/store/metrics` for the token that reads: `vl_data_size_bytes`, `vl_max_disk_space_usage_bytes`, `vl_free_disk_space_bytes`, `vl_partitions` (one for each day) and `vl_storage_is_read_only`.
+- `/insert/native` needs `?version=v1`. Without a body it answers 200 and saves nothing, which shows whether a token is accepted.

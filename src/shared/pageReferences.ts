@@ -1,6 +1,7 @@
 /** The pages that are entries of the menu by themselves, by their address. A text names one as "the Domains page". */
 export const mainPages = {
   '/checks': 'Checks',
+  '/services': 'Services',
   '/uptime': 'Uptime',
   '/domains': 'Domains',
   '/updates': 'Updates',
@@ -25,6 +26,8 @@ export const settingsPages = {
 /** In the order of the page. A text names one as "the Storage tab". */
 export const machineTabNames = {
   overview: 'Overview',
+  services: 'Services',
+  errors: 'Errors',
   truenas: 'TrueNAS',
   checks: 'Checks',
   firewall: 'Firewall',
@@ -47,7 +50,9 @@ export const machineTabNames = {
 export type MachineTab = keyof typeof machineTabNames;
 export const machineTabs = Object.keys(machineTabNames) as MachineTab[];
 
-type PagePath = keyof typeof mainPages | keyof typeof settingsPages;
+const fleetHostPage = '/machines/fleet-host';
+
+type PagePath = keyof typeof mainPages | keyof typeof settingsPages | typeof fleetHostPage;
 
 /** `tab` is on the page of the machine that the text is about. The text itself does not say which one that is. */
 export type PageReference = { path: PagePath } | { tab: MachineTab };
@@ -73,6 +78,7 @@ const phrases: readonly Phrase[] = [
   ...entriesOf(settingsPages).map(([path, name]) => ({ name: `Settings > ${name}`, reference: { path } })),
   ...pages.map(([path, name]) => ({ name, after: ' page', reference: { path } })),
   ...tabs.map(([tab, name]) => ({ name, after: ' tab', reference: { tab } })),
+  { name: 'Register the Fleet host', after: ' page', reference: { path: fleetHostPage } },
   { name: "machine's page", reference: { tab: 'overview' } },
   { name: 'public SSH finding', reference: { tab: 'checks' } },
   // The order of words before version 0.3. Texts that were saved then, such as the notes of jobs, still have it.

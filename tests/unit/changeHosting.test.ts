@@ -37,7 +37,7 @@ function add(values: Record<string, unknown> = {}) {
     identifier: 'app01.nyc',
     ...values,
   });
-  const result = addMachine(database, input, { actor, detectedLocation: 'Newark, US' });
+  const result = addMachine(database, input, { actor, detectedLocation: 'Newark, US', detectedLocationSource: null });
   if (!result.ok) throw new Error(result.problem);
   return result.machineId;
 }
@@ -74,7 +74,11 @@ const change = (id: string, values: Partial<HostingChange> = {}) => {
 };
 const refusal = (text: string) => ({ ok: false, problem: expect.stringContaining(text) as string });
 const addTyped = (machineId: string, address: string) =>
-  addAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null });
+  addAddress(
+    database,
+    { machineId, address, label: null },
+    { actor, detectedLocation: null, detectedLocationSource: null },
+  );
 
 beforeEach(async () => {
   onTestFinished(() => void vi.unstubAllEnvs());
@@ -94,6 +98,7 @@ describe('correcting whether a machine is rented or at home', () => {
       identifier: 'app01.lon',
       lifecycle: 'draft',
       detectedLocation: null,
+      detectedLocationSource: null,
       locationId: placeId('London'),
     });
     expect(scopes(id)).toEqual({ '203.0.113.10': 'public', '192.168.1.5': 'lan' });
@@ -127,7 +132,7 @@ describe('correcting whether a machine is rented or at home', () => {
       notes: null,
     };
     const input = addMachineSchema.parse({ ...device, name: 'silver', locationId: placeId('New York') });
-    const result = addMachine(database, input, { actor, detectedLocation: null });
+    const result = addMachine(database, input, { actor, detectedLocation: null, detectedLocationSource: null });
     if (!result.ok) throw new Error(result.problem);
     expect(change(result.machineId)).toEqual({ ok: true });
     expect(read(result.machineId)).toMatchObject({ hosting: 'home', kind: 'network_device', lifecycle: 'active' });

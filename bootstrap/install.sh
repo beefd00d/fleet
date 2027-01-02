@@ -9,14 +9,16 @@ usage() {
 Usage: ./bootstrap/install.sh [options] root@<ip>   (or <user>@<ip>, if that user can use sudo)
        ./bootstrap/install.sh --lockdown <name or root@<ip>>
 
-Sets up the central machine (Dokploy panel and Fleet), or any single machine with --machine-only.
+Sets up the Fleet host (Dokploy panel and Fleet), or any single machine with --machine-only.
 Run the same command again to reconnect to a run, to continue after a failure, or to check a finished machine.
 
   -p <port>                    SSH port of the machine now (default 22)
   --machine-only               Leave out Dokploy's panel and Fleet. Later runs remember it
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
-  --pulse                      Also install Pulse, which watches all machines. For a central machine that is set up. Asks
+  --pulse                      Also install Pulse, which watches all machines. For a Fleet host that is set up. Asks
                                for an API key of the Dokploy panel, which is removed when the setup has succeeded
+  --logs                       Also send the logs of the Fleet host to the log servers that Fleet has. For a Fleet
+                               host that is set up. Later runs remember it. Run it again after you add a log server
   --build                      Build Fleet's images on the VPS instead of downloading a release
   --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
                                run stops before it changes anything. Read "Downgrading" in docs/operations.md first
@@ -66,14 +68,15 @@ readonly WEB_APP_SECONDS=60 WEB_APP_ADDRESS=http://127.0.0.1:8700/healthz
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
-# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, and Fleet. As in check-ports.yml
-# of the base role.
-readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191"
+# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, Fleet, the sender of logs, and a log server.
+# As in check-ports.yml of the base role.
+readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191 9427 9428 5514"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
 readonly CHANGE_ANSWER="Change it in $ANSWERS_FILE on the machine, then run the same command again"
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
+readonly RESULT_FILE=/var/lib/fleet/bootstrap/result
 readonly PLAYBOOK_FILE=/var/lib/fleet/bootstrap/playbook
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
@@ -114,6 +117,7 @@ playbook_given=false
 build=false
 allow_downgrade=false
 pulse=false
+logs=false
 lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login="" given_ssh_port=""
@@ -136,6 +140,7 @@ while [ $# -gt 0 ]; do
     --central) playbook=central playbook_given=true ;;
     --build) build=true ;;
     --pulse) pulse=true ;;
+    --logs) logs=true ;;
     --allow-downgrade) allow_downgrade=true ;;
     --lockdown) lockdown=true ;;
     --yes) accept_suggestions=true ;;
@@ -187,13 +192,15 @@ is_port "$initial_port" || die "-p needs a port number"
 if [ "$playbook" = machine ]; then
   [ "$build" = false ] || die "--build has no use with --machine-only"
   [ "$pulse" = false ] || die "--pulse has no use with --machine-only"
+  [ "$logs" = false ] || die "--logs has no use with --machine-only. Fleet sets that up itself, or write fleet_log_servers and fleet_log_write_token_file in $ANSWERS_FILE"
 elif [ "$roles_given" = true ]; then
-  die "--roles is only for --machine-only. The central machine always has the role mgt"
+  die "--roles is only for --machine-only. The Fleet host always has the role mgt"
 fi
 
 [ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
 
 [ "$lockdown" = false ] || [ "$pulse" = false ] || die "--pulse has no use with --lockdown. Run install.sh once without --lockdown"
+[ "$lockdown" = false ] || [ "$logs" = false ] || die "--logs has no use with --lockdown. Run install.sh once without --lockdown"
 [ -z "$dokploy_key_file" ] || [ "$pulse" = true ] || die "--dokploy-key-file is only for --pulse"
 
 # check_answer <option> <value> <pattern>: an empty value is fine here and is asked for later
@@ -491,10 +498,13 @@ connect() {
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
 # sshd role, the admin user from the user role on. So at most one of the two is refused.
 reconnect() {
-  local root_code admin_code started=$SECONDS
-  until has_passed "$RECONNECT_SECONDS" "$started"; do
-    if [ "$lockdown" = true ] && has_passed $(((undo_minutes + RESTART_MINUTES) * 60)) "$started"; then
-      lockdown_unconfirmed
+  local root_code admin_code started=$SECONDS limit=$RECONNECT_SECONDS
+  # A lockdown ends below, by its own times.
+  [ "$lockdown" = false ] || limit=$((limit + (undo_minutes + RESTART_MINUTES) * 60))
+  until has_passed "$limit" "$started"; do
+    if [ "$lockdown" = true ]; then
+      if has_passed $((undo_minutes * 60)) "$started" && find_ended_lockdown; then return; fi
+      if has_passed $(((undo_minutes + RESTART_MINUTES) * 60)) "$started"; then lockdown_unconfirmed; fi
     fi
     admin_code=0 root_code=0
     if [ "$connection_user" = "$admin_user" ]; then
@@ -803,7 +813,11 @@ follow_run() {
     # Above 128 means that ssh itself was killed here on the workstation.
     if [ "$code" -le 128 ]; then break; fi
     say ""
-    say "-- Connection lost. The setup continues on the machine. Reconnecting"
+    if [ "$lockdown" = true ]; then
+      explain_lockdown_wait
+    else
+      say "-- Connection lost. The setup continues on the machine. Reconnecting"
+    fi
     reconnect
     say "-- Connected as $connection_user"
   done
@@ -932,23 +946,49 @@ for opening in found.get(\"value\") or []:
   say "  $0 --lockdown$connection_arguments $name"
 }
 
+# read_certificate_limit <what Tailscale logged>: sets what the owner reads. The form of the message is that of Let's Encrypt:
+# "too many certificates (50) already issued for "example.ts.net" in the last 168h0m0s, retry after 2030-01-02 03:04:05 UTC".
+certificate_wait="" certificate_note="" certificate_limit=""
+read_certificate_limit() {
+  local retry_pattern='retry after ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}):[0-9]{2} UTC'
+  certificate_wait="until Let's Encrypt allows another certificate, which can take up to 7 days"
+  if [[ $1 =~ $retry_pattern ]]; then
+    certificate_wait="until ${BASH_REMATCH[1]} UTC"
+    # Each refusal has a time of its own, worked out from the requests so far.
+    certificate_note=" Let's Encrypt gave this time. It can move if more certificates are requested."
+  fi
+  case "$1" in
+    *"too many certificates"*"exact set of"*)
+      certificate_limit="Let's Encrypt issues at most 5 certificates in 7 days for the same name, and this machine's name has used them up. To avoid the wait, give the machine another name in the Tailscale admin console and run this again" ;;
+    *"too many certificates"*)
+      certificate_limit="Let's Encrypt issues at most 50 certificates in 7 days for all new names in a tailnet, and your tailnet has used them up. Another name for the machine does not help, and every new machine in it counts" ;;
+    *)
+      certificate_limit="Let's Encrypt refuses more requests for now. This shows the reason: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
+  esac
+}
+
 # Through the address that the owner opens. Tailscale gets its certificate at the first request, which can take long.
 check_web_app() {
-  local address answer=""
+  local address answer="" tailnet_name
   address=$(read_remote "sudo -n tailscale serve status 2> /dev/null | grep -o '^https*://[^ ]*:$fleet_port' || echo")
   [ -n "$address" ] || die "the setup finished, but Tailscale does not publish the web app. Run this again"
+  tailnet_name=${address#*://}
+  tailnet_name=${tailnet_name%:*}
   answer=$(read_remote "for try in 1 2 3; do
       curl -fsS -o /dev/null --max-time $WEB_APP_SECONDS '$address/healthz' 2> /dev/null && { echo works; exit; }
       sleep $RECONNECT_PAUSE_SECONDS
     done
-    if ! curl -fs -o /dev/null --max-time 10 $WEB_APP_ADDRESS; then echo stopped
-    elif sudo -n journalctl -q -u tailscaled --since '-1 hour' 2> /dev/null | grep -qiE 'rateLimited|too many certificates'; then echo limited
-    else echo unreachable; fi")
+    if ! curl -fs -o /dev/null --max-time 10 $WEB_APP_ADDRESS; then echo stopped; exit; fi
+    refusal=\$(journalctl -q -u tailscaled --since '-1 hour' 2> /dev/null | grep -F '$tailnet_name' | grep -iE 'rateLimited|too many certificates|got cert' | tail -n 1 | grep -v 'got cert')
+    if [ -n \"\$refusal\" ]; then printf 'limited %s\n' \"\$refusal\"; else echo unreachable; fi")
   case "$answer" in
     works) say "The web app answers at $address" ;;
     stopped) die "the setup finished, but the web app does not run. This shows why: sudo fleet status" ;;
-    limited)
-      die "the setup finished and the web app runs, but it has no certificate, so $address does not answer. Let's Encrypt gives at most 5 certificates in 7 days for the same name, and this name has had them. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run this again" ;;
+    # Nothing is left for another run to do: Tailscale asks again every hour and at each visit.
+    "limited "*)
+      read_certificate_limit "$answer"
+      warn "Fleet runs, but $address does not open yet, because the machine has no HTTPS certificate. $certificate_limit"
+      say "Wait $certificate_wait, then open the address.$certificate_note Tailscale gets the certificate automatically, so you do not have to run this again." ;;
     *) die "the setup finished and the web app runs, but $address does not answer. This shows what Tailscale says about its certificate: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
   esac
 }
@@ -963,6 +1003,7 @@ say_what_is_next() {
         *:"$pulse_port") say "Pulse:         $address" ;;
       esac
     done
+    [ -z "$certificate_wait" ] || say "These addresses do not open $certificate_wait, because the machine has no HTTPS certificate. See above"
     say "If the Dokploy panel has no admin account yet, create it now. Until then, any device your Tailscale policy lets in can."
   fi
   if [ "$login_user" != root ] && [ "$login_user" != "$admin_user" ]; then
@@ -1001,15 +1042,25 @@ read_undo_state() {
   status=$(remote_root "! command -v fleet-rollback > /dev/null || fleet-rollback status" < /dev/null) || { echo unknown; return; }
   case "$status" in *'"armed":true'*) echo armed ;; *) echo idle ;; esac
 }
-read_last_undo() { read_remote "cat /var/lib/fleet/rollback/last-run.json 2> /dev/null || echo"; }
+readonly LAST_UNDO_FILE=/var/lib/fleet/rollback/last-run.json
+read_last_undo() { read_remote "cat $LAST_UNDO_FILE 2> /dev/null || echo"; }
 is_marked_locked_down() { remote_root "grep -qs '\"locked_down\": true' $LOCKDOWN_FACT" < /dev/null; }
 
 lockdown_failed() {
   if [ "$(read_undo_state)" != idle ]; then
     die "lockdown failed and is not confirmed. The reason is above. The machine undoes the change by itself. This shows when: sudo fleet-rollback status"
   fi
-  case "$(read_last_undo)" in
+  local last
+  last=$(read_last_undo) || last=unreadable
+  explain_undo "$last"
+}
+
+# explain_undo <what the machine saved about its last undo>
+explain_undo() {
+  case "$1" in
     "$last_undo") ;;
+    "" | unreadable)
+      die "lockdown did not happen. The reason is above. This run could not read whether the undo ran. This says whether SSH is open to the internet: sudo fleet-audit --ssh-now" ;;
     *'"result":"open"'*)
       die "lockdown did not happen. The reason is above. The undo ran, and SSH is open to the internet. This names the rule: sudo fleet-audit --ssh-now" ;;
     *'"ssh":"not known"'*)
@@ -1022,13 +1073,56 @@ lockdown_failed() {
   die "lockdown did not happen. The reason is above. SSH and the firewall are as they were before"
 }
 
+# clock_in <minutes>: first as on macOS, then as on Linux
+clock_in() { date -v "+$1M" +%H:%M 2> /dev/null || date -d "+$1 minutes" +%H:%M; }
+
+# Only 100.64.0.0/10 is Tailscale's. The rest of 100.0.0.0/8 is public.
+is_tailnet_address() { matches "$1" '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' || [[ $1 == fd7a:115c:a1e0:* ]]; }
+
+explain_lockdown_wait() {
+  say "-- Connection lost. The lockdown continues on the machine. Reconnecting over Tailscale"
+  say "   If no login over Tailscale confirms the lockdown, the machine undoes it automatically, $undo_minutes minutes after it closed SSH or after its restart."
+  say "   That is usually before $(clock_in $((undo_minutes + RESTART_MINUTES)))."
+  is_tailnet_address "$target_host" || say "   From $(clock_in "$undo_minutes") on, this also checks over the public address whether it happened."
+}
+
+# Over the public address, which is open when the undo ran or nothing was closed. This login confirms nothing, it only reads.
+# Ends the installer when the undo ran. Succeeds when the run failed: its log, which follow_run then reads, has the reason.
+public_login_refused=false
+find_ended_lockdown() {
+  local code=0 found run last
+  if is_tailnet_address "$target_host" || [ "$public_login_refused" = true ]; then return 1; fi
+  try_login "$admin_user" "$target_host" "$fleet_ssh_port" key || code=$?
+  # fail2ban counts refused logins.
+  if [ "$code" -eq "$LOGIN_REFUSED" ]; then public_login_refused=true; fi
+  [ "$code" -eq "$LOGIN_WORKED" ] || return 1
+  # Tailscale works again, for a name that leads there.
+  ! is_target_on_tailnet || return 1
+  # All of it in one answer, because the connection can break between two.
+  found=$(read_remote "run=running
+    [ -e $PENDING_FILE ] || run=\$(cat $RESULT_FILE)
+    case \$(fleet-rollback status) in *'\"armed\":true'*) undo=armed ;; *'\"armed\":false'*) undo=idle ;; *) undo=unknown ;; esac
+    echo \"\$run \$undo last:\$(cat $LAST_UNDO_FILE 2> /dev/null):end\"") || return 1
+  # While the run still works, SSH can also be open because nothing is closed yet, and the undo can be that of a failure.
+  matches "$found" '^(success|failed) idle last:.*:end$' || return 1
+  run=${found%% *}
+  last=${found#*last:}
+  last=${last%:end}
+  [ "$run" != failed ] || return 0
+  if [ -z "$last" ] || [ "$last" = "$last_undo" ]; then return 1; fi
+  run_started=false
+  say ""
+  say "No login over Tailscale ($tailnet_address) confirmed the lockdown, so the machine undid it."
+  explain_undo "$last"
+}
+
 lockdown_unconfirmed() {
   run_started=false
   say ""
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
-  say "The machine undoes the change by itself within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
+  say "The machine undoes the change automatically within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
   say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
-  if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
+  if is_port_open "$target_host" "$fleet_ssh_port"; then say "SSH answers there now."; fi
   die "lockdown is not confirmed"
 }
 
@@ -1193,6 +1287,23 @@ use_pulse() {
     mv $ANSWERS_FILE.new $ANSWERS_FILE" < /dev/null
 }
 
+# Fleet cannot change the machine that it runs on, so this asks Fleet, shows the answer, and saves it on the machine. Needs the new scripts there.
+use_logs() {
+  [ "$logs" = true ] || return 0
+  [ "$playbook" = central ] || die "--logs has no use on a machine without Fleet"
+  step "Asking Fleet for its log servers"
+  local servers confirmed
+  servers=$(remote_root "bash $REMOTE_SCRIPTS/logs.sh ask" < /dev/null) || die "Fleet did not name a log server. Install one first, in Settings > Integrations"
+  say "The logs of this machine will go to:"
+  printf '%s\n' "$servers"
+  if [ "$accept_suggestions" = false ]; then
+    printf 'Are these your log machines? [y/N]: '
+    IFS= read -r confirmed || die "no answer. Use --yes"
+    matches "$confirmed" '^[yY]' || die "nothing was changed"
+  fi
+  remote_root "bash $REMOTE_SCRIPTS/logs.sh save ${servers//$'\n'/ }" < /dev/null || die "the log servers could not be saved on the machine"
+}
+
 # warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.
 # --fleet-ssh-port has a warning of its own in learn_ports.
 warn_about_unused_options() {
@@ -1200,6 +1311,7 @@ warn_about_unused_options() {
   [ "$allow_downgrade" = false ] || unused="$unused --allow-downgrade"
   [ "$build" = false ] || unused="$unused --build"
   [ "$pulse" = false ] || unused="$unused --pulse"
+  [ "$logs" = false ] || unused="$unused --logs"
   [ -z "$auth_key" ] || unused="$unused --tailscale-auth-key"
   if [ "$playbook_given" = true ] && [ "$playbook" != "$1" ]; then
     if [ "$playbook" = central ]; then unused="$unused --central"; else unused="$unused --machine-only"; fi
@@ -1251,7 +1363,7 @@ choose_playbook() {
   if [ "$playbook_given" = false ] && [ "$recorded" = machine ]; then
     playbook=machine
     [ "$build" = false ] || die "--build has no use on a machine that was set up with --machine-only"
-    say "This machine was set up with --machine-only, so that is used again. Add --central to turn it into the central machine"
+    say "This machine was set up with --machine-only, so that is used again. Add --central to turn it into the Fleet host"
   elif [ "$playbook" != "$recorded" ]; then
     say "This machine was set up as $recorded. Running $playbook, as asked"
   fi
@@ -1324,7 +1436,10 @@ main() {
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     if [ "$machine_state" = new ] && [ "$pulse" = true ]; then
-      die "--pulse is for a central machine that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
+      die "--pulse is for a Fleet host that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
+    fi
+    if [ "$machine_state" = new ] && [ "$logs" = true ]; then
+      die "--logs is for a Fleet host that is set up. Run this once without --logs, and install the log servers in Fleet first"
     fi
     stop_before_downgrade
     ask_dokploy_key
@@ -1332,6 +1447,7 @@ main() {
     use_pulse
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
+    use_logs
     step "Checking the machine"
     remote_root "bash $REMOTE_SCRIPTS/preflight.sh $playbook" < /dev/null > "$work_dir/suggestions" || die "the machine did not pass the checks above"
     if [ "$machine_state" = new ]; then

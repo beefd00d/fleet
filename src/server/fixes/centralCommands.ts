@@ -1,4 +1,5 @@
 import type { MachineChange, OwnerRule, UfwRule } from '../../shared';
+import { dokployTraefik, isOfficialTraefik } from '../checks/judges/exposure';
 import { showText } from '../checks/observation';
 import { isNetwork } from '../firewall/compareWaysIn';
 import { describeInWords, everywhereOf, groupRules, isEverywhere } from '../firewall/rules';
@@ -71,8 +72,12 @@ const describeRemoved = (removed: UfwRule[]) =>
     })
     .join('. ');
 
-/** What the owner runs to put a finding on the central machine right. */
-export function describeCentralFix(change: MachineChange, adminUser: string | undefined): CentralFix {
+/** What the owner runs to put a finding on the central machine right. `image` is that of the container that the change stops. */
+export function describeCentralFix(
+  change: MachineChange,
+  adminUser: string | undefined,
+  image: string | undefined,
+): CentralFix {
   if (change.type === 'role') {
     return {
       reason: `${ownMachine} Run the installer again on your workstation. It runs every step again, and changes only what is not correct`,
@@ -98,12 +103,31 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
   const fill = (text: string, place: string) => (isPlainText(text) ? text : place);
   if (access.kind === 'user') return onMachine(turnOffCommand(fill(access.name, '<user>')));
   if (access.kind === 'key') return onMachine(`sudo nano ${fill(access.path, '<file>')}`);
+  const stop = (name: string) => [`sudo docker update --restart=no ${name}`, `sudo docker stop ${name}`];
+  if (
+    access.kind === 'container' &&
+    access.name === dokployTraefik &&
+    image !== undefined &&
+    !isOfficialTraefik(image)
+  ) {
+    const { reason, commands } = onMachine(
+      `sudo docker inspect --format '{{.Config.Image}}' ${dokployTraefik}`,
+      ...stop(dokployTraefik),
+      `sudo docker rename ${dokployTraefik} ${dokployTraefik}-old`,
+    );
+    return {
+      reason:
+        `${reason}. If the first command shows exactly traefik with a version, such as traefik:v3, this is Dokploy's own proxy: stop here, and press "This is expected". ` +
+        "If it shows anything else, also a name that only ends in traefik, run the others. Then run the installer again on your workstation, which starts Dokploy's own proxy",
+      commands,
+    };
+  }
   if (access.kind === 'container' && /^dokploy([-.]|$)/.test(access.name)) {
     return { reason: 'Dokploy manages this container and would start it again. Stop it in Dokploy', commands: [] };
   }
   if (access.kind === 'container') {
     const name = fill(access.name, '<container>');
-    return onMachine(`sudo docker update --restart=no ${name}`, `sudo docker stop ${name}`);
+    return onMachine(...stop(name));
   }
   return onMachine(
     `sudo ss -Hltnp 'sport = :${access.port}'`,

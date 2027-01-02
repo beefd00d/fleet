@@ -9,8 +9,9 @@ import {
   locationDatabaseFileIn,
   lookUpAddress,
 } from '../../src/server/integrations/dbIpCityLite';
+import type { Database } from '../../src/server/database/connection';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { fetchMissingLocationDatabase } from '../../src/worker/locationDatabase';
+import { checkLocationDatabases, keepLocationDatabases } from '../../src/worker/locationDatabase';
 import { refreshLocationDatabase } from '../../src/worker/tasks/refreshLocationDatabase';
 import { buildLocationDatabase, recordedPlaces } from '../locationDatabase';
 import { createDatabase, createTemporaryDirectory } from '../testDatabase';
@@ -141,13 +142,17 @@ describe('the download of the database', () => {
   });
 
   describe('by the worker', () => {
+    let database: Database;
+    beforeEach(async () => {
+      database = await createDatabase();
+    });
     const settingsFor = (source?: string) =>
       parseWorkerSettings({ FLEET_DATA_DIRECTORY: directory, FLEET_LOCATION_DATABASE_ADDRESS: source });
 
     it('happens only when the file is missing', async () => {
       const source = await serve((_, response) => response.end(gzipSync(content)));
-      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
-      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
+      await checkLocationDatabases(database, settingsFor(source.address), signal);
+      await checkLocationDatabases(database, settingsFor(source.address), signal);
       expect(source.requests).toHaveLength(1);
       expect(existsSync(databaseFile)).toBe(true);
     });
@@ -155,9 +160,8 @@ describe('the download of the database', () => {
     it('is made again by the monthly refresh, and never twice at the same time', async () => {
       const source = await serve((_, response) => response.end(gzipSync(content)));
       const settings = settingsFor(source.address);
-      const database = await createDatabase();
       await Promise.all([
-        fetchMissingLocationDatabase(settings, signal),
+        checkLocationDatabases(database, settings, signal),
         refreshLocationDatabase(database, settings, signal, []),
       ]);
       expect(source.requests).toHaveLength(1);
@@ -175,12 +179,12 @@ describe('the download of the database', () => {
     it('replaces a damaged file', async () => {
       writeFileSync(databaseFile, '');
       const source = await serve((_, response) => response.end(gzipSync(content)));
-      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
+      await checkLocationDatabases(database, settingsFor(source.address), signal);
       expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
     });
 
     it('does not happen without an address', async () => {
-      await fetchMissingLocationDatabase(settingsFor(), signal);
+      await checkLocationDatabases(database, settingsFor(), signal);
       expect(existsSync(databaseFile)).toBe(false);
     });
 
@@ -190,7 +194,7 @@ describe('the download of the database', () => {
       for (const source of [silent, failing]) {
         const stopping = new AbortController();
         let isFinished = false;
-        const finished = fetchMissingLocationDatabase(settingsFor(source.address), stopping.signal).then(() => {
+        const finished = keepLocationDatabases(database, settingsFor(source.address), stopping.signal).then(() => {
           isFinished = true;
         });
         await expect.poll(() => source.requests.length).toBeGreaterThan(0);

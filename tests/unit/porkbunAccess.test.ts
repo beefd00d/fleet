@@ -86,9 +86,11 @@ describe('the keys of Porkbun', () => {
 
   it('show in "Getting started" when they stop working, also after the item was skipped once', async () => {
     const read = () =>
-      readGettingStarted(database, { ...settings, FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1' }).filter(
-        ({ key }) => key === 'porkbun',
-      );
+      readGettingStarted(database, {
+        ...settings,
+        FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
+        FLEET_IPLOCATE_ADDRESS: 'http://127.0.0.1:1',
+      }).filter(({ key }) => key === 'porkbun');
     changeSkipped(database, 'porkbun', true);
     expect(read()).toMatchObject([{ isSkipped: true }]);
     await save();

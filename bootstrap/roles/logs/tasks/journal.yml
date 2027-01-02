@@ -1,0 +1,86 @@
+---
+- name: Create the folders of the settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/journald.conf.d
+    - /etc/systemd/system/docker.service.d
+    - /etc/systemd/system/systemd-journald.service.d
+
+- name: Write the settings of the journal
+  ansible.builtin.copy:
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ logs_journal_limit }}
+    dest: /etc/systemd/journald.conf.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Let the journal remember what it started with
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/system/systemd-journald.service.d/50-fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+# Before Docker is installed too, because it does no harm there.
+- name: Let containers write more lines
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      LogRateLimitIntervalSec={{ logs_docker_interval_seconds }}s
+      LogRateLimitBurst={{ logs_docker_burst }}
+    dest: /etc/systemd/system/docker.service.d/50-fleet-logs.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Look whether the journal still runs with the settings of before
+  ansible.builtin.script:
+    cmd: list-outdated.py systemd-journald.service=/etc/systemd/journald.conf.d/50-fleet.conf
+    executable: python3
+  register: logs_journal_outdated
+  changed_when: false
+  when: not ansible_check_mode
+
+# It hands the open connections of all programs to its successor, so no line is lost.
+- name: Restart the journal
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      systemctl daemon-reload
+      mkdir -p /var/log/journal
+      systemd-tmpfiles --create --prefix /var/log/journal
+      systemctl restart systemd-journald
+      journalctl --flush
+  when: logs_journal_outdated.stdout_lines | default([]) | length > 0
+  changed_when: true
+
+# systemd tells the journal about the limit of a service only when the service starts, and a restart of Docker would stop all containers. So this
+# writes the same two links that systemd writes at the next start.
+- name: Use the new limit of Docker
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      if [ "$(systemctl show --property=NeedDaemonReload --value docker.service)" = yes ]; then
+        systemctl daemon-reload
+        echo changed
+      fi
+      systemctl is-active --quiet docker.service || exit 0
+      set_limit() {
+        [ "$(readlink "/run/systemd/units/$1:docker.service")" = "$2" ] && return
+        ln -sfn "$2" "/run/systemd/units/$1:docker.service"
+        echo changed
+      }
+      set_limit log-rate-limit-interval {{ logs_docker_interval_seconds }}000000
+      set_limit log-rate-limit-burst {{ logs_docker_burst }}
+  register: logs_docker_limit
+  changed_when: logs_docker_limit.stdout | length > 0
+  when: not ansible_check_mode

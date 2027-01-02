@@ -1,12 +1,12 @@
 import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
-import { z } from 'zod';
-import { addressFamilyLabels, describeMonitorTarget, idSchema, wordOutage } from '../../shared';
+import { addressFamilyLabels, describeMonitorTarget, wordOutage } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { incident, job, machine, monitor, monitorState } from '../database/schema';
 import { listBusyMachines } from '../machines/checkedMachines';
 import { notify } from '../notifications/notify';
-import { readSavedSetting, writeSavedSetting } from '../savedSettings';
+import { writeSavedSetting } from '../savedSettings';
 import { findMachineOfRun } from '../updatesOfMachines/updateRun';
+import { announcementsKey, readAnnouncements, type Announcement } from './announced';
 import { describeDuration } from './describeDuration';
 import { isConfirming } from './judgeMonitor';
 
@@ -18,24 +18,8 @@ const longestHoldMilliseconds = 75_000;
 /** After this the message says what works again and what does not, instead of waiting for the last one. */
 const longestReturnMilliseconds = 5 * minute;
 
-const settingKey = 'uptime_announcements';
-/** An outage that the owner has a message about, until the message that it is over. */
-const announcementSchema = z.object({
-  /** Of its first incident. */
-  key: z.string(),
-  /** Set when the message was about all monitors of a machine. */
-  machineId: idSchema.nullable(),
-  startedAt: z.number(),
-  monitorIds: z.array(idSchema),
-  incidentIds: z.array(idSchema),
-});
-type Announcement = z.infer<typeof announcementSchema>;
-
 type Monitor = typeof monitor.$inferSelect;
 type Incident = typeof incident.$inferSelect;
-
-const readAnnouncements = (database: Reader) =>
-  readSavedSetting(database, settingKey, z.array(announcementSchema)) ?? [];
 
 export const isAnnounced = (database: Reader, incidentId: string) =>
   readAnnouncements(database).some(({ incidentIds }) => incidentIds.includes(incidentId));
@@ -77,7 +61,7 @@ export function announceOutages(transaction: Transaction, now = new Date()) {
   const going = followed.flatMap((announcement) => followAnnouncement(transaction, announcement, byId, now));
   const added = announceNew(transaction, { monitors, open, going, now });
   const after = [...going, ...added];
-  if (JSON.stringify(after) !== JSON.stringify(before)) writeSavedSetting(transaction, settingKey, after);
+  if (JSON.stringify(after) !== JSON.stringify(before)) writeSavedSetting(transaction, announcementsKey, after);
 }
 
 /** The other address family of a monitor, or a monitor that failed again before all were back, belongs to the same outage. */
@@ -263,5 +247,5 @@ export function forgetMonitor(transaction: Transaction, monitorId: string, now =
     }))
     .filter(({ monitorIds }) => monitorIds.length > 0);
   if (before.some(({ monitorIds }) => monitorIds.includes(monitorId)))
-    writeSavedSetting(transaction, settingKey, after);
+    writeSavedSetting(transaction, announcementsKey, after);
 }

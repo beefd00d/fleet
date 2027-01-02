@@ -27,6 +27,8 @@ export const machineLifecycles = [
 ] as const;
 export const machineLifecycleSchema = z.enum(machineLifecycles);
 export type MachineLifecycle = z.infer<typeof machineLifecycleSchema>;
+/** A first setup can start, or start again. */
+export const lifecyclesToSetUp: readonly MachineLifecycle[] = ['draft', 'failed'];
 
 export const manageLevels = ['record', 'monitor', 'manage'] as const;
 export const manageLevelSchema = z.enum(manageLevels);
@@ -60,6 +62,16 @@ export type AddressScope = z.infer<typeof addressScopeSchema>;
 export const valueSources = ['detected', 'entered'] as const;
 export const valueSourceSchema = z.enum(valueSources);
 export type ValueSource = z.infer<typeof valueSourceSchema>;
+
+/** The databases on the central machine that can say where an address is. The first one needs no key. */
+export const fallbackDatabases = ['db-ip', 'geolite2'] as const;
+export const fallbackDatabaseSchema = z.enum(fallbackDatabases);
+export type FallbackDatabase = z.infer<typeof fallbackDatabaseSchema>;
+
+/** Who said where an address is. */
+export const lookupSources = [...fallbackDatabases, 'iplocate'] as const;
+export const lookupSourceSchema = z.enum(lookupSources);
+export type LookupSource = z.infer<typeof lookupSourceSchema>;
 
 export const addressStatuses = ['active', 'missing'] as const;
 export const addressStatusSchema = z.enum(addressStatuses);
@@ -162,6 +174,9 @@ export const dnsChangeResults = ['pending', 'succeeded', 'failed'] as const;
 export const dnsChangeResultSchema = z.enum(dnsChangeResults);
 export type DnsChangeResult = z.infer<typeof dnsChangeResultSchema>;
 
+/** Who gets and renews the certificate of a name: Fleet, or whatever the owner has set up for it. */
+export const httpsKeepers = ['fleet', 'elsewhere'] as const;
+
 export const certificateStatuses = ['pending', 'active', 'renewing', 'failed', 'retired'] as const;
 export const certificateStatusSchema = z.enum(certificateStatuses);
 export type CertificateStatus = z.infer<typeof certificateStatusSchema>;
@@ -170,9 +185,16 @@ export const certificateDeliveryMethods = ['dokploy', 'files'] as const;
 export const certificateDeliveryMethodSchema = z.enum(certificateDeliveryMethods);
 export type CertificateDeliveryMethod = z.infer<typeof certificateDeliveryMethodSchema>;
 
+/** What answers on the web ports of a machine without Dokploy, and is told to read a new certificate. */
+export const certificateProxies = ['caddy', 'nginx'] as const;
+
 export const scheduleRunResults = ['running', 'succeeded', 'failed', 'skipped'] as const;
 export const scheduleRunResultSchema = z.enum(scheduleRunResults);
 export type ScheduleRunResult = z.infer<typeof scheduleRunResultSchema>;
+
+/** `interrupted` when Fleet was stopped during it. */
+export const pollStates = ['succeeded', 'failed', 'skipped', 'interrupted'] as const;
+export type PollState = (typeof pollStates)[number];
 
 export const benchmarkTriggers = ['schedule', 'manual', 'setup'] as const;
 export const benchmarkTriggerSchema = z.enum(benchmarkTriggers);

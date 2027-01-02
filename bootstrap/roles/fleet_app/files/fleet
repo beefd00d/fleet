@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Installs, updates, backs up and restores the Fleet app on the central machine. Needs only Python and Docker.
+"""Installs, updates, backs up and restores the Fleet app on the Fleet host. Needs only Python and Docker.
 
 fleet-updater.service runs it as root when the app asks for a version. The app is not trusted: see
 docs/security.md, "The update button". Only an owner on the machine can use the other commands.
@@ -105,9 +105,9 @@ SPARE_BYTES = 200 * MEGABYTE
 DATABASE_COPIES_OF_A_CHANGE = 3
 FIRST_IMAGES_BYTES = 1000 * MEGABYTE
 DISK_FULL_ERRORS = (errno.ENOSPC, errno.EDQUOT)
-# The words of Linux and Docker, of SQLite, and of the app.
+# The words of Linux and Docker, of SQLite, and of the app, which said "central machine" up to 0.3.0.
 DISK_FULL_PATTERN = re.compile(
-    "no space left on device|disk quota exceeded|database or disk is full|disk of the central machine is full", re.IGNORECASE,
+    "no space left on device|disk quota exceeded|database or disk is full|disk of the (?:Fleet host|central machine) is full", re.IGNORECASE,
 )
 DISK_FULL = "The disk of this machine is full. Free some space, then try again"
 # fleet-updater.service starts the program again when it ends with this.
@@ -125,6 +125,10 @@ NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
 
 class FleetError(Exception):
     """Something the owner should read. The message says it in plain words."""
+
+
+class NotFoundError(FleetError):
+    """The server has no such file."""
 
 
 class DiskFullError(FleetError):
@@ -431,6 +435,8 @@ def download(address):
                 raise FleetError(f"{address} is larger than a release can be")
             return content
         except urllib.error.HTTPError as error:
+            if error.code == 404:
+                raise NotFoundError(f"{address} answers with HTTP 404") from error
             if error.code < 500 or attempt == DOWNLOAD_ATTEMPTS:
                 raise FleetError(f"{address} answers with HTTP {error.code}") from error
         except OSError as error:
@@ -440,12 +446,16 @@ def download(address):
     raise AssertionError("unreachable")
 
 
-def signer_arguments(settings, version):
-    if settings["publicKeyFile"]:
-        return ["--key", settings["publicKeyFile"], "--rekor-threshold=0", "--timestamp-threshold=0"]
+def find_signer(settings, version):
     # The certificate names the workflow and the tag it ran for, so a release cannot pass as another one.
-    identity = f"https://github.com/{settings['repository']}/{RELEASE_WORKFLOW}@refs/tags/v{version}"
-    return ["--certificate-identity", identity, "--certificate-oidc-issuer", SIGNATURE_ISSUER]
+    return settings["publicKeyFile"] or f"https://github.com/{settings['repository']}/{RELEASE_WORKFLOW}@refs/tags/v{version}"
+
+
+def signer_arguments(settings, version):
+    signer = find_signer(settings, version)
+    if settings["publicKeyFile"]:
+        return ["--key", signer, "--rekor-threshold=0", "--timestamp-threshold=0"]
+    return ["--certificate-identity", signer, "--certificate-oidc-issuer", SIGNATURE_ISSUER]
 
 
 def run_cosign(arguments, what):
@@ -484,13 +494,20 @@ def fetch_release(settings, version, report):
     os.makedirs(folder, mode=0o700)
     try:
         for name in (RELEASE_FILE, SIGNATURE_FILE):
+            try:
+                content = download(f"{settings['releasesAddress']}/v{version}/{name}")
+            except NotFoundError as error:
+                if name == RELEASE_FILE:
+                    raise
+                raise FleetError(f"Release {version} has no signature, so nothing was installed. Details: {error}") from error
             with open(f"{folder}/{name}", "wb") as file:
-                file.write(download(f"{settings['releasesAddress']}/v{version}/{name}"))
+                file.write(content)
         signer = signer_arguments(settings, version)
         run_cosign(
             ["verify-blob", "--bundle", f"{folder}/{SIGNATURE_FILE}", *signer, f"{folder}/{RELEASE_FILE}"],
             f"release {version}",
         )
+        log(f"The signature of release {version} was accepted. Signed by {find_signer(settings, version)}")
         release = check_release(read_text(f"{folder}/{RELEASE_FILE}"), version, settings["imageName"])
     finally:
         shutil.rmtree(folder, ignore_errors=True)

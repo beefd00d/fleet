@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { LocationChoice } from '../../shared';
 import type { Database } from '../database/connection';
 import { location } from '../database/schema';
-import type { DetectedPlace } from '../integrations/dbIpCityLite';
+import type { DetectedPlace } from '../integrations/ipDatabase';
 import { normalizePlaceName, otherNames } from './placeNames';
 import { findRegionCode } from './regions';
 import { locationColumns } from './searchLocations';

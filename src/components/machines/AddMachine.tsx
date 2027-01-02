@@ -10,6 +10,7 @@ import { discoveredQuery, linkDiscovered } from '../../functions/monitoring';
 import type { DiscoveredDevice } from '../../server/matching/discovered';
 import {
   describeHosting,
+  detailLabel,
   describeReservedOrder,
   isServer,
   machineKindLabels,
@@ -28,6 +29,8 @@ import { locationText } from '../locations/locationText';
 import { IdentifierField } from '../naming/IdentifierField';
 import { NamePicker } from '../naming/NamePicker';
 import { useIdentifier, useNameProblem, useReservation } from '../naming/useIdentifier';
+import { LookupSourceLink } from '../locations/LookupSourceLink';
+import { DetailInput } from './DetailInput';
 import { DetectedLocation } from '../locations/DetectedLocation';
 
 const steps = [{ title: 'Machine' }, { title: 'Location' }, { title: 'Name' }];
@@ -42,6 +45,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<FirstAnswers | null>(null);
   const [chosenLocation, setChosenLocation] = useState<LocationChoice | null>(null);
+  const [providerName, setProviderName] = useState<string | null>();
   useHeldPage(step > 0);
 
   return (
@@ -62,6 +66,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
             // Another address can be in another place, so the owner confirms the location again.
             if (values.address !== answers?.address || values.hosting !== answers.hosting) {
               setChosenLocation(null);
+              setProviderName(undefined);
             }
             setAnswers(values);
             setStep(1);
@@ -72,16 +77,24 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
         <LocationStep
           address={answers.address}
           hosting={answers.hosting}
+          asksForProvider={needsPublicAddress(answers)}
           value={chosenLocation}
+          providerName={providerName}
           onBack={() => setStep(0)}
-          onDone={(location) => {
+          onDone={(location, provider) => {
             setChosenLocation(location);
+            setProviderName(provider);
             setStep(2);
           }}
         />
       )}
       {answers && chosenLocation && step === 2 && (
-        <NameStep answers={answers} location={chosenLocation} device={device ?? null} onBack={() => setStep(1)} />
+        <NameStep
+          answers={{ ...answers, ...(needsPublicAddress(answers) && { providerName: providerName ?? null }) }}
+          location={chosenLocation}
+          device={device ?? null}
+          onBack={() => setStep(1)}
+        />
       )}
     </Card>
   );
@@ -90,14 +103,21 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
 interface LocationStepProps {
   address: string | null;
   hosting: HostingKind;
+  /** Only for a rented server. The form of storage has asked already. */
+  asksForProvider: boolean;
   value: LocationChoice | null;
+  /** Undefined as long as the owner has not confirmed it. */
+  providerName: string | null | undefined;
   onBack: () => void;
-  onDone: (location: LocationChoice) => void;
+  onDone: (location: LocationChoice, providerName: string | null | undefined) => void;
 }
 
-function LocationStep({ address, hosting, value, onBack, onDone }: LocationStepProps) {
+function LocationStep(props: LocationStepProps) {
+  const { address, hosting, asksForProvider, value, onBack, onDone } = props;
   // Null as long as the owner has not touched the field. It then shows the suggestion.
   const [picked, setPicked] = useState(value);
+  // The same for the provider, where null means that the owner left it empty.
+  const [enteredProvider, setEnteredProvider] = useState(props.providerName);
   const chosenLocationId = picked?.id;
   const isHome = hosting === 'home';
   // A lookup would only find the internet provider.
@@ -116,8 +136,10 @@ function LocationStep({ address, hosting, value, onBack, onDone }: LocationStepP
     placeholderData: keepPreviousData,
   });
   const shown = picked ?? suggestion?.location ?? (isHome ? homeLocation.data : null) ?? null;
+  const suggestedProvider = suggestion?.hostingProvider ?? null;
+  const shownProvider = enteredProvider === undefined ? suggestedProvider : enteredProvider;
   return (
-    <Form layout="vertical" onFinish={() => shown && onDone(shown)}>
+    <Form layout="vertical" onFinish={() => shown && onDone(shown, isLoading ? enteredProvider : shownProvider)}>
       <Form.Item label="Where is it?" htmlFor="location">
         <LocationSelect id="location" value={shown} onChange={setPicked} />
       </Form.Item>
@@ -127,6 +149,30 @@ function LocationStep({ address, hosting, value, onBack, onDone }: LocationStepP
           isLoading={isLoading}
           disagreement={isPlaceholderData ? null : (suggestion?.disagreement ?? null)}
         />
+      )}
+      {asksForProvider && (
+        <Form.Item
+          label={detailLabel('providerName')}
+          htmlFor="provider"
+          extra={
+            suggestedProvider !== null && shownProvider === suggestedProvider ? (
+              <>
+                A suggestion, <LookupSourceLink source="iplocate" />. Change it if you rent the machine from someone
+                else.
+              </>
+            ) : (
+              'Optional. The company that you rent the machine from.'
+            )
+          }
+        >
+          <DetailInput
+            field="providerName"
+            draft={{ providerName: shownProvider }}
+            isReadOnly={false}
+            onChange={({ providerName = null }) => setEnteredProvider(providerName)}
+            inputProps={{ id: 'provider', 'aria-label': detailLabel('providerName') }}
+          />
+        </Form.Item>
       )}
       <p className="mb-4 text-text-secondary">
         {isHome
@@ -147,7 +193,7 @@ type Labels = Pick<NewMachine, 'locationId' | 'name' | 'usesReservedName'> & { i
 
 /** What the server gets: only what belongs to this kind. Null while the role or the identifier is missing. */
 function describeNewMachine(answers: FirstAnswers, { identifier, ...labels }: Labels): NewMachine | null {
-  const { hosting, kind, address, alwaysOn = true, primaryRoleId, notes = null } = answers;
+  const { hosting, kind, address, alwaysOn = true, primaryRoleId, providerName = null, notes = null } = answers;
   if (kind === 'network_device') {
     return address === null
       ? null
@@ -155,12 +201,21 @@ function describeNewMachine(answers: FirstAnswers, { identifier, ...labels }: La
   }
   if (identifier === null) return null;
   if (kind === 'sftp') {
-    const { providerName = null, priceCents = null, termMonths = null, renewalDate = null } = answers;
+    const { priceCents = null, termMonths = null, renewalDate = null } = answers;
     return { ...labels, hosting, kind, identifier, providerName, priceCents, termMonths, renewalDate, notes };
   }
   return primaryRoleId === undefined
     ? null
-    : { ...labels, hosting, kind, identifier, address, primaryRoleId, alwaysOn: hosting !== 'home' || alwaysOn };
+    : {
+        ...labels,
+        hosting,
+        kind,
+        identifier,
+        address,
+        primaryRoleId,
+        alwaysOn: hosting !== 'home' || alwaysOn,
+        ...(providerName !== null && { providerName }),
+      };
 }
 
 interface NameStepProps {

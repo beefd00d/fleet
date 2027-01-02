@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.126.0 |
+| Version | 0.139.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:48 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 ## The web app
 
@@ -22,7 +22,7 @@
   so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
 - **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
-- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test, whose limits are long because every processor can be busy: with 96 busy programs on 32 processors the first page took 50 seconds in place of 8.
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error. A test that causes refused answers
   on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
@@ -83,7 +83,8 @@ Code of the worker that reads a variable which only `web` has fails on a real ma
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it, the hidden fields of a machine at home |
 | `tests/end-to-end/addMachine.spec.ts` | Adding a server at home, a network device and SFTP storage, and what their pages leave out. A rented server and an order are in `roles.spec.ts` |
 | `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
-| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines take under 500 ms |
+| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines with 1000 services take under 500 ms |
+| `tests/end-to-end/services.spec.ts` | The page Services with its search and filters, a name that must not become a link, the list of apps on the dashboard, and the tab of a machine |
 | `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, no alert for services without an access, Settings > Health limits |
 | `tests/unit/pageReferences.test.ts`, `tests/end-to-end/pageLinks.spec.ts` | That a text which names a page links to it, and that no text in `src` names a page without a route. In the browser: the note of a task, an alert, a problem of a machine, a job and a message |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
@@ -116,7 +117,7 @@ The four projects share the server with the three machines, so a test that chang
 | File | Covers |
 |---|---|
 | `tests/integration/containers.test.ts`, `tests/unit/containerEnvironment.test.ts` | What each process can reach, see there |
-| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It sends the heartbeat while the built web app runs, and none after that has stopped |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It saves the times of polls each minute and at the end, and stops cleanly when it cannot. It sends the heartbeat while the built web app runs, and none after that has stopped |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The jobs `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
@@ -131,12 +132,21 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, blocked, or replaced also in the moment after it was made, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
-| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
+| `tests/unit/uptimePlaces.test.ts` | The real place of the Fleet host against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
+| `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
+| `tests/unit/certificates.test.ts` | The sealed files of certificates, the setting for the authority, one delivery for each machine, the certificates in Dokploy, and the stand-in for Let's Encrypt with the library `acme-client` and the client of Porkbun |
+| `tests/unit/setUpMachine.test.ts`, "preparing a machine for Dokploy" | The step `dokploy` with `fakeDokployServers.ts`, which keeps its servers: twice, cut off after the server was added, a new address, two servers, another login, a setup that says it worked and did not, Dokploy that is down and a web port that is taken: the setup ends all the same |
+| `tests/unit/dokployKeys.test.ts` | The test of the two keys as a job: swapped, wrong, replaced, Dokploy away, and that no key is in a job, an event, a log or a file that is not sealed |
+| `tests/unit/dokployDomains.test.ts` | The records and monitors that the domains in Dokploy suggest: wildcards, aliases, a move, a CDN, a domain that is not managed |
+| `tests/unit/victoriaLogs.test.ts` | The client of VictoriaLogs with servers that are slow, endless, broken, cut off or refuse, and two servers of which only one counts |
+| `tests/unit/services.test.ts` | What runs on the machines: the poll of Dokploy with incomplete, missing and planted answers, the containers of Pulse from `tests/recorded/pulseContainers.json`, which state follows from which source, and 5000 containers on one machine |
+| `tests/unit/logs.test.ts` | Counting, reading, hiding and silence of logs, with servers that are away, broken or behind, and answers recorded in `tests/recorded/victoriaLogs.json`. That no text of a line leaves the saved reading |
+| `tests/end-to-end/logErrors.spec.ts` | The tab Errors with hostile lines, hiding and showing again, a failed reading, and the column of the dashboard |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
-| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
+| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, the log servers with those of the owner beside them, and that no key is anywhere. `tests/fakeLogServer.ts` says which logins arrived. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
 | `tests/unit/sftpClient.test.ts` | The SFTP client against hostile answers: names, lengths, lists and folders without an end, and the list of what it can send |
 | `tests/unit/sftp.test.ts` | SFTP storage from the login to the alert, with the code of the worker. `tests/fakeSftp.ts` stands in for `ssh` and the server behind it, and writes down each request |
 | `tests/end-to-end/sftpStorage.spec.ts` | The same in the browser, with the code of the worker, and the price in the total of the dashboard |
@@ -150,12 +160,12 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel, a log that comes in parts. The test plays the worker |
 | `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
-| `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
+| `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the Fleet host, and turning off the first login |
 | `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands, and one part for each scheduled task with its first schedule. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
-| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
+| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile, and `startProcessGroup` leaves no program behind, also when the test run is killed. Use that one for a command that starts programs of its own |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |
 | `tests/unit/oldData.test.ts` | That what was read before the end of a job is read again, also an answer that was on its way, and is there for the open page until then. With the real `QueryClient`. Also that no route reads with `staleTime: 'static'` |
 | `tests/end-to-end/oldData.spec.ts` | With slow answers: no empty picture and no lost place when going to a page, back and forward, while no job waits, while one waits, and when one ends before the click or during it. What a page says when the sign-in was taken away, and that it asks no more |
@@ -165,26 +175,33 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/changeSchedules.test.ts` | What the pages of schedules show and save: own schedules, reset, minimums, **Run now**, the notice, and that the next runs are those that the scheduler starts, also when the clocks change |
 | `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
 | `tests/end-to-end/settings.spec.ts`, `tests/unit/settingForms.test.ts` | On every page of Settings: nothing is saved by changing a control, **Save** is disabled until something differs, and no entry of the breadcrumb is a link. A form that is open on two pages |
+| `tests/unit/notificationPanel.test.ts`, `tests/end-to-end/notificationPanel.spec.ts` | The panel behind the bell: what is open, reading, dismissing and its refusal, **Fix it** with its preview, an error that stays for 10 seconds. The data is that of `firewall.spec.ts` (`firewallData.ts`). `expectReadableEntries` is called in the tests of every caller of `notify` |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
-| `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
+| `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the Fleet host |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
 | `tests/unit/queriesPerPage.test.ts` | That the lists of the dashboard and of the page Updates, the page of all schedules, and the look at who follows the default of the automatic updates, make as many queries for 100 machines as for 10 |
 | `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
 | `tests/unit/updateRun.test.ts` | Updates on several machines: the order, the 10 minutes after the first, what stops them, a stop of the worker, who is refused, and the rule about home gateways |
 | `tests/unit/restartWindow.test.ts` | The restart window with a stand-in for `ssh`: a window over midnight, what refuses a restart and what it waits for, a machine that does not come back, a stop of the worker. On a real machine: `touch /var/run/reboot-required`, a full check, and a window that opens in a minute. After a run in the last days a changed window waits, so delete that row of `schedule_run`. Without `tailscaled` at the start the machine does not come back |
-| `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
-| `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |
+| `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the Fleet host, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
+| `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the Fleet host |
+| `tests/unit/ownFirewallFiles.test.ts` | The files of UFW that Fleet knows as its own against the tasks and programs of all roles, and against the checksums that a real machine had |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault. "When what a finding is about is not there any more" takes away UFW, Docker and other parts for each check, and a new judge with `notThere` belongs in its list |
-| `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
+| `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the Fleet host, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, and filters that survive a reload |
+| `tests/unit/diagnosticGraphs.test.ts` | The graphs of that page: the sums and their order, medians with a stuck run and with equal values, what runs at once at the edges of a part and of the period, jobs that pause, what is not known, and the axes. Their speed was measured by hand too |
+| `tests/unit/pollRecord.test.ts` | How long polls take: savings in between, the edge of an hour, a saving that fails halfway or on a full disk, a stop of the worker, how far the buckets are off, 90 days, and what the page makes of it. What it costs was measured by hand: see "The times of polls" in `docs/architecture.md` |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, the graphs with the period, a press on a bar and the keys, the hours of a poll, and the old numbers while another period is read |
 | `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
 | `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
-| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
+| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the Fleet host |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
-| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
+| `tests/unit/iplocate.test.ts` | The key of iplocate.io, what is sent and what never is, the fallback after each failure, and that no lookup changes a provider |
+| `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its license: age, deleting, and what is kept of it |
+| `tests/end-to-end/iplocate.spec.ts`, `maxmind.spec.ts` | The card Location lookup, the suggested provider, and the source beside each value |
+| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also in the hourly look of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
@@ -195,7 +212,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/pulseBackups.test.ts` | What the app asks the machine for, and what it reads |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
 | `bootstrap/roles/fleet_app/tests/test_install_closed.py` | What `install.sh` says at its end about public SSH on a machine that is marked as closed |
-| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, that it repeats a dropped login but never a refused one, and how it notices that a lockdown was undone, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_certificate.py` | What `install.sh` says when Let's Encrypt refuses a certificate, for each limit, and that it goes on. The lines are in the form of the sources of Tailscale and Let's Encrypt |
 | `bootstrap/roles/fleet_app/tests/test_install_reconnect.py` | What `install.sh` says about options that a setup which runs already does not take |
 | `bootstrap/roles/fleet_app/tests/test_worker_network.py` | That the firewall and `compose.yaml` name the same bridge, and that only the worker is on it |
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
@@ -212,7 +230,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays. The only test that measures the contrast of records, findings and History, in light and dark: a new text beside a record belongs there |
 | `tests/end-to-end/integrations.spec.ts` | The keys in Settings > Integrations |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
-| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
+| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks, ways into a machine and the times of polls read the same from the copy |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full. A start of `web` and the worker after a clean stop, without room for a new file, is in `tests/integration/worker.test.ts` |
 | `bootstrap/roles/fleet_app/tests/test_secret_key.py` | Where `FLEET_SECRET_KEY` comes from and that it stays the same: only in `settings.env`, only in the second file, in neither, different in both, damaged. Also that the most detailed output does not show it |
 | `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |
@@ -259,6 +277,13 @@ It knows `example.dev`, and what a test adds to `domains`. Change its `records` 
 `FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
 tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.
 
+**For certificates** there are three stand-ins. None of them asks a real service.
+
+- `tests/testCertificates.ts` is an authority made with `openssl` for each run. `makeFiles(names, days)` gives a certificate with its key, and `authorityCertificate` is what a client has to trust. Every certificate starts now: to see an old one, move the clock of the test.
+- `tests/fakeAcme.ts` plays Let's Encrypt. It checks signatures, nonces and the names in the request, and looks for the TXT record through the function that a test gives it, such as one that reads `records` of `fakePorkbun.ts`. A test sets `days`, `renewalWindow`, `remembersProofs` and `problems`
+  (`tooManyCertificates` is the limit of Let's Encrypt), and reads `calls`. Point `FLEET_ACME_DIRECTORY` to its `directory`. Its answers were compared with those of Pebble 2.8.0. It knows account keys of RSA and on the curve P-256. Like Let's Encrypt, and unlike Pebble, it refuses a name beside a wildcard that covers it.
+- `addDokployCertificates` in `tests/fakeDokployCertificates.ts` lets a stand-in for Dokploy keep certificates: what it has in its database and what is in the files of each server, which differ after an error.
+
 ### The images
 
 ```
@@ -292,18 +317,20 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 | Command | Covers |
 |---|---|
-| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the central machine's saved answer is renewed, so `ansible-playbook` must be in the `PATH` |
+| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the Fleet host's saved answer is renewed, also after new log servers, so `ansible-playbook` must be in the `PATH` |
 | `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/log_server/tests` | The tokens of a log server: what is taken, which paths each gets, and what counts as proof. Days from the future: when the store restarts for them. With `FLEET_VICTORIA_LOGS=<path of victoria-logs-prod>`, also a real store on this computer that is flooded with lines of the next two days, with the setting of the role and with the default. Without it those two tests are skipped, also in CI |
+| `python3 -m unittest discover bootstrap/roles/logs/tests` | `fleet-logs`: the folders of what waits, how far the upload goes back after a crash, and what it counts. Runs no `vlagent` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, the parts of the installer that the files `test_install_*.py` and `test_preflight.py` are named after, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `automatic_updates`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
-`dokploy_remote`, `pulse_agent`, those for Proxmox nodes except the rules of the firewall, and the tasks of `tailnet_services`, `firewall_rules` and `remove_access`, and of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
+`dokploy_remote`, `pulse_agent`, `logs`, those for Proxmox nodes except the rules of the firewall, and the tasks of `tailnet_services`, `firewall_rules` and `remove_access`, and of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
 The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes, and
 the three playbooks are named one by one: a new playbook has to be added to the command in `ci.yml` and here.
 The scripts of the roles have no file ending, so a search for `*.sh` misses them.
@@ -341,9 +368,24 @@ one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool sta
 
 **To make the damage on a virtual machine of your own:** loop devices on image files. `mdadm --create` over three of them, then `--fail` and `--remove` one. For ext4, `echo 1 > /sys/fs/ext4/<device>/trigger_fs_error`. For a read-only place, a line with `rw` in `/etc/fstab` and `mount -o remount,ro`. For self-tests, a SATA disk of QEMU, because its SCSI and virtio disks have no SMART.
 
+## Questions to the log servers
+
+What counts as an error is a question that only VictoriaLogs can run. `tests/logCases.ts` has lines of many loggers, with what Fleet must make of each. `tests/unit/logs.test.ts` fails when a question is not the one that was tried.
+After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaLogs, start an empty one with the program from the archive in `docs/integrations.md` and run:
+
+```bash
+./victoria-logs-prod -storageDataPath="$(mktemp -d)" -httpListenAddr=127.0.0.1:9428 &
+FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
+```
+
+It prints each line that is not as wanted, also of those that are known to be harmless. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new folder each time, because old lines change the answers.
+
 ## Location lookups in tests
 
-`tests/locationDatabase.ts` builds a small file in the format of DB-IP, from records in `tests/recorded/`, so that example
+`tests/fakeIplocate.ts` plays iplocate.io with the answers in `tests/recorded/iplocate.json`, and `tests/fakeMaxmind.ts` the downloads of MaxMind with the storage behind them. `FLEET_IPLOCATE_ADDRESS` and `FLEET_MAXMIND_ADDRESS` point Fleet to them.
+**Never put a part of a real GeoLite2 file here**: its license does not allow that.
+
+`tests/locationDatabase.ts` builds a small file in the format of DB-IP and MaxMind, from records in `tests/recorded/`, so that example
 addresses have a place. The real file is never downloaded in a test. After a change to the matching, also try it by hand
 with the real file: the made-up one has only the names that the test expects.
 
@@ -401,7 +443,7 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
   no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because
   it has sudo-rs. Press Ctrl-C at the question with bash 3.2: the terminal must show what is typed again.
-- **Other ports:** a new central machine with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
+- **Other ports:** a new Fleet host with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
   `fleet_dokploy_panel_serve_port` in `/etc/fleet/bootstrap.yml` and run again. The installer must log in on the new port, and the old
   ones must be closed from outside and on the tailnet. The run after it: `changed=0`. Do both once more after `--lockdown`.
 - **A port that cannot work:** 22, 70000 and 8443 as `--fleet-ssh-port` and in the file. Both stop before "Copying bootstrap/". A
@@ -409,10 +451,10 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **A first login user that stays:** start as a user with sudo who is neither root nor the admin user. The end must name that user.
   Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
   no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
-- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
+- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a Fleet host must end with "Done".
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end on a new machine, on a finished one, and on
   one with Tailscale installed that has not joined or whose `tailscaled` is stopped. Only the finished one shows the rules of the firewall and Docker.
-- **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
+- **Names in the containers:** a Fleet host at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
   without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
   `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in
   `docs/bootstrap.md`.
@@ -467,8 +509,8 @@ before each test and compare them after it.
 
 Trigger the sabotage from a unit started with `systemd-run`, because a login may be what the test cuts off.
 
-**From the app,** with a central machine and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
-from the central machine:
+**From the app,** with a Fleet host and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
+from the Fleet host:
 
 | Test | Expected |
 |---|---|
@@ -484,7 +526,7 @@ from the central machine:
 
 ### dokploy_panel, dokploy_remote and fleet_app
 
-Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
+Needs a Fleet host with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
 and Docker in place. IPv6 is polled from the second machine if the workstation has none. In `bootstrap/`:
 
 ```
@@ -503,7 +545,8 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
 | From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
-| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers on IPv4, and the exception in `fleet-tailnet` counts |
+| On a log machine and on another one, from `dokploy-network`, the default bridge and a network of your own: open 9427 of the log machine and send a line to 5514. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine | No answer, and the line is not in the log server. From both machines themselves 9427 answers 401 and the line arrives. Look for the line: `nc` says "sent" too early. After a restart look first that the log server runs, or "no answer" proves nothing |
+| On the Fleet host the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` 22 and 9427 answer on IPv4, 5514 does not, and the exceptions in `fleet-tailnet` count |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
@@ -511,7 +554,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 ### Releases, updates and backups
 
 The unit tests cover the decisions of the updater (`python3 -m unittest discover bootstrap/roles/fleet_app/tests`), and
-`pnpm test:e2e` plays the updater while a browser watches. The rest needs a central machine and a registry.
+`pnpm test:e2e` plays the updater while a browser watches. The rest needs a Fleet host and a registry.
 
 **A test release differs from a real one in this:** a key pair signs it instead of the workflow's certificate, there is no
 entry in Sigstore's public log, and the files come from a web server instead of GitHub. Set `fleet_releases_address`,
@@ -604,11 +647,11 @@ Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker.
 
 ### A home behind a gateway
 
-Three VMs with only outgoing internet are enough: the central machine, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
+Three VMs with only outgoing internet are enough: the Fleet host, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
 home network. A router is a network namespace on the bridge of the gateway. A second gateway, with the same range on a bridge of its own and a namespace with its own `sshd`, is the second home.
 
 - **Never let Fleet ask the real public address of the test network.** Put a `tailscale` in `/usr/local/bin` of each gateway that answers `netcheck` with an address that one of the VMs holds, and passes on everything else.
-- **Capture on the central machine during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
+- **Capture on the Fleet host during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
 - Compare the fingerprint on the page with `ssh-keygen -lf` on the machine itself, in both homes.
 - Stop `tailscaled` on the gateway during "Update the system". The job must name the gateway, and **Run again** must finish it.
 - Make a new host key on the machine behind the gateway. The next check must refuse it before the login.
@@ -622,24 +665,47 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 - For Pulse: run it on another machine, connect TrueNAS there with "TLS fingerprint" and "Skip TLS verification", then stop TrueNAS. The tab must keep the data and call it old.
 - Delete the key in use, and look at the page: the text, and the pools from before.
 - The setup with a temporary key needs a pool for apps, a Pulse on another machine that may reach `tag:server`, and a real tailnet. Compare users, groups, keys, apps and services before and after. Then stop the worker with `kill -9`, cancel, revoke the key and turn TrueNAS off in each step. After each, ask TrueNAS for the key, and search the data folder and the log of the worker for it.
+- The logs need two log servers. Do it with none, one and two servers of your own in TrueNAS: yours must be the same afterwards. Cancel, kill the worker and cut the power in the step `truenas_logs`. About 20 logins in a minute are refused, so wait a minute between two runs.
+- Send a line of 1 MB and one that never ends to port 5514 **from a test machine.** Look which program ends, and how often. Log in to TrueNAS meanwhile, and look for the ID of that session on the log server.
 - Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
 
 ### Uptime monitors on real machines
 
-Four VMs: the central machine with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
+Four VMs: the Fleet host with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
 
 - Save `dpkg-query -W` of every VM before, and compare at the end. Ubuntu updates itself meanwhile: `/var/log/apt/history.log` says who installed what.
 - Stop the service, and start it again. One message each, the first within 3 minutes.
 - A page with 500, a redirect to `http://169.254.169.254/`, a certificate that nobody signed: all down, and the target of the redirect is never asked.
 - Open the port of a monitor that expects it closed.
-- Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
-- Stop a website behind a redirect that only the central machine checks. The message must come.
+- Drop the packets of one place at the target: `partial`. Then drop those of the Fleet host at that place: its results are `unknown` and the state follows the others. No message in either case.
+- Stop a website behind a redirect that only the Fleet host checks. The message must come.
 - Take Fleet's key from a place and end its SSH sessions, then stop the service: one refused login in the log of the place, one event, and the message comes.
 - Give the VMs IPv6 addresses from `2001:db8::/64` and the name server an AAAA. Stop the website over IPv6, then let the name server give no answer for the AAAA only, then an error, then take the login from the place: one message, and the outage stays open. Let it say that there is no AAAA: it is over.
 - Drop port 53 on two places: both `unknown`, and no message. Let the name server of the target answer with an error: down.
 - Make a machine with two monitors and a port that should be closed vanish: one message.
 - 200 monitors that hang, from two places: all `down` after two rounds, none `partial`. Look at the memory of the worker and the places meanwhile.
 - Stop both containers and ask the API of healthchecks.io for the state of the check.
+
+### Logs on real machines
+
+`tests/unit/logServers.test.ts` plays the log servers and the machine. What only shows on real machines, with two log machines and one that sends:
+
+1. Write numbered lines with a name for the run, such as `echo "run=a n=17"`, slowly and in bursts, in a container and in a service.
+2. Stop `fleet-log-gateway` and `fleet-log-store` of one log server for 30 minutes, start them, and wait until `vlagent_remotewrite_pending_data_bytes` is 0: `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics`.
+3. Compare the **set of numbers** on both servers, not how many lines there are: after a crash some arrive twice.
+
+- **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
+- Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
+- Done on 2027-01-01 with the final role, an app machine and the Fleet host, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 124,000 lines each. One log server was stopped for 30 minutes. In between `vlagent` was killed on one sender and the other was restarted. Then the other log server lost its power for 95 seconds: 32 lines of one service were missing on it a minute later. 15 minutes later nothing was missing on either, and about half of all lines were there twice.
+- **Restart a machine that sends, and fill its disk once, before you compare.** Both found faults that a longer outage did not: an upload that could not read its place after a restart of the machine, and a journal that stayed in memory after the disk had space again.
+- **Both log machines without power at once** (`qm stop`, 2 seconds apart, while a machine writes 50 lines a second). Compare right after they are back, and again after the next two looks of `fleet-log-sign`. Done on 2027-01-01: 234 of 6,000 lines were on neither, and then none was missing on either.
+- **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.
+- **A clock that is 3 days ahead** on the sender, without time synchronisation. `clock_ahead_seconds` must be in the state, and the lines are on no server. Then 1 hour back, 2 hours ahead and 30 days ahead between two runs of the role, with a changed unit: it must restart what runs with old files.
+- **On a log machine with the log server stopped,** try as `nobody` to listen on 9427 and 9428. Both must say "Address already in use". 5514 is free (`KNOWN_ISSUES.md` 543).
+- **Lines from the future, on a log machine:** set `-retention.maxDiskSpaceUsageBytes=300000000` in a drop-in, send 1,200 MB dated tomorrow and 1,200 MB dated 1.9 days ahead with the token for sending, then 300 lines of now. All 300 must be stored, and `partitions` has nothing later than tomorrow. Then set `-futureRetention=2d` in the drop-in and repeat: the 300 are missing, and within two looks Fleet has one critical finding and one message. Remove the drop-in and restart: new lines are stored.
+- **A log server that comes and goes:** stop and start `fleet-log-store` every 20 seconds for more than an hour, and stop `vlagent` on a machine that sends. With a second log server the machine is found after 15 to 20 minutes. With none, its check is unknown with the reason. Either way there is one message about the log server.
+- **Tailscale that comes late:** `ExecStartPre=/bin/sleep 25` for `tailscaled`, five restarts, while another machine dials the public address all the time. Dial 5822 too, to see that the address answers at all. Done: 379 rounds, and only 5822 answered.
+- For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 
 ### SFTP storage
 

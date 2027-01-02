@@ -27,13 +27,17 @@ export function ScheduleList({ schedules }: { schedules: ShownSchedule[] }) {
   );
 }
 
-const stateOf = ({ enabled }: ShownSchedule) => (enabled ? 'On' : 'Off');
+const stateOf = ({ enabled, notHere }: ShownSchedule) => {
+  if (notHere !== null) return 'Not on this machine';
+  return enabled ? 'On' : 'Off';
+};
 
 /** Of the schedule that the card is about: the default, or that of the machine. */
 function StateTag({ schedule }: { schedule: ShownSchedule }) {
-  const colorWhenOff = schedule.offWarning === null ? 'default' : 'warning';
+  const { enabled, notHere, offWarning } = schedule;
+  const colorWhenOff = offWarning === null || notHere !== null ? 'default' : 'warning';
   return (
-    <Tag className="me-0 shrink-0" color={schedule.enabled ? 'success' : colorWhenOff}>
+    <Tag className="me-0 shrink-0" color={enabled && notHere === null ? 'success' : colorWhenOff}>
       {stateOf(schedule)}
     </Tag>
   );
@@ -41,7 +45,7 @@ function StateTag({ schedule }: { schedule: ShownSchedule }) {
 
 function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChange: () => void }) {
   const { taskKey, machineId, title, enabled, description, usual, lastRun, nextRuns, isWaiting } = schedule;
-  const { isKeptByMachine, needsWindow, applyProblem, ownMachines, isForAll } = schedule;
+  const { isKeptByMachine, needsWindow, applyProblem, ownMachines, isForAll, notHere } = schedule;
   const change = useChange();
   const data = { taskKey, machineId };
   return (
@@ -57,54 +61,60 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
       }
       extra={usual !== null && <Tag className="me-0">{machineId === null ? 'Changed' : 'Own schedule'}</Tag>}
     >
-      <div className="grid gap-3 md:grid-cols-3">
-        <Part label={isForAll ? 'Default for machines' : 'Schedule'}>
-          <div className={enabled ? undefined : 'text-text-secondary'}>{description}</div>
-          {ownMachines.length > 0 && (
-            <div>
-              Own schedule:{' '}
-              {ownMachines.map(({ id, name }, index) => (
-                <span key={id}>
-                  {index > 0 && ', '}
-                  <Link to="/machines/$machineId" params={{ machineId: id }} search={{ tab: 'schedules' }}>
-                    {name ?? 'a machine'}
-                  </Link>
-                </span>
-              ))}
-            </div>
+      {notHere !== null ? (
+        <LinkedText text={notHere} />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-3">
+          <Part label={isForAll ? 'Default for machines' : 'Schedule'}>
+            <div className={enabled ? undefined : 'text-text-secondary'}>{description}</div>
+            {ownMachines.length > 0 && (
+              <div>
+                Own schedule:{' '}
+                {ownMachines.map(({ id, name }, index) => (
+                  <span key={id}>
+                    {index > 0 && ', '}
+                    <Link to="/machines/$machineId" params={{ machineId: id }} search={{ tab: 'schedules' }}>
+                      {name ?? 'a machine'}
+                    </Link>
+                  </span>
+                ))}
+              </div>
+            )}
+            {applyProblem && (
+              <div className="text-error">
+                <LinkedText text={applyProblem} />
+              </div>
+            )}
+          </Part>
+          {!isKeptByMachine && (
+            <>
+              <Part label="Last run">
+                {lastRun ? (
+                  <>
+                    <div>{lastRun.at}</div>
+                    <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>
+                      <LinkedText text={lastRun.result} />
+                    </div>
+                  </>
+                ) : (
+                  'Never'
+                )}
+              </Part>
+              <Part label="Next runs">
+                {isWaiting && <div>As soon as possible, because a run was requested</div>}
+                {enabled ? <RunList runs={nextRuns} /> : !isWaiting && 'None, because it is off'}
+              </Part>
+            </>
           )}
-          {applyProblem && (
-            <div className="text-error">
-              <LinkedText text={applyProblem} />
-            </div>
-          )}
-        </Part>
-        {!isKeptByMachine && (
-          <>
-            <Part label="Last run">
-              {lastRun ? (
-                <>
-                  <div>{lastRun.at}</div>
-                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>
-                    <LinkedText text={lastRun.result} />
-                  </div>
-                </>
-              ) : (
-                'Never'
-              )}
-            </Part>
-            <Part label="Next runs">
-              {isWaiting && <div>As soon as possible, because a run was requested</div>}
-              {enabled ? <RunList runs={nextRuns} /> : !isWaiting && 'None, because it is off'}
-            </Part>
-          </>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+        {notHere === null && (
+          <Button size="small" onClick={onChange}>
+            Change
+          </Button>
         )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="small" onClick={onChange}>
-          Change
-        </Button>
-        {!isKeptByMachine && !needsWindow && (
+        {notHere === null && !isKeptByMachine && !needsWindow && (
           <Button
             size="small"
             disabled={isWaiting}

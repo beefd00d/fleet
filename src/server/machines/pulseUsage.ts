@@ -1,10 +1,10 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { findSetupExclusion, isProxmoxNode, setupJobTypes } from '../../shared';
+import { findSetupExclusion, isProxmoxNode } from '../../shared';
 import type { Reader } from '../database/connection';
-import { job, machine, role, snapshot, trafficPeriod } from '../database/schema';
+import { machine, role, snapshot, trafficPeriod } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { jobParametersSchema } from '../jobs/jobParameters';
+import { readOptionalStepProblem } from '../jobs/jobParameters';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
@@ -78,21 +78,9 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
 
 /** What kept the last setup from connecting the machine to Pulse, until a later job does it or the machine reports by itself. */
 function readConnectionProblem(database: Reader, machineId: string, reportedAt: string | null): string | null {
-  const last = database
-    .select()
-    .from(job)
-    .where(
-      and(
-        eq(job.machineId, machineId),
-        eq(job.status, 'succeeded'),
-        inArray(job.type, [...setupJobTypes, 'install_pulse_agent']),
-      ),
-    )
-    .orderBy(desc(job.finishedAt))
-    .limit(1)
-    .get();
+  const last = readOptionalStepProblem(database, machineId, { stepKey: 'pulse', ownType: 'install_pulse_agent' });
   const hasReportedSince = Boolean(reportedAt && last?.finishedAt && new Date(reportedAt) > last.finishedAt);
-  return hasReportedSince ? null : (jobParametersSchema.safeParse(last?.parameters).data?.optionalStepProblem ?? null);
+  return hasReportedSince ? null : (last?.problem ?? null);
 }
 
 const formatIso = (text: string | null) => text && formatMoment(new Date(text));

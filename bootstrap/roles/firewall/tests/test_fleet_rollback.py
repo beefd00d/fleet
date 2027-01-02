@@ -76,6 +76,14 @@ class Undo(unittest.TestCase):
             "confirmed: none", '"armed":false', "code 3", "restored 0", "restored: 22 5822", "0", "again 0", "again: 22 5822",
         )
 
+    def test_says_whether_the_change_was_still_unconfirmed(self):
+        last_run = "cat /var/lib/fleet/rollback/last-run.json"
+        self.expect(f"arm\nclose_ssh\nfire\n{last_run}", '"result":"restored"', '"was_unconfirmed":true')
+        self.expect(f"arm\nclose_ssh\n$undo run $own\n{last_run}", '"result":"restored"', '"was_unconfirmed":true')
+        self.expect(f"arm\nclose_ssh\n$undo confirm lockdown\nfleet-restore-ssh\n{last_run}", '"result":"restored"', '"was_unconfirmed":false')
+        self.expect(f"arm\nclose_ssh\n$undo confirm lockdown\n$undo run $own\n{last_run}", '"result":"restored"', '"was_unconfirmed":false')
+        self.expect(f"arm\nclose_ssh\nfleet-restore-ssh\n{last_run}", '"result":"restored"', '"was_unconfirmed":false')
+
     # --- Whether SSH is closed afterwards
 
     CLOSED = "arm\nclose_ssh\n$undo confirm lockdown\narm\n"

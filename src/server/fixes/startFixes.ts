@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import {
   readAuditCheck,
+  type Audit,
   type ChangeResult,
   type CheckDifference,
   type FirewallChangeRequest,
@@ -194,14 +195,22 @@ function readKnownRules(database: Reader, target: typeof machine.$inferSelect): 
   };
 }
 
+function findImage(change: MachineChange, audit: Audit | undefined): string | undefined {
+  if (!audit || change.type !== 'remove_access' || change.access.kind !== 'container') return undefined;
+  const { name } = change.access;
+  const answer = readAuditCheck(audit, 'exposure.container_ports');
+  return 'value' in answer ? answer.value.containers.find(({ container }) => container === name)?.image : undefined;
+}
+
 function describeForCentral(
   database: Reader,
   target: typeof machine.$inferSelect,
   change: MachineChange,
   settings: AccessSettings,
 ) {
-  const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER);
-  const age = change.type === 'firewall_rules' ? describeAge(target, readSavedAudit(database, target.id)) : '';
+  const saved = readSavedAudit(database, target.id);
+  const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER, findImage(change, saved?.audit));
+  const age = change.type === 'firewall_rules' ? describeAge(target, saved) : '';
   return { reason: age ? `${reason}.${age}` : reason, commands };
 }
 

@@ -1,4 +1,5 @@
-"""Tests for how long install.sh waits for a machine, and which failed logins it tries again.
+"""Tests for how long install.sh waits for a machine, which failed logins it tries again, and how a lockdown ends
+that nobody can confirm.
 
 Only the functions for that run, with an ssh that fails as told, on a clock of its own.
 """
@@ -13,6 +14,8 @@ SCRIPT = INSTALLER.read_text(encoding="utf-8")
 LIMITS = "\n".join(re.findall(r"^readonly (?:SSH_LOST|\w+_SECONDS|RESTART_MINUTES)=\d+$", SCRIPT, re.MULTILINE))
 LOGIN = SCRIPT[SCRIPT.index("# has_passed "):SCRIPT.index("# try_ports ")]
 CONNECT = SCRIPT[SCRIPT.index("connect() {"):SCRIPT.index("# -T, because with a forced terminal")]
+LOCKDOWN = SCRIPT[SCRIPT.index("# --- Lockdown"):SCRIPT.index("# prove_tailnet_login ")]
+FOLLOW = SCRIPT[SCRIPT.index("follow_run() {"):SCRIPT.index("is_port_open() {")]
 PROVE = SCRIPT[SCRIPT.index("prove_key_login() {"):SCRIPT.index("follow_run() {")]
 
 SILENT = "ssh: connect to host 192.0.2.1 port 22: Connection timed out"
@@ -121,6 +124,107 @@ class RefusedLogin(Machine):
                 self.assertNotIn("ended before a login", output)
         _, output, _, _ = self.run_installer("prove_key_login", [REFUSED])
         self.assertIn("none of the chosen SSH keys can log in", output)
+
+
+class UnconfirmedLockdown(Machine):
+    """The connection breaks and the machine stays silent on the tailnet. Over the public address it lets in from the minute `opens` on."""
+
+    def lock_down(self, opens, found="success idle", last='{"result":"restored"}', public_login=0, **settings):
+        """`found` is how the run and the undo stand, and `last` what is saved about the last undo."""
+        given = {"undo_minutes": 5, "target_host": "192.0.2.1", "on_tailnet": "false", "last_undo": "earlier", "reads": "true", **settings}
+        return self.run_installer(f"""lockdown=true DEFAULT_UNDO_MINUTES=5 LONGEST_UNDO_MINUTES=15 fleet_ssh_port=5822 RUN_FAILED=3
+            LOCKDOWN_FACT=/nowhere PENDING_FILE=/nowhere RESULT_FILE=/nowhere REMOTE_SCRIPTS=/nowhere TAILNET_PATTERN='^100\\.[0-9.]+$'
+            connection_user=alex tailnet_address=100.64.0.9 follows=0
+            matches() {{ [[ $1 =~ $2 ]]; }}
+            {LOCKDOWN}
+            {FOLLOW}
+            last_undo={given["last_undo"]} undo_minutes={given["undo_minutes"]} target_host={given["target_host"]}
+            is_port_open() {{ [ "$SECONDS" -ge {opens * 60} ]; }}
+            is_target_on_tailnet() {{ {given["on_tailnet"]}; }}
+            read_remote() {{ case "$1" in *last:*) echo '{found} last:{last}:end' ;; *) {given["reads"]} && echo '{last}' ;; esac; }}
+            remote_root() {{
+              case "$1" in
+                *follow.sh*) if [ -e "$work_dir/followed" ]; then echo 'Lockdown failed at "Test"'; return 3; fi
+                  touch "$work_dir/followed"; return 255 ;;
+                *) echo '{{"armed":false}}' ;;
+              esac
+            }}
+            try_admin() {{ try_ports 100.64.0.9; }}
+            try_login() {{
+              logins=$((logins + 1)) SECONDS=$((SECONDS + 15))
+              [ "$2" != 100.64.0.9 ] || return "$LOGIN_UNREACHABLE"
+              echo "public login"
+              [ "$SECONDS" -ge {opens * 60} ] || return "$LOGIN_UNREACHABLE"
+              return {public_login}
+            }}
+            follow_run""", [SILENT])
+
+    def test_says_when_the_machine_undoes_it(self):
+        _, output, _, _ = self.lock_down(opens=99)
+        self.assertIn("the machine undoes it automatically, 5 minutes after it closed SSH or after its restart", output)
+        self.assertRegex(output, r"usually before \d\d:\d\d\.\n   From \d\d:\d\d on")
+
+    def test_ends_soon_after_the_undo(self):
+        for opens, undo_minutes in ((1, 5), (7, 5), (14, 12), (18, 15)):
+            with self.subTest(opens=opens, undo_minutes=undo_minutes):
+                code, output, _, seconds = self.lock_down(opens, undo_minutes=undo_minutes)
+                self.assertEqual(code, 1)
+                self.assertIn("confirmed the lockdown, so the machine undid it", output)
+                self.assertIn("SSH and the firewall are as they were before", output)
+                self.assertGreaterEqual(seconds, max(opens, undo_minutes) * 60)
+                self.assertLess(seconds, max(opens, undo_minutes) * 60 + 60)
+
+    def test_shows_why_a_run_failed(self):
+        # With an undo of its own, and before anything was changed.
+        for last in ('{"result":"restored"}', "earlier"):
+            with self.subTest(last=last):
+                code, output, _, seconds = self.lock_down(1, found="failed idle", last=last)
+                self.assertEqual(code, 1)
+                self.assertIn('Lockdown failed at "Test"', output)
+                self.assertIn("lockdown did not happen. The reason is above. SSH and the firewall are as they were before", output)
+                self.assertNotIn("the machine undid it", output)
+                self.assertLess(seconds, 360)
+
+    def test_says_when_the_undo_left_ssh_open(self):
+        _, output, _, _ = self.lock_down(6, last='{"result":"open","ssh":"open"}')
+        self.assertIn("The undo ran, and SSH is open to the internet", output)
+
+    def test_claims_no_undo_without_proof(self):
+        for answers in ({"found": "success armed"}, {"found": "success unknown"}, {"found": ""}, {"last": ""},
+                        {"found": "running idle", "last": "earlier"}, {"found": "running idle"}):
+            with self.subTest(answers=answers):
+                code, output, _, seconds = self.lock_down(1, **answers)
+                self.assertEqual(code, 1)
+                self.assertNotIn("the machine undid it", output)
+                self.assertIn("lockdown is not confirmed", output)
+                self.assertGreaterEqual(seconds, 600)
+
+    def test_an_undo_that_cannot_be_read_is_not_called_done(self):
+        # A machine that never had an undo has nothing saved, which is no failure to read.
+        for answers, is_known in (({"last": ""}, False), ({"last": "", "last_undo": "", "reads": "false"}, False), ({"last": "", "last_undo": ""}, True)):
+            with self.subTest(answers=answers):
+                _, output, _, _ = self.lock_down(1, found="failed idle", **answers)
+                self.assertEqual("could not read whether the undo ran" in output, not is_known)
+                self.assertEqual("as they were before" in output, is_known)
+
+    def test_a_refused_public_login_is_not_repeated(self):
+        _, output, _, _ = self.lock_down(1, public_login=1)
+        self.assertEqual(output.count("public login"), 1)
+        self.assertIn("lockdown is not confirmed", output)
+
+    def test_a_public_address_that_looks_like_the_tailnet(self):
+        for address in ("100.26.1.2", "100.128.0.1"):
+            with self.subTest(address=address):
+                _, output, _, _ = self.lock_down(1, target_host=address)
+                self.assertIn("the machine undid it", output)
+
+    def test_an_address_on_the_tailnet_is_not_the_public_one(self):
+        for address in ("100.64.0.9", "100.127.1.1", "fd7a:115c:a1e0::9"):
+            with self.subTest(address=address):
+                _, output, _, _ = self.lock_down(1, target_host=address)
+                self.assertNotIn("public", output)
+        _, output, _, _ = self.lock_down(1, on_tailnet="true")
+        self.assertNotIn("the machine undid it", output)
 
 
 if __name__ == "__main__":

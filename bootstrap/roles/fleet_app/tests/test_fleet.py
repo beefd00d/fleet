@@ -26,6 +26,7 @@ PROGRAM = pathlib.Path(__file__).parent.parent / "files" / "fleet"
 loader = importlib.machinery.SourceFileLoader("fleet", str(PROGRAM))
 fleet = importlib.util.module_from_spec(importlib.util.spec_from_loader("fleet", loader))
 loader.exec_module(fleet)
+ORIGINAL_DOWNLOAD = fleet.download
 
 # Some tests replace it.
 REAL_RUN = fleet.run
@@ -257,6 +258,44 @@ class Releases(unittest.TestCase):
         )
         self.assertNotIn("--rekor-threshold=0", arguments)
 
+
+    def fetch(self, download, settings):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            fleet, RELEASES_FOLDER=folder, REPORT_FILE=f"{folder}/report", download=download,
+            run_cosign=lambda *_: None, docker=lambda *_: None, save_release=lambda _: None,
+        ), mock.patch.object(fleet.os, "sync", lambda: None), contextlib.redirect_stdout(io.StringIO()) as output:
+            settings = {"releasesAddress": "http://192.0.2.1", "publicKeyFile": None, "imageName": IMAGE_NAME, **settings}
+            fleet.fetch_release(settings, "1.2.3", fleet.Report("update", "1.2.3", "1.2.2"))
+        return output.getvalue()
+
+    def test_says_that_a_release_has_no_signature(self):
+        def refuse(address, **_):
+            error = fleet.urllib.error.HTTPError(address, 404, "Not Found", {}, None)
+            self.addCleanup(error.close)
+            raise error
+
+        def download(address):
+            if address.endswith(fleet.RELEASE_FILE):
+                return self.release().encode()
+            with mock.patch.object(fleet.urllib.request, "urlopen", refuse):
+                return ORIGINAL_DOWNLOAD(address)
+
+        with self.assertRaises(fleet.FleetError) as caught:
+            self.fetch(download, {"repository": "example/fleet"})
+        self.assertEqual(
+            str(caught.exception),
+            "Release 1.2.3 has no signature, so nothing was installed. Details: "
+            "http://192.0.2.1/v1.2.3/fleet-release.json.sigstore.json answers with HTTP 404",
+        )
+
+    def test_says_once_whose_signature_was_accepted(self):
+        for settings, signer in (
+            ({"repository": "example/fleet"}, "https://github.com/example/fleet/.github/workflows/release.yml@refs/tags/v1.2.3"),
+            ({"publicKeyFile": "/etc/fleet/key.pub"}, "/etc/fleet/key.pub"),
+        ):
+            lines = self.fetch(lambda _: self.release().encode(), settings).splitlines()
+            accepted = [line for line in lines if "signature" in line]
+            self.assertEqual(accepted, [f"The signature of release 1.2.3 was accepted. Signed by {signer}"])
 
     def test_images_are_on_disk_before_the_release_counts_as_downloaded(self):
         steps = []
@@ -1082,7 +1121,8 @@ class Room(unittest.TestCase):
     def test_recognizes_a_full_disk_in_the_answer_of_a_program(self):
         for text in (
             "Error response from daemon: mkdir /var/lib/docker/x: no space left on device", "database or disk is full",
-            "ENOSPC: no space left on device, copyfile", "The disk of the central machine is full, so nothing was saved.",
+            "ENOSPC: no space left on device, copyfile", "The disk of the Fleet host is full, so nothing was saved.",
+            "The disk of the central machine is full, so nothing was saved.",
         ):
             with self.assertRaises(fleet.DiskFullError):
                 fleet.run("sh", "-c", 'echo "$1" >&2; exit 1', "sh", text)

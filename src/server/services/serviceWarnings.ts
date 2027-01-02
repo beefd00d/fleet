@@ -1,0 +1,29 @@
+import { eq } from 'drizzle-orm';
+import type { Reader } from '../database/connection';
+import { integrationState } from '../database/schema';
+import { readSchedule } from '../schedules/schedules';
+import { dokployKey, listDokployServices } from './saveDokployServices';
+
+const failedStatus = 'error';
+/** The dashboard has room for a few words. The tab Services has all of them. */
+const mostNames = 3;
+
+/**
+ * Apps whose last deployment failed, by machine. One that does not run although Dokploy says `done` gives no warning, because the owner
+ * can have stopped it. What Dokploy said stays while it is away, but not once Fleet no longer reads it.
+ */
+export function listServiceWarnings(database: Reader): { machineId: string; text: string }[] {
+  const state = database
+    .select({ enabled: integrationState.enabled })
+    .from(integrationState)
+    .where(eq(integrationState.integration, dokployKey))
+    .get();
+  if (state?.enabled === false || !readSchedule(database, 'dokploy_read').enabled) return [];
+  const failed = listDokployServices(database, failedStatus);
+  const names = new Map<string, string[]>();
+  for (const { machineId, name } of failed) names.set(machineId, [...(names.get(machineId) ?? []), name]);
+  return [...names].map(([machineId, all]) => {
+    const more = all.length > mostNames ? ` and ${all.length - mostNames} more` : '';
+    return { machineId, text: `Dokploy app in error: ${all.slice(0, mostNames).join(', ')}${more}` };
+  });
+}

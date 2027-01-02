@@ -2,6 +2,8 @@ import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
 import type { DiscoveredItemStatus, ExternalItem, JsonValue } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { discoveredItem, integrationLink, machine, machineAddress, snapshot } from '../database/schema';
+import { pulseKey } from '../integrations/pulse';
+import { containersKey } from '../services/containerReadings';
 import { planLinks, type KnownMachine, type Link } from './planLinks';
 
 function listKnownMachines(database: Reader): KnownMachine[] {
@@ -97,6 +99,11 @@ export function forgetLinks(
     .run();
   transaction
     .delete(snapshot)
-    .where(and(eq(snapshot.integration, integration), inArray(snapshot.machineId, machineIds)))
+    .where(
+      and(
+        inArray(snapshot.integration, integration === pulseKey ? [pulseKey, containersKey] : [integration]),
+        inArray(snapshot.machineId, machineIds),
+      ),
+    )
     .run();
 }

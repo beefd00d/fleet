@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { dokployTraefik, officialTraefik } from '../../src/server/checks/judges/exposure';
 import { itemOfRule, overriddenGuardId } from '../../src/server/checks/judges/firewall';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
@@ -272,6 +273,44 @@ describe('what puts a finding right', () => {
     }
   });
 
+  const addProxy = (image: string) => {
+    const published = valueOf<{ containers: object[] }>(audit, 'exposure.container_ports');
+    const entry = { protocol: 'tcp', port: 80, container_port: 80, address: '0.0.0.0', scope: 'any' };
+    published.containers.push({ ...entry, container: 'dokploy-traefik', image });
+    check();
+  };
+
+  it('can stop a container that only has the name of the one with Traefik', async () => {
+    addProxy('nginx:1');
+    set('preview', say(['Stops the container dokploy-traefik, image nginx:1']));
+    const id = await preview(fix('exposure_containers', 'known to be Traefik'));
+    expect(lastChange()).toMatchObject({ access: { kind: 'container', name: 'dokploy-traefik', port: 80 } });
+    expect(applyPreview(database, id, options())).toMatchObject({ ok: true });
+    expect(await runNext()).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('knows the proxy of Dokploy on the machine by the same image as the check', () => {
+    const program = readFileSync('bootstrap/roles/remove_access/files/fleet-remove-access', 'utf8');
+    const pattern = /^OFFICIAL_TRAEFIK = re\.compile\(r"(.*)"\)$/m.exec(program)?.[1];
+    expect(pattern).toBe(officialTraefik.source.replace('^', '').replaceAll('\\/', '/'));
+    expect(program).toContain(`PROXY = "${dokployTraefik}"`);
+  });
+
+  it.each([
+    ['nginx:1', 'known to be Traefik', 4],
+    [`sha256:${'1'.repeat(64)}`, 'known to be Traefik', 4],
+    ['traefik:v3.8.3', 'dokploy-traefik', 0],
+  ])('gives the owner of the Fleet host commands for such a container with the image %s', (image, text, count) => {
+    database.update(machine).set({ isCentral: true }).run();
+    addProxy(image);
+    const result = fix('exposure_containers', text);
+    if (!result.ok || result.start.kind !== 'by_hand') throw new Error(JSON.stringify(result));
+    const { reason, commands } = result.start;
+    expect(commands).toHaveLength(count);
+    expect(reason.includes('Dokploy manages this container')).toBe(count === 0);
+    if (count > 0) expect(commands).toContain('sudo docker stop dokploy-traefik');
+  });
+
   it('says that Swarm would start its containers again', () => {
     const published = valueOf<{ containers: object[]; services: object[] }>(audit, 'exposure.container_ports');
     const port = { protocol: 'tcp', port: 8090, container_port: 80 };
@@ -348,7 +387,11 @@ describe('what puts a finding right', () => {
     ['ssh_listening', '22'],
     ['recovery_restore_ssh', ''],
   ] as [CheckKey, string][])('says that %s needs a lockdown on a machine that is not closed', (key, text) => {
-    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = false;
+    // Somebody opened it again, so the way back in has to be there.
+    Object.assign(valueOf<object>(audit, 'recovery.lockdown'), {
+      locked_down: false,
+      restore_goes_back_to: '2026-12-01T00:00:00Z',
+    });
     check();
     if (key === 'ssh_listening') {
       add('ssh.listening', {

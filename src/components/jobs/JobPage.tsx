@@ -78,6 +78,28 @@ export function JobPage({ jobId }: { jobId: string }) {
             <UpdateRunMachines run={job.updateRun} />
           </Card>
         )}
+        {job.withoutSteps.map(({ key, title, problem }) => (
+          <Alert
+            key={key}
+            className="mb-4"
+            type="warning"
+            showIcon
+            title={`Done, but without this step: ${title}`}
+            description={
+              <>
+                <span className="wrap-anywhere">
+                  <LinkedText text={problem} />.{' '}
+                </span>
+                {job.machineId && (
+                  <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
+                    The machine&apos;s page{' '}
+                  </Link>
+                )}
+                {job.machineId && ' shows whether it has been done since.'}
+              </>
+            }
+          />
+        ))}
         {leftBehind && job.machineId && (
           <Alert
             className="mb-4"

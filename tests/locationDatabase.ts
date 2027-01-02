@@ -51,7 +51,11 @@ function encode(value: Value): Buffer {
  * A small file in the format of the real one (https://maxmind.github.io/MaxMind-DB/), so that tests can place example
  * addresses. The real file is over 100 MB and may not be asked for anything in a test.
  */
-export function buildLocationDatabase(entries: Entry[], databaseType: string = recorded.databaseType): Buffer {
+export function buildLocationDatabase(
+  entries: Entry[],
+  databaseType: string = recorded.databaseType,
+  builtAt = new Date(recorded.buildEpoch),
+): Buffer {
   type Node = [Node | number | null, Node | number | null];
   const root: Node = [null, null];
   const data: Buffer[] = [];
@@ -95,7 +99,7 @@ export function buildLocationDatabase(entries: Entry[], databaseType: string = r
   const metadata = {
     binary_format_major_version: 2,
     binary_format_minor_version: 0,
-    build_epoch: Date.parse(recorded.buildEpoch) / 1000,
+    build_epoch: Math.floor(builtAt.getTime() / 1000),
     database_type: databaseType,
     description: { en: 'Test' },
     ip_version: recorded.ipVersion,

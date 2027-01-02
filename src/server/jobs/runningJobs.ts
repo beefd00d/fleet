@@ -1,4 +1,5 @@
-import { and, eq, exists, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
+import { jobTitles, type JobType } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsChange, job, jobStep } from '../database/schema';
 
@@ -22,23 +23,41 @@ const isWaitingForWindow = sql`(${job.type} = 'restart_machine' and ${job.status
 const isWaitingBenchmark = sql`(${job.type} = 'run_benchmark' and ${job.status} = 'queued'
   and json_extract(${job.parameters}, '$.notBefore') is not null)`;
 
+/** The job of this machine that runs, or else the first that waits. */
+const findJobAhead = (database: Reader, machineId: string, condition?: SQL) =>
+  database
+    .select({ type: job.type, status: job.status })
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        or(eq(job.status, 'queued'), isHeldByWorker(database)),
+        sql`not ${isWaitingForWindow}`,
+        sql`not ${isWaitingBenchmark}`,
+        condition,
+      ),
+    )
+    .orderBy(asc(sql`${job.status} = 'queued'`), asc(job.createdAt))
+    .limit(1)
+    .get();
+
 /** Whether a job of this machine waits or runs. */
-export const hasJobAhead = (database: Reader, machineId: string) =>
-  Boolean(
-    database
-      .select({ id: job.id })
-      .from(job)
-      .where(
-        and(
-          eq(job.machineId, machineId),
-          or(eq(job.status, 'queued'), isHeldByWorker(database)),
-          sql`not ${isWaitingForWindow}`,
-          sql`not ${isWaitingBenchmark}`,
-        ),
-      )
-      .limit(1)
-      .get(),
+export const hasJobAhead = (database: Reader, machineId: string) => findJobAhead(database, machineId) !== undefined;
+
+/**
+ * Why no job of this type can be added for the machine now, or null. Closing public SSH is never turned away because of a benchmark: it waits
+ * in the queue. Two jobs never run on one machine at once.
+ */
+export function findBusyProblem(database: Reader, machineId: string, type?: JobType): string | null {
+  const ahead = findJobAhead(
+    database,
+    machineId,
+    type === 'lock_down_machine' ? ne(job.type, 'run_benchmark') : undefined,
   );
+  if (!ahead) return null;
+  const title = ahead.type in jobTitles ? jobTitles[ahead.type as JobType] : ahead.type;
+  return `Another job for this machine is ${ahead.status === 'queued' ? 'waiting' : 'running'}: ${title}`;
+}
 
 export const isJobRunning = (database: Reader) =>
   Boolean(database.select({ id: job.id }).from(job).where(isHeldByWorker(database)).limit(1).get());

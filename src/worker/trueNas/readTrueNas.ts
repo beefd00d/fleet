@@ -66,8 +66,10 @@ const unreadableProblem = new TrueNasError(
 export const readTrueNas: FleetTask = async (database, settings, signal) => {
   // Another main role, or no longer in use: a key that nothing needs must not stay.
   for (const { id } of listFormerTrueNas(database)) removeTrueNasAccess(database, settings, id, 'fleet');
+  const systems = listTrueNasWithKey(database);
+  if (systems.length === 0) return { isNotSetUp: true };
   await Promise.all(
-    listTrueNasWithKey(database).map(async ({ id: machineId }) => {
+    systems.map(async ({ id: machineId }) => {
       const saved = readTrueNasAccess(settings, machineId);
       if (saved.state === 'missing') return;
       const access = saved.state === 'set' ? saved.access : null;

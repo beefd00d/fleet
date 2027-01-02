@@ -88,7 +88,7 @@ const asYesNo = (isTrue: boolean | null) => (isTrue === null ? null : isTrue ? '
 const joinTexts = (texts: (string | null | undefined | false)[], separator = ', ') =>
   texts.filter(Boolean).join(separator) || null;
 const listText = (texts: string[]) => joinTexts(texts);
-const idOf = (...parts: unknown[]) => JSON.stringify(parts);
+export const idOf = (...parts: unknown[]) => JSON.stringify(parts);
 const momentText = (moment: string | null | undefined) => (moment ? formatMoment(new Date(moment)) : null);
 
 const memory = (title: string) =>

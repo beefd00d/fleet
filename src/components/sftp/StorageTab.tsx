@@ -248,8 +248,8 @@ function Fingerprint({ machineId, storage, shownFingerprint }: LoginStateProps &
 function Place({ address, locationId }: { address: string; locationId: string | null }) {
   const chosenLocationId = locationId ?? undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['locations', 'suggestion', address, chosenLocationId],
-    queryFn: () => suggestLocationForAddress({ data: { address, chosenLocationId } }),
+    queryKey: ['locations', 'suggestion', address, chosenLocationId, 'saved'],
+    queryFn: () => suggestLocationForAddress({ data: { address, chosenLocationId, savedOnly: true } }),
     retry: false,
   });
   return <DetectedLocation suggestion={data ?? null} isLoading={isLoading} disagreement={data?.disagreement ?? null} />;

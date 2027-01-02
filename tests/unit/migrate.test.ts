@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { openDatabase } from '../../src/server/database/connection';
+import { openDatabase, type Database } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
 import {
   checkResult,
@@ -47,6 +47,12 @@ function addMigration(directory: string, statements: string, when?: number) {
   writeFileSync(join(copy, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: [...journal.entries, next] }));
   writeFileSync(join(copy, `${next.tag}.sql`), statements);
   return copy;
+}
+
+/** The inserts of Drizzle name every column of today, also in the database of an earlier version. */
+function addLaterColumn({ $client }: Database) {
+  $client.exec('alter table machine add detected_location_source text');
+  return () => $client.exec('alter table machine drop column detected_location_source');
 }
 
 const rebuildMachine = `
@@ -273,6 +279,7 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
     });
     // The triggers are those of today, and the old kind may have no children by them.
     removeTriggers(database.$client);
+    const removeLaterColumn = addLaterColumn(database);
     const { addMachine, addNode } = prepareMachines(database);
     const label = { sequence: 1, lifecycle: 'draft' } as const;
     addNode({ name: 'atlas', identifier: 'pve01.nyc', ...label });
@@ -291,6 +298,7 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
     const { id: marbleId } = addMachine({ name: 'marble' });
     database.$client.prepare(`update machine set kind = 'vm', parent_id = ? where id = ?`).run(copperId, marbleId);
 
+    removeLaterColumn();
     await migrateDatabase(database, { migrationsDirectory, backupDirectory });
     const rows = database
       .select({ name: machine.name, kind: machine.kind, identifier: machine.identifier, code: role.code })
@@ -343,6 +351,7 @@ describe('the migration for machines at home and network devices', () => {
     const backupDirectory = join(directory, 'backups');
     const earlier = copyMigrationsUntil('0002_kind_is_hardware', directory);
     await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const removeLaterColumn = addLaterColumn(database);
     const { addMachine, trueNas } = prepareMachines(database);
     addMachine({ name: 'atlas', lifecycle: 'draft' });
     addMachine({ name: 'copper', lifecycle: 'draft', kind: 'network_device' });
@@ -353,6 +362,7 @@ describe('the migration for machines at home and network devices', () => {
     const withoutRole = { lifecycle: 'active', primaryRoleId: null } as const;
     expect(() => addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' })).toThrow(/assigned_complete/);
 
+    removeLaterColumn();
     await migrateDatabase(database, { migrationsDirectory, backupDirectory });
     const rows = database.select({ name: machine.name, lifecycle: machine.lifecycle }).from(machine);
     expect(rows.orderBy(machine.name).all()).toEqual([
@@ -378,6 +388,7 @@ describe('the migration that makes guests of the machines inside a Proxmox node'
     const backupDirectory = join(directory, 'backups');
     const earlier = copyMigrationsUntil('0003_home_and_devices', directory);
     await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const removeLaterColumn = addLaterColumn(database);
     const { addMachine, addNode } = prepareMachines(database);
     const { id: nodeId } = addNode({ name: 'atlas', lifecycle: 'active' });
     const seenAt = new Date();
@@ -408,6 +419,7 @@ describe('the migration that makes guests of the machines inside a Proxmox node'
     const payload = { version: '9.3.1', storage: [], guests: [{ id: 101 }] };
     database.insert(snapshot).values({ machineId: nodeId, integration: 'proxmox', payload, fetchedAt: seenAt }).run();
 
+    removeLaterColumn();
     await migrateDatabase(database, { migrationsDirectory, backupDirectory });
     const rows = database.select().from(machine).orderBy(machine.providerLabel).all();
     expect(rows).toMatchObject([
@@ -514,7 +526,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     const loginsBefore = connection.prepare(logins).all();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(4);
+    expect(applied).toBe(8);
     expect(losses).toEqual([]);
     expect(readAll()).toEqual(before);
     expect(connection.prepare(logins).all()).toEqual(loginsBefore);
@@ -635,7 +647,7 @@ describe('the migration for uptime and SFTP storage', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(1);
+    expect(applied).toBe(5);
     expect(losses).toEqual([]);
     expect(readAll()).toMatchObject(before);
     expect(database.select().from(sftpEndpoint).get()).toMatchObject({ status: 'untested', keyType: null });
@@ -669,5 +681,59 @@ describe('the migration for uptime and SFTP storage', () => {
     for (const table of ['monitor_state', 'monitor_result', 'monitor_result_hour', 'incident']) {
       expect(connection.prepare(`select id from ${table}`).all()).toEqual([]);
     }
+  });
+});
+
+describe('the migration for services and certificates', () => {
+  it('keeps every row of the version before, and says of none that something is known', async () => {
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0009_uptime_and_sftp');
+    const connection = database.$client;
+    insert('machine', { id: 'atlas', name: 'atlas', kind: 'vps' });
+    const shop = {
+      source: 'dokploy',
+      external_id: 'shop',
+      name: 'Shop',
+      type: 'application',
+      domains: '["shop.example.dev"]',
+    };
+    insert('service', { ...shop, id: 'shop', machine_id: 'atlas', last_seen_at: 1 });
+    insert('domain', { id: 'domain', name: 'example.dev', provider: 'porkbun' });
+    const site = { type: 'A', name: 'shop', content: '192.0.2.10', ttl: 600, owner: 'fleet' };
+    insert('dns_record', { ...site, id: 'site', domain_id: 'domain', service_id: 'shop' });
+    insert('certificate', { id: 'certificate', names: '["shop.example.dev"]', status: 'pending' });
+    insert('certificate_target', { id: 'target', certificate_id: 'certificate', machine_id: 'atlas', method: 'files' });
+    const tables = ['machine', 'service', 'domain', 'dns_record', 'certificate', 'certificate_target'];
+    const readAll = () => tables.map((table) => connection.prepare(`select * from ${table}`).all());
+    const before = readAll();
+
+    const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(applied).toBe(4);
+    expect(losses).toEqual([]);
+    const after = readAll();
+    expect(after).toMatchObject(before);
+    expect(after.flat()).toMatchObject([
+      {},
+      { app_name: null, dokploy_server_id: null, placed_at: null, domains_read_at: null },
+      {},
+      { https: null },
+      { failed_attempts: 0 },
+      { proxy: null, last_error: null },
+    ]);
+  });
+});
+
+describe('the migration for the times of polls', () => {
+  it('keeps every run, and only loses times that cannot be read', async () => {
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0012_address_lookup');
+    const run = { task_key: 'quick_check', due_at: 1, started_at: 1, result: 'succeeded' };
+    insert('schedule_run', { ...run, id: 'measured', timings: '{"waited":5}' });
+    insert('schedule_run', { ...run, id: 'older', timings: null });
+    insert('schedule_run', { ...run, id: 'damaged', timings: '{"waited":' });
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(database.$client.prepare('select id, timings from schedule_run order by id').all()).toEqual([
+      { id: 'damaged', timings: null },
+      { id: 'measured', timings: '{"waited":5}' },
+      { id: 'older', timings: null },
+    ]);
   });
 });

@@ -1,21 +1,22 @@
 ---
 title: A TrueNAS system
-version: 3.2.0
+version: 3.3.0
 created: 2026-12-31 10:29 CST
-modified: 2027-01-01 16:27 CST
+modified: 2027-01-01 18:19 CST
 tested:
 tested_versions:
 ---
 
-**Your part:** add the machine, and give Fleet a temporary key. Fleet shows every change before it makes one. It installs the Tailscale app, creates a read-only user for Pulse, and deletes the temporary key. You can also do all of it [manually](#do-it-manually). After that, Fleet reads everything from Pulse. It shows the pools, disks, apps and alerts, and tells you when a pool fails. It never updates TrueNAS, and does not start or stop anything there.
+**Your part:** add the machine, and give Fleet a temporary key. Fleet shows every change before it makes one. It installs the Tailscale app, creates a read-only user for Pulse, has TrueNAS send its logs to your log servers, and deletes the temporary key. You can also do all of it [manually](#do-it-manually). After that, Fleet reads everything from Pulse. It shows the pools, disks, apps and alerts, and tells you when a pool fails. It never updates TrueNAS, and does not start or stop anything there.
 
 ## Steps
 
 1. **You:** choose **Add a machine**, and select whether it is rented or at home and what hardware it is. Under **What is it for?** choose **TrueNAS**. Enter its address, such as `192.168.1.20`.
 2. **You:** check what Fleet needs:
-   - TrueNAS 25.04 or newer, with a pool chosen under "Apps".
+   - TrueNAS 25.04 or newer, with a pool chosen under "Apps". Fleet sets up the logs only on 25.10 or newer.
    - In Fleet, under **Settings > Integrations**, the Tailscale OAuth client and the Pulse access. The client must be allowed to assign the tag `tag:server`.
    - A Tailscale policy that allows the Fleet host, the machine that Fleet runs on, to reach `tag:server`. Pulse runs on the Fleet host.
+   - For the logs, both [log servers](log-servers.md), and a Tailscale policy that allows `tag:server` to reach `tag:server` on port 5514. Without log servers, Fleet leaves this part out. Set TrueNAS up again when you have them.
    - At home, a [home gateway](machines-at-home.md), so that Fleet reaches TrueNAS before it is on your tailnet.
 3. **You:** [make a temporary key](#make-a-temporary-key).
 4. **You:** on the **TrueNAS** tab of the machine, open **Set up with a temporary key** and press **Read the certificate**. Compare every character with [the one in TrueNAS](#read-the-fingerprint-of-the-certificate), and press **The fingerprint matches**.
@@ -25,7 +26,7 @@ tested_versions:
 8. **You:** if the hostname in TrueNAS differs from the machine's name in Fleet, open **Discovered** and link the system to the machine. Pulse does not give Fleet an address, so this is needed once.
 9. **Fleet:** shows the data from Pulse on the **TrueNAS** tab within two minutes.
 
-Sending TrueNAS logs to the log servers is not part of this yet.
+TrueNAS sends its own logs and its audit logs, such as logins and changes. The logs of its apps stay in TrueNAS.
 
 ## Make a temporary key
 
@@ -51,6 +52,8 @@ You can start again as often as you want. Fleet checks first, and does only what
 - **"File exists" while installing the app:** TrueNAS was turned off during an installation. This attempt has cleaned that up, so start again.
 - **Fleet cannot install the app at all:** [install it manually](#install-tailscale-manually) and start again, or choose **Continue without the Tailscale app**. Pulse must then be able to reach TrueNAS in another way.
 - **"Pulse cannot reach TrueNAS":** Pulse runs on the Fleet host. Check that your Tailscale policy allows the Fleet host to reach TrueNAS. Fleet has deleted the key it created for Pulse.
+- **"TrueNAS has no room":** TrueNAS sends its logs to at most two servers, and Fleet does not replace any of yours. Remove one in TrueNAS and start again, or leave it as it is. One of them can be the old address of a log server that joined your tailnet again. Nothing responds at that address, so remove it.
+- **"Nothing arrived yet":** TrueNAS is set up, but no line from it arrived within two minutes. Check that the log servers are running, and that your Tailscale policy allows `tag:server` to reach port 5514 of `tag:server`. After TrueNAS restarts, its first lines can take a few minutes.
 - **TrueNAS was off or did not respond:** check under "My API Keys" when it is running again. After a power failure, a key that was just deleted may be back. Fleet could not undo anything. Check for the key `fleet-pulse` too. The next setup replaces it.
 
 ## Do it manually
@@ -59,6 +62,7 @@ The result is the same, without a temporary key.
 
 1. **You:** [install Tailscale](#install-tailscale-manually), unless Pulse can already reach TrueNAS.
 2. **You:** [make a key](#make-a-key) in TrueNAS and [connect it in Pulse](#connect-it-in-pulse).
+3. **You:** [send the logs](#send-the-logs-manually) to both log servers.
 
 ## Install Tailscale manually
 
@@ -97,6 +101,17 @@ The list of certificates in TrueNAS shows a shorter fingerprint of a different t
 4. **You:** test the connection, and add it.
 
 When you renew the TrueNAS certificate, change the fingerprint in Pulse. Until then, the page in Fleet says that its data is outdated.
+
+## Send the logs manually
+
+TrueNAS must be on your tailnet, because the log servers are reachable only there.
+
+1. **You:** in Fleet, look up the Tailscale address of both log servers. It starts with `100.`.
+2. **You:** in TrueNAS, open "System > Advanced Settings", and choose "Configure" under "Syslog".
+3. **You:** add both log servers, each as its address with the port, such as `100.64.0.5:5514`, and choose "TCP" for both. Keep the servers that you added yourself. TrueNAS accepts at most two.
+4. **You:** turn on "Include Audit Logs", and save.
+
+Your own servers in this list receive the audit logs too.
 
 ## What Fleet tells you
 

@@ -1,6 +1,7 @@
 import type { TrueNasPlan } from '../../shared';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { planPulse, planTailscale } from './planSetup';
+import { planLogs } from './sendTrueNasLogs';
 import { reachTrueNas } from './reachTrueNas';
 import {
   checkTemporaryKey,
@@ -15,10 +16,11 @@ import { TrueNasError, type TrueNasClient } from './trueNasClient';
 
 /** What a setup would do now. Changes nothing. */
 export async function planSetup(context: SetupContext, client: TrueNasClient): Promise<TrueNasPlan> {
-  const { settings } = context;
+  const { database, settings } = context;
   const target = openTrueNasMachine(context);
   const tailscale = await planTailscale(client, settings, target.name);
-  return { tailscale, ...(await planPulse(client, context, target)) };
+  const logs = await planLogs(client, database);
+  return { tailscale, logs, ...(await planPulse(client, context, target)) };
 }
 
 /** The certificate is compared before anything is sent, so without a fingerprint nothing but the greeting of TLS is. */
@@ -48,7 +50,7 @@ const lookAtTrueNas: Step = async (context) => {
     await checkTemporaryKey(context, client, access);
     saveTrueNasJob(database, job.id, { plan: await planSetup(context, client) });
   });
-  log('Checked the apps, users and keys of TrueNAS and the connections of Pulse. Nothing was changed');
+  log('Checked the apps, users, keys and log settings of TrueNAS and the connections of Pulse. Nothing was changed');
   return succeeded;
 };
 

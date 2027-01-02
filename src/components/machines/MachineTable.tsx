@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Button, Empty, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
 import { describeHosting, formatPrice, isRented, machineKindLabels } from '../../shared';
+import { AppsText } from '../services/AppsText';
 import { MachineCards } from './MachineCards';
 import { MachineFilters } from './MachineFilters';
 import { filterMachines, machineFilters, type MachineSearch } from './machineFilters';
@@ -10,6 +11,7 @@ import {
   diskText,
   firewallText,
   lastSeenText,
+  logErrorsText,
   machineTitle,
   memoryText,
   notApplicableText,
@@ -136,11 +138,25 @@ const columns: MachineColumn[] = [
     render: (_, machine) => updatesText(machine),
   },
   {
+    title: 'Apps',
+    key: 'apps',
+    width: 130,
+    sorter: byNumber(({ apps }) => apps?.total ?? null),
+    render: (_, machine) => <AppsText machine={machine} />,
+  },
+  {
     title: 'Firewall',
     key: 'firewall',
     width: 120,
     sorter: byText(firewallText),
     render: (_, machine) => firewallText(machine),
+  },
+  {
+    title: '24h errors',
+    key: 'logErrors',
+    width: 115,
+    sorter: byNumber(({ logErrors }) => (logErrors === 'not_collected' ? null : (logErrors?.count ?? null))),
+    render: (_, machine) => logErrorsText(machine),
   },
   {
     title: 'Last seen',

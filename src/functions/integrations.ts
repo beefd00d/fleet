@@ -9,6 +9,19 @@ import {
   testHeartbeat,
 } from '../server/integrations/heartbeatAccess';
 import {
+  readIplocateAccess,
+  removeIplocateKey,
+  saveIplocateKey,
+  testIplocateKey,
+} from '../server/integrations/iplocateAccess';
+import {
+  chooseFallbackDatabase,
+  readMaxmindAccess,
+  removeMaxmindKeys,
+  saveMaxmindKeys,
+  testMaxmindKeys,
+} from '../server/integrations/maxmindAccess';
+import {
   readPorkbunAccess,
   removePorkbunKeys,
   savePorkbunKeys,
@@ -22,7 +35,16 @@ import {
 } from '../server/integrations/tailscaleAccess';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { noInputSchema, porkbunKeysSchema, saveHeartbeatSchema, tailscaleClientSchema } from '../shared';
+import { formatDay } from '../server/updatesOfMachines/formatDay';
+import {
+  chooseFallbackDatabaseSchema,
+  iplocateKeySchema,
+  maxmindKeysSchema,
+  noInputSchema,
+  porkbunKeysSchema,
+  saveHeartbeatSchema,
+  tailscaleClientSchema,
+} from '../shared';
 import { refreshMilliseconds } from './monitoring';
 
 export const fetchPorkbunAccess = createServerFn({ method: 'GET' })
@@ -104,3 +126,67 @@ export const testHeartbeatAddress = createServerFn({ method: 'POST' })
 export const removeHeartbeatAddress = createServerFn({ method: 'POST' })
   .validator(noInputSchema)
   .handler(({ context }) => removeHeartbeat(getDatabase(), getWebSettings(), actorOf(context)));
+
+/** Never has the key. */
+export const fetchIplocateAccess = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => withShownMoment(readIplocateAccess(getDatabase(), getWebSettings())));
+
+export const iplocateQuery = () =>
+  queryOptions({
+    queryKey: ['integrations', 'iplocate'],
+    queryFn: () => fetchIplocateAccess(),
+    refetchInterval: refreshMilliseconds,
+  });
+
+export const saveKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(iplocateKeySchema)
+  .handler(({ data, context }) => saveIplocateKey(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const testKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(() => testIplocateKey(getDatabase(), getWebSettings()));
+
+export const removeKeyOfIplocate = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => removeIplocateKey(getDatabase(), getWebSettings(), actorOf(context)));
+
+/** Which database answers when iplocate.io does not, and how MaxMind is reached. Never has the license key. */
+export const fetchMaxmindAccess = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => {
+    const { fallback, ...access } = withShownMoment(readMaxmindAccess(getDatabase(), getWebSettings()));
+    const { geoLite, ...rest } = fallback;
+    return {
+      ...access,
+      fallback: {
+        ...rest,
+        geoLiteFrom:
+          geoLite.status === 'usable' ? formatDay(geoLite.builtAt.toISOString().slice(0, 'YYYY-MM-DD'.length)) : null,
+        geoLiteProblem: geoLite.status === 'unusable' ? geoLite.problem : null,
+      },
+    };
+  });
+
+export const maxmindQuery = () =>
+  queryOptions({
+    queryKey: ['integrations', 'maxmind'],
+    queryFn: () => fetchMaxmindAccess(),
+    refetchInterval: refreshMilliseconds,
+  });
+
+export const chooseFallback = createServerFn({ method: 'POST' })
+  .validator(chooseFallbackDatabaseSchema)
+  .handler(({ data, context }) => chooseFallbackDatabase(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const saveKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(maxmindKeysSchema)
+  .handler(({ data, context }) => saveMaxmindKeys(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const testKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => testMaxmindKeys(getDatabase(), getWebSettings(), actorOf(context)));
+
+export const removeKeysOfMaxmind = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => removeMaxmindKeys(getDatabase(), getWebSettings(), actorOf(context)));

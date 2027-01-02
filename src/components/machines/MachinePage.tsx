@@ -10,10 +10,14 @@ import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { BenchmarksTab } from '../benchmarks/BenchmarksTab';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
+import { UnfinishedSetup } from '../checks/UnfinishedSetup';
+import { DokployWarning, MachineInDokploy } from '../dokploy/MachineInDokploy';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { HardwareTab } from '../hardware/HardwareTab';
 import { JobList } from '../jobs/JobList';
+import { ErrorsTab } from '../logs/ErrorsTab';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
+import { ServicesTab } from '../services/ServicesTab';
 import { StorageTab } from '../sftp/StorageTab';
 import { SystemTab } from '../system/SystemTab';
 import { ScheduleList } from '../schedules/ScheduleList';
@@ -54,7 +58,25 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
   );
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label?: string; children: ReactNode; isHidden?: boolean }[] = [
-    { key: 'overview', children: <MachineOverview machine={machine} /> },
+    {
+      key: 'overview',
+      children: (
+        <>
+          <MachineOverview machine={machine} />
+          <MachineInDokploy machineId={machine.id} />
+        </>
+      ),
+    },
+    {
+      key: 'services',
+      children: <ServicesTab key={machine.id} machineId={machine.id} />,
+      isHidden: !server || machine.lifecycle !== 'active',
+    },
+    {
+      key: 'errors',
+      children: <ErrorsTab key={machine.id} machineId={machine.id} />,
+      isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
+    },
     {
       key: 'truenas',
       children: <TrueNasTab key={machine.id} machineId={machine.id} />,
@@ -70,6 +92,8 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
               <>Fleet checks this storage once you have entered its login on the {tabLink('storage')} tab</>
             ) : machine.isTrueNas ? (
               <>Fleet checks TrueNAS once Pulse reads it. The {tabLink('truenas')} tab explains how</>
+            ) : machine.lifecycle === 'failed' ? (
+              <UnfinishedSetup machine={machine} jobsLink={tabLink('jobs')} />
             ) : (
               'Fleet checks this machine once it is set up'
             )
@@ -164,6 +188,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
         {machine.roleNote && (
           <Alert className="mb-4" type="warning" showIcon title={<LinkedText text={machine.roleNote} />} />
         )}
+        <DokployWarning machineId={machine.id} />
         <PulseWarning machineId={machine.id} />
         <Card size="small">
           <Tabs

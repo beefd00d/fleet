@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { formChangeSchema } from './formChange';
+import { fallbackDatabaseSchema } from './values';
 
 const longestKey = 200;
 const keySchema = (start: string) =>
@@ -21,6 +23,40 @@ export const porkbunCheckSchema = z.object({
   problems: z.array(z.string()),
 });
 export type PorkbunCheck = z.infer<typeof porkbunCheckSchema>;
+
+/** The API key of iplocate.io. Its documentation does not say how one looks. */
+export const iplocateKeySchema = z.strictObject({
+  key: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9._-]{8,}$/, 'Has at least 8 letters, digits, ., - and _'),
+});
+export type IplocateKey = z.infer<typeof iplocateKeySchema>;
+
+/** The account ID and a license key of MaxMind, which its downloads ask for. */
+export const maxmindKeysSchema = z.strictObject({
+  accountId: z
+    .string()
+    .trim()
+    .regex(/^\d{1,12}$/, 'Has only digits'),
+  licenseKey: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9_]{16,}$/, 'Has at least 16 letters, digits and _'),
+});
+export type MaxmindKeys = z.infer<typeof maxmindKeysSchema>;
+
+export const chooseFallbackDatabaseSchema = formChangeSchema(fallbackDatabaseSchema);
+
+/** How the last test of iplocate.io or MaxMind went, or the last work with it. */
+export const lookupCheckSchema = z.object({
+  checkedAt: z.iso.datetime(),
+  /** Sentences for the owner. Empty while the service answers. */
+  problems: z.array(z.string()),
+});
+export type LookupCheck = z.infer<typeof lookupCheckSchema>;
 
 /** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
 export type SavedKeysState = 'missing' | 'unreadable' | 'set';
@@ -63,8 +99,8 @@ export const tailscaleCheckSchema = z.object({
 });
 export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;
 
-const pulseAddressSchema = z
-  .url({ protocol: /^https?$/, error: 'Enter an address such as https://pulse.example.ts.net' })
+const serviceAddressSchema = z
+  .url({ protocol: /^https?$/, error: 'Enter an address such as https://harbor.example.ts.net:8444' })
   .max(longestKey)
   .refine((address) => {
     const { pathname, search, hash, username } = new URL(address);
@@ -80,12 +116,32 @@ const pulseTokenSchema = z
 /** How Fleet reads Pulse and connects machines to it. */
 export const pulseAccessSchema = z.strictObject({
   /** Where Fleet itself reaches Pulse. */
-  address: pulseAddressSchema,
+  address: serviceAddressSchema,
   /** Where the agents on the machines reach it. */
-  agentAddress: pulseAddressSchema,
+  agentAddress: serviceAddressSchema,
   /** May only look. */
   readToken: pulseTokenSchema,
   /** Makes the tokens of agents and adds Proxmox nodes. Never used for reading. */
   setupToken: pulseTokenSchema,
 });
 export type PulseAccess = z.infer<typeof pulseAccessSchema>;
+
+/** One API key of Dokploy and where Fleet reaches Dokploy. Fleet has two: one that may only look, and one for setups. */
+export const dokployAccessSchema = z.strictObject({
+  address: serviceAddressSchema,
+  key: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^[A-Za-z0-9_-]{16,}$/, 'Has at least 16 letters, digits, - and _'),
+});
+export type DokployAccess = z.infer<typeof dokployAccessSchema>;
+
+/** What the role `tailnet_services` leaves for Fleet. Nothing in it is secret. */
+export const dokployPlaceSchema = z.object({
+  /** Where the containers of Fleet reach Dokploy. */
+  address: serviceAddressSchema,
+  /** Where the owner opens the panel. */
+  panelAddress: serviceAddressSchema,
+});
+export type DokployPlace = z.infer<typeof dokployPlaceSchema>;

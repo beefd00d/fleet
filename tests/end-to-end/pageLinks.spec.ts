@@ -191,4 +191,12 @@ test('a message links too, and its dialog does not stay in front of the tab', as
   await follow(page, message.getByRole('link', { name: 'Addresses' }), /\?tab=addresses$/);
   await expect(drawer).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Addresses' })).toHaveAttribute('aria-selected', 'true');
+
+  // Also later, from the panel of notifications and from another tab.
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await expect(page).toHaveURL(/\?tab=overview$/);
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const entry = page.getByRole('list', { name: 'This session' }).getByText('First add its public address');
+  await follow(page, entry.getByRole('link', { name: 'Addresses' }), /\?tab=addresses$/);
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeHidden();
 });

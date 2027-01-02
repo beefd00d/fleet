@@ -560,7 +560,59 @@
       },
       "error": null,
       "update_download_progress": null
-    }
+    },
+    "system.advanced.config": {
+      "id": 1,
+      "advancedmode": false,
+      "autotune": false,
+      "kdump_enabled": false,
+      "boot_scrub": 7,
+      "consolemenu": true,
+      "consolemsg": false,
+      "debugkernel": false,
+      "fqdn_syslog": false,
+      "motd": "Welcome to TrueNAS",
+      "login_banner": "",
+      "powerdaemon": false,
+      "serialconsole": false,
+      "serialport": "ttyS0",
+      "anonstats_token": "",
+      "serialspeed": "9600",
+      "overprovision": null,
+      "traceback": true,
+      "uploadcrash": true,
+      "anonstats": true,
+      "sed_user": "USER",
+      "sysloglevel": "F_INFO",
+      "syslogservers": [],
+      "syslog_audit": false,
+      "isolated_gpu_pci_ids": [],
+      "kernel_extra_options": ""
+    },
+    "auth.sessions": [
+      {
+        "id": "5aefdc93-e96a-4746-a5e6-1c50f04adadd",
+        "current": true,
+        "internal": false,
+        "origin": "192.0.2.7:51456",
+        "credentials": "API_KEY",
+        "credentials_data": {
+          "username": "truenas_admin",
+          "login_id": "53b2a0f9-36ae-4585-93e9-dfc166eaab21",
+          "login_at": {
+            "$date": 1798814258000
+          },
+          "api_key": {
+            "id": 7,
+            "name": "fleet-setup"
+          }
+        },
+        "created_at": {
+          "$date": 1798814258000
+        },
+        "secure_transport": true
+      }
+    ]
   },
   "live": {
     "cpu": {

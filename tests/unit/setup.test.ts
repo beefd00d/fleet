@@ -67,11 +67,12 @@ describe('getting started', () => {
     FLEET_DATA_DIRECTORY: 'does-not-exist',
     FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
     FLEET_PORKBUN_ADDRESS: 'http://127.0.0.1:1',
+    FLEET_IPLOCATE_ADDRESS: 'http://127.0.0.1:1',
   };
   const read = () => readGettingStarted(database, dataSettings);
   const openKeys = () => read().flatMap(({ key, isSkipped }) => (isSkipped ? [] : [key]));
   const reserve = (text: string, seen: string) => saveReservedNames(database, { text, seen }, actor);
-  const others = ['central_machine', 'tailscale', 'porkbun', 'heartbeat'];
+  const others = ['central_machine', 'tailscale', 'porkbun', 'dokploy', 'heartbeat', 'log_servers', 'location_lookup'];
 
   beforeEach(async () => {
     database = await createDatabase();
@@ -79,7 +80,16 @@ describe('getting started', () => {
   });
 
   it('lists only what is not done, and keeps what was skipped apart', () => {
-    expect(openKeys()).toEqual(['central_machine', 'reserved_names', 'tailscale', 'porkbun', 'heartbeat']);
+    expect(openKeys()).toEqual([
+      'central_machine',
+      'reserved_names',
+      'tailscale',
+      'porkbun',
+      'dokploy',
+      'heartbeat',
+      'log_servers',
+      'location_lookup',
+    ]);
     expect(read().every(({ state, problem }) => state === 'missing' && problem === null)).toBe(true);
     changeSkipped(database, 'reserved_names', true);
     changeSkipped(database, 'reserved_names', true);
@@ -103,7 +113,14 @@ describe('getting started', () => {
       .run();
     expect(openKeys()).not.toContain('tailscale');
     changeSkipped(database, 'porkbun', true);
-    expect(openKeys()).toEqual(['central_machine', 'reserved_names', 'heartbeat']);
+    expect(openKeys()).toEqual([
+      'central_machine',
+      'reserved_names',
+      'dokploy',
+      'heartbeat',
+      'log_servers',
+      'location_lookup',
+    ]);
   });
 
   it('does not ask for reserved names again when the list is emptied or its last name comes to Fleet', () => {

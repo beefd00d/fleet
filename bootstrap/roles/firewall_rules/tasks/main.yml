@@ -4,7 +4,7 @@
     name: base
     tasks_from: check-ports
 
-# The check of the connection below needs another machine. On the central machine the owner uses ufw itself.
+# The check of the connection below needs another machine. On the Fleet host the owner uses ufw itself.
 - name: Stop on the machine that Ansible runs on
   ansible.builtin.assert:
     that: ansible_connection | default('ssh') != 'local'

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { machine } from '../../server/database/schema';
 import { planSelfTest, type HealthDisk, type SelfTestKind } from '../../server/hardware/selfTests';
+import { alwaysSkippedReasons } from '../../server/schedules/alwaysSkipped';
 import { findWayIn } from '../../server/ssh/access';
 import { parseAudit } from '../../shared';
 import { auditAlone, type MachineReading } from '../readMachine/auditAlone';
@@ -96,13 +97,8 @@ async function testDisks(reading: MachineReading, kind: SelfTestKind): ReturnTyp
   const { database, settings, machineId, signal } = reading;
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target || !isChecked(reading)) return { skipped: notChecked };
-  if (target.isCentral) {
-    return {
-      skipped: 'Fleet changes nothing on the Fleet host. The commands are on its Hardware tab',
-    };
-  }
-  if (target.manageLevel !== 'manage')
-    return { skipped: 'Fleet only monitors this machine, and a test puts load on its disks' };
+  if (target.isCentral) return { skipped: alwaysSkippedReasons.diskTest.fleetHost };
+  if (target.manageLevel !== 'manage') return { skipped: alwaysSkippedReasons.diskTest.monitored };
   const answer = await auditAlone(reading, 'health');
   if ('problem' in answer) throw new Error(`${target.name}: ${answer.problem}`);
   const audit = parseAudit(answer.audit);

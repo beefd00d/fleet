@@ -3,8 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Button } from 'antd';
 import { machineAccessQuery } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
-
-const lifecyclesToSetUp: readonly MachinePage['lifecycle'][] = ['draft', 'failed'];
+import { lifecyclesToSetUp } from '../../shared';
 
 /**
  * Opens the screens before a setup. A new machine has the button even when something is missing, and they say what. The

@@ -1,0 +1,17 @@
+---
+- name: Look for what sends the logs
+  ansible.builtin.service_facts:
+
+- name: Stop sending
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    # A socket without [Install] always counts as enabled, and turning it off would be a change in every run.
+    enabled: "{{ omit if item is search('[.]socket$') else false }}"
+  loop: "{{ logs_units | reverse }}"
+  # The facts leave out everything but services. A socket takes the service that it started with it.
+  when: ansible_facts['services']['vlagent.service' if item is not search('[.]service$') else item] is defined
+
+- name: Say that there is no log server yet
+  ansible.builtin.debug:
+    msg: "Skipped: there is no log server yet. Set fleet_log_servers and fleet_log_write_token_file"

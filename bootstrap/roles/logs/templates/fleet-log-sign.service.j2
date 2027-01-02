@@ -1,0 +1,11 @@
+[Unit]
+Description=Writes a line that shows that the logs arrive, and looks whether any were lost
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet-logs sign
+SyslogIdentifier=fleet-log-sign
+TimeoutStartSec=15min
+# After a full disk it says soon that lines were lost, and not only at the next look.
+Restart=on-failure
+RestartSec=30

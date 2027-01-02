@@ -5,6 +5,7 @@ import { Button, Tag, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { CopyableAddress } from '../common/CopyableAddress';
+import { LookupSourceLink } from '../locations/LookupSourceLink';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
   addressFamilyLabels,
@@ -184,7 +185,18 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             isHidden: rental.isHidden('consoleUrl'),
           },
           // What can appear later stays below the fields, so that none of them moves while it is edited.
-          ...(machine.detectedLocation ? [{ label: 'Detected from IP', children: machine.detectedLocation }] : []),
+          ...(machine.detectedLocation
+            ? [
+                {
+                  label: 'Detected from IP',
+                  children: (
+                    <>
+                      {machine.detectedLocation} (<LookupSourceLink source={machine.detectedLocationSource} />)
+                    </>
+                  ),
+                },
+              ]
+            : []),
           ...(machine.hostname ? [{ label: 'Full hostname', children: machine.hostname }] : []),
           ...primaryPublicAddresses(machine).map(({ address, family }) => ({
             label: `Public ${addressFamilyLabels[family]}`,

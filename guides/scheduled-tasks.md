@@ -1,15 +1,15 @@
 ---
 title: Scheduled tasks
-version: 1.7.0
+version: 1.10.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 18:40 CST
+modified: 2027-01-02 04:44 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its **Schedules** tab.
 
-The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
+The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. If a task never runs on a machine, its card on the **Schedules** tab says **Not on this machine**, and why. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
 
 ## The timezone
 
@@ -45,11 +45,11 @@ Related: [Updating Fleet and going back](updating-fleet.md).
 
 ## Read the Fleet host and look up rDNS names
 
-This does three things. It reads the hardware, system and addresses of the Fleet host from a file that the Fleet host writes about itself every hour. It looks up the rDNS (reverse DNS) name of every machine's public addresses: the name set by the address's provider, which is shown next to the address and is what mail servers and logs elsewhere see. And it tries SSH from outside on the machines whose public SSH Fleet closed, without logging in.
+This does four things. It reads the hardware, system and addresses of the Fleet host from a file that the Fleet host writes about itself every hour. It looks up the rDNS (reverse DNS) name of every machine's public addresses: the name set by the address's provider, which is shown next to the address and is what mail servers and logs elsewhere see. With an iplocate.io API key, it looks up at iplocate.io where each public address is, and which network and provider it belongs to, but never for a machine at home. And it tries SSH from outside on the machines whose public SSH Fleet closed, without logging in.
 
-The names are on a machine's **Addresses** tab. If SSH responds again, the dashboard shows a warning.
+The names and networks are on a machine's **Addresses** tab. If SSH responds again, the dashboard shows a warning.
 
-**While it is off:** the names become outdated, but a new address is still looked up right away. The full setup check still reads the Fleet host, and the quick check still tries SSH from outside.
+**While it is off:** the names and networks become outdated, but a new address is still looked up right away. The full setup check still reads the Fleet host, and the quick check still tries SSH from outside.
 
 **At first:** Daily.
 
@@ -83,11 +83,23 @@ Related: [Moving a service](moving-a-service.md).
 
 Fleet downloads the free DB-IP database, which says in which city an IP address is. The new file replaces the old one only when it can be read. Your addresses are looked up in this file on the Fleet host and are not sent to anyone.
 
-Fleet uses it to suggest the location of a machine. You always confirm it yourself.
+Fleet uses it to suggest the location of a machine when iplocate.io returned no result. You always confirm it yourself. While GeoLite2 is in use, nothing is downloaded.
 
-**While it is off:** the old file stays in use, and its results slowly become less accurate. A file that is missing or damaged is still downloaded when Fleet starts.
+**While it is off:** the old file stays in use, and its results slowly become less accurate. A file that is missing or damaged is still downloaded within an hour.
 
 **At first:** Monthly, on the 2nd, at 04:00.
+
+## GeoLite2 database refresh
+
+This runs only if you chose GeoLite2 as the fallback database in **Settings > Integrations**. Otherwise it does nothing. Fleet uses your license key to check whether MaxMind has a new version of its two databases, and downloads it. Fleet does not send your machines' addresses to MaxMind.
+
+Fleet uses the databases for the location and the network of an address if iplocate.io returned no result.
+
+**While it is off:** the databases become outdated. Their license allows 30 days, so Fleet then deletes them, whatever this schedule says, and uses DB-IP City Lite.
+
+**At first:** Daily.
+
+Related: [MaxMind GeoLite2](first-run-setup.md#maxmind-geolite2).
 
 ## Daily summary of findings
 
@@ -192,6 +204,54 @@ If you change how often Fleet sends the signal, change the period at the externa
 **At first:** Every minute.
 
 Related: [The heartbeat](uptime-monitoring.md#the-heartbeat).
+
+## Read Dokploy
+
+Fleet uses the read-only key to read which servers, apps and databases Dokploy has. Once an hour it also reads where each of them runs and which domains it serves. It changes nothing in Dokploy. Without the Dokploy API keys it does nothing.
+
+The **Services** page, the apps on the dashboard, and the names on the **Domains** page that do not point at their machine come from it. A server that Fleet does not know is listed on the **Discovered** page.
+
+**While it is off:** the last list stays, and new apps and domains do not appear. Your apps are not touched, and **Prepare for Dokploy** on a machine's page still works.
+
+**At first:** Every minute.
+
+Related: [Dokploy](first-run-setup.md#dokploy).
+
+## Count log errors
+
+Fleet asks a log server how many errors each machine wrote in the last 24 hours, and the other log server if the first does not respond. Only numbers and times come back, never the lines themselves. Messages that you hid do not count. Two lines that Debian 13 writes again and again, and that are known to be harmless, are counted separately. Fleet does not log in to your machines. Without log servers it does nothing.
+
+A machine's **Errors** tab and the dashboard show the numbers.
+
+**While it is off:** the last numbers stay, with the time when they were counted. **Show the latest errors** on the **Errors** tab still reads the lines.
+
+**At first:** Every 5 minutes.
+
+Related: [Log servers](log-servers.md).
+
+## Find machines that send no logs
+
+Fleet asks each log server when the last line from each machine arrived. A machine counts as silent if nothing arrived for 15 minutes, so you hear about it up to 20 minutes after the last line. A machine that is off, or came back a short time ago, is left out. If a log server does not respond, only the other one decides. If none can tell, the check is unknown. Fleet also notes if a log server itself does not respond, fails again and again, or does not store new lines. Nothing is changed.
+
+Each problem is a finding on its machine's **Checks** tab.
+
+**While it is off:** Fleet does not tell you if logs stop arriving, and you may find out only when you need them. Earlier findings stay.
+
+**At first:** Every 5 minutes.
+
+Related: [What happens when a log server is down](log-servers.md#what-happens-when-a-log-server-is-down).
+
+## Log space usage
+
+Fleet asks each log server how much disk space its logs use, how much is free, and how many days of logs it has. It reads only these numbers, over your tailnet.
+
+**Settings > Integrations** shows under **Log servers** how much space one day of logs uses, and whether the disk is large enough for 30 days. You also get one message about it, a week after you added the second log server.
+
+**While it is off:** the numbers on the page become outdated, and Fleet does not notice that a disk fills up. A log server with a nearly full disk accepts no more logs, whatever this schedule says.
+
+**At first:** Daily.
+
+Related: [Log servers](log-servers.md).
 
 ## Full setup check
 

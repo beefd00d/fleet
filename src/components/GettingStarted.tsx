@@ -16,12 +16,12 @@ const stateTags: Record<GettingStartedItem['state'], { color: string; text: stri
   withheld: { color: 'warning', text: 'Last signal not sent' },
 };
 
-/** What is not set up yet, with a link to the page where it is entered. Gone as soon as nothing is left. */
+/** What is not set up yet, with a link to the page where it is entered. Gone as soon as nothing is left but what Fleet works without. */
 export function GettingStarted() {
   const { data: items } = useSuspenseQuery(gettingStartedQuery());
   const open = items.filter(({ isSkipped }) => !isSkipped);
   const skipped = items.filter(({ isSkipped }) => isSkipped);
-  if (open.length === 0) return null;
+  if (open.every(({ isOptional, state }) => isOptional && state === 'missing')) return null;
   return (
     <Card
       size="small"

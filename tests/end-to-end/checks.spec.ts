@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
+import type { OutsideLook } from '../../src/server/checks/observation';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import { location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { startPanel } from '../../src/server/notifications/startPanel';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { homePortsCheckKey, parseAudit, type Audit } from '../../src/shared';
 import {
@@ -30,10 +32,15 @@ function readRecording(users: string[]): Audit {
   return audit;
 }
 
-function save(database: Database, name: string, audit: Audit | { problem: string }, { isSetUp = false } = {}) {
+function save(
+  database: Database,
+  name: string,
+  audit: Audit | { problem: string },
+  { isSetUp = false, answers = [] }: { isSetUp?: boolean; answers?: OutsideLook['answers'] } = {},
+) {
   const target = database.select().from(machine).where(eq(machine.name, name)).get();
   if (!target) throw new Error(`No ${name}`);
-  const outside = { answers: [], problems: [], notChecked: ['Not tried from outside: IPv6 2001:db8::7'] };
+  const outside = { answers, problems: [], notChecked: ['Not tried from outside: IPv6 2001:db8::7'] };
   database.transaction((transaction) =>
     saveResults(transaction, readSubject(transaction, settings, { machine: target, audit, outside, now: new Date() }), {
       isSetUp,
@@ -99,6 +106,49 @@ test('findings are shown worst first, and accepting one ends only that one', asy
   await expect(page.getByText('Reason: I added mallory for the backup')).toBeVisible();
 });
 
+test('public SSH that was never closed is one finding on the page, on the tab and in the panel', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      startPanel(database);
+      prepare(database);
+      const answers = [22, 5822].map((port) => {
+        const place = { address: '192.0.2.7', family: 'ipv4', port } as const;
+        return { ...place, answer: 'open' as const, isSsh: true };
+      });
+      save(database, 'cobalt', readRecording([]), { answers });
+    },
+  });
+  await openPage(page, `${address}/checks`);
+  const sentence = 'Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4';
+  const finding = page
+    .getByRole('list', { name: 'Not as expected' })
+    .getByRole('listitem')
+    .filter({ hasText: 'cobalt' })
+    .filter({ hasText: 'SSH' })
+    .filter({ hasText: 'Critical' });
+  await expect(finding).toHaveCount(1);
+  await expect(finding).toContainText('Public SSH was never closed');
+  await expect(finding).toContainText('press "Close public SSH"');
+  await expect(finding).not.toContainText('broken in');
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'checks-never-closed');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const entry = page
+    .getByRole('dialog', { name: 'Notifications' })
+    .getByRole('list', { name: 'From Fleet' })
+    .locator('> li')
+    .filter({ hasText: 'cobalt' })
+    .filter({ hasText: sentence });
+  await expect(entry).toHaveCount(1);
+  await expect(entry.getByText(sentence)).toHaveCount(1);
+  await expect(entry).not.toContainText('broken in');
+  await expectReadableText(page);
+  await takeScreenshot(page, 'panel-never-closed');
+});
+
 test('the tab of a machine shows its checks and asks for a new one', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare });
   await openPage(page, `${address}/checks`);
@@ -150,13 +200,32 @@ test('a list that nobody has looked at is accepted as a whole', async ({ page, s
   });
   await openPage(page, `${address}/checks`);
   const list = page.getByRole('list', { name: 'Not as expected' });
-  const users = list.getByRole('listitem').filter({ hasText: 'No new users' }).filter({ hasText: 'Not reviewed' });
+  await expect(list.getByText(/^\d+ lists to review$/)).toHaveCount(1);
+  await list.getByText(/^\d+ lists to review$/).click();
+  await takeScreenshot(page, 'checks-review');
+  await expectNoSidewaysScrolling(page);
+  const users = page
+    .getByRole('list', { name: 'Lists to review' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Users who can log in' });
   await expect(users).toContainText('alex, number 1000');
   await users.getByRole('button', { name: 'This is expected' }).click();
   await page.getByLabel('Why is it expected?').fill('I know them all');
   await page.getByRole('dialog').getByRole('button', { name: 'This is expected' }).click();
   await expect(page.getByText('Saved as expected')).toBeVisible();
   await expect(users).toHaveCount(0);
+  const rights = page
+    .getByRole('list', { name: 'Lists to review' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Ways to become root' });
+  await rights.getByRole('checkbox', { name: /90-fleet/ }).uncheck();
+  await rights.getByRole('button', { name: 'Save review' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Fleet will report this as a finding');
+  await expect(page.getByRole('dialog')).toContainText('Save this review of cobalt?');
+  await page.getByLabel('Why is something here not expected?').fill('I did not add it');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save review' }).click();
+  await expect(page.getByText('Review saved')).toBeVisible();
+  await expect(list.getByText('There is a way to become root that you said is not expected')).toBeVisible();
 });
 
 test('the machine that looks from outside is chosen in the settings', async ({ page, startOwnFleet }) => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   readAuditCheck,
+  unexpectedAnswer,
   type AddressFamily,
   type Audit,
   type AuditAnswer,
@@ -9,6 +10,7 @@ import {
   type CheckKey,
   type CheckSeverity,
   type Harm,
+  type LogServer,
   type TrueNasData,
   type TrueNasSnapshot,
   type HomePortsSnapshot,
@@ -17,6 +19,8 @@ import {
   type SftpSpace,
   type WatchedFolder,
 } from '../../shared';
+import type { PublicSshHistory } from '../ssh/publicSshHistory';
+import type { LogStoreState } from '../logs/logSnapshots';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import type { SlowResult } from '../benchmarks/compareRuns';
 import type { dnsRecord, machine, updateState } from '../database/schema';
@@ -39,9 +43,13 @@ export interface ObservedItem {
   expected: string | null;
   severity: CheckSeverity;
   meaning: string;
+  /** That it may be a break-in. Comes after `meaning`, unless the owner has looked at it and said that it is not expected. */
+  advice?: string;
   origin?: ItemOrigin;
   /** As in `CheckDifference`. */
   answeredAt?: string[];
+  /** As in `CheckDifference`. */
+  isIpv6Untested?: boolean;
 }
 
 /** What one check found. For a rule the items are what breaks it, and for a list everything that is there. */
@@ -111,6 +119,38 @@ export interface SftpLook {
   foldersWithClosedParts: readonly string[];
 }
 
+/** The log server that runs on the machine. */
+export interface OwnLogServer {
+  /** When it last responded, if it does not respond now. */
+  silentSince: string | null;
+  /** Since when it fails again and again, or never responds. Null when that is no longer than `unsteadyMinutes`. */
+  unsteadySince: string | null;
+  /** Null when it did not say it this time. */
+  store: LogStoreState | null;
+  /** A short time ago it refused the lines of today, or its disk was too full. */
+  wasRefusingLately: boolean;
+  wasFullLately: boolean;
+}
+
+/** What the log servers say about the lines of a machine. */
+export interface LogLook {
+  /** Each that gets logs, in the order in which they are asked. */
+  servers: {
+    machineId: string;
+    name: string;
+    /** In the last day, or null when there was none. */
+    lastLineAt: string | null;
+    /** Why this server says nothing about the machine now, or null. */
+    notChecked: string | null;
+  }[];
+  /** Why none of them can say anything about the machine, or null. */
+  notChecked: string | null;
+  /** Its lines with a time in the future on the log server that has most of them. Null when no log server could say it. */
+  linesAhead: number | null;
+  /** Null when this machine is no log server. */
+  ownServer: OwnLogServer | null;
+}
+
 /** Everything that the checks of one machine are judged from. */
 export interface Subject {
   machine: typeof machine.$inferSelect;
@@ -126,7 +166,7 @@ export interface Subject {
   adminFingerprints: ReadonlySet<string>;
   /** Of `fleet-restore-ssh` in this version, or null when it is not known. */
   restoreProgramHash: string | null;
-  /** Of the files that the role `firewall` writes whole, by name. */
+  /** Of the files of UFW that the role `firewall` writes, by name. */
   firewallTemplates: ReadonlyMap<string, string>;
   /** Null when the machine should not install security updates by itself. */
   automaticUpdatesSince: Date | null;
@@ -134,6 +174,10 @@ export interface Subject {
   /** Those that Fleet made for this machine. */
   records: { record: typeof dnsRecord.$inferSelect; name: string; address: string | null }[];
   publicAddresses: { address: string; family: AddressFamily }[];
+  /** Null when this version of Fleet cannot read its list. */
+  logServers: LogServer[] | null;
+  /** The names of other machines that give the same `/etc/machine-id`. */
+  sameMachineId: string[];
   /** Only for a TrueNAS system. */
   trueNas?: {
     data: TrueNasData | null;
@@ -147,8 +191,18 @@ export interface Subject {
   /** What was slower than usual twice. Null in every check but that of the benchmarks. */
   slowResults: SlowResult[] | null;
   now: Date;
+  /** As it was saved. `saveResults` judges it again before the other checks. */
+  publicSsh: PublicSshHistory;
+  /** `ssh_public_ports` has port 22 open to the internet, as a finding or accepted. `saveResults` sets it before the other checks. */
+  isPort22Said: boolean;
+  /** When the `fleet-audit` of the machine is older than that of this Fleet: both versions. Otherwise null. */
+  oldAudit: { version: string; wanted: string } | null;
+  /** The checks that could not run because of it. `saveResults` adds them, and judges `audit_program` after them. */
+  missedByOldAudit: Set<CheckKey>;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;
+  /** Null in every check but that of the logs, and when the machine does not send any. */
+  logs: LogLook | null;
   /** What earlier looks at the hardware add. Null in every other check. */
   hardware: HardwareHistory | null;
   /** Null for everything that is no SFTP storage. */
@@ -182,10 +236,15 @@ export function makeId(kind: string, ...parts: string[]): string {
 /** Stands for one thing in one state, so that nothing else can be accepted in its place. */
 export const markOf = (id: string, value: string | null) => hashOf(JSON.stringify([id, value]));
 
+/** Of a finding, whatever its value is. */
+export const markOfId = (id: string) => markOf(id, null);
+
 /** Findings of several checks about the same port are one piece of news. */
 export const portId = (protocol: string, port: number | string, ...parts: string[]) =>
   makeId(`port:${protocol}/${port}`, ...parts);
 
+/** The value of an opening for everybody. It is saved and compared, so its words never change. */
+export const openToInternet = 'Open to the internet';
 export const placeOf = ({ address, port }: Pick<OutsideAnswer, 'address' | 'port'>) => `${address} ${port}`;
 
 /** A port that was open and that nobody tried this time may still be open. */
@@ -195,14 +254,8 @@ export function cannotTellFromOutside({ answers }: OutsideLook): NonNullable<Obs
 }
 export const subjectOf = (id: string): string | null => (id.startsWith('port:') ? (id.split('|')[0] ?? null) : null);
 
-const describeAbsence = (name: AuditCheckName, answer: 'absent' | 'missing') =>
-  `${name} ${answer === 'absent' ? 'is not on this machine' : 'is not known to the fleet-audit of this machine'}`;
-
-/** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
-export const notThere = (name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere => ({
-  notThere: describeAbsence(name, answer),
-  ...(answer === 'absent' && saidBy && { saidBy }),
-});
+/** The same for everything that it does not say, so that a page shows it once. */
+export const unknownToOldAudit = 'The checks program on this machine is older than Fleet, so it does not report this';
 
 /** The answers of the machine for one check, with everything that it could not say. */
 export class Evidence {
@@ -216,15 +269,34 @@ export class Evidence {
   read<Name extends AuditCheckName>(name: Name): AuditValue<Name> | null {
     const answer = this.readIfPresent(name);
     if (answer !== 'absent' && answer !== 'missing') return answer;
-    this.problems.push(describeAbsence(name, answer));
+    this.addProblem(this.describeAbsence(name, answer));
     return null;
+  }
+
+  /** Only an older program has an excuse. One of this version that leaves something out is named as it is. */
+  private describeAbsence(name: AuditCheckName, answer: 'absent' | 'missing'): string {
+    if (answer === 'absent') return `${name} is not on this machine`;
+    return this.subject.oldAudit ? unknownToOldAudit : `${name} is not known to the fleet-audit of this machine`;
+  }
+
+  addMissing(name: AuditCheckName) {
+    this.addProblem(this.describeAbsence(name, 'missing'));
+  }
+
+  /** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
+  notThere(name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere {
+    return { notThere: this.describeAbsence(name, answer), ...(answer === 'absent' && saidBy && { saidBy }) };
+  }
+
+  addProblem(problem: string) {
+    if (!this.problems.includes(problem)) this.problems.push(problem);
   }
 
   /** `absent` when the machine does not have it, and `missing` when its `fleet-audit` does not look for it. */
   readIfPresent<Name extends AuditCheckName>(name: Name): AuditValue<Name> | 'absent' | 'missing' | null {
-    const { audit } = this.subject;
+    const { audit, oldAudit } = this.subject;
     if (!('sections' in audit)) {
-      if (!this.problems.includes(audit.problem)) this.problems.push(audit.problem);
+      this.addProblem(audit.problem);
       return null;
     }
     const answer: AuditAnswer<AuditValue<Name>> = readAuditCheck(audit, name);
@@ -235,7 +307,9 @@ export class Evidence {
         this.problems.push(`${name}: ${answer.problems.join('. ') || 'a part could not be read'}`);
         return answer.value;
       case 'unknown':
-        this.problems.push(`${name}: ${answer.reason}`);
+        this.addProblem(
+          oldAudit && answer.reason === unexpectedAnswer ? unknownToOldAudit : `${name}: ${answer.reason}`,
+        );
         return null;
       default:
         return answer.status;

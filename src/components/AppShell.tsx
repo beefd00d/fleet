@@ -1,4 +1,5 @@
 import {
+  AppstoreOutlined,
   CloudDownloadOutlined,
   DashboardOutlined,
   FieldTimeOutlined,
@@ -15,6 +16,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { mainPages, settingsPages } from '../shared';
+import { NotificationBell } from './notifications/NotificationBell';
 
 /** The menu. A page is added here and in `src/shared/pageReferences.ts` together with its route, never before it exists. */
 const navigation = [
@@ -22,6 +24,7 @@ const navigation = [
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/checks', name: mainPages['/checks'], icon: <SafetyCertificateOutlined /> },
+  { path: '/services', name: mainPages['/services'], icon: <AppstoreOutlined /> },
   { path: '/uptime', name: mainPages['/uptime'], icon: <FieldTimeOutlined /> },
   { path: '/domains', name: mainPages['/domains'], icon: <GlobalOutlined /> },
   { path: '/updates', name: mainPages['/updates'], icon: <CloudDownloadOutlined /> },
@@ -73,11 +76,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       itemRender={({ title }) => title}
       // ProLayout adds a button like this one only when its script finds a phone. This one is there from the start.
       headerContentRender={({ onCollapse }) => (
-        <div className="flex h-full items-center gap-2 md:hidden">
-          <Button type="text" icon={<MenuOutlined />} aria-label="Open the menu" onClick={() => onCollapse?.(false)} />
-          <Link to="/" className="text-base font-semibold text-text">
-            Fleet
-          </Link>
+        <div className="flex h-full items-center">
+          <div className="flex items-center gap-2 md:hidden">
+            <Button
+              type="text"
+              icon={<MenuOutlined />}
+              aria-label="Open the menu"
+              onClick={() => onCollapse?.(false)}
+            />
+            <Link to="/" className="text-base font-semibold text-text">
+              Fleet
+            </Link>
+          </div>
+          <div className="ms-auto flex">
+            <NotificationBell />
+          </div>
         </div>
       )}
       headerTitleRender={(_logo, title) => <Link to="/">{title}</Link>}

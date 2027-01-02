@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:48 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
-filled: see "First data". No code fills these yet: `log_ignore_rule`,
+filled: see "First data". No code fills these yet:
 `guide_progress`, `provider_key`, `certificate` and `certificate_target`.
 
 ## What this file holds
@@ -56,9 +56,14 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `setup_skipped_items` | The keys of the items of "Getting started" that the owner skipped. Saving the keys of an item takes it out. `reserved_names` is put there when the list becomes empty |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
+| `iplocate_check`, `maxmind_check` | How the last test of the key went. For iplocate.io also the last lookup, and for MaxMind a download that it refused because of the keys. Never the key |
+| `geolite_download`, `db_ip_download` | Why the last download of that database failed. No row when it went well |
+| `fallback_database` | `geolite2` or `db-ip`. Without the row it is `db-ip` |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `homes_without_gateway` | By the ID of the location: the open ports of a home, their findings and what was accepted, from when its gateway left until the next one takes over, at most 24 hours. Never the address. The shape is in `src/server/home/homesWithoutGateway.ts` |
 | `heartbeat_check` | How the last signal went. Never the address |
+| `dokploy_check` | What the last test of the two keys of Dokploy found. Never the keys |
+| `dokploy_servers` | By the ID of the machine: its server in Dokploy, the address that it has there, and the type and fingerprint of the key that Dokploy logs in with |
 | `uptime_announcements` | Which outages the owner has a message about, until the message that they are over |
 | `uptime_exclusions` | By monitor: the places that do not check it, and why |
 | `uptime_rolled_until` | Until when the results of monitors are added up by hour |
@@ -66,6 +71,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `timezone` | The timezone of Fleet that the owner chose. Without it, or when it cannot be read, `FLEET_TIMEZONE`. It only says how times are shown: see "The timezone" in `docs/architecture.md` |
 | `schedules_in_utc` | That the schedules and billing periods of an older Fleet, which were in the timezone, are converted to UTC |
 | `benchmark_settings` | The traffic limit and the locations of the network test. Without it, those in `src/shared/benchmarks.ts` |
+| `certificate_settings` | Whether new certificates come from Let's Encrypt or from its staging service. Without it, or when it cannot be read, Let's Encrypt |
+| `notification_panel_started` | When the panel Notifications came to this database. What was over by then was marked as read |
 | `benchmark_choices` | By the ID of the machine: whether the owner turned the network test, or the schedule of a Proxmox node, on or off. Without an entry the rules decide |
 
 ### Machines (`machines.ts`)
@@ -77,11 +84,12 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `tag`, `machine_tag` | Tags | `machine` |
 | `machine_role` | Additional roles, never the main one | `machine`, `role` |
 | `machine_address` | IP addresses | `machine` |
+| `address_lookup` | One row for each address that was looked up, with its `source`: everything that iplocate.io said (`iplocate`), or only the network from GeoLite2 (`geolite2`) for an address without an answer of iplocate.io. `null` is unknown, and `is_hosting` without `hosting_provider` is a datacenter of an unknown provider | None, because an address is looked up before its machine is there. Joined by `address` |
 | `ssh_access` | How Fleet logs in. The way through a home gateway is not here, because it is looked up each time | `machine` |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, when ZFS and Btrfs were last verified, and every array, pool and disk with SMART that was seen (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`). `sftp` is what the last looks at SFTP storage found (`sftpSnapshotSchema` in `src/shared/sftp.ts`), and goes with its login. `cpu_time` has the last two daily readings of the CPU counters, for the steal | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `log_counts`, `log_errors` (for one hour), `log_server` and `log_absence` are in "Errors in the logs" of `docs/architecture.md`. `log_server` also has the last time of trouble and what the store does with new lines. `containers` has the containers that Pulse sees on a machine, with `fetched_at` as the time when the machine reported them. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `public_ssh_history` says whether public SSH was ever closed (`history`: `closed_before`, `never_closed` or `not_seen`), and never leaves `closed_before`. It has the last state of each sign of that, `open` or `closed` (`signs`), when the last lockdown was confirmed (`lockdownMark`), whether its finding speaks for the check of what listens too (`saysListening`), and for each address when a check from outside last got no answer on both ports of SSH while the machine itself answered (`silentAt`). `pulse` and `tailscale` are what these services said last, and go when the link changes. `hardware` is what the tasks `kernel_check` and `hardware_check` read last, the counters with their changes of 7 days, restarts that Fleet did not start, when ZFS and Btrfs were last verified, and every array, pool and disk with SMART that was seen (`src/server/hardware/hardwareSnapshot.ts`). `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`). `sftp` is what the last looks at SFTP storage found (`sftpSnapshotSchema` in `src/shared/sftp.ts`), and goes with its login. `cpu_time` has the last two daily readings of the CPU counters, for the steal | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -100,13 +108,13 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet |
-| `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
+| `service` | Cache of what runs on a machine | `machine`. The services of Dokploy (`dokploy`, by their ID there) and the apps of TrueNAS (`truenas`, by name). Containers that nothing manages have no row. `running_state` is filled for TrueNAS only; `container_count`, `cpu_percent` and `ram_mb` are empty, because the live state is worked out when a page is read (`listServices.ts`). `placed_at` is when Dokploy was last asked where it runs. `dokploy_server_id` null means Dokploy's own server only when `placed_at` is set |
+| `log_ignore_rule` | Messages that the owner hid: the exact text of a group, for a service or all when null | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
 | `monitor_state` | How each monitor is now, one row for each address family. Lists and the dashboard read this and not the results | `monitor` |
 | `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour. Each is of one address family | `monitor`, `machine` |
 | `incident` | Times in which a monitor was `down`, at most one open per monitor and address family. `partial` makes none | `monitor` |
-| `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo | `machine`, `machine_address`, `service` |
+| `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo. `dns_record.https` (`fleet` or `elsewhere`, without a check in the database) is for Phase 4b and empty today | `machine`, `machine_address`, `service` |
 | `certificate`, `certificate_target` | Certificates, and where they are delivered | `machine` |
 
 ### Work (`work.ts`)
@@ -116,6 +124,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
 | `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself, and in `schedule` also for the default of all machines |
+| `poll_hour` | How long the polls of an hour took, one row for each poll and hour. See "Schedules" | |
 | `task_request` | A task that must run soon, whatever its schedule says. At most one for each task and machine, and gone when the run starts | `machine`, or null |
 | `integration_state` | How the last poll of an outside service went, one row for each. Overwritten each time | |
 | `notification` | The outbox: what waits to be sent to the owner, and what was sent. See "Notifications" in `docs/architecture.md` | `machine`, null once deleted |
@@ -129,7 +138,7 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
   because the owner is only offered a new one.
 - An identifier in `identifier_history` cannot be used again or removed. Changing one, or deleting its machine, adds it
   there. While a machine is `awaiting_ip` both give the identifier back, so a machine with one cannot return to that state.
-- The central machine cannot be deleted. A constraint also keeps it from being retired.
+- The Fleet host cannot be deleted. A constraint also keeps it from being retired.
 - A location's code cannot change, and `in_use` cannot be turned off, while a machine uses it.
 - An event cannot be changed or deleted.
 
@@ -153,7 +162,7 @@ run `pnpm db:generate`.
 | `monitor`, `monitor_state` | `type`, `address_family`, `expect`, `reach`; `state`, `address_family` |
 | `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
 | `certificate`, `certificate_target` | `status`; `method` |
-| `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
+| `job`, `job_step`, `schedule_run`, `poll_hour` | `status`; `status`; `result`; `last_state` |
 | `notification` | `kind`, `severity` |
 
 These have no list in the database, so a new value needs no migration:
@@ -161,7 +170,7 @@ These have no list in the database, so a new value needs no migration:
 - `job.type` and `job_step.key`. The code has them in `src/shared/jobs.ts`.
 - `snapshot.integration`, `integration_link.integration`, `discovered_item.integration`
 - `event.type`, `event.actor`, `setting.key`
-- `schedule.task_key`, `schedule_run.task_key`, `task_request.task_key`. The code has them in `src/shared/schedules.ts`
+- `schedule.task_key`, `schedule_run.task_key`, `poll_hour.task_key`, `task_request.task_key`. The code has them in `src/shared/schedules.ts`
 - `integration_state.integration`
 - `expected_state.check_key`, `check_result.check_key`. The code has them in `src/shared/checks.ts`
 - `check_result.last_known_status`, `last_known_severity`. TypeScript has the lists, but the database does not check them: see "Migrations"
@@ -174,7 +183,7 @@ These have no list in the database, so a new value needs no migration:
 | Table | Rule |
 |---|---|
 | `machine` | The form of `name` and `identifier`. `sequence` from 1 to 99. `identifier` and `sequence` only together, and with a main role and a location. Except when `unassigned`: a name, a location and a main role, which a network device does not need |
-| `machine` | The central one is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
+| `machine` | The Fleet host is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
 | `machine_address` | `prefix` up to 32 or 128, by family |
 | `ssh_access`, `sftp_endpoint`, `monitor` | `port` from 1 to 65535 |
 | `role`, `location`, `reserved_label` | The form of the code or the identifier |
@@ -250,7 +259,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
   Only `always_on` and `accepts_new_services` go back to their defaults, because they would still count.
 - SFTP storage from before this rule can have another main role. It can only be changed to `sto`.
 - **A wrong `hosting` is corrected by `changeHosting`** (`src/server/machines/changeHosting.ts`) while there is no job of any type, no `dns_record`, no address or
-  name on the tailnet, and it is a draft or never needs a setup. Not for the central machine or an order.
+  name on the tailnet, and it is a draft or never needs a setup. Not for the Fleet host or an order.
   `findHostingChangeProblem` has the reasons, which the page shows with what to do instead. In one transaction with it:
   - `kind` stays a server or stays what it is (`listKindsAt`). A VPS becomes a dedicated server at home.
   - The scope of its private addresses changes between `private` and `lan`, `is_home_gateway` is cleared, and at home `detected_location` too.
@@ -275,7 +284,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
 - **The list of reserved names holds the machines that the owner has already.** Its names and identifiers are never suggested, and
-  only the machine that has one gets it: the central machine when it is registered, and one that is added with its address
+  only the machine that has one gets it: the Fleet host when it is registered, and one that is added with its address
   after the owner confirms that it is that machine (`usesReservedName`). An order cannot use such a name, because its machine does not
   exist yet.
 - `releaseReservation` takes the name off the list in the same transaction. The machine is offered the identifier that is reserved
@@ -299,6 +308,9 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
+- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again every hour on Fleet's own machine, because of its license, and one from iplocate.io when its key is removed. The others stay. A source without a place means that no database could be read, and that the worker looks again within an hour.
+- **An answer of iplocate.io is kept** as long as a machine has the address, and a day longer. Removing the key deletes them. It replaces a row of GeoLite2, never the other way round.
+- The provider that iplocate.io names is only suggested in the form for a new machine. Nothing copies it to `machine.provider_id`.
 
 ## DNS records
 
@@ -357,7 +369,7 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- **Removed today:** rows of `schedule_run` that started more than 90 days ago, except the last one of each task, after each nightly backup that worked
+- **Removed today:** rows of `schedule_run` that started more than 90 days ago, except the last one of each task, and rows of `poll_hour` of hours before that, after each nightly backup that worked
   (`removeOldRuns`). With the backup switched off nothing is removed.
 - `monitor_result` is kept for 7 days and `monitor_result_hour` for 1 year. `rollUp` removes them, once an hour.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`.
@@ -365,6 +377,9 @@ The database does not check these.
 - `locations_failing` of `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from. That of `monitor_state` has IDs: during an outage Fleet compares them with the next look, and a machine can get another name meanwhile.
 - `monitor.address_family` can be `both`. A result, a state and an incident are always of one family.
 - `sftp_endpoint` holds no password: it is in the sealed file `integrations/sftp-<machine id>`. `status` has the values of `ssh_access.status`. Whoever builds deleting a machine has to delete that file too, as `removeSftpAccess` does.
+- `certificate` holds no private key: it is with the certificate in the sealed file `certificates/<id of the row>`. Whoever deletes a row deletes that file too (`removeCertificateFiles`). Nothing writes these two tables yet.
+- `certificate.fingerprint` and `certificate_target.delivered_fingerprint` are SHA-256 in capital letters with colons, as `fingerprint256` of Node gives it. `delivered_fingerprint` is what the machine served, not what was sent.
+- `certificate_target.external_id` is the ID of the certificate in Dokploy. Each server has one of its own. `proxy` is `caddy` or `nginx`, only for the method `files`. TypeScript has the list, but the database does not check it.
 - `watched_folders` has what the owner entered and, in `lastChangeAt`, what Fleet saw. Read the row again in the transaction that saves it. `capacity_gb` counts in 1024³ bytes.
 
 ## What is detected
@@ -377,7 +392,7 @@ The database does not check these.
 | `threads`, `cpu_model`, `cpu_ghz` | `hardware.processor` | The highest speed. Null when the machine does not say |
 | `ram_mb` | `hardware.memory` | What the system can use, a little less than was bought |
 | `disks`, `disk_total_gb` | `hardware.disks`, `hardware.filesystems` | In units of 1024³ bytes, as `df -h` shows them, so a disk sold as 2 TB is 1863 GB. Disks below 1 GB are left out |
-| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the central machine has its short name |
+| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the Fleet host has its short name |
 | `specs_source`, `specs_detected_at` | | `none` until something of the first four rows was read |
 
 - **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older
@@ -500,7 +515,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `optionalStepProblem`, why a setup ended without Pulse; `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `preview_change`, `fix_check` and `change_firewall` the `change`, the `finding` that it puts right, and the `preview` that the owner saw, with its hash. For `change_records` and `point_name` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. For `install_updates` the `updateScope`. For `update_machines` the `updateRun`: the machines in their order, how far each is, its job, and the findings that were open before. For a restart in the window of a machine `restartUntil`, the end of the window, and once it begins `restart`: when it was sent, the boot ID before it and what ran. For a job that looks again later `notBefore`, in milliseconds since 1970: it is `queued` until then, and its step `pending` with a `started_at`. The time 0 means at once, before all others. While it waits for DNS `silentLooks`: how often each nameserver did not answer, one look after the other. For a job that the worker went on with after a stop `timesContinued`. Never a secret |
+| `job.parameters` | `optionalStepProblems`, by step why a setup ended without Dokploy or Pulse; `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `preview_change`, `fix_check` and `change_firewall` the `change`, the `finding` that it puts right, and the `preview` that the owner saw, with its hash. For `change_records` and `point_name` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. For `install_updates` the `updateScope`. For `update_machines` the `updateRun`: the machines in their order, how far each is, its job, and the findings that were open before. For a restart in the window of a machine `restartUntil`, the end of the window, and once it begins `restart`: when it was sent, the boot ID before it and what ran. For a job that looks again later `notBefore`, in milliseconds since 1970: it is `queued` until then, and its step `pending` with a `started_at`. The time 0 means at once, before all others. While it waits for DNS `silentLooks`: how often each nameserver did not answer, one look after the other. For a job that the worker went on with after a stop `timesContinued`. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job.queued_at` | When it was last put into the queue: at first, by **Run again**, or because the worker goes on with it after a stop. Not when it only looks again later. The wait before a start is counted from it. Null for a job of an older version, whose wait is not shown |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
@@ -535,7 +550,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `geolite_refresh`, `pulse_read`, `dokploy_read`, `tailscale_read`, `network_read`, `truenas_read`, `monitors_check`, `heartbeat_send`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates`, `restart_window`, `kernel_check`, `hardware_check`, `disk_test_short`, `disk_test_long`, `benchmark` and `steal_read`, and for each SFTP storage `sftp_login_check`, `sftp_folders_check` and `sftp_space_check`, and `log_space`, `log_counts` and `log_silence` for the logs. One with `isBuilt: false` there is not in use yet and has no row. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -547,13 +562,21 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 
 | Column of `schedule_run` | Means |
 |---|---|
-| `task_key`, `machine_id` | The task and its machine. There is no link to the row in `schedule`. Polls have no rows here: see `integration_state` |
+| `task_key`, `machine_id` | The task and its machine. There is no link to the row in `schedule`. Polls have no rows here: see `integration_state` and `poll_hour` |
 | `due_at`, `started_at`, `finished_at` | When it should have started, when it did, and when it ended. The next time is counted from `started_at` |
 | `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` when it could not do its work and that is no failure, such as a job that worked on the machine |
 | `skip_reason` | Why it was skipped, for the owner. The reason of a failure is only in the log of `worker` |
 | `timings` | What it waited for, the parts of each login, and whether it was cut off: `RunTimings` in `src/shared/diagnostics.ts`. Null when there is nothing to tell, and for runs of older versions. Only numbers, reasons from a fixed list and IDs of machines. Removed with its row |
 
-`schedule_run_started_at_index` and `job_step_times_index` are for Settings > Diagnostics. The second has every column that is counted, because `output` comes before the times in a row and can be long.
+`schedule_run_times_index` and `job_step_times_index` are for Settings > Diagnostics. The first has all that is counted, also three values of `timings`, so damaged JSON cannot be saved there: see "The graphs of Diagnostics" in `docs/architecture.md`. `schedule_run_started_at_index` finds the first record. The second has every column that is counted, because `output` comes before the times in a row and can be long.
+
+| Column of `poll_hour` | Means |
+|---|---|
+| `task_key`, `hour` | The poll, and when the hour begins in UTC. One row for both. A run is in the hour in which it started |
+| `runs` | All of them. Those that were skipped or interrupted are only in this number |
+| `succeeded_runs`, `failed_runs`, `succeeded_time`, `failed_time`, `slowest_succeeded`, `slowest_failed` | Exact, in milliseconds. Zero without such a run |
+| `succeeded_buckets`, `failed_buckets` | How many runs took about as long, such as `{"66":118,"67":2}`, by the number of `bucketOf` in `durationBuckets.ts`. **Changing the width of a bucket makes the saved ones wrong** |
+| `last_at`, `last_state` | When the last run started, and how it ended |
 
 ## Checks and notifications
 
@@ -561,7 +584,7 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 
 | Column | Means |
 |---|---|
-| `expected_state.expected` | `{items: [{id, value, origin?, missingSince?, answeredAt?}]}`. For a rule that holds everywhere only the accepted exceptions. `set_by` is `setup` for what Fleet saved itself, also after a job |
+| `expected_state.expected` | `{items: [{id, value, origin?, missingSince?, answeredAt?, review?}]}`. `review` is `needed` for users, keys and sudo rules that a setup found and Fleet did not make, until the owner has looked at them, and then `done`. For a rule that holds everywhere only the accepted exceptions. `set_by` is `setup` for what Fleet saved itself, also after a job |
 | `check_result.actual` | `{items, problem, notChecked, isReviewed}`: all that is there, why something could not be read, and what nobody looked at. `src/server/checks/compare.ts` has both forms |
 | `check_result.differences` | A list of `CheckDifference`: each thing that is not as expected, with an ID that stays the same, so that a second new user is a new finding |
 | `check_result.unknown_since` | Since when the check cannot run. Null while it can. After 24 hours it is a finding of its own |
@@ -574,13 +597,15 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` counts only for a message that an address refused. Every other pause belongs to the address (`notification_target_*`) |
 | `notification.deliveries` | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent`, `unknown` or `refused`, or `{ failures }` with how often the address failed on it without saying why. Only the worker writes it. Null when no address has it yet, and again once Fleet is done with the message |
+| `notification.findings` | The findings of checks that the message told about: `ToldFinding` in `src/shared/notifications.ts`. `firstSeenAt` is part of what identifies one. Null for a message about anything else, and for one from before `0011_notification_panel`, whose findings the panel takes from its text. Whether one is still open is never saved here |
+| `notification.read_at`, `dismissed_at` | Only for the panel Notifications, and filled by the owner. A dismissed row stays, because the sender and the daily summary need it. Whoever reads the outbox for sending must not look at them |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
 
 ## Migrations
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-4` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel, and `0012_address_lookup` from the location lookup. `0013_poll_hours` is from the graphs of Diagnostics. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

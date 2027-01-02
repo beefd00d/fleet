@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { listForeignAccess } from '../../server/checks/readChecks';
 import { saveResults } from '../../server/checks/saveResults';
 import { queueAfterSetup } from '../../server/benchmarks/queueBenchmark';
 import { readSubject } from '../../server/checks/subject';
@@ -7,13 +8,14 @@ import { publishMachineNames } from '../../server/dns/machineNames';
 import { oneAtATime } from '../../server/dns/oneAtATime';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
-import type { JobStepKey, SetupJobType } from '../../shared';
+import { lifecyclesToSetUp, type JobStepKey, type SetupJobType } from '../../shared';
 import { readNewMachine } from '../checks/readNewMachine';
 import { skipped, StepFailure, succeeded, succeededWith, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { removeSetupKey } from '../fixes/removeSetupKey';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
-import { isNotBuilt } from '../notBuilt';
+import { registerInDokploy } from '../dokploy/registerInDokploy';
+import { sendLogs } from '../logServers/sendLogs';
 import { connectToPulse } from '../pulse/installPulseAgent';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
@@ -43,14 +45,13 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
 export const finishSetup: Step = async (context) => {
   const { database, settings, job, log } = context;
   const keyProblem = await removeSetupKey(context);
-  const result = keyProblem === null ? succeeded : succeededWith(keyProblem);
   const target = database
     .select()
     .from(machine)
     .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
     .get();
   // It was set up before. What somebody changed since then must not become the expected state without the owner.
-  if (!target) return result;
+  if (!target) return keyProblem === null ? succeeded : succeededWith(keyProblem);
   const found = await readNewMachine(context, target);
   database.transaction(
     (transaction) => {
@@ -71,7 +72,14 @@ export const finishSetup: Step = async (context) => {
     { behavior: 'immediate' },
   );
   if (found) log('Saved the users, keys, rules and ports as the expected state');
-  return result;
+  const toReview = listForeignAccess(database, target.id);
+  for (const { text, hint } of toReview) log(`To review, not created by Fleet: ${text}${hint ? `. ${hint}` : ''}`);
+  const reviewNote =
+    toReview.length > 0
+      ? 'This machine has users, SSH keys or rights to become root that Fleet did not create. Review them on the Checks tab: keep or remove each'
+      : null;
+  const notes = [keyProblem, reviewNote].filter((note) => note !== null);
+  return notes.length === 0 ? succeeded : succeededWith(notes.join('. '));
 };
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;
@@ -92,13 +100,13 @@ const work: Record<SetupStepKey, Step> = {
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
-  logs: isNotBuilt,
-  dokploy: isNotBuilt,
+  logs: sendLogs,
   facts: async (context) => {
     await detectMachine(context, await runRoles(context, 'audit'));
     return succeeded;
   },
   lockdown: lockDownNewMachine,
+  dokploy: registerInDokploy,
   pulse: connectToPulse,
   finalize: finishSetup,
 };
@@ -119,13 +127,13 @@ export const defineSetup = <Key extends JobStepKey<SetupJobType>>(
   steps: Object.fromEntries(
     Object.entries<Step>(steps).map(([key, step]) => [key, withSkipRule(key as Key, step)]),
   ) as Record<Key, Step>,
-  optionalStep: 'pulse' satisfies JobStepKey<SetupJobType>,
+  optionalSteps: ['dokploy', 'pulse'] satisfies JobStepKey<SetupJobType>[],
   // A machine that is set up already stays active while the job runs again.
   begin: ({ database, job }) => {
     database
       .update(machine)
       .set({ lifecycle: 'bootstrapping' })
-      .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, ['draft', 'failed'])))
+      .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, lifecyclesToSetUp)))
       .run();
   },
   end: (transaction, { id, machineId, status }) => {

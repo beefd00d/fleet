@@ -14,6 +14,8 @@ import { machine, machineAddress, machineRole, role } from '../database/schema';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
+import { findDokploySkip } from '../dokploy/findDokploySkip';
+import { findLogsSkip } from '../logServers/findLogsSkip';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readPulseAccess, type PulseSettings } from '../integrations/pulseAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
@@ -58,8 +60,8 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
         ? null
         : findTailnetSkip(database, settings, machineId) &&
           'Tailscale is not set up, and Pulse can only be reached over the tailnet',
-  logs: () => 'There are no log servers yet',
-  dokploy: () => 'Dokploy is not connected to Fleet yet',
+  logs: findLogsSkip,
+  dokploy: findDokploySkip,
   lockdown: (database, settings, machineId) =>
     findMachine(database, machineId)?.hosting === 'home'
       ? "Off for a machine at home. The router already blocks the internet, and SSH at home is a way back in. You can close it later on the machine's page"
@@ -134,7 +136,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       ? 'Adds the node to Pulse, which reads it and its guests through the read-only account. Installs nothing.'
       : 'Installs the agent that reports load, memory, disks, traffic and containers to Pulse. It accepts no commands. It is in the docker group, which has as much power as root.',
     logs: "Installs the agent that sends the machine's logs to the log servers.",
-    dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
+    dokploy: `Registers the machine in Dokploy at its Tailscale address and prepares it for apps: gives Dokploy's SSH key access as ${user}, which lets Dokploy do anything on the machine, and starts Docker Swarm and Traefik.`,
     facts: isNode
       ? 'Installs fleet-audit and saves the hardware, the system, the addresses, the storage and the guests in the inventory.'
       : 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',

@@ -53,7 +53,7 @@
   check_mode: false
   when: pulse_agent_connection.state is defined
 
-# Without this, a stopped Pulse would also end the setup of the central machine, where the agent is there already.
+# Without this, a stopped Pulse would also end the setup of the Fleet host, where the agent is there already.
 - name: Say that the agent is left as it is
   ansible.builtin.debug:
     msg: "Pulse does not answer at {{ pulse_agent_url }}, so its agent on this machine was left as it is"

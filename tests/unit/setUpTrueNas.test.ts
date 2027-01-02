@@ -7,6 +7,7 @@ import { event, job, jobStep, location, machine, machineAddress } from '../../sr
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
+import { logServerAccess, readLogServers, saveLogServer } from '../../src/server/logServers/logServers';
 import { removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine } from '../../src/server/machines/changeMachine';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
@@ -19,6 +20,7 @@ import {
 } from '../../src/server/trueNas/trueNasSetup';
 import {
   decideConnection,
+  findTrueNasLogsProblem,
   findUndecided,
   isTrueNasJob,
   previewTrueNasSetupSchema,
@@ -31,6 +33,7 @@ import {
 import { cleanUp } from '../../src/worker/cleanUp';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
+import { logReadToken, startFakeLogServer, type FakeLogServer } from '../fakeLogServer';
 import { startFakePulse, type FakePulse } from '../fakePulse';
 import { exampleAuthKey, exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
 import { startFakeTrueNas, type FakeTrueNas } from '../fakeTrueNas';
@@ -48,7 +51,7 @@ vi.mock('node:timers/promises', async (load) => {
 
 const actor = 'owner@example.dev';
 const address = '127.0.0.1';
-const secrets = ['t'.repeat(64), pulseSecret, exampleAuthKey, 'tskey-auth-kSecret'];
+const secrets = ['t'.repeat(64), logReadToken, pulseSecret, exampleAuthKey, 'tskey-auth-kSecret'];
 
 let database: Database;
 let settings: WorkerSettings;
@@ -989,6 +992,257 @@ it('keeps the role and the address of the machine while a job for it waits', asy
     .get();
   const move = { ...change, primaryRoleId: machines.trueNas.id, locationId };
   expect(assignMachine(database, { ...move, seenUpdatedAt }, actor)).toEqual({ ok: false, problem });
+});
+
+describe('the logs of TrueNAS', () => {
+  let copper: FakeLogServer;
+  let zinc: FakeLogServer;
+  const names = ['copper', 'zinc'] as const;
+  const placeOf = ({ address: host }: FakeLogServer) => ({
+    host: `${host}:5514`,
+    transport: 'TCP',
+    tls_certificate: null,
+  });
+  const own = { host: 'logs.example.dev:1514', transport: 'TLS', tls_certificate: 3 };
+  const updates = () => system.changes.filter(({ method }) => method === 'system.advanced.update');
+  const logChanges = async () =>
+    listTrueNasChanges((await readPlan()).plan, { withoutTailscale: false }).filter((text) => text.includes('logs'));
+
+  beforeEach(async () => {
+    [copper, zinc] = [await startFakeLogServer('127.0.0.2'), await startFakeLogServer('127.0.0.3')];
+    onTestFinished(async () => {
+      await Promise.all([copper.stop(), zinc.stop()]);
+    });
+    system.logServers = [copper, zinc];
+    logServerAccess.save(settings, { readToken: logReadToken, writeToken: 'd'.repeat(64) });
+    addLogServers(copper, zinc);
+  });
+  const addLogServers = (...list: FakeLogServer[]) =>
+    list.forEach(({ address: host, port }, index) => {
+      const { id } = machines.addMachine({ name: names[index] ?? '', lifecycle: 'active' });
+      database.transaction((transaction) => saveLogServer(transaction, { machineId: id, address: host, port }));
+    });
+
+  it('go to both servers over TCP with the audit logs, after the owner saw it', async () => {
+    expect(await logChanges()).toEqual([
+      'In TrueNAS: sends its logs to copper (127.0.0.2:5514) and zinc (127.0.0.3:5514) over TCP',
+      'In TrueNAS: also sends its audit logs, such as logins and changes',
+    ]);
+    expect(updates()).toEqual([]);
+    const done = await setUp();
+    expect(done).toMatchObject({
+      state: 'succeeded',
+      states: { truenas_logs: 'succeeded' },
+      temporaryKey: { isGone: true },
+    });
+    expect(done.notes).toContain('A line from TrueNAS arrived on copper and zinc');
+    expect(system.syslog).toEqual({ syslogservers: [placeOf(copper), placeOf(zinc)], syslog_audit: true });
+    // Nothing else of these settings is sent.
+    expect(updates().map(({ sent }) => Object.keys(sent as object))).toEqual([['syslogservers', 'syslog_audit']]);
+    expectNoSecret();
+  });
+
+  it('change nothing the second time, and are looked for again', async () => {
+    system.syslog = { syslogservers: [placeOf(zinc), placeOf(copper)], syslog_audit: true };
+    expect(await logChanges()).toEqual([]);
+    expect((await setUp()).notes).toContain('A line from TrueNAS arrived on copper and zinc');
+    expect(updates()).toEqual([]);
+  });
+
+  it('never take the place of a server of the owner, and keep all of it', async () => {
+    system.syslog.syslogservers = [own];
+    const { plan } = await readPlan();
+    expect(plan.logs).toMatchObject({ others: [own.host], problem: expect.stringContaining('no room for zinc') });
+    expect(await logChanges()).toEqual([
+      'In TrueNAS: sends its logs to copper (127.0.0.2:5514) over TCP. It continues sending to logs.example.dev:1514',
+      'In TrueNAS: also sends its audit logs, such as logins and changes, which then also reach logs.example.dev:1514',
+    ]);
+    const done = await setUp();
+    expect(system.syslog.syslogservers).toEqual([own, placeOf(copper)]);
+    expect(done.notes).toContain('A line from TrueNAS arrived on copper. TrueNAS has no room for zinc');
+  });
+
+  it.each<[string, () => void, string]>([
+    [
+      'both places are taken',
+      () => (system.syslog.syslogservers = [own, { ...own, host: '192.0.2.9' }]),
+      'no room for copper',
+    ],
+    [
+      'the version is too old',
+      () => {
+        trueNas.handlers['system.advanced.config'] = () => ({ syslogserver: '', syslog_audit: false });
+      },
+      'older than 25.10',
+    ],
+    [
+      'the owner chose UDP for both',
+      () => {
+        system.syslog.syslogservers = [copper, zinc].map((one) => ({ ...placeOf(one), transport: 'UDP' }));
+      },
+      'sends to copper over UDP',
+    ],
+  ])('are left out with a reason when %s, and the rest is done', async (_, prepare, problem) => {
+    prepare();
+    const before = structuredClone(system.syslog);
+    expect(await logChanges()).toEqual([]);
+    const done = await setUp();
+    expect(done).toMatchObject({
+      state: 'succeeded',
+      states: { truenas_logs: 'skipped' },
+      temporaryKey: { isGone: true },
+    });
+    expect(done.notes).toContain(problem);
+    expect(system.syslog).toEqual(before);
+    expect(updates()).toEqual([]);
+  });
+
+  it('are left out without the app, because the log servers are only on the tailnet', async () => {
+    const { plan } = await readPlan();
+    const choice = { withoutTailscale: true };
+    expect(listTrueNasChanges(plan, choice).join()).not.toContain('logs');
+    expect(findTrueNasLogsProblem(plan, choice)).toContain('only through the Tailscale app');
+    expect(await setUp(true)).toMatchObject({ state: 'succeeded', states: { truenas_logs: 'skipped' } });
+    expect(updates()).toEqual([]);
+  });
+
+  it('stop the job when a server of the owner takes the place after the approval', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId));
+    const create = trueNas.handlers['api_key.create'];
+    trueNas.handlers['api_key.create'] = (parameters, username) => {
+      system.syslog.syslogservers = [own];
+      return create?.(parameters, username);
+    };
+    await work();
+    expect(show(jobId)).toMatchObject({ state: 'failed', states: { truenas_logs: 'failed' } });
+    expect(show(jobId).notes).toContain('Something has changed since you approved');
+    expect(system.syslog.syslogservers).toEqual([own]);
+  });
+
+  it('do not keep the temporary key alive when nothing arrives', async () => {
+    system.logServers = [copper];
+    const one = await setUp();
+    expect(one).toMatchObject({ state: 'succeeded', temporaryKey: { isGone: true } });
+    expect(one.notes).toContain('Nothing arrived on zinc yet');
+    expect(one.notes).toContain('port 5514');
+  });
+
+  it.each([
+    ['not JSON', 'TrueNAS is set to send its logs to copper and zinc. Fleet could not check on copper. The log server'],
+    [`{"_time":"${'x'.repeat(2 * 1024 * 1024)}`, 'Nothing arrived on copper yet'],
+  ])('are not taken as arrived from a server that answers %.10s', async (answer, note) => {
+    copper.answer = answer;
+    expect((await setUp()).notes).toContain(note);
+  });
+
+  it('are not called arrived when Fleet cannot ask the servers', async () => {
+    logServerAccess.remove(settings);
+    const done = await setUp();
+    expect(done).toMatchObject({ state: 'succeeded' });
+    expect(done.notes).toContain('did not check for a line');
+  });
+
+  it('turn on only the audit logs when the servers are there, in other letters or by name', async () => {
+    const [first] = readLogServers(database) ?? [];
+    database
+      .update(machine)
+      .set({ tailnetName: 'copper.example.ts.net' })
+      .where(eq(machine.id, first?.machineId ?? ''))
+      .run();
+    const byName = { ...placeOf(copper), host: ' Copper.Example.ts.net:5514' };
+    system.syslog = { syslogservers: [byName, placeOf(zinc)], syslog_audit: false };
+    system.logServers = [zinc];
+    expect(await logChanges()).toEqual(['In TrueNAS: also sends its audit logs, such as logins and changes']);
+    expect((await setUp()).notes).toContain('Nothing arrived on copper yet');
+    expect(updates().map(({ sent }) => sent)).toEqual([{ syslog_audit: true }]);
+    expect(system.syslog).toEqual({ syslogservers: [byName, placeOf(zinc)], syslog_audit: true });
+  });
+
+  it('show names of the owner without control characters, and say which take the places', async () => {
+    system.syslog.syslogservers = [own, { ...own, host: '192.0.2.9\u202e\n:514' }];
+    const { logs } = (await readPlan()).plan;
+    expect(logs.others).toEqual([own.host, expect.not.stringMatching(/[\n\u202e]/)]);
+    expect(logs.problem).toContain(`any that were set before: ${own.host} and 192.0.2.9`);
+  });
+
+  it('do not stop the rest when TrueNAS describes them in an unknown way', async () => {
+    trueNas.handlers['system.advanced.config'] = () => ({ syslogservers: [{ host: 7 }] });
+    const done = await setUp();
+    expect(done).toMatchObject({
+      state: 'succeeded',
+      states: { truenas_logs: 'skipped' },
+      temporaryKey: { isGone: true },
+    });
+    expect(done.notes).toContain('a response that Fleet does not recognize');
+  });
+
+  it.each<[string, () => void]>([
+    [
+      'refuses the logins for the proof',
+      () => {
+        trueNas.handlers['auth.sessions'] = () => {
+          throw new Error('[EBUSY] Rate Limit Exceeded');
+        };
+      },
+    ],
+    ['gives no session', () => (trueNas.handlers['auth.sessions'] = () => [])],
+  ])('do not keep the temporary key alive when TrueNAS %s', async (_, prepare) => {
+    prepare();
+    const done = await setUp();
+    expect(done).toMatchObject({ state: 'succeeded', temporaryKey: { isGone: true } });
+    expect(done.notes).toContain('Fleet could not check whether a line arrived. auth.sessions');
+  });
+
+  it('say that TrueNAS can be changed when its answer is lost', async () => {
+    const update = trueNas.handlers['system.advanced.update'];
+    trueNas.handlers['system.advanced.update'] = (parameters, username) => {
+      update?.(parameters, username);
+      trueNas.disconnect();
+    };
+    const done = await setUp();
+    expect(done).toMatchObject({ state: 'failed', temporaryKey: { isGone: false } });
+    expect(done.notes).toContain('may already have the log servers');
+  });
+
+  it('stop at once when the worker stops while Fleet waits for a line', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId));
+    const stopping = new AbortController();
+    trueNas.handlers['auth.sessions'] = () => {
+      stopping.abort();
+      return [];
+    };
+    await work(stopping.signal);
+    expect(show(jobId)).toMatchObject({ state: 'interrupted', temporaryKey: { isGone: false } });
+    expect(trueNas.calls.filter((method) => method === 'auth.sessions')).toHaveLength(1);
+    expectNoSecret();
+  });
+
+  it('stay left out when the app was repaired after the owner went on without it', async () => {
+    system.pool = null;
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId, true));
+    system.pool = 'tank';
+    await work();
+    expect(show(jobId)).toMatchObject({ state: 'succeeded', states: { truenas_logs: 'skipped' } });
+    expect(updates()).toEqual([]);
+  });
+
+  it('say after a stop of the worker where to see the log servers', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId));
+    const stopping = new AbortController();
+    const update = trueNas.handlers['system.advanced.update'];
+    trueNas.handlers['system.advanced.update'] = (parameters, username) => {
+      stopping.abort();
+      return update?.(parameters, username);
+    };
+    await work(stopping.signal);
+    expect(show(jobId)).toMatchObject({ state: 'interrupted', temporaryKey: { isGone: false } });
+    expect(show(jobId).log).toContain('shows the log servers under');
+    expectNoSecret();
+  });
 });
 
 describe('a setup that is cut off', () => {

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   benchmarkTriggerSchema,
@@ -11,10 +11,13 @@ import {
   machineChangeSchema,
   monitorTrySchema,
   serviceCheckSchema,
+  setupJobTypes,
+  type JobStepKey,
+  type JobType,
   trueNasJobSchema,
   updateScopeSchema,
 } from '../../shared';
-import type { Transaction } from '../database/connection';
+import type { Reader, Transaction } from '../database/connection';
 import { job } from '../database/schema';
 import { recordsSaveSchema } from '../dns/recordsSave';
 
@@ -89,6 +92,12 @@ export const jobParametersSchema = z.object({
   checkResult: serviceCheckSchema.optional(),
   /** A monitor that is not saved yet, and what each place found. */
   monitorTry: monitorTrySchema.optional(),
+  /** The machine whose latest errors to read. The job itself belongs to none, so that it waits for no other job of the machine. */
+  logErrorsOf: idSchema.optional(),
+  /** The row of the certificate to get or renew. */
+  certificateId: idSchema.optional(),
+  /** The row that says where to bring a certificate, and which. */
+  certificateTargetId: idSchema.optional(),
   /** Where a TrueNAS system is, and what its setup does. */
   trueNas: trueNasJobSchema.optional(),
   /**
@@ -111,8 +120,8 @@ export const jobParametersSchema = z.object({
   rightSince: z.record(z.string(), z.number()).optional(),
   /** How often the worker went on with it by itself after a stop in the middle. */
   timesContinued: z.number().optional(),
-  /** Why the step that may fail did so. The job went on without it. */
-  optionalStepProblem: z.string().nullish(),
+  /** By key: why a step that may fail did so. The job went on without it. */
+  optionalStepProblems: z.record(z.string(), z.string()).optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });
@@ -123,4 +132,36 @@ export function saveJobParameters(transaction: Transaction, jobId: string, added
   const row = transaction.select({ parameters: job.parameters }).from(job).where(eq(job.id, jobId)).get();
   const parameters = { ...jobParametersSchema.parse(row?.parameters), ...added };
   transaction.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+}
+
+/** Null takes away what an earlier run of the job left. */
+export function saveOptionalStepProblem(
+  transaction: Transaction,
+  jobId: string,
+  { stepKey, problem }: { stepKey: string; problem: string | null },
+) {
+  const row = transaction.select({ parameters: job.parameters }).from(job).where(eq(job.id, jobId)).get();
+  const { [stepKey]: _earlier, ...others } = jobParametersSchema.parse(row?.parameters).optionalStepProblems ?? {};
+  saveJobParameters(transaction, jobId, {
+    optionalStepProblems: problem === null ? others : { ...others, [stepKey]: problem },
+  });
+}
+
+/** Why the last setup went on without this step, until a later job of the type `ownType` does it. */
+export function readOptionalStepProblem(
+  database: Reader,
+  machineId: string,
+  { stepKey, ownType }: { stepKey: JobStepKey; ownType: JobType },
+): { problem: string; finishedAt: Date | null } | null {
+  const last = database
+    .select()
+    .from(job)
+    .where(
+      and(eq(job.machineId, machineId), eq(job.status, 'succeeded'), inArray(job.type, [...setupJobTypes, ownType])),
+    )
+    .orderBy(desc(job.finishedAt))
+    .limit(1)
+    .get();
+  const problem = jobParametersSchema.safeParse(last?.parameters).data?.optionalStepProblems?.[stepKey];
+  return problem === undefined ? null : { problem, finishedAt: last?.finishedAt ?? null };
 }

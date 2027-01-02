@@ -1,3 +1,4 @@
+import { findDbIpPlace } from '../../src/server/locations/fallbackDatabase';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -163,8 +164,9 @@ describe('the suggested location', () => {
     );
     writeFileSync(databaseFile, buildLocationDatabase(entries));
   });
+  const findLocally = (address: string) => findDbIpPlace(databaseFile, address);
   const suggest = (place: keyof typeof addresses, more: Partial<LocationQuestion> = {}) =>
-    suggestLocation(database, databaseFile, { address: addresses[place], ...more });
+    suggestLocation(database, findLocally, { address: addresses[place], ...more });
   const madeUp = (address: string, country: string, region: string, city: string) => {
     const record = {
       country: { iso_code: country },
@@ -172,13 +174,15 @@ describe('the suggested location', () => {
       city: { names: { en: city } },
     };
     writeFileSync(databaseFile, buildLocationDatabase([[address, record]]));
-    return suggestLocation(database, databaseFile, { address });
+    return suggestLocation(database, findLocally, { address });
   };
 
   it('is the place in Fleet with the same country, region and city', () => {
     addLocation({ code: 'nyx', city: 'New York', region: 'TX' });
     expect(suggest('newYork')).toEqual({
       detected: 'New York, New York, US',
+      source: 'db-ip',
+      hostingProvider: null,
       location: expect.objectContaining({ id: prepared.newYork.id }),
       note: null,
       disagreement: null,
@@ -232,6 +236,8 @@ describe('the suggested location', () => {
     addLocation({ country: 'FR', code: 'xac', city: 'Exampleville', inUse: true });
     expect(madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).toEqual({
       detected: 'Exampleville, Brittany, FR',
+      source: 'db-ip',
+      hostingProvider: null,
       location: null,
       note: expect.stringMatching(/Several places/),
       disagreement: null,
@@ -247,6 +253,8 @@ describe('the suggested location', () => {
   it('says so when Fleet has no place that fits', () => {
     expect(suggest('mountainView')).toEqual({
       detected: 'Mountain View, California, US',
+      source: 'db-ip',
+      hostingProvider: null,
       location: null,
       note: expect.stringMatching(/not on the list/),
       disagreement: null,
@@ -256,6 +264,8 @@ describe('the suggested location', () => {
   it('says so when only the country is known', () => {
     expect(suggest('withoutCity')).toEqual({
       detected: 'HM',
+      source: 'db-ip',
+      hostingProvider: null,
       location: null,
       note: expect.stringMatching(/only knows the country/),
       disagreement: null,
@@ -263,10 +273,12 @@ describe('the suggested location', () => {
   });
 
   it('leaves the choice to the owner for an unknown address and without a database', () => {
-    const nothing = { detected: null, location: null, disagreement: null };
-    const unknown = suggestLocation(database, databaseFile, { address: '198.51.100.1' });
+    const nothing = { detected: null, source: null, hostingProvider: null, location: null, disagreement: null };
+    const unknown = suggestLocation(database, findLocally, { address: '198.51.100.1' });
     expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not recognize/) });
-    const missing = suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
+    const missing = suggestLocation(database, (address) => findDbIpPlace(`${databaseFile}.missing`, address), {
+      address: addresses.newYork,
+    });
     expect(missing).toEqual({ ...nothing, note: expect.stringMatching(/is not working/) });
   });
 

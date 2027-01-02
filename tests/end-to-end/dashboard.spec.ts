@@ -6,6 +6,7 @@ import { saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { expect, expectNoSidewaysScrolling, openPage, isDark, isPhone, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines, manyMachines } from './manyMachines';
 import { addMonitoring } from './monitoringData';
+import { addServices } from './serviceData';
 
 const measuredLoads = 3;
 const usableMilliseconds = 5000;
@@ -137,11 +138,16 @@ test('opens quickly with 50 machines', async ({ page, startOwnFleet }, { project
   expect(Math.min(...milliseconds)).toBeLessThan(usableMilliseconds);
 });
 
-test('answers in under 500 ms with 100 machines that are monitored', async ({ page, startOwnFleet }) => {
+test('answers in under 500 ms with 100 machines that are monitored and 1000 services', async ({
+  page,
+  startOwnFleet,
+}) => {
   const { address } = await startOwnFleet({
     prepare: (database) => {
       addManyMachines(database, 100);
       addMonitoring(database);
+      // Every seventh machine is not in use.
+      addServices(database, 12);
     },
   });
   await openPage(page, address);

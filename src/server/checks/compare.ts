@@ -3,6 +3,7 @@ import {
   checkDefinitions,
   harmSchema,
   outsideCheckKeys,
+  rejectedText,
   type CheckDifference,
   type CheckKey,
   type CheckSeverity,
@@ -10,6 +11,7 @@ import {
   type Harm,
 } from '../../shared';
 import type { checkResult, expectedState } from '../database/schema';
+import { isOpenToInternet } from './breakIn';
 import { mostItems, subjectOf, type Observation, type ObservedItem } from './observation';
 
 const originSchema = z.enum(['fleet', 'fleet owner']);
@@ -23,6 +25,8 @@ const expectedItemSchema = z.object({
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
   answeredAt: z.array(z.string()).optional(),
+  /** Of what a setup found beside its own work: whether the owner has looked at it. */
+  review: z.enum(['needed', 'done']).optional(),
 });
 export type ExpectedItem = z.infer<typeof expectedItemSchema>;
 /** What is in `expected_state.expected`. For a rule that holds everywhere: the exceptions that the owner accepted. */
@@ -30,7 +34,7 @@ const expectedSchema = z.object({ items: z.array(expectedItemSchema) });
 
 /** What is in `check_result.actual`. */
 const actualSchema = z.object({
-  items: z.array(expectedItemSchema.omit({ missingSince: true })),
+  items: z.array(expectedItemSchema.omit({ missingSince: true, review: true })),
   /** Why something could not be read. */
   problem: z.string().nullable(),
   /** What nobody could look at. */
@@ -83,8 +87,23 @@ const isBetter = (now: WithHarm, before: WithHarm) => {
   const changes = harm.numbers.map((value, place) => value - (old.numbers[place] ?? 0));
   return changes.every((change) => change <= 0) && changes.some((change) => change < 0);
 };
-const isNoNews = (now: Comparable & WithHarm, before: Comparable & WithHarm) =>
-  isSame(before, now) || isBetter(now, before);
+/** What lets somebody in to SSH can come and go beside something wider, as the range of the tailnet does when Tailscale stops. */
+const isNoWider = (now: Comparable, before: Comparable) => {
+  const openings = (before.actual ?? '').split('; ');
+  return (
+    now.id === before.id &&
+    (isOpenToInternet(before.actual ?? '') ||
+      (now.actual ?? '').split('; ').every((opening) => openings.includes(opening)))
+  );
+};
+/** What is open to everybody keeps its value, because there a smaller source comes and goes by itself. */
+const hasLostSource = (key: CheckKey, now: ObservedItem, before: ExpectedItem) =>
+  key === 'ssh_public_ports' &&
+  !isOpenToInternet(before.value) &&
+  now.value !== before.value &&
+  isNoWider({ id: now.id, actual: now.value }, { id: before.id, actual: before.value });
+const isNoNews = (key: CheckKey, now: Comparable & WithHarm, before: Comparable & WithHarm) =>
+  isSame(before, now) || isBetter(now, before) || (key === 'ssh_public_ports' && isNoWider(now, before));
 
 export interface Comparison {
   differences: CheckDifference[];
@@ -124,28 +143,32 @@ export function compare(
     known.some(
       (entry) =>
         entry.id === id &&
-        (isStateUnknown || isNoNews({ id, actual: value, state, harm }, { ...entry, actual: entry.value })),
+        (isStateUnknown || isNoNews(key, { id, actual: value, state, harm }, { ...entry, actual: entry.value })),
     );
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const expectedValue = (id: string) => known.find((entry) => entry.id === id)?.value ?? null;
 
+  const adviceOf = (id: string) => items.find((item) => item.id === id)?.advice;
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
-    .map(({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, expected: rule }) => {
-      // Without one from before it has none, so that the first state that is read is no news.
-      const shown = isStateUnknown ? open.find((entry) => entry.id === id) : { state, harm };
-      return {
-        id,
-        severity,
-        meaning,
-        expected: isList ? expectedValue(id) : rule,
-        actual: value,
-        firstSeenAt: now.toISOString(),
-        ...(shown?.state && { state: shown.state }),
-        ...(shown?.harm && { harm: shown.harm }),
-        ...(answeredAt && { answeredAt }),
-      };
-    });
+    .map(
+      ({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, isIpv6Untested, expected: rule }) => {
+        // Without one from before it has none, so that the first state that is read is no news.
+        const shown = isStateUnknown ? open.find((entry) => entry.id === id) : { state, harm };
+        return {
+          id,
+          severity,
+          meaning,
+          expected: isList ? expectedValue(id) : rule,
+          actual: value,
+          firstSeenAt: now.toISOString(),
+          ...(shown?.state && { state: shown.state }),
+          ...(shown?.harm && { harm: shown.harm }),
+          ...(answeredAt && { answeredAt }),
+          ...(isIpv6Untested && { isIpv6Untested }),
+        };
+      },
+    );
   const missing: CheckDifference[] =
     problem === null
       ? known
@@ -160,8 +183,20 @@ export function compare(
           }))
       : [];
   const seen = [...found, ...missing].map((difference) => {
-    const before = open.find((entry) => isNoNews(difference, entry));
-    return before ? { ...difference, firstSeenAt: before.firstSeenAt } : difference;
+    const before = open.find((entry) => isNoNews(key, difference, entry));
+    const same = before ?? open.find(({ id }) => id === difference.id);
+    const advice = adviceOf(difference.id);
+    const withAdvice = { ...difference, meaning: [difference.meaning, ...(advice ? [advice] : [])].join(' ') };
+    if (!same) return withAdvice;
+    const openSince = openSinceOf(same);
+    const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
+    const hasChanged = !before || Boolean(before.hasChangedSinceReview);
+    const ofOwner = same.isRejected && {
+      meaning: `${rejectedText} ${(hasChanged ? withAdvice : difference).meaning}`,
+      isRejected: true,
+      ...(hasChanged && { hasChangedSinceReview: true }),
+    };
+    return { ...withAdvice, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.
   const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>
@@ -177,11 +212,11 @@ export function compare(
   );
   // An accepted fault that got better must not cover it when it gets worse again.
   const lowerToNow = (entry: ExpectedItem): ExpectedItem => {
-    const better = items.find((item) => isBetter(item, entry));
+    const better = items.find((item) => isBetter(item, entry) || (problem === null && hasLostSource(key, item, entry)));
     return better ? { ...entry, ...toExpected(better) } : entry;
   };
   return {
-    differences: limitDifferences([...carried, ...seen], now).sort((first, second) =>
+    differences: limitDifferences([...carried, ...seen], { open, now }).sort((first, second) =>
       compareSeverity(first.severity, second.severity),
     ),
     expected: forget(key, known.map(lowerToNow), { isGone, isThere, now }),
@@ -190,12 +225,20 @@ export function compare(
   };
 }
 
+/** Since when something with the ID of the finding is open without a break, also with another value. */
+export const openSinceOf = ({ openSince, firstSeenAt }: Pick<CheckDifference, 'openSince' | 'firstSeenAt'>) =>
+  openSince ?? firstSeenAt;
+
 const moreId = 'more';
 
 /** Without this, a machine that never gives a whole answer could add new findings for ever. */
-function limitDifferences(differences: CheckDifference[], now: Date): CheckDifference[] {
+function limitDifferences(
+  differences: CheckDifference[],
+  { open, now }: { open: CheckDifference[]; now: Date },
+): CheckDifference[] {
   const [first] = differences;
   if (!first || differences.length <= mostItems) return differences;
+  const before = open.find(({ id }) => id === moreId);
   return [
     ...differences.slice(0, mostItems),
     {
@@ -205,6 +248,7 @@ function limitDifferences(differences: CheckDifference[], now: Date): CheckDiffe
       // Without the number, which would make it a new finding at each check.
       actual: 'More than fit here',
       firstSeenAt: now.toISOString(),
+      ...(before && { openSince: openSinceOf(before) }),
       meaning: 'There are far more than on a typical machine. Check the machine itself.',
     },
   ];
@@ -279,5 +323,5 @@ export const listNews = (opened: OpenFinding[], openBefore: OpenFinding[]) =>
     );
   });
 
-export const listOpened = (after: CheckDifference[], before: CheckDifference[]) =>
-  after.filter((entry) => !before.some((present) => isNoNews(entry, present)));
+export const listOpened = (key: CheckKey, after: CheckDifference[], before: CheckDifference[]) =>
+  after.filter((entry) => !before.some((present) => isNoNews(key, entry, present)));

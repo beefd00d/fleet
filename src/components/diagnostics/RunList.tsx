@@ -13,6 +13,8 @@ import {
 import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { describeFailure } from '../connection/connection';
 import { JobStateText } from '../jobs/jobText';
+import { PollChart } from './charts/PollChart';
+import { RunsChart } from './charts/RunsChart';
 import { formatDuration, formatOptional, formatSize, waitReasonLabels } from './diagnosticsText';
 
 const drawerWidth = 640;
@@ -24,7 +26,7 @@ interface RunDrawerProps {
   onClose: () => void;
 }
 
-/** The single runs behind one row of the list. */
+/** The single runs behind one row of the list, or the hours of a poll. */
 export function RunDrawer({ row, request, onClose }: RunDrawerProps) {
   return (
     <Drawer
@@ -34,7 +36,21 @@ export function RunDrawer({ row, request, onClose }: RunDrawerProps) {
       title={row && [row.title, row.jobTitle, row.machine?.name].filter(Boolean).join(' - ')}
       destroyOnHidden
     >
-      {row && <RunList key={row.id} row={row} request={request} />}
+      {row?.isPoll && <PollChart key={row.id} request={{ period: request.period, work: row.work }} />}
+      {row && !row.isPoll && (
+        <div key={row.id} className="flex flex-col gap-4">
+          <RunsChart
+            request={{
+              view: request.view,
+              period: request.period,
+              machine: row.machine?.id ?? request.machine,
+              work: row.work,
+              step: row.step,
+            }}
+          />
+          <RunList row={row} request={request} />
+        </div>
+      )}
     </Drawer>
   );
 }

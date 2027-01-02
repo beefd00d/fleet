@@ -42,6 +42,8 @@ const keyForms = (page: Page) => [
   textForm(page.getByTestId('tailscale'), 'Test and save', 'Client ID', 'example'),
   textForm(page.getByTestId('porkbun'), 'Test and save', 'Secret key', 'example'),
   textForm(page.getByTestId('heartbeat'), 'Test and save', 'Ping URL', 'https://example.dev/x'),
+  textForm(page.getByTestId('iplocate'), 'Test and save', 'iplocate.io API key', 'example'),
+  textForm(page.getByTestId('maxmind'), 'Test and save', 'License key', 'example'),
 ];
 
 /** Every page of the settings, with its forms. A page without one only starts something. */

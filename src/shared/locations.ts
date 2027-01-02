@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { idSchema, locationCodeSchema } from './formats';
 import { addressSchema } from './machines';
+import { lookupSourceSchema } from './values';
 
 const longestPlaceName = 80;
 const longestProductName = 200;
@@ -52,12 +53,18 @@ export const suggestLocationSchema = z.strictObject({
   address: addressSchema,
   productName: z.string().max(longestProductName).optional(),
   chosenLocationId: idSchema.optional(),
+  /** For a page that is only opened: sends the address to nobody, and uses what iplocate.io said before. */
+  savedOnly: z.boolean().optional(),
 });
 export type LocationQuestion = z.infer<typeof suggestLocationSchema>;
 
 export const locationSuggestionSchema = z.object({
   /** What the lookup found, such as `Dallas, Texas, US`. Shown also when Fleet has no such place. */
   detected: z.string().nullable(),
+  /** Who said so. Its terms can ask for a link. Null when nothing was found. */
+  source: lookupSourceSchema.nullable(),
+  /** The company that the address belongs to, when iplocate.io knows it. The owner must confirm it. */
+  hostingProvider: z.string().nullable(),
   /** The place in Fleet that fits. The owner must confirm it. */
   location: locationSchema.nullable(),
   /** Why there is no suggestion. A sentence for the owner. */

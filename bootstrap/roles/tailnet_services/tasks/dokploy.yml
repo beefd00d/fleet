@@ -1,0 +1,19 @@
+---
+- name: Read the tailnet name and certificates
+  ansible.builtin.include_role:
+    name: fleet_app
+    tasks_from: tailnet.yml
+
+# Dokploy publishes 3000 on every address of the machine. The rules of the role firewall let containers through to it, and nothing
+# from outside. Without a key, which the owner enters in Fleet.
+- name: Write where Dokploy is
+  ansible.builtin.copy:
+    content: "{{ tailnet_services_dokploy_place | to_nice_json }}\n"
+    dest: /var/lib/fleet/app/status/dokploy.json
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    tailnet_services_dokploy_place:
+      address: http://{{ tailnet_services_network.stdout }}:3000
+      panelAddress: "{{ 'https' if fleet_app_has_certificates else 'http' }}://{{ fleet_app_tailnet_name }}:{{ fleet_dokploy_panel_serve_port }}"

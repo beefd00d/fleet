@@ -1,8 +1,8 @@
 ---
 title: Fixing findings and changing the firewall
-version: 1.4.0
+version: 1.6.0
 created: 2026-12-31 13:32 CST
-modified: 2027-01-01 16:38 CST
+modified: 2027-01-02 07:31 CST
 tested:
 tested_versions:
 ---
@@ -21,6 +21,16 @@ Fleet does not delete users, key files or containers. It locks the user, removes
 For some findings, **Fix it** does not change anything itself. It opens the tab with the right button, such as **Updates**, or the window names the button to press, such as **Close public SSH**.
 
 For others, Fleet shows commands instead. It says why, for example that the machine is the Fleet host (the machine that Fleet runs on), or that you or Fleet log in with the key.
+
+## Review the lists of a machine
+
+Fleet cannot know which users, SSH keys and rights to become root you want on a machine. After a setup, it lists those that it did not create, such as the user `ubuntu` that the provider's cloud-init makes, often with an SSH key and the right to become root without a password.
+
+1. **You:** open the machine's page, choose **Checks**, and open the line that says how many lists to review there are.
+2. **You:** read each list, and untick each line that you do not expect. Press **This is expected** or **Save review**, and enter a reason.
+3. **Fleet:** reports each line that you unticked as a finding. Press **Fix it** to lock the user or remove the key. Fleet removes nothing by itself. It sends no message about a line that you unticked, unless that line changes later.
+
+If the line says that it is the initial user, turn it off on the **Overview** tab instead.
 
 ## Change a firewall rule
 

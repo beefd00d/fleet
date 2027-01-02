@@ -2,16 +2,19 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Audit } from '../../shared';
+import { compareVersions, versionSchema, type Audit } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
 import { wholeName } from '../dns/planRecords';
+import { findSameMachineId } from '../detection/savedAudit';
+import { readLogServers } from '../logServers/logServers';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import { listPublicAddresses } from '../ssh/lockdownState';
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
 import { readFirewallTemplates } from './ownFirewallFiles';
@@ -21,6 +24,8 @@ export type CheckSettings = Pick<
   'FLEET_ADMIN_USER' | 'FLEET_ADMIN_SSH_KEYS' | 'FLEET_BOOTSTRAP_DIRECTORY'
 >;
 
+const auditProgram = 'roles/audit/files/fleet-audit';
+const auditVersionLine = /^SCRIPT_VERSION = "([^"]+)"$/m;
 const restoreProgram = 'roles/lockdown/files/fleet-restore-ssh';
 
 /** Null where the roles are not beside Fleet. */
@@ -29,6 +34,21 @@ function hashRestoreProgram({ FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSetti
     return createHash('sha256')
       .update(readFileSync(join(directory, restoreProgram)))
       .digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** Both versions when the program of the machine is older than the one that this Fleet installs. */
+function findOldAudit(
+  audit: Audit | { problem: string },
+  { FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSettings,
+): Subject['oldAudit'] {
+  const version = 'sections' in audit ? versionSchema.safeParse(audit.script_version).data : undefined;
+  if (!version) return null;
+  try {
+    const wanted = auditVersionLine.exec(readFileSync(join(directory, auditProgram), 'utf8'))?.[1];
+    return wanted && compareVersions(version, wanted) < 0 ? { version, wanted } : null;
   } catch {
     return null;
   }
@@ -46,6 +66,7 @@ export function readSubject(
     trueNas?: NonNullable<Subject['trueNas']>;
     isOnlyFromOutside?: boolean;
     slowResults?: Subject['slowResults'];
+    logs?: NonNullable<Subject['logs']>;
     now: Date;
     hardware?: HardwareHistory;
   },
@@ -66,8 +87,13 @@ export function readSubject(
     hardware: null,
     sftp: null,
     slowResults: null,
+    logs: null,
     ...found,
     roleCode,
+    publicSsh: readPublicSshHistory(database, id),
+    isPort22Said: false,
+    oldAudit: findOldAudit(found.audit, settings),
+    missedByOldAudit: new Set(),
     adminUser: settings.FLEET_ADMIN_USER,
     fleetFingerprints: new Set(
       database
@@ -97,6 +123,8 @@ export function readSubject(
         address: findWantedAddress(addresses, record),
       })),
     publicAddresses: listPublicAddresses(database, found.machine),
+    logServers: readLogServers(database),
+    sameMachineId: 'sections' in found.audit ? findSameMachineId(database, id, found.audit) : [],
     wasThere: (key) => checked.has(key),
   };
 }

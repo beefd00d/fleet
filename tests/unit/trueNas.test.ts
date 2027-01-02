@@ -22,9 +22,11 @@ import {
   runJobAgain,
   startHostKeyReading,
   startLockdown,
+  startLogJob,
   startLoginTest,
   startMachineChange,
   startPulseInstallation,
+  startRegistration,
   startRestart,
   startSetup,
   startUpdates,
@@ -151,6 +153,12 @@ const healPool = (healthy: unknown) => {
   trueNas.answers['pool.query'] = healthy;
   trueNas.answers['alert.list'] = [];
 };
+
+it('does not count as a run while Fleet has no API key', async () => {
+  expect(await poll()).toEqual({ isNotSetUp: true });
+  await connect();
+  expect(await poll()).toBeUndefined();
+});
 
 describe('the certificate', () => {
   it('comes before the key, which nobody gets who shows another one', async () => {
@@ -380,7 +388,7 @@ describe('the checks', () => {
     expect(findings()).toEqual([]);
     expect(status()).toMatchObject({ status: 'healthy' });
     expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
-      'As expected again, The pools are healthy: The pool tank is DEGRADED',
+      'As expected again. Found before: A pool has a problem: The pool tank is DEGRADED',
     );
   });
 
@@ -396,7 +404,7 @@ describe('the checks', () => {
     expect(findings()[0]).toBe('critical: The pool tank is FAULTED');
     expect(status()).toMatchObject({ status: 'at_risk' });
     expect(messages()).toMatchObject([
-      { severity: 'critical', machineId, body: 'The pools are healthy: The pool tank is FAULTED' },
+      { severity: 'critical', machineId, body: 'A pool has a problem: The pool tank is FAULTED' },
     ]);
   });
 
@@ -645,6 +653,8 @@ describe('jobs', () => {
     'change_records',
     'point_name',
     'try_monitor',
+    'read_log_errors',
+    'issue_certificate',
   ];
 
   it('that change a machine are all refused, except the setup with a temporary key', () => {
@@ -665,6 +675,7 @@ describe('jobs', () => {
       lock_down_machine: () => startLockdown(database, { machineId, mayRestart: true, homeNetwork: null }, options),
       turn_off_first_login: () => turnOffFirstLogin(database, { machineId, username: 'ubuntu' }, options),
       install_pulse_agent: () => startPulseInstallation(database, machineId, options),
+      register_in_dokploy: () => startRegistration(database, machineId, options),
       install_updates: () => startUpdates(database, { machineId, scope: 'all' }, options),
       apply_update_schedule: () => startUpdateSchedule(database, machineId, options),
       restart_machine: () => startRestart(database, machineId, options),
@@ -672,6 +683,9 @@ describe('jobs', () => {
       fix_check: () => startMachineChange(database, 'fix_check', { machineId, options, parameters: {} }),
       run_benchmark: () => startBenchmark(database, machineId, options),
       change_firewall: () => startMachineChange(database, 'change_firewall', { machineId, options, parameters: {} }),
+      send_logs: () => startLogJob(database, 'send_logs', machineId, options),
+      deploy_log_server: () => startLogJob(database, 'deploy_log_server', machineId, options),
+      test_log_servers: () => startLogJob(database, 'test_log_servers', machineId, options),
     };
     for (const [type, attempt] of Object.entries(starts)) expect([type, attempt()]).toEqual([type, refusal]);
     // `startSetup` queues the setup of a Proxmox node too, nothing starts `update_machines`, and the look changes nothing.
@@ -684,6 +698,11 @@ describe('jobs', () => {
       // Only for the login of SFTP storage. A test in `sftp.test.ts` shows that every other machine is refused.
       'read_sftp_host_key',
       'test_sftp_login',
+      // Asks only Dokploy.
+      'test_dokploy_keys',
+      // Nothing starts these two yet.
+      'deliver_certificate',
+      'protect_private_name',
     ];
     expect(jobTypes.filter((type) => !known.includes(type))).toEqual([trueNasSetupJob]);
     expect(saveAutomaticUpdates(database, { machineId, isOn: true, time: null }, { actor, settings })).toEqual(refusal);

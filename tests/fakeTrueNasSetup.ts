@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { logSyslogPort } from '../src/shared';
+import type { FakeLogServer } from './fakeLogServer';
 import type { FakeTrueNas } from './fakeTrueNas';
+import recorded from './recorded/trueNas.json' with { type: 'json' };
 
 export const temporaryKeyText = `7-${'t'.repeat(64)}`;
 export const pulseSecret = 'p'.repeat(64);
@@ -17,13 +21,20 @@ export interface FakeSystem {
   /** How the installation of an app ends, and what the app does then. */
   installation: 'SUCCESS' | 'FAILED';
   stateAfterInstallation: string;
+  syslog: {
+    syslogservers: { host: string; transport: string; tls_certificate: number | null }[];
+    syslog_audit: boolean;
+  };
+  /** Those that TrueNAS reaches. */
+  logServers: FakeLogServer[];
   /** False while TrueNAS says that it deleted a key and did not. */
   deletesKeys: boolean;
   /** Each call that changes something, with what was sent. */
   changes: { method: string; sent: unknown }[];
 }
 
-const changing = ['app.create', 'user.create', 'api_key.create', 'api_key.delete'];
+const changing = ['app.create', 'user.create', 'api_key.create', 'api_key.delete', 'system.advanced.update'];
+const mostSyslogServers = 2;
 
 /** Lets the fake behave as TrueNAS 25.10.10 did on a virtual machine, with a full administrator's temporary key. */
 export function prepareForSetup(fake: FakeTrueNas): FakeSystem {
@@ -35,6 +46,8 @@ export function prepareForSetup(fake: FakeTrueNas): FakeSystem {
     isCatalogThere: true,
     installation: 'SUCCESS',
     stateAfterInstallation: 'RUNNING',
+    syslog: { syslogservers: [], syslog_audit: false },
+    logServers: [],
     deletesKeys: true,
     changes: [],
   };
@@ -63,6 +76,27 @@ export function prepareForSetup(fake: FakeTrueNas): FakeSystem {
     'catalog.get_app_details': () => {
       if (!system.isCatalogThere) throw new Error("[ENOENT] Unable to locate 'tailscale'");
       return { latest_version: '1.4.38' };
+    },
+    'system.advanced.config': () => ({ ...recorded.answers['system.advanced.config'], ...system.syslog }),
+    'system.advanced.update': ([change]) => {
+      const next = { ...system.syslog, ...(change as Partial<FakeSystem['syslog']>) };
+      const hosts = next.syslogservers.map(({ host }) => host);
+      if (hosts.length > mostSyslogServers) throw new Error('[EINVAL] List should have at most 2 items');
+      if (new Set(hosts).size < hosts.length) throw new Error('[EINVAL] Duplicate host in syslogservers array');
+      const syslogservers = next.syslogservers.map((one) => ({ ...one, tls_certificate: one.tls_certificate ?? null }));
+      system.syslog = { ...next, syslogservers };
+      return { ...recorded.answers['system.advanced.config'], ...system.syslog };
+    },
+    // The login of this session is in the audit log, which goes to every server over TCP.
+    'auth.sessions': () => {
+      const id = randomUUID();
+      const isSentTo = ({ address }: FakeLogServer) =>
+        system.syslog.syslog_audit &&
+        system.syslog.syslogservers.some(
+          ({ host, transport }) => host === `${address}:${logSyslogPort}` && transport === 'TCP',
+        );
+      system.logServers.filter(isSentTo).forEach(({ sessions }) => sessions.push(id));
+      return recorded.answers['auth.sessions'].map((session) => ({ ...session, id }));
     },
     'system.general.config': () => ({ ui_httpsport: fake.port }),
     'user.query': (query) => filtered(system.users, query as Query),
