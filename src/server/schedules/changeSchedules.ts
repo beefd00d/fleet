@@ -18,6 +18,7 @@ import { readTaskMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { readOffsetMinutes } from '../timezone';
+import { keepSchedulesInUtc } from './convertSchedules';
 import { readFirstSchedule } from './firstSchedules';
 import { isTarget, readSchedule, requestTask } from './schedules';
 import { findLongestPause, findShortestPause } from './timing';
@@ -125,6 +126,8 @@ function writeValues(
   actor: string,
   isReset = false,
 ): ChangeResult {
+  // A full disk can have put this off. What is saved now is in UTC, and would be converted once more.
+  keepSchedulesInUtc(database);
   return database.transaction(
     (transaction) => {
       const { taskKey, machineId } = target;

@@ -298,7 +298,7 @@ backups have neither the keys nor this line.
 
 ## A full disk
 
-Fleet can be read with no byte free, also after a restart of the machine. Nothing can be saved until there is space.
+Fleet can be read with no byte free, also after a restart of the machine, or when Fleet was stopped and is started again. Nothing can be saved until there is space.
 
 | | While the disk is full |
 |---|---|
