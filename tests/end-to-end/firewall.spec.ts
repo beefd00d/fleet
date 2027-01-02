@@ -8,7 +8,7 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
-import { showChanges, startWithMachines as start } from './firewallData';
+import { finishCheck, showChanges, startWithMachines as start } from './firewallData';
 import { done, work } from './playWorker';
 
 async function openTab(page: Page, address: string, name: string, tab: string) {
@@ -56,6 +56,16 @@ test('shows the rules beside the ports, and changes a rule only after it was sho
   await expect(page).toHaveURL(/\/jobs\//);
   await work(dataDirectory, { change_firewall: done });
   await expect(page.getByText('Done').first()).toBeVisible();
+
+  // The new rule is known only after the check that follows the job. The open tab shows it without a reload.
+  await page.goBack();
+  await expect(own).toBeVisible();
+  await expect(page.getByText('Fleet is checking this machine now')).toBeVisible();
+  finishCheck(dataDirectory, '8081');
+  const changed = rules.getByRole('listitem').filter({ hasText: '8081' });
+  await expect(changed.getByRole('button', { name: 'Edit' })).toBeVisible();
+  await expect(own).toBeHidden();
+  await expect(page.getByText('Fleet is checking this machine now')).toBeHidden();
 });
 
 test('Fix it shows what it would do, and changes nothing when there is nothing to do', async ({

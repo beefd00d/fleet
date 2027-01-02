@@ -1,4 +1,5 @@
-"""Tests for how long install.sh waits for a machine, and which failed logins it tries again.
+"""Tests for how long install.sh waits for a machine, which failed logins it tries again, and how a lockdown ends
+that nobody can confirm.
 
 Only the functions for that run, with an ssh that fails as told, on a clock of its own.
 """
@@ -13,6 +14,7 @@ SCRIPT = INSTALLER.read_text(encoding="utf-8")
 LIMITS = "\n".join(re.findall(r"^readonly (?:SSH_LOST|\w+_SECONDS|RESTART_MINUTES)=\d+$", SCRIPT, re.MULTILINE))
 LOGIN = SCRIPT[SCRIPT.index("# has_passed "):SCRIPT.index("# try_ports ")]
 CONNECT = SCRIPT[SCRIPT.index("connect() {"):SCRIPT.index("# -T, because with a forced terminal")]
+LOCKDOWN = SCRIPT[SCRIPT.index("# --- Lockdown"):SCRIPT.index("# prove_tailnet_login ")].replace("undo_minutes=$DEFAULT", "true $DEFAULT")
 PROVE = SCRIPT[SCRIPT.index("prove_key_login() {"):SCRIPT.index("follow_run() {")]
 
 SILENT = "ssh: connect to host 192.0.2.1 port 22: Connection timed out"
@@ -121,6 +123,59 @@ class RefusedLogin(Machine):
                 self.assertNotIn("ended before a login", output)
         _, output, _, _ = self.run_installer("prove_key_login", [REFUSED])
         self.assertIn("none of the chosen SSH keys can log in", output)
+
+
+class UnconfirmedLockdown(Machine):
+    """The machine is silent on the tailnet. On the public address it answers from the minute `opens` on."""
+
+    def lock_down(self, opens, undo="idle", last='{"result":"restored"}', public_login=0):
+        return self.run_installer(f"""lockdown=true DEFAULT_UNDO_MINUTES=5 LONGEST_UNDO_MINUTES=15 fleet_ssh_port=5822
+            LOCKDOWN_FACT=/nowhere connection_user=alex tailnet_address=100.64.0.9 last_undo=earlier run_started=true
+            {LOCKDOWN}
+            is_port_open() {{ [ "$SECONDS" -ge {opens * 60} ]; }}
+            read_undo_state() {{ echo {undo}; }}
+            read_last_undo() {{ echo '{last}'; }}
+            try_admin() {{ try_ports 100.64.0.9; }}
+            try_login() {{
+              logins=$((logins + 1)) SECONDS=$((SECONDS + 15))
+              [ "$2" = 100.64.0.9 ] || {{ echo "public login"; return {public_login}; }}
+              return "$LOGIN_UNREACHABLE"
+            }}
+            explain_lockdown_wait
+            reconnect""", [SILENT])
+
+    def test_says_when_the_machine_undoes_it(self):
+        _, output, _, _ = self.lock_down(opens=99)
+        self.assertIn("the machine undoes it automatically, 5 minutes after it closed SSH or after its restart", output)
+        self.assertRegex(output, r"usually before \d\d:\d\d\. From \d\d:\d\d on")
+
+    def test_ends_soon_after_the_undo(self):
+        for opens in (1, 7):
+            with self.subTest(opens=opens):
+                code, output, _, seconds = self.lock_down(opens)
+                self.assertEqual(code, 1)
+                self.assertIn("the machine undid the lockdown", output)
+                self.assertIn("SSH and the firewall are as they were before", output)
+                self.assertGreaterEqual(seconds, max(opens, 5) * 60)
+                self.assertLess(seconds, max(opens, 5) * 60 + 60)
+
+    def test_says_when_the_undo_could_not_open_ssh(self):
+        _, output, _, _ = self.lock_down(6, last='{"result":"open","ssh":"open"}')
+        self.assertIn("The undo ran, and SSH is open to the internet", output)
+
+    def test_an_open_port_alone_proves_no_undo(self):
+        for answers in ({"undo": "armed"}, {"undo": "unknown"}, {"last": "earlier"}, {"last": ""}):
+            with self.subTest(answers=answers):
+                code, output, _, seconds = self.lock_down(1, **answers)
+                self.assertEqual(code, 1)
+                self.assertNotIn("undid the lockdown", output)
+                self.assertIn("lockdown is not confirmed", output)
+                self.assertGreaterEqual(seconds, 600)
+
+    def test_a_refused_public_login_is_not_repeated(self):
+        _, output, _, _ = self.lock_down(1, public_login=1)
+        self.assertEqual(output.count("public login"), 1)
+        self.assertIn("lockdown is not confirmed", output)
 
 
 if __name__ == "__main__":

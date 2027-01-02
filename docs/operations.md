@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:54 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -368,7 +368,9 @@ What does not work:
 | The keys of Porkbun or the client of Tailscale "cannot be decrypted" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not manage it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
-| `install.sh` ends with "has no certificate" | Let's Encrypt gives at most 5 certificates in 7 days for the same name. Tailscale gets a new one each time a machine with that name is set up from nothing, such as after you install the server again. Wait until the oldest is 7 days old, or give the machine another name in the Tailscale admin console and run `install.sh` again. Fleet runs meanwhile, and only its address does not answer. To install a server again without using one up, keep `/var/lib/tailscale` |
+| "has no HTTPS certificate" from `install.sh` | Let's Encrypt refused a new certificate. Fleet runs, and only its address, and those of the Dokploy panel and Pulse, do not open. The message says until when. Nothing has to be run again: Tailscale tries again every hour and at each visit. To see what it says: `sudo journalctl -u tailscaled --since '-1 hour' \| grep -i cert` |
+| "at most 5 certificates in 7 days for the same name" | The limit for the name. A machine needs a new certificate each time it is set up from nothing, such as after you install the server again. Another name in the Tailscale admin console avoids the wait: run `install.sh` again afterwards. To install a server again without using one up, keep `/var/lib/tailscale` |
+| "at most 50 certificates in 7 days for all new names in a tailnet" | The limit for the whole tailnet. Another name does not help, because it counts too. Names that already had a certificate do not count when theirs is renewed |
 | "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards, and who else is let in. Run it again after each change of the script |
 | "The chain fleet-load in memory keeps SSH closed, except over the tailnet, and stays" | A script of UFW has let SSH in, or something else does, and only this chain keeps it closed. Repair the script, then run the commands that the message names. `sudo fleet-restore-ssh` opens SSH to everybody and takes the chain away |
 | "An installation of packages was cut off" | In the checks. Press **Install all updates**. On the machine, `sudo apt-get check` shows it. apt says to run `dpkg --configure -a`, but the package guard does not work there: first ask `sudo fleet-audit --ssh-after-load` |

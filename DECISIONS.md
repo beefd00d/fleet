@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.139.0 |
+| Version | 0.140.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:54 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -675,3 +675,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 814 | Public SSH that was never closed stays critical, and is called an unfinished setup and not a possible break-in. It is one finding with the port 22 of the SSH server, and is told once. In doubt it counts as closed before | The spec calls open SSH critical, and only the owner can change that. Nothing got worse, so the alarm of a break-in would teach the owner to ignore it. A machine that was closed and is open now is told as before |
 | 815 | Messages from before the panel Notifications arrive in it as read when they are over. One with something that may still be open stays unread. The panel takes their findings from their text | An owner who updated saw messages of the day before as news, in old words |
 | 816 | A new check `audit_program` warns when a `fleet-audit` older than Fleet left out something that a check needs. Beyond the spec, and waiting for the owner to confirm it | Each check said it in technical words, and none said what to do. The spec wants a warning for what cannot be checked |
+| 821 | Without an HTTPS certificate because of a limit of Let's Encrypt, `install.sh` ends without an error and says until when to wait. It does not publish Fleet over HTTP meanwhile | Everything else is done, and Tailscale gets the certificate without another run. The run used to end before it said how to close public SSH. The spec gives `https://` addresses and allows no exception for this, so only the owner can. HTTP is used only on a tailnet where HTTPS is off, as before |
+| 822 | The tab Firewall reads again every 3 seconds while a check of the machine waits or runs, and says that it does | The new rule is known only after the check that follows the job. The same way as on the tab Checks |
+| 823 | While `install.sh --lockdown` cannot log in over Tailscale, it also tries the public address once `fleet_rollback_minutes` have passed, and stops only when the machine says that its undo ran | The owner waited up to 15 minutes for a machine that was open again after about 5. The undo and its times are unchanged, and a login over the public address never confirms a lockdown |

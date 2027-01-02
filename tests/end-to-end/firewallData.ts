@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
-import type { Database } from '../../src/server/database/connection';
-import { location, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
-import { saveAudit } from '../../src/server/detection/savedAudit';
+import { openDatabase, type Database } from '../../src/server/database/connection';
+import { location, machine, machineAddress, role, sshAccess, taskRequest } from '../../src/server/database/schema';
+import { readSavedAudit, saveAudit } from '../../src/server/detection/savedAudit';
 import { saveJobParameters } from '../../src/server/jobs/jobParameters';
-import { parseWorkerSettings } from '../../src/server/settings';
+import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit } from '../../src/shared';
 import { succeeded, type Step } from '../../src/worker/jobContext';
 import { firewallReader } from '../../src/worker/readMachine/readers/firewall';
-import { createFullAudit, valueOf } from '../systemAudit';
+import { createFullAudit, valueOf, type RecordedAudit } from '../systemAudit';
 
 const settings = parseWorkerSettings({ NODE_ENV: 'test', FLEET_DATA_DIRECTORY: '/nowhere', FLEET_ADMIN_USER: 'alex' });
 const outside = { answers: [], problems: [], notChecked: [] };
@@ -138,6 +138,28 @@ function addMachines(database: Database) {
 
 /** For `startOwnFleet`. */
 export const startWithMachines = { installer: true, prepare: addMachines, environment: { FLEET_ADMIN_USER: 'alex' } };
+
+/** Stands in for the check after a job: the machine now has the rule of the owner for another port. */
+export function finishCheck(dataDirectory: string, port: string) {
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  try {
+    const target = database.select().from(machine).where(eq(machine.name, 'atlas')).get();
+    const audit = target && readSavedAudit(database, target.id)?.audit;
+    if (!target || !audit) throw new Error('No audit');
+    const { rules } = valueOf<{ rules: (typeof ownerRule)[] }>(audit as RecordedAudit, 'firewall.ufw_rules');
+    for (const rule of rules) if (rule.to_port === ownerRule.to_port) rule.to_port = port;
+    const seenAt = new Date();
+    audit.generated_at = seenAt.toISOString();
+    database.transaction((transaction) => {
+      saveAudit(transaction, target.id, audit, seenAt);
+      firewallReader.read(transaction, { machine: target, audit, seenAt, outside, settings });
+      const { changes } = transaction.delete(taskRequest).where(eq(taskRequest.machineId, target.id)).run();
+      if (changes === 0) throw new Error('No check was asked for');
+    });
+  } finally {
+    database.$client.close();
+  }
+}
 
 /** Stands in for what the worker finds out about a change. */
 export const showChanges =

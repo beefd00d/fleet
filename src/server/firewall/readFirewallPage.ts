@@ -15,6 +15,7 @@ import {
 } from '../../shared';
 import { readActual } from '../checks/compare';
 import { showText, subjectOf } from '../checks/observation';
+import { isChecking } from '../checks/readChecks';
 import type { Reader } from '../database/connection';
 import { checkResult, firewallState, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
@@ -89,6 +90,7 @@ export function readFirewallPage(database: Reader, machineId: string, settings: 
       : findChangeProblem(database, machineId, settings),
     hasCommands: target.isCentral,
     checkedAt: formatMoment(state.checkedAt),
+    isChecking: isChecking(database, machineId),
   };
 }
 

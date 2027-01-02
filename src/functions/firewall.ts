@@ -10,6 +10,8 @@ import { changeFirewallSchema, fixFindingSchema, jobIdSchema, machineIdSchema, n
 import { machinesKey } from './machines';
 
 const previewPollMilliseconds = 1000;
+/** A change shows only after the check that follows its job, and that check is no job. */
+const refreshWhileChecking = 3000;
 
 const optionsOf = (context: Parameters<typeof actorOf>[0]) => ({
   actor: actorOf(context),
@@ -24,6 +26,7 @@ export const firewallQuery = (machineId: string) =>
   queryOptions({
     queryKey: [...machinesKey, machineId, 'firewall'],
     queryFn: () => fetchFirewall({ data: { machineId } }),
+    refetchInterval: ({ state }) => (state.data?.isChecking ? refreshWhileChecking : false),
   });
 
 /** Lets the worker look at what a fix would change. */
