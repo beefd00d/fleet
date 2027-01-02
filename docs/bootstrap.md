@@ -238,7 +238,7 @@ which is right for `fleet_repository`: the owner's setting wins over the clone's
 |---|---|
 | `/etc/fleet/bootstrap.yml` (0600) | The answers. While it exists nothing is asked. Edit it to change a setting |
 | `/opt/fleet-bootstrap/` | The copied `source`, the Ansible `venv` and `collections` |
-| `/var/lib/fleet/bootstrap/` (0700) | `pending` (a run has not ended), `playbook` (`central` or `machine`, used again when a later run names neither), `result`, `restart-requested`, the inventory, the Tailscale auth key |
+| `/var/lib/fleet/bootstrap/` (0700) | `pending` (a run has not ended), `playbook` (`central` or `machine`, used again when a later run names neither), `result`, `restart-requested`, `restarting-from` and `own-start` (see below), the inventory, the Tailscale auth key |
 | `/var/log/fleet/bootstrap.log` (0600) | Output of the current or last run. The one before is `.1` |
 
 The answers are host variables in the inventory, not `-e` variables. Extra variables would beat everything a role
@@ -253,6 +253,8 @@ after a restart, and the `base` role often needs one. The unit does nothing unle
 - **Restart asked for by `base`:** Ansible cannot restart the machine it runs on. The role writes
   `restart-requested` and ends the play, `run.sh` restarts, and the unit runs the whole playbook again at boot.
   This is why every role must be safe to run twice.
+  Right before the restart `run.sh` saves the ID of the running start in `restarting-from`, and at the next start, when that is another one, the new ID in `own-start`. `fleet-audit` compares it
+  (`kernel.boot.started_by_setup`), so Fleet does not warn about the restarts of the installer, for which it has no job.
 - **Restart or stop from outside:** `pending` stays, so the run continues at the next boot, or with the same command.
 - **Cut off in the middle of a package,** such as by a power failure: apt then refuses everything until
   `dpkg --configure -a` has run, so `run.sh` does that first when it is needed.
@@ -1348,6 +1350,7 @@ How to read some of them:
 - `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
 - `kernel.memory_errors` is `not installed` without memory that reports errors (ECC), as on nearly all virtual machines.
 - `kernel.boot.stopped_in_order` is false after a crash or a loss of power, and null when the journal has nothing from before the start.
+- `kernel.boot.started_by_setup` is true when `install.sh` restarted the machine, on a setup, an update or a lockdown.
 
 - `hardware.processor.threads` counts the processors that are switched on. In a container it is the container's share, while
   `sockets` and `cores` are those of the host. `maximum_megahertz` is null on most virtual machines.
@@ -1523,7 +1526,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `kernel.memory_errors` | `corrected`, `uncorrected`, both since the last start |
 | `kernel.temperatures` | List of `chip`, `label`, `degrees`, `high`, `critical` |
 | `kernel.filesystem_errors` | List of `name`, `identifier`, `type`, `device`, `errors`, `last_error_at`, `lost_files`, `state` |
-| `kernel.boot` | `id`, `started_at`, `stopped_in_order` |
+| `kernel.boot` | `id`, `started_at`, `stopped_in_order`, `started_by_setup` |
 | `health.virtualization` | `type`, `is_container` |
 | `health.disks` | List of `name`, `device`, `device_type`, `model`, `serial`, `size_bytes`, `kind` (`hdd`, `ssd`, `nvme` or null), `state`, `problem`, and `health` with `passed`, `failing`, `warnings`, `wear_percent`, `media_errors`, `reallocated`, `pending`, `temperature`, `temperature_limit`, `power_on_hours`, `error_log_count`, `self_test` |
 | `health.arrays` | List of `name`, `identifier`, `level`, `is_running`, `expected_members`, `working_members`, `failed`, `is_broken` (only from Linux 6.12 on), `work`, `work_percent`, `mismatches` |

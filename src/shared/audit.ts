@@ -570,7 +570,13 @@ const laterChecks = {
       state: maybeText,
     }),
   ),
-  'kernel.boot': z.object({ id: text, started_at: moment, stopped_in_order: z.boolean().nullable() }),
+  'kernel.boot': z.object({
+    id: text,
+    started_at: moment,
+    stopped_in_order: z.boolean().nullable(),
+    /** The installer asked for this start. Missing in an older `fleet-audit`. */
+    started_by_setup: z.boolean().optional(),
+  }),
 
   'health.virtualization': z.object({ type: text, is_container: z.boolean() }),
   'health.disks': z.array(

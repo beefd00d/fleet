@@ -4699,6 +4699,8 @@ MAXIMUM_MOUNTED = 1000
 # For the looks that a run on the central machine keeps for Fleet.
 MAXIMUM_SIZE_OF_LOOKS = 2000
 MAXIMUM_MESSAGE_LENGTH = 300
+# Written by bootstrap/remote/run.sh after a restart that the setup itself asked for.
+OWN_START_FILE = "/var/lib/fleet/bootstrap/own-start"
 # What systemd writes at the end of an orderly stop: the journal stops, and the one that looks after logins shuts down.
 ORDERLY_END_MESSAGES = ["d93fb3c9c24d451a97cea615ce59c00b", "98268866d1d54a499c4e98921d93bc40"]
 
@@ -5253,7 +5255,12 @@ def read_boot():
             ended = bool(run_command(command, accepted_codes=(0, 1)).strip())
     except Unknown:
         pass
-    return {"id": read_text("/proc/sys/kernel/random/boot_id").strip(), **read_last_start(), "stopped_in_order": ended}
+    boot_id = read_text("/proc/sys/kernel/random/boot_id").strip()
+    try:
+        is_own = read_text(OWN_START_FILE).strip() == boot_id
+    except (OSError, Unknown):
+        is_own = False
+    return {"id": boot_id, **read_last_start(), "stopped_in_order": ended, "started_by_setup": is_own}
 
 
 def find_number(data, *path):

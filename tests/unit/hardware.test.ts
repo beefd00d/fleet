@@ -527,13 +527,14 @@ describe('failing hardware', () => {
 });
 
 describe('restarts and scrubs', () => {
-  const restart = (id: string, isInOrder: boolean | null) => {
+  const restart = (id: string, isInOrder: boolean | null, isBySetup?: boolean) => {
     laterBy(hour);
     audit.generated_at = new Date().toISOString();
     change('kernel.boot', {
       id,
       started_at: new Date(Date.now() - hour / 2).toISOString(),
       stopped_in_order: isInOrder,
+      ...(isBySetup !== undefined && { started_by_setup: isBySetup }),
     });
   };
   beforeEach(() => change('kernel.messages', []));
@@ -545,6 +546,29 @@ describe('restarts and scrubs', () => {
     await look();
     expect(findings().crashes).toEqual([expect.stringContaining('warning: Stopped suddenly and started again, ')]);
     laterBy(8 * 24 * hour);
+    await look();
+    expect(findings().crashes).toBe('ok');
+  });
+
+  it.each([
+    [true, true, 'ok'],
+    [null, true, 'ok'],
+    // The power failed while the installer waited for its restart.
+    [false, true, [expect.stringContaining('Stopped suddenly and started again')]],
+    [true, false, [expect.stringContaining('Restarted in order, but not by Fleet')]],
+  ])('knows a restart of the installer: in order %s, by the installer %s', async (isInOrder, isBySetup, expected) => {
+    await look();
+    restart('second', isInOrder, isBySetup);
+    await look();
+    expect(findings().crashes).toEqual(expected);
+  });
+
+  it('forgets a restart when the machine says later that it was the installer', async () => {
+    await look();
+    restart('second', true);
+    await look();
+    expect(findings().crashes).not.toBe('ok');
+    restart('second', true, true);
     await look();
     expect(findings().crashes).toBe('ok');
   });
