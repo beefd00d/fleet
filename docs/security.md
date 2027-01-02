@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:00 CST |
+| Last modified | 2027-01-01 18:40 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -450,6 +450,9 @@ and IPv6.
   machine is a takeover of all servers.
 - **The worker is alone on its network `fleet-worker`.** `web` is not on it, because `web` answers requests. Any container that joins
   this network gets the same rights, so nothing else may. Only somebody with the Docker socket can do that, and they are root anyway.
+- **The worker asks the web app through a file, not through a network.** Before each heartbeat it asks for `/healthz` through the Unix socket `web.sock` in the volume `fleet-socket`. So `web` stays off `fleet-worker`, and the worker off `fleet-private`.
+  The socket passes on `GET /healthz` and refuses everything else before the app sees it. What it passes on goes through `src/start.ts` like all requests, and a connection without an address is never signed in. `everyEntrance.test.ts` tries the other addresses.
+  Only user 1000 in the two containers and root can open the volume. Whoever can write there can answer in place of a `web` that is down, and so keep the external service quiet. They could send the signal themselves anyway: the worker can read its address. While `web` runs, it takes the file back within 10 seconds and logs a warning.
 - The exception is only on the central machine: `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
 
 ## Fleet's SSH keys

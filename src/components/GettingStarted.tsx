@@ -13,6 +13,7 @@ const stateTags: Record<GettingStartedItem['state'], { color: string; text: stri
   missing: { color: 'default', text: 'Not set up' },
   untested: { color: 'warning', text: 'Not tested yet' },
   failing: { color: 'error', text: 'Not working' },
+  withheld: { color: 'warning', text: 'Last signal not sent' },
 };
 
 /** What is not set up yet, with a link to the page where it is entered. Gone as soon as nothing is left. */

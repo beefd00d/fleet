@@ -24,6 +24,7 @@ x-both: &both
     - /var/lib/fleet/app/status:/host/status:ro
     # The folder, because each run of fleet-audit replaces the file in it.
     - /var/lib/fleet/audit:/host/audit:ro
+    - socket:/socket
   # Only this group can read what fleet-audit finds. Without a number: nobody, so Fleet runs without its answers.
   group_add:
     - ${FLEET_AUDIT_GROUP:-65534}
@@ -44,6 +45,7 @@ x-environment: &environment
   FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
   FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
   FLEET_AUDIT_DIRECTORY: /host/audit
+  FLEET_SOCKET_DIRECTORY: /socket
 
 services:
   web:
@@ -85,3 +87,13 @@ networks:
     name: fleet-worker
     driver_opts:
       com.docker.network.bridge.name: br-fleet-worker
+
+volumes:
+  # The worker asks the web app here whether it works, because they share no network. In memory and not beside the database:
+  # on a full disk a new file there can take the last block that SQLite needs. Only user 1000, which both run as, can open it.
+  socket:
+    name: fleet-socket
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,mode=0700,uid=1000,gid=1000,nosuid,nodev,noexec

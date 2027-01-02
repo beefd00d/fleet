@@ -14,6 +14,7 @@ const environment = {
   NODE_ENV: 'development',
 };
 const settings = parseWebSettings(environment);
+const processEnvironment = { FLEET_SOCKET_DIRECTORY: settings.FLEET_DATA_DIRECTORY, ...environment };
 
 const database = openDatabase(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
 await migrateDatabase(database, {
@@ -25,8 +26,11 @@ addSampleData(database);
 database.$client.close();
 
 const processes = [
-  spawn('vite', ['dev', '--port', String(settings.FLEET_PORT), '--strictPort'], { stdio: 'inherit', env: environment }),
-  spawn('tsx', ['watch', '--clear-screen=false', 'src/worker/main.ts'], { stdio: 'inherit', env: environment }),
+  spawn('vite', ['dev', '--port', String(settings.FLEET_PORT), '--strictPort'], {
+    stdio: 'inherit',
+    env: processEnvironment,
+  }),
+  spawn('tsx', ['watch', '--clear-screen=false', 'src/worker/main.ts'], { stdio: 'inherit', env: processEnvironment }),
 ];
 
 const stopAll = () => processes.forEach((child) => child.kill('SIGTERM'));

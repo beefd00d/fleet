@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { buildHeader, buildMetaName, diskFullProblem, serverProblem } from '../../shared';
+import { healthPath } from '../../shared/webHealth';
 import { holdPage, isPageHeld } from './heldPage';
 
-const healthAddress = '/healthz';
 const pollMilliseconds = 1000;
 const answerLimitMilliseconds = 5000;
 const mostAttempts = 3;
@@ -72,7 +72,7 @@ function isFromFleet(response: Response): boolean {
 async function isFleetThere(): Promise<boolean> {
   try {
     const signal = AbortSignal.timeout(answerLimitMilliseconds);
-    return isFromFleet(await fetch(healthAddress, { signal, cache: 'no-store' }));
+    return isFromFleet(await fetch(healthPath, { signal, cache: 'no-store' }));
   } catch {
     return false;
   }

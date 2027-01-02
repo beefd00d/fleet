@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { ChangeResult, GettingStartedState, SavedKeysState } from '../../shared';
+import { withheldEnding } from '../../shared/webHealth';
 import type { Database, Reader } from '../database/connection';
 import { machine } from '../database/schema';
 import { readHeartbeatAccess } from '../integrations/heartbeatAccess';
@@ -85,7 +86,11 @@ const items: Item[] = [
     title: 'Heartbeat',
     purpose: 'Lets an external service alert you when Fleet itself is down',
     page: { to: '/settings/integrations', hash: 'heartbeat-card' },
-    read: (database, settings) => describeKeys(readHeartbeatAccess(database, settings)),
+    read: (database, settings) => {
+      const progress = describeKeys(readHeartbeatAccess(database, settings));
+      // The ping URL is in order, so this must not look like a mistake in it.
+      return progress.problem?.endsWith(withheldEnding) ? { ...progress, state: 'withheld' } : progress;
+    },
   },
 ];
 

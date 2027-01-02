@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.6.0
+version: 1.7.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 17:31 CST
+modified: 2027-01-01 18:40 CST
 tested:
 tested_versions:
 ---
@@ -181,13 +181,13 @@ The **Uptime** page shows the results. You get a message when something is down 
 
 Related: [Uptime monitoring](uptime-monitoring.md).
 
-## Heartbeat to the outside service
+## Heartbeat to the external service
 
-Fleet calls the address that you entered under **Heartbeat** in **Settings > Integrations**. The outside service raises the alarm when the calls stop. Fleet calls only after it has written to its database, so a full disk or a Fleet that hangs is noticed too. Without an address it does nothing.
+Fleet sends a signal to the ping URL that you entered under **Heartbeat** in **Settings > Integrations**. The external service alerts you when the signals stop. Fleet's worker sends one only after it has written to the database and the web app has responded, so you are also alerted if the disk is full, the worker hangs or the web app is down. You are not alerted if Fleet works but you cannot reach it, for example because of Tailscale. Without a ping URL, this task does nothing.
 
-When you change how often Fleet calls, change the period at the outside service too.
+If you change how often Fleet sends the signal, change the period at the external service too.
 
-**While it is off:** the outside service takes Fleet for down. After that alarm, nobody tells you when Fleet is really down.
+**While it is off:** the external service gets no signals and alerts you once. After that, no one tells you when Fleet is really down.
 
 **At first:** Every minute.
 

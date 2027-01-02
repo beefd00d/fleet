@@ -245,7 +245,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     offWarning: 'Fleet does not notice if a site or port stops responding',
   },
   heartbeat_send: {
-    title: 'Heartbeat to the outside service',
+    title: 'Heartbeat to the external service',
     first: every(minute),
     minimumSeconds: minute,
     minimumReason: 'Once a minute is enough. The external service must use the same interval',

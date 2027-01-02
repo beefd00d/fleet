@@ -19,7 +19,7 @@ import { describeStatus, fieldRule, useIsEntered } from './savedKeys';
 /** Enters, tests and removes the address that Fleet signals to. A saved address is never shown. */
 function HeartbeatForm() {
   const {
-    data: { state, check, interval, lastSentAt },
+    data: { state, check, interval, lastSentAt, isWebAppChecked },
   } = useSuspenseQuery(heartbeatQuery());
   const [form] = Form.useForm<{ address: string }>();
   const isEntered = useIsEntered(form);
@@ -65,6 +65,13 @@ function HeartbeatForm() {
               <Link to="/settings/schedules">Settings &gt; Schedules</Link>
             </>
           }
+        />
+      )}
+      {state === 'set' && interval !== null && !isWebAppChecked && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Fleet sends signals even if the web app is down, because the setup of the Fleet host is outdated. Run install.sh again to fix this"
         />
       )}
       {check?.problems.map((text) => (

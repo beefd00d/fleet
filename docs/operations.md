@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:02 CST |
+| Last modified | 2027-01-01 19:59 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -245,7 +245,7 @@ The spec's
 - **Benchmark** runs on the 1st of each month between 02:00 and 05:00, one machine after the other. It loads the CPU and the disk for about 4 minutes, and the network test uses at most 10 GB for each machine (**Settings > Benchmarks**). A machine that is busy, or whose turn did not come, is skipped, with the reason on its tab Benchmarks. When its turn did not come, Fleet tries again the next night.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord. Saving sends nothing, so press **Send a test message** afterwards. Until then the card says "Not tested". A new critical finding goes there at once, and the rest once a day at 08:00.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
-- **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. Its grace time at the outside service must be longer than an update of Fleet takes, so 5 minutes.
+- **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. It stops when the machine, the worker or the web app is down, and when the disk is full. Its grace time at the external service must be longer than an update of Fleet takes, so 5 minutes: no signal is sent from the start of the download until the 2 minutes of watching are over. With a slow connection, or when the update is undone, that can take longer, and the alarm comes although nothing is wrong. It ends with the next signal.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Gave up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
 - Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be decrypted. Enter them again.
@@ -334,6 +334,8 @@ What does not work:
 | Seen | Meaning |
 |---|---|
 | "The updater on the Fleet host did not react" | `systemctl status fleet-updater.path`. Run `install.sh` again to repair it |
+| "Fleet sends signals even if the web app is down" in Settings > Integrations | `/opt/fleet/compose.yaml` is older than the images, and the two containers share no `/socket`. Run `install.sh` again |
+| "The web app did not respond, so no heartbeat was sent" or "The web app is not working ..." at the task Heartbeat | The container `web` is stopped, hangs or cannot read the database. If Fleet opens and the text stays for more than 2 minutes, look for "The worker cannot ask" in `sudo docker compose -p fleet logs web`, which has the reason |
 | "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |

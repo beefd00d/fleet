@@ -77,8 +77,13 @@ export const removeClientOfTailscale = createServerFn({ method: 'POST' })
 export const fetchHeartbeat = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => {
-    const access = withShownMoment(readHeartbeatAccess(getDatabase(), getWebSettings()));
-    return { ...access, lastSentAt: access.lastSentAt && formatMoment(access.lastSentAt, 'medium') };
+    const settings = getWebSettings();
+    const access = withShownMoment(readHeartbeatAccess(getDatabase(), settings));
+    return {
+      ...access,
+      lastSentAt: access.lastSentAt && formatMoment(access.lastSentAt, 'medium'),
+      isWebAppChecked: Boolean(settings.FLEET_SOCKET_DIRECTORY),
+    };
   });
 
 export const heartbeatQuery = () =>

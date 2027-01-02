@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:31 CST |
+| Last modified | 2027-01-01 18:40 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1024,6 +1024,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version` and `pulse-backup`, the only two requests that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. With Pulse also `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
 
+- The volume `fleet-socket` is the folder `/socket` of both containers, in memory. The worker asks the web app there whether it works. It holds no data and needs no setting: `docker compose` makes it.
 - Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
   another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in

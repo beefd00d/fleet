@@ -60,6 +60,8 @@ const sharedSettings = {
   /** Folders shared with the updater on the machine: `request` and `status`. Without them there is no updater. */
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
+  /** Shared by the two containers and nothing else, in memory. Missing with a `compose.yaml` from before it, and then the heartbeat does not check `web`. */
+  FLEET_SOCKET_DIRECTORY: z.string().min(1).optional(),
   // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
   FLEET_AUDIT_DIRECTORY: z.string().min(1).optional(),
   /** Locks the secrets that Fleet keeps in files. Kept outside the data folder, so that no backup has both. */
@@ -159,6 +161,8 @@ export const readDefaultTimezone = (): string =>
 
 export const keysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'keys');
 export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'queued-logins');
+/** Where `web` answers the worker. Linux cuts off the path of such a file after about 100 bytes. */
+export const webSocketFileIn = (socketDirectory: string) => join(socketDirectory, 'web.sock');
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
 export const integrationKeysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'integrations');
 export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');

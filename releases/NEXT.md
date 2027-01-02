@@ -1,7 +1,7 @@
 ## What changed
 
 - **Uptime.** The page **Uptime** checks your websites, ports and machines every minute, from Fleet's own machine and from others that you choose. Nothing is installed on them. You get one message when something is down and one when it works again.
-- **Fleet can tell you when it is down itself,** through a free check at an outside service. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
+- **Fleet can tell you when it is down itself,** through a free check at an external service. That service also alerts you when only the web app is down. Enter its address in **Settings > Integrations** under **Heartbeat**. The guide "Uptime monitoring" has the steps.
 - **Updating several machines stops** when a monitor of a machine that was updated stays down.
 - **Pulse is in the backup,** when it is installed with `install.sh --pulse`. Each night and with **Back up now**, Fleet's own machine also makes a backup of the history, settings
   and secrets of Pulse. **Pulse is stopped for some seconds each time,** and measurements of that time are missing.

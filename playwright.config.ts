@@ -26,6 +26,7 @@ export default defineConfig({
       FLEET_OWNER_LOGINS: login,
       FLEET_DEVELOPMENT_LOGIN: login,
       FLEET_DATA_DIRECTORY: 'test-results/.data',
+      FLEET_SOCKET_DIRECTORY: 'test-results/.data',
     },
   },
 });
