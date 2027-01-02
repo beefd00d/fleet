@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-02 04:38 CST |
 
 ## Standing rules for everyone working on this
 
@@ -125,57 +125,59 @@ Open points:
 | 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are merged. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
 
-## After 0.3.0, on `phase-3`
+## After 0.3.0
 
-For the next release. The texts for the owner are in `releases/NEXT.md`.
+0.3.0 is published (tag `v0.3.0`, 2027-01-01). The branch `phase-3` is frozen. All work is on `phase-4`, which has everything of
+`phase-3`. The texts for the owner about the next release are in `releases/NEXT.md`.
 
-| Change | State |
-|---|---|
-| Benchmarks in the style of the other screens | Merged, with a browser test. See commit `b4b37fbf` |
-| Settings > General | Merged, with a browser test. See the merge commit `1e717da2` |
-| The panel Getting started, which replaces Settings > Setup | Merged, with unit and browser tests. See the merge commit `1e717da2` |
-| All texts reworded, "Fleet host", and the glossary `docs/writing.md` | Merged. See the merge commit `dae8a675`. The terminal texts of `bootstrap/` are not reworded (`KNOWN_ISSUES.md` 570) |
-| The server refuses fixes that the pages do not offer | Merged, with unit tests. See commits `14990d4d` and `c65f8c66` |
-| The heartbeat is sent only while the web app responds, asked through a socket in a volume in memory | Merged, with unit, integration and browser tests. See the merge commit `44715519` and `a01dd300`. What it does not notice is in `KNOWN_ISSUES.md` 575 |
-| Fleet starts on a full disk also after a clean stop | Merged, and already in 0.3.0. Shown on virtual machines in the second round of update tests |
+**Tested after the release of 0.3.0:**
 
-`phase-4` has all of them, and the release commit of 0.3.0 (`3412bbfc`).
+- From GitHub: the update with the button and its signature, `install.sh` from a public clone, a fresh installation on Ubuntu 24.04 and
+  Debian 13, **Go back** and forward again, and a changed release, which was refused. Four small faults showed and are fixed on `phase-4`.
+- On rented servers with Debian 13, Ubuntu 24.04 and Ubuntu 26.04, over IPv4 and IPv6: closing public SSH, the firewall and the automatic
+  undo held, and the update button worked on Ubuntu 26.04. Found and fixed on `phase-4`: a user made by the provider with sudo without a
+  password was accepted without a question, and the message at the limit of certificates.
 
-## Phase 4: Services and logs (being built)
+**Still not tested for 0.3.0:** one acceptance test of 3a to 3d on the merged state, the documentation test of 3a to 3d by a fresh reader,
+live data of Pulse on machines other than the Fleet host (`TODO.md` row 12), and TrueNAS in the acceptance test of Phase 3.
+
+## Phase 4: Services and logs (built, being fixed)
+
+Everything below is merged on `phase-4`. Migrations 0010 to 0013.
 
 | Part | State |
 |---|---|
-| Foundation | Built: the migration `0010_services_and_certificates` for 4 and 4b, the clients of Dokploy and VictoriaLogs, and the places where each package adds its work. Both clients were tried against the real programs or with their recorded answers. No page shows anything of it |
-| 4A, services | Built on the branch `p4-services`, with 4B in it: the page Services, the tab of a machine, the count on the dashboard, and the warning for an app in error. Proved on two Proxmox guests. |
-| 4B Dokploy in the setup | Built on the branch `p4-dokploy`. What was proved on real machines is in the report of the package |
-| 4C: log servers and the sending of logs | Built on the branch `p4-logs`. Each log server was away for 30 minutes on test machines, see `docs/testing.md`. Containers reach neither port of a log server, except Fleet's worker 9427. The 30 minutes were before the fixes of the review (`KNOWN_ISSUES.md` 530). Not yet tried by a second agent |
-| 4D, errors from the logs | Built: the count on the dashboard, the tab Errors, hiding, and the check for logs that stop. Proved with the role `logs` on three Proxmox guests and two log servers: counts on both, lines stored twice after a kill, one and both servers away, and silence on one server |
-| 4E: logs of TrueNAS | Built on the branch `p4-truenas-logs` and proved with TrueNAS 25.10.10 on a virtual machine and two log servers. 25.04 was not tried. Not yet tried by a second agent |
+| Services and Dokploy in the setup | Merged. Passed the acceptance test |
+| Log servers | Merged as a role with systemd units, not in Dokploy. Two rounds of break tests found two serious faults (a store that discards new lines, a full disk); both are fixed and tried again on guests |
+| Errors from the logs, logs of TrueNAS | Merged. Errors passed the acceptance test. TrueNAS was not in it |
+| Notification panel, location lookup, Settings > General, Getting started, diagnostics with charts, the heartbeat that stops with the web app | Merged. Passed the acceptance test, the location lookup only without a key (`TODO.md` rows 24 and 25) |
+| Findings about public SSH: one rule for "never closed", a title for each failed check, lists to review | Merged after an independent review. The rule for "never closed" and the lists to review are newer than the acceptance test and not yet tried on real machines |
+| Messages of the installer at the limit of certificates and during a lockdown | Merged. A blocked lockdown was tried on a guest: the machine undid it and the installer said so |
+
+**The acceptance test of Phase 4** ran on virtual machines of a Proxmox server, as an update from the published 0.3.0 and as a fresh
+installation. Every "Done when" item of section 13 of `FLEET_SPEC.md` held: nothing on the error stream of a healthy app counts, errors on
+the normal stream count, repeated messages appear once, a container stopped by hand shows as stopped, a container started outside Dokploy
+is listed as not managed, and with each log server off for about 30 minutes no line was lost. Live state of containers on machines other
+than the Fleet host waits for `TODO.md` row 12.
+
+It also found faults, which are being fixed:
+
+- After the update, the step "Run again" that the notes ask for sent a false message that someone may have broken in, on both machines
+  tried: Fleet did not know its own new firewall lines and the ports 80 and 443 of Dokploy.
+- A lockdown that undid itself was later reported as a possible break-in (`KNOWN_ISSUES.md` 592).
+- Smaller ones: errors on Debian 13 that are noise, a Fleet host shown as not sending its logs although it does, a finding about the clock
+  that stays, and wording.
+
+Not in that test: the location lookup with keys, TrueNAS logs, IPv6 from outside, a real public address, and the page at its HTTPS name
+(the limit of certificates for the test tailnet was used up; pages were opened through a tunnel).
 
 ## Next
 
-1. Phase 4 is built on the branch `phase-4`, which also has `phase-3`. Merged there: the foundation (migration
-   `0010_services_and_certificates`), services, Dokploy in the setup of a machine, the delivery of logs to two log machines, reading
-   errors from the logs, the logs of TrueNAS, and the closing of the ports of the log servers to containers. A separate agent tried
-   to break the delivery of logs and found ten faults. Running: the log servers are moved from Dokploy to a role with systemd units,
-   together with the fixes of those faults. After that: a second short break test, the acceptance test of Phase 4, then Phase 4b.
-2. The tree view, which is in the Phase 3 scope of `FLEET_SPEC.md`, is not built and moves to a later phase. The owner has been told.
-3. What 0.3.0 was released without testing, listed below.
-
-**Not tested before 0.3.0:**
-
-- One acceptance test of 3a to 3d on the merged state, and the documentation test of 3a to 3d by a fresh reader. Neither was run.
-- Anything on rented servers. The provider of the test servers has locked the account, so the tests ran on virtual machines of a Proxmox
-  server. A real public address and the IPv6 of a provider were not tested.
-- Parts of the update from 0.2.0: the download from GitHub, its signature and the images built by Actions (first tested after the release), an
-  update that restarts the machine, a restart of a Debian 13 machine with a full root disk, a disk that fills between two migrations, and
-  Ubuntu 26.04.
-- A fresh installation of 0.3.0. All test machines were updated from 0.2.0.
-- In the acceptance test of Phase 3, four of the six "Done when" items of section 13 of `FLEET_SPEC.md` held. Live data of Pulse holds for the
-  central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in that test.
-- After the last fixes of the firewall, a repeat of the take-back of `fleet-rollback load`. The package guard was repeated and works: with a line
-  waiting in the files of UFW, a new installation of `openssh-server` opened port 5822 on a machine without the guard and not on one with it.
-  The warning about a missing guard appears, and **Fix it** installs the guard. The known limits are in `KNOWN_ISSUES.md` (502 to 509).
+1. The fixes of what the acceptance test found, then a test of them on real machines by a different agent, together with the newer rule
+   for public SSH and the lists to review.
+2. Phase 4b.
+3. One acceptance test of 3a to 3d, and a reader who has only `AGENTS.md` and `docs/` plans a change.
+4. The tree view, which is in the Phase 3 scope of `FLEET_SPEC.md`, is not built and moves to a later phase. The owner has been told.
 
 The candidate passed two rounds of update tests, the first as `a1d10426` and the second as `b7dd8ba7`, from the published 0.2.0 on Ubuntu 24.04 and Debian 13 virtual machines on 2027-01-01: `install.sh`, the
 button with a test release, **Go back**, a full disk, and interruptions. Data was kept, closed SSH stayed closed, and the
