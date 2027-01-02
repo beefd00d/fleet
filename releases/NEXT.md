@@ -27,7 +27,7 @@
 - **Findings now say what is wrong.** "Public SSH is closed: Port 22 over IPv4: Open to the internet" is now "Public SSH is open: port 22 over IPv4". This changes the titles of all checks in notifications, the daily summary and the history. What you accepted stays accepted, and nothing is reported again.
 - **If you never closed public SSH on a machine,** Fleet now says that, and how to close it, in one finding instead of two. It is still critical, but no longer says that someone may have broken in. If public SSH was closed and is open now, Fleet warns of a break-in as before. The finding also says if IPv6 was not tested from outside.
 - **A new check warns if the checks program on a machine is older than Fleet,** because some checks then cannot run. **Fix it** updates it. For the Fleet host, run `install.sh` again.
-- **Notifications from before this update are already marked as read** in the new panel, and show which of their findings are still open.
+- **Notifications from before this update that are over are already marked as read** in the new panel. The others stay unread and show which of their findings are still open.
 - **The texts in the web app are reworded** in plain, consistent English, including notifications and guides. The terminal messages of `install.sh` and `fleet` are unchanged. The machine that Fleet runs on is now called the **Fleet host**. Some checks and buttons have new names. For example, **Bring it to the machine** is now
   **Apply to the machine**.
 - **Schedules show what Fleet always skips.** If a scheduled task never runs on a machine, such as benchmarks on the Fleet host, its schedule now says **Not on this machine** and why. Until now it said **On**, and **Settings > Schedules** showed a next run.

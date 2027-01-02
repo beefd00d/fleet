@@ -12,6 +12,7 @@ import { event, expectedState, machine, notification } from '../../src/server/da
 import { notify } from '../../src/server/notifications/notify';
 import { countUnread, readPanel } from '../../src/server/notifications/panel';
 import { startPanel } from '../../src/server/notifications/startPanel';
+import { writeSavedSetting } from '../../src/server/savedSettings';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey } from '../../src/shared';
 import { createFullAudit, setAnswer } from '../systemAudit';
@@ -121,9 +122,9 @@ describe('the first checks after an update from 0.3.0', () => {
     expect(reopened.filter(({ createdAt }) => createdAt >= new Date('2026-12-31T00:00:00Z'))).toEqual([]);
   });
 
-  it('show the old messages as read, with what is still open in them', () => {
+  it('show the old messages as read when they are over, with what is still open in the others', () => {
     startPanel(database);
-    expect(countUnread(database)).toBe(0);
+    expect(countUnread(database)).toBe(2);
     check('atlas', '192.0.2.7');
     const { entries } = readPanel(database);
     // As it was sent: nobody can tell any more whether an older version saw public SSH closed.
@@ -146,18 +147,38 @@ describe('the first checks after an update from 0.3.0', () => {
         isAboutChecks: true,
         open: [],
       },
-      { title: 'atlas: 2 critical findings', body: warning, isRead: true, isAboutChecks: true, open: [open] },
+      { title: 'atlas: 2 critical findings', body: warning, isRead: false, isAboutChecks: true, open: [open] },
       // It was about a part of the same thing, which has no finding of its own now.
-      { title: 'atlas: a critical finding', body: warning, isRead: true, isAboutChecks: true, open: [open] },
+      { title: 'atlas: a critical finding', body: warning, isRead: false, isAboutChecks: true, open: [open] },
     ]);
   });
 
   it('count as unread only what comes after the panel', () => {
     startPanel(database);
+    const before = countUnread(database);
     const values = { kind: 'recovery', severity: null, machineId: null, title: 'Shop works again', body: 'x' } as const;
     notify(database, { dedupeKey: 'after', ...values });
     startPanel(database);
-    expect(countUnread(database)).toBe(1);
+    expect(countUnread(database)).toBe(before + 1);
+  });
+
+  it('leave unread what may still be so, and nothing else', () => {
+    const tell = (dedupeKey: string, kind: 'finding' | 'recovery') =>
+      notify(database, { dedupeKey, kind, severity: null, machineId: null, title: dedupeKey, body: 'x' });
+    tell('monitor-down:lasting', 'finding');
+    tell('monitor-down:over', 'finding');
+    tell('monitor-up:over', 'recovery');
+    tell('restart:example', 'finding');
+    const outage = { key: 'lasting', machineId: null, startedAt: 0, monitorIds: [], incidentIds: [] };
+    writeSavedSetting(database, 'uptime_announcements', [outage]);
+    startPanel(database);
+    const unread = readPanel(database).entries.filter(({ isRead }) => !isRead);
+    expect(unread.map(({ title }) => title).sort()).toEqual([
+      'atlas: 2 critical findings',
+      'atlas: a critical finding',
+      'monitor-down:lasting',
+      'restart:example',
+    ]);
   });
 
   it('keep what the owner accepted', () => {

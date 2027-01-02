@@ -99,16 +99,11 @@ export function saveResults(
   );
   const opened: OpenFinding[] = [];
   const publicSsh = keys.includes('ssh_public_ports') ? judges.ssh_public_ports(given) : null;
-  const subject: Subject =
+  const judged =
     publicSsh && 'items' in publicSsh
-      ? {
-          ...given,
-          publicSsh: updatePublicSshHistory(transaction, given, {
-            found: publicSsh,
-            previous: results.get('ssh_public_ports'),
-          }),
-        }
-      : given;
+      ? updatePublicSshHistory(transaction, given, { found: publicSsh, previous: results.get('ssh_public_ports') })
+      : { history: given.publicSsh, isReopened: false };
+  const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
   for (const key of keys) {
@@ -129,11 +124,16 @@ export function saveResults(
           key,
           previous,
           observation: found,
-          expected: readExpected(expectedRow),
+          expected: judged.isReopened ? forgetOpenSsh(key, readExpected(expectedRow)) : readExpected(expectedRow),
         });
     const { observation, expected } =
       key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
-    const before = previous?.differences ?? [];
+    const open = previous?.differences ?? [];
+    const isStillThere = ({ id }: { id: string }) => observation.items.some((item) => item.id === id);
+    // One that nobody could look at this time stays as it is.
+    const before = judged.isReopened
+      ? open.filter((entry) => !isAboutOpenSsh({ key, ...entry }) || !isStillThere(entry))
+      : open;
     const comparison = compare(key, observation, { expected, open: before, now: subject.now });
     // The order is that of the list itself.
     const items = comparison.expected?.filter((entry) => !isOrder(entry)) ?? null;
@@ -146,7 +146,8 @@ export function saveResults(
     const gone = before.filter(({ id }) => !comparison.differences.some((entry) => entry.id === id));
     recordChange(transaction, subject, { key, news, gone });
   }
-  const news = withoutToldOpenSsh(listNews(opened, openBefore), openBefore, subject);
+  const told = judged.isReopened ? openBefore.filter((entry) => !isAboutOpenSsh(entry)) : openBefore;
+  const news = withoutToldOpenSsh(listNews(opened, told), told, subject);
   tellOwner(transaction, subject, {
     news,
     isFirstCheck: ![...results.keys()].some((key) => !isQuickKey(key)),
@@ -260,6 +261,10 @@ function recordChange(
   record('Not as expected', news);
   record('As expected again', gone);
 }
+
+/** What the owner accepted was SSH that was open before it was closed. */
+const forgetOpenSsh = (key: CheckKey, expected: ExpectedItem[] | null) =>
+  expected?.filter(({ id }) => !isAboutOpenSsh({ key, id })) ?? null;
 
 const setupPorts: readonly number[] = [defaultSshPort, fleetSshPort];
 

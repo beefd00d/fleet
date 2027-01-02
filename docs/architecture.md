@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.138.0 |
+| Version | 0.139.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:40 CST |
+| Last modified | 2027-01-01 23:54 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -895,7 +895,7 @@ follow within seconds, from the loop of the worker.
 | `lock_down_machine`, which **Close public SSH** and **Check it now** start | At its start with `detectMachine`, and after the change with `expectNoOpening`. Both run the whole `fleet-audit` and call `applyDetection` | All under "What is detected" in `docs/data-model.md`, so also specs, disks, addresses and the name on the tailnet |
 | A setup that runs again | In `preflight` and `facts`, and in `lockdown` | The same |
 | `full_check` | Every 6 hours, and after each job that worked on the machine. Every machine of `listCheckedMachines` | The same. The whole answer is kept too: see "Monitoring: the foundation" |
-| `quick_check` | Every hour | The sections `ssh` and `firewall`, `proxmox` of a node, and `recovery` while Fleet does not know whether public SSH was ever closed. Saves the results of its two checks and what answered from outside on SSH ports, and no specs |
+| `quick_check` | Every hour | The sections `ssh` and `firewall`, `proxmox` of a node, and `recovery` while Fleet has not seen public SSH closed. Saves the results of its two checks and what answered from outside on SSH ports, and no specs |
 | `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
 | The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
 
@@ -1700,7 +1700,7 @@ Beyond the spec, asked for by the owner (750). `src/server/notifications/panel.t
 - **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100, each with the machine that it is about, for the links in it. What is unread stays beyond that. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
 - **What is still open is worked out when the panel is read,** from `check_result` (`listOpenLines`), and the text of a line is made then. `notification.findings` says which findings a message told about, each with its `firstSeenAt` and a hash of its ID, because an ID can have the serial number of a disk in it. One that ended and came back is open since a later moment, and has a message of its own. One that only changed is still the same: `compare` keeps its beginning in `openSince`.
 - **Messages of 0.3.0 and before have only their text** (`findings` is null). `listTold` takes their findings from it: the value of a finding never changes its words, so it still ends the line. A line whose finding is open is left out of the body, because **Still open** says it in today's words.
-- **What was told before the panel existed is no news.** `startPanel` (`startPanel.ts`) marks it as read, once for each database, when `web` starts.
+- **What was told before the panel existed is no news, unless it may still be so.** `startPanel` (`startPanel.ts`) marks the rest as read, once for each database, when `web` or the worker starts. Unread stay messages with a finding that is open, outages that last, and others of which nothing says whether they are over.
 - **An entry with an open finding cannot be dismissed.** `dismiss` asks again in its transaction. Findings of a machine that Fleet does not check any more are not open.
 - **Fix it is the `FixButton` of the page Checks,** with the same preview and the same jobs. Nothing in the panel starts a change in another way.
 - **Reading and dismissing touch only `read_at` and `dismissed_at`,** which the sender, the daily summary and Settings > Notifications do not look at.
@@ -1718,7 +1718,7 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
 4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks, with the list of its findings. The history of the machine gets `check_changed`.
 
-`quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node, and `recovery` of another machine until Fleet knows whether its public SSH was ever closed) and the keys that have `isQuick`: public SSH, and the firewall being on.
+`quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node, and `recovery` of another machine until Fleet knows that its public SSH was closed once) and the keys that have `isQuick`: public SSH, and the firewall being on.
 
 **How a finding is said.** `title` is what is right, and only the list "As expected" and a check without a finding show it. `problemTitle` is what is wrong. Every check needs both, and a test compares them. `describeFindings` in `findingText.ts` makes the lines for the messages, the panel, the daily summary and the history from `problemTitle` and the saved values, and `describeFound` the value on the page.
 All ports of public SSH are one line. **Change words there and never in a judge:** the values are compared with the next check, so a new word in one opens every finding again that the owner accepted. `tests/unit/updateFrom030.test.ts` runs the checks on a database that the code of 0.3.0 made.
@@ -1737,6 +1737,7 @@ While it is `never_closed`:
 - The finding stays critical, as section "Scheduled checks" of the spec wants. It says "Public SSH was never closed" and how to close it.
 - `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there, also in a check that could not look from outside. Another program there, or another port, is a finding of its own.
 - It is told once, also when Fleet learns only later that 22 or 5822 answers from outside after it said that SSH listens on 22. Another port, or one that is open to more than before, is told again.
+- **Closed and open again is news, also when the finding could not end in between** (`isReopened`), such as when the look from outside failed while SSH was closed. The row has `closed`, which says whether it was closed when somebody could tell last. The open ports are then told again with the sentence about a break-in, and what the owner accepted before counts no more. The same when a job closed it since the last check, when the mark of a lockdown is there on a machine whose SSH was never seen closed, and when a port answers that was silent from outside behind the firewall of a provider.
 - What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 
 **An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence. If the version is the one of Fleet, the check names what is missing instead. For an older one, `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.

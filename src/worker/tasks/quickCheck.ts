@@ -56,9 +56,9 @@ const isChecked = ({ database, machineId }: MachineReading) =>
   listCheckedMachines(database).some(({ id }) => id === machineId);
 
 /** The mark of a lockdown is in `recovery`. It says whether an open SSH is a change or an unfinished setup. */
-const listSections = ({ isNode, isHistoryKnown }: { isNode: boolean; isHistoryKnown: boolean }) => {
+const listSections = ({ isNode, wasClosed }: { isNode: boolean; wasClosed: boolean }) => {
   if (isNode) return ['ssh', 'firewall', 'proxmox'] as const;
-  return isHistoryKnown ? (['ssh', 'firewall'] as const) : (['ssh', 'firewall', 'recovery'] as const);
+  return wasClosed ? (['ssh', 'firewall'] as const) : (['ssh', 'firewall', 'recovery'] as const);
 };
 
 async function askMachine(
@@ -75,11 +75,10 @@ async function askMachine(
     return parsed ? { audit: parsed, seenAt } : unknownForm;
   }
   const isNode = isProxmoxNode(readMainRoleCode(reading.database, reading.machineId));
-  const history = readPublicSshHistory(reading.database, reading.machineId);
-  const isHistoryKnown = history === 'closed_before' || history === 'never_closed';
+  const wasClosed = readPublicSshHistory(reading.database, reading.machineId) === 'closed_before';
   const audits: Audit[] = [];
   // One after the other, because fleet-audit takes one section at a time.
-  for (const section of listSections({ isNode, isHistoryKnown })) {
+  for (const section of listSections({ isNode, wasClosed })) {
     const answer = await auditAlone(reading, section);
     if ('problem' in answer) {
       // The checks need the others. Without this one Fleet takes public SSH for closed before.

@@ -10,6 +10,7 @@ import { claimJob, type Job } from '../server/jobs/claimJob';
 import { findNewLocalNetworks, lookUpNewAddressFacts } from '../server/locations/addressLookups';
 import { isGeoLiteInUse, readFallbackDatabase } from '../server/locations/fallbackDatabase';
 import { describeError, writeLog } from '../server/log';
+import { startPanel } from '../server/notifications/startPanel';
 import { saveWhenPossible } from '../server/saveWhenPossible';
 import { databaseFileIn, parseWorkerSettings, readDefaultTimezone, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
@@ -115,10 +116,17 @@ async function work() {
       return;
     }
     followSavedTimezone(database);
-    const interruptedJobs = await saveUntilItWorks(() => cleanUp(database, settings), {
-      signal: stopping.signal,
-      problem: 'The worker cannot start its work yet',
-    });
+    // Here and in the web app, so that no message of this worker is taken for one from before the panel.
+    const interruptedJobs = await saveUntilItWorks(
+      () => {
+        startPanel(database);
+        return cleanUp(database, settings);
+      },
+      {
+        signal: stopping.signal,
+        problem: 'The worker cannot start its work yet',
+      },
+    );
     if (isStopping()) {
       return;
     }

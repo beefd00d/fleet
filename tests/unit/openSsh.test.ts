@@ -296,6 +296,83 @@ describe('a machine whose public SSH was closed and is open now', () => {
     },
   );
 
+  const unread = { status: 'unknown', reason: 'no answer' };
+  const incomplete: [string, State, State][] = [
+    ['the other machine fails', { problems: ['The other machine did not respond'] }, {}],
+    ['the firewall cannot be read', { openings: unread }, { openings: unread }],
+  ];
+
+  it.each(incomplete)('is told when it was closed in a check in which %s', (_, whenClosed, whenOpen) => {
+    addAddress('ipv6');
+    check(whenOpen);
+    check({ ports: [5822], reached: [], ...whenClosed });
+    database.delete(notification).run();
+    check(whenOpen);
+    expectAlarm();
+    // Once, and not again at each check.
+    check(whenOpen);
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it.each(incomplete)(
+    'is told again after it was told and closed in a check in which %s',
+    (_, whenClosed, whenOpen) => {
+      check({ ports: [5822], reached: [], isMarked: true });
+      check(whenOpen);
+      check({ ports: [5822], reached: [], isMarked: true, ...whenClosed });
+      database.delete(notification).run();
+      check(whenOpen);
+      expectAlarm();
+    },
+  );
+
+  it('is told although the owner accepted that it was open before it was closed', () => {
+    check();
+    accept('ssh_public_ports');
+    check({ ports: [5822], reached: [], problems: ['The other machine did not respond'] });
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is told when it was closed and opened between two checks, and the mark is still there', () => {
+    check();
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    check({ isMarked: true, keys: ['ssh_public_ports', 'firewall_on'] });
+    expectAlarm();
+  });
+
+  it('is told when a job closed it and it was opened before the next check', () => {
+    check();
+    database.delete(notification).run();
+    vi.setSystemTime(Date.now() + 1000);
+    recordEvent(database, { machineId, type: publicSshClosed, message: 'x', actor: 'fleet' });
+    check();
+    expectAlarm();
+  });
+
+  it('is told when only the firewall of the provider had closed it', () => {
+    const value = [{ family: 'ipv4', rule: '-A mine -j ACCEPT', source: null, ports: [22, 5822] }];
+    const openings = { status: 'known', value };
+    check({ reached: [], openings });
+    database.delete(notification).run();
+    // Nobody looked, which says nothing.
+    check({ tried: [], openings });
+    expect(bodies()).toEqual([]);
+    check({ openings });
+    expectAlarm();
+  });
+
+  it('is not told again after a restart while it is open', () => {
+    check(closed);
+    check();
+    database.delete(notification).run();
+    check({ loginFails: true, reached: [] });
+    check();
+    expect(bodies()).toEqual([]);
+  });
+
   it('is known from the SSH server that did not listen on port 22', () => {
     check({ ports: [5822], tried: [], openings: { status: 'unknown', reason: 'no answer' } });
     database.delete(notification).run();
