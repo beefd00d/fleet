@@ -948,11 +948,15 @@ for opening in found.get(\"value\") or []:
 
 # read_certificate_limit <what Tailscale logged>: sets what the owner reads. The form of the message is that of Let's Encrypt:
 # "too many certificates (50) already issued for "example.ts.net" in the last 168h0m0s, retry after 2030-01-02 03:04:05 UTC".
-certificate_wait="" certificate_limit=""
+certificate_wait="" certificate_note="" certificate_limit=""
 read_certificate_limit() {
   local retry_pattern='retry after ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}):[0-9]{2} UTC'
   certificate_wait="until Let's Encrypt allows another certificate, which can take up to 7 days"
-  if [[ $1 =~ $retry_pattern ]]; then certificate_wait="until ${BASH_REMATCH[1]} UTC"; fi
+  if [[ $1 =~ $retry_pattern ]]; then
+    certificate_wait="until ${BASH_REMATCH[1]} UTC"
+    # Each refusal has a time of its own, worked out from the requests so far.
+    certificate_note=" Let's Encrypt gave this time. It can move if more certificates are requested."
+  fi
   case "$1" in
     *"too many certificates"*"exact set of"*)
       certificate_limit="Let's Encrypt issues at most 5 certificates in 7 days for the same name, and this machine's name has used them up. To avoid the wait, give the machine another name in the Tailscale admin console and run this again" ;;
@@ -984,7 +988,7 @@ check_web_app() {
     "limited "*)
       read_certificate_limit "$answer"
       warn "Fleet runs, but $address does not open yet, because the machine has no HTTPS certificate. $certificate_limit"
-      say "Wait $certificate_wait, then open the address. Tailscale gets the certificate automatically, so you do not have to run this again." ;;
+      say "Wait $certificate_wait, then open the address.$certificate_note Tailscale gets the certificate automatically, so you do not have to run this again." ;;
     *) die "the setup finished and the web app runs, but $address does not answer. This shows what Tailscale says about its certificate: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
   esac
 }

@@ -1259,7 +1259,7 @@ still uses nothing from outside itself.
   uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
   the same port. The command also has a limit of 30 seconds.
 - **Without a certificate the address does not open, and the setup still ends without an error.** Let's Encrypt has two limits that matter here, 5 for one name and 50 for the whole tailnet, and only the message tells them apart. `read_certificate_limit` in `install.sh` reads it from the
-  journal of `tailscaled`. That asks again every hour and at each request (`certRefreshInterval` in its source), so another run would add nothing. HTTP is not published in its place: see decision 821.
+  journal of `tailscaled`, from the last refusal. Each refusal has a time of its own ("retry after"), so a later run can name a later one, and the message says so. `tailscaled` asks again every hour and at each request (`certRefreshInterval` in its source), so another run would add nothing. HTTP is not published in its place: see decision 821.
 - The HTTPS path is tested on a real tailnet with certificates on, and so is the switch from HTTP to HTTPS on a second run.
 
 ## Role: dokploy_remote
