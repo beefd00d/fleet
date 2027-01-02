@@ -1082,7 +1082,7 @@ The code for this is in `src/components/connection/`. Three things failed before
   because it may have worked: the owner is told to look.
 - **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
 - **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
-  an empty page while Fleet is away.
+  an empty page while Fleet is away. `src/web/main.ts` answers 404 without a page for everything in `/assets/` that is not there. A machine's page asks for 25 files, a browser without HTTP/2 sends six requests at a time, and the question to `/healthz` waits behind them.
 - **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
   text and are not sent to the server.
 - `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
