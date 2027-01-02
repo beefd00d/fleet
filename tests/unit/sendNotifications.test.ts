@@ -123,17 +123,29 @@ it('touches no message while there is no address, and never calls one sent', asy
   removeTarget(database, settings, 'webhook', actor);
   await expectUntouched();
   // Both were made in the same millisecond, so their order is not fixed.
-  expect(listMessages(database).map(({ state }) => state).toSorted()).toEqual(['for_summary', 'waiting']);
+  expect(
+    listMessages(database)
+      .map(({ state }) => state)
+      .toSorted(),
+  ).toEqual(['for_summary', 'waiting']);
   passTime(25 * hour);
   await expectUntouched();
-  expect(listMessages(database).map(({ state }) => state)).toEqual(['for_summary', 'given_up']);
+  expect(
+    listMessages(database)
+      .map(({ state }) => state)
+      .toSorted(),
+  ).toEqual(['for_summary', 'given_up']);
   expect(JSON.stringify(readPanel(database))).not.toMatch(/sent/i);
   // With an address, and only then, the time says that it arrived.
   passTime(-25 * hour);
   useTargets('webhook');
   await send();
   expect(rows().map(({ sentAt }) => sentAt !== null)).toEqual([true, false]);
-  expect(listMessages(database).map(({ state }) => state)).toEqual(['for_summary', 'sent']);
+  expect(
+    listMessages(database)
+      .map(({ state }) => state)
+      .toSorted(),
+  ).toEqual(['for_summary', 'sent']);
 });
 
 describe('the addresses', () => {
