@@ -31,6 +31,7 @@ import {
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
+import { readPublicSshHistory } from '../../src/server/ssh/publicSshHistory';
 import { turnOffCommand, turnOnCommand } from '../../src/server/ssh/userCommands';
 import { jobDiskFullProblem, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -1326,6 +1327,7 @@ describe('closing public SSH', () => {
     expect(note).toContain('cannot use sudo');
     expect(has('tags')).toBe(false);
     expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(false);
+    expect(readPublicSshHistory(database, machineId)).toBe('unknown');
   });
 
   it('may have changed something when a login fails after the change', async () => {
@@ -1335,6 +1337,7 @@ describe('closing public SSH', () => {
     set('break-sudo-with-the-role');
     expect(stepOf(await lockDown()).state).toBe('failed');
     expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(true);
+    expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
   });
 
   it('waits for the undo of a lockdown that was cut off, and then starts again', async () => {

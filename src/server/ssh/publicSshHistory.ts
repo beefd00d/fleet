@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { and, eq, gt, like, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { defaultSshPort, fleetSshPort, isProxmoxNode, readAuditCheck } from '../../shared';
@@ -154,6 +155,32 @@ const readOldSigns = (previous: NonNullable<PreviousResult>): Signs =>
       .map((place) => [place, 'open']),
   );
 
+/** For an address that was never tried: closed when every other one of its family was silent on this port. */
+function readOtherAddresses(signs: Signs, place: string): 'closed' | undefined {
+  const [address = '', port = ''] = place.split(' ');
+  if (!isIP(address)) return undefined;
+  const others = [...signs].filter(([sign]) => {
+    const [other = '', otherPort] = sign.split(' ');
+    return otherPort === port && isIP(other) === isIP(address);
+  });
+  return others.length > 0 && others.every(([, state]) => state === 'closed') ? 'closed' : undefined;
+}
+
+/**
+ * For a job that is about to close public SSH. What it does can be undone, and then the machine itself says nothing of it. When it was
+ * judged last stays as it is, because a check compares that with the end of the job.
+ */
+export function saveClosing(database: Reader & Pick<Database, 'insert'>, machineId: string, now = new Date()) {
+  const saved = readSaved(database, machineId);
+  const { fetchedAt = now, ...kept } = saved ?? { lockdownMark: null, saysListening: false };
+  const values = { payload: { ...kept, history: 'closed_before' as const }, fetchedAt };
+  database
+    .insert(snapshot)
+    .values({ machineId, integration: historyKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+}
+
 /**
  * Judges it again from a new check of `ssh_public_ports`, and saves it. `never_closed` is one unbroken row of checks that all found port 22
  * open, from the first one on. One sign that ever changed between open and closed ends it for good. `reopened` has the IDs of openings that
@@ -163,7 +190,12 @@ export function updatePublicSshHistory(
   database: Reader & Pick<Database, 'insert'>,
   check: PublicSshCheck,
   { found, previous }: { found: Observation; previous: PreviousResult },
-): { history: PublicSshHistory; reopened: ReadonlySet<string>; saysListening: boolean } {
+): {
+  history: PublicSshHistory;
+  reopened: ReadonlySet<string>;
+  saysListening: boolean;
+  isRuleClosed: (id: string) => boolean;
+} {
   const { machine, roleCode, audit, now } = check;
   const { id } = machine;
   const saved = readSaved(database, id);
@@ -179,7 +211,12 @@ export function updatePublicSshHistory(
       ? readOldSigns(previous)
       : new Map();
   const signs = readSigns(check);
-  const changed = [...signs].filter(([sign, state]) => before.has(sign) && before.get(sign) !== state);
+  const changed = [...signs].filter(([sign, state]) => {
+    const earlier = before.get(sign) ?? readOtherAddresses(before, sign);
+    return earlier !== undefined && earlier !== state;
+  });
+  // SSH that starts on 5822 while port 22 was open all the time is a step of the setup.
+  const hasBroken = changed.some(([sign, state]) => state === 'closed' || !sign.split(' ').includes(`${fleetSshPort}`));
   // From a version that judged by other rules, or that had none: only a result with port 22 open speaks for it.
   const isUnprovenStart = !saved?.signs && previous !== undefined && !isPort22Open(readActual(previous).items);
 
@@ -190,7 +227,7 @@ export function updatePublicSshHistory(
   const judge = (): z.infer<typeof historySchema>['history'] => {
     if (
       saved?.history === 'closed_before' ||
-      changed.length > 0 ||
+      hasBroken ||
       isUnprovenStart ||
       contradictsItself(signs, check) ||
       (lockdown !== null && !isUnmarked) ||
@@ -250,5 +287,11 @@ export function updatePublicSshHistory(
     history: isDoubtful ? 'unknown' : history,
     reopened,
     saysListening,
+    isRuleClosed: (itemId) =>
+      families.some(
+        (family) =>
+          itemId === `${portId('tcp', defaultSshPort)}|${family}` &&
+          signs.get(signOfRule(defaultSshPort, family)) === 'closed',
+      ),
   };
 }

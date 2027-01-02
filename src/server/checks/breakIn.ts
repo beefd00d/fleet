@@ -22,11 +22,13 @@ const areasOfBreakIns: readonly string[] = ['ssh', 'accounts', 'exposure'];
 
 const setupSubjects = [defaultSshPort, fleetSshPort, 'any'].map((port) => portId('tcp', port));
 
+/** From the value of a finding about public SSH. */
+export const isOpenToInternet = (value: string) =>
+  value.split('; ').some((opening) => opening.endsWith(`: ${openToInternet}`));
+
 /** A port that the setup leaves open until the lockdown, and open to the whole internet. */
 export const isSetupOpening = ({ key, id, actual }: FoundThing): boolean =>
-  key === 'ssh_public_ports' &&
-  setupSubjects.includes(subjectOf(id) ?? '') &&
-  (actual ?? '').split('; ').some((value) => value.endsWith(`: ${openToInternet}`));
+  key === 'ssh_public_ports' && setupSubjects.includes(subjectOf(id) ?? '') && isOpenToInternet(actual ?? '');
 
 /** The same, or that SSH still listens on port 22, which stays so until the lockdown too. */
 export const isAboutOpenSsh = (finding: FoundThing): boolean =>

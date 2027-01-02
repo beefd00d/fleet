@@ -29,6 +29,7 @@ import {
   type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
+import { saveClosing } from '../../server/ssh/publicSshHistory';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import {
   addressFamilyLabels,
@@ -146,6 +147,7 @@ async function closePublicSsh(
   });
   explainPlan(context, mayRestart);
   // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
+  saveClosing(database, machineId);
   saveUnfinishedCheck(database, machineId, stoppedCheck, { ...noLook, mayHaveChanged: true });
 
   let lockdown: LockdownMark;

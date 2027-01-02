@@ -30,7 +30,7 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
-import { breakInAdvice, isAboutOpenSsh, isSetupOpening, mayBeBreakIn } from './breakIn';
+import { breakInAdvice, isAboutOpenSsh, isOpenToInternet, isSetupOpening, mayBeBreakIn } from './breakIn';
 import { endChecks } from './endChecks';
 import { describeEvent, describeFindings, joinLines, type CheckEvent } from './findingText';
 import { judges } from './judges';
@@ -102,7 +102,7 @@ export function saveResults(
   const judged =
     publicSsh && 'items' in publicSsh
       ? updatePublicSshHistory(transaction, given, { found: publicSsh, previous: results.get('ssh_public_ports') })
-      : { history: given.publicSsh, reopened: new Set<string>(), saysListening: false };
+      : { history: given.publicSsh, reopened: new Set<string>(), saysListening: false, isRuleClosed: () => false };
   const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
@@ -124,7 +124,7 @@ export function saveResults(
           key,
           previous,
           observation: found,
-          expected: readExpected(expectedRow),
+          expected: withoutNarrowed(key, readExpected(expectedRow), found),
         });
     const { observation, expected } =
       key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
@@ -144,7 +144,15 @@ export function saveResults(
       subject.isPort22Said = saysPort22({
         present: [
           ...comparison.differences,
-          ...(comparison.expected ?? []).map(({ id, value }) => ({ id, actual: value })),
+          ...(comparison.expected ?? [])
+            .filter(
+              ({ id, value }) =>
+                observation.items.some((item) => item.id === id && isOpenToInternet(item.value)) ||
+                (isOpenToInternet(value) &&
+                  !observation.items.some((item) => item.id === id) &&
+                  !judged.isRuleClosed(id)),
+            )
+            .map(({ id, value }) => ({ id, actual: value })),
         ],
         news,
         isNeverClosed: judged.history === 'never_closed',
@@ -271,6 +279,19 @@ function recordChange(
   record('Not as expected', news);
   record('As expected again', gone);
 }
+
+/** SSH that was accepted as open to everybody and now lets in only some is closed to the others. When it opens again, that is news. */
+const withoutNarrowed = (
+  key: CheckKey,
+  expected: ExpectedItem[] | null,
+  { items, problem, cannotTell }: Observation,
+) =>
+  key !== 'ssh_public_ports' || problem !== null
+    ? expected
+    : (expected?.filter((entry) => {
+        const now = items.find(({ id }) => id === entry.id);
+        return !now || !isOpenToInternet(entry.value) || isOpenToInternet(now.value) || cannotTell?.(entry);
+      }) ?? null);
 
 /**
  * Whether the finding about public SSH says already that port 22 is open, also where the owner accepted it. Once the machine counts as
