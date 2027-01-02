@@ -321,6 +321,14 @@
           "is_used": true
         }
       }
+    },
+    "tailscale": {
+      "serve": {
+        "status": "known",
+        "value": {
+          "ports": [443]
+        }
+      }
     }
   }
 }

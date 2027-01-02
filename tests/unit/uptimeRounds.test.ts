@@ -808,7 +808,11 @@ describe('the form', () => {
     ]);
   });
 
-  it('suggests what listens on the tailnet, but not the ports that tailscaled gets by chance', () => {
+  it.each<[string, object, (number | null)[]]>([
+    ['with Tailscale Serve', { serve: { status: 'known', value: { ports: [8443, 50_000] } } }, [8443, 50_000, 40_000]],
+    ['with an audit that could not ask for it', { serve: { status: 'unknown', reason: 'timed out' } }, [40_000]],
+    ['with an audit that does not know it yet', {}, [40_000]],
+  ])('suggests what listens on the tailnet, and of tailscaled only what Serve offers: %s', (_, tailscale, ports) => {
     const { copper } = addMachines();
     database
       .insert(machineAddress)
@@ -836,18 +840,21 @@ describe('the form', () => {
         exposure: {
           listening: {
             status: 'known',
-            // The second is what Tailscale Serve publishes, the third a program that somebody gave a high port.
-            value: [listener(59_376, 'tailscaled'), listener(8443, 'tailscaled'), listener(40_000, 'postgres')],
+            // The first two are ports of its own, one of them outside the usual range for that.
+            value: [
+              ...[59_376, 61_493, 8443, 50_000].map((port) => listener(port, 'tailscaled')),
+              listener(40_000, 'postgres'),
+            ],
           },
         },
+        tailscale,
       },
     });
     if (!audit) throw new Error('The audit has another form');
     database.transaction((transaction) => saveAudit(transaction, copper.id, audit, new Date(now)));
-    expect(readMonitorChoices(database, 'ubuntu').suggestions.map(({ port, reach }) => [port, reach])).toEqual([
-      [8443, 'tailnet'],
-      [40_000, 'tailnet'],
-    ]);
+    expect(readMonitorChoices(database, 'ubuntu').suggestions.map(({ port, reach }) => [port, reach])).toEqual(
+      ports.map((port) => [port, 'tailnet']),
+    );
   });
 
   it('suggests the names that point at a machine, until they have a monitor', () => {

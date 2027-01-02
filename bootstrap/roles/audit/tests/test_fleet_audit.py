@@ -1635,6 +1635,19 @@ class Tailscale(unittest.TestCase):
                 audit.find_tailnet_name({**status, **changes})
             self.assertEqual(failure.exception.reason, reason)
 
+    def test_serve_ports(self):
+        serve = {
+            "TCP": {"8443": {"HTTPS": True}, "443": {"HTTPS": True}},
+            "Web": {"atlas.example-tailnet.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}},
+            # These have addresses of their own.
+            "Services": {"svc:pulse": {"TCP": {"444": {"HTTPS": True}}}},
+            "Foreground": {"0123": {"TCP": {"40000": {"TCPForward": "127.0.0.1:5432"}, "443": {"HTTPS": True}}}},
+        }
+        self.assertEqual(audit.list_serve_ports(serve), [443, 8443, 40000])
+        for nothing in [None, {}, {"TCP": None, "Foreground": None}]:
+            with self.subTest(nothing=nothing):
+                self.assertEqual(audit.list_serve_ports(nothing), [])
+
 
 class Greetings(unittest.TestCase):
     def listen(self, *parts):

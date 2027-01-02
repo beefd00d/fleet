@@ -47,7 +47,7 @@ const families = ['ipv4', 'ipv6'] as const;
 
 export const isDockerInterface = (name: string) => dockerInterface.test(name);
 /** Whether Linux gives such a port to a program that asks for any. */
-export const isChancePort = (port: number) => port >= firstChancePort && port <= lastChancePort;
+const isChancePort = (port: number) => port >= firstChancePort && port <= lastChancePort;
 const byText = (first: unknown, second: unknown) => (JSON.stringify(first) < JSON.stringify(second) ? -1 : 1);
 
 function answerWith<Value>(

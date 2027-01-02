@@ -34,7 +34,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.16.1"
+SCRIPT_VERSION = "1.17.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 SSHD_FOLDER = "/run/sshd"
@@ -3652,6 +3652,18 @@ def read_tailscale_ssh():
     return {"on": ask_tailscale(["debug", "prefs"])["RunSSH"] is True}
 
 
+def list_serve_ports(settings):
+    """The ports that Tailscale Serve offers on the address of this machine, also while a command in a terminal does it."""
+    # Tailscale answers null or {} when nothing is set.
+    settings = settings or {}
+    sources = [settings, *(settings.get("Foreground") or {}).values()]
+    return sorted({int(port) for source in sources for port in source.get("TCP") or {}})
+
+
+def read_tailscale_serve():
+    return {"ports": list_serve_ports(ask_tailscale(["serve", "status", "--json"]))}
+
+
 # --- Services
 
 
@@ -5625,6 +5637,7 @@ SECTIONS = {
         "connection": read_tailscale_connection,
         "name": read_tailnet_name,
         "ssh": read_tailscale_ssh,
+        "serve": read_tailscale_serve,
     },
     "services": {
         "fail2ban": functools.partial(read_unit, "fail2ban.service"),

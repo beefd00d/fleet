@@ -1522,6 +1522,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `tailscale.service` | A unit |
 | `tailscale.connection` | `connected`, `state`, `tags`, `key_expires_at`, `addresses` (`ipv4`, `ipv6`) |
 | `tailscale.name`, `tailscale.ssh` | `full_name`; `on` |
+| `tailscale.serve` | `ports` that Tailscale Serve offers on the machine's own address. Empty without Serve. Since 1.17.0 |
 | `services.fail2ban`, `docker`, `pulse_agent`, `vlagent`, `journal_upload` | A unit |
 | `services.log_delivery` | `servers` with `address`, `waiting_bytes`, `waiting_since`, `bytes_per_day` (null in the first hour), `overflow_bytes`, `overflow_at`, `refused_blocks`, `refused_at`; `buffer_bytes`, `looked_at`, `answered_at`, `uploaded_until`, `journal_gap_at`, `clock_ahead_seconds`, `clock_wrong_at`, `suppressed_lines`, `suppressed_at`, `suppressed_from` |
 | `system.machine_id` | `id`, from `/etc/machine-id` |
