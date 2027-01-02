@@ -1,7 +1,8 @@
 import { addressFamilyLabels, checkDefinitions, listPorts, type CheckDifference, type CheckKey } from '../../shared';
 import type { PublicSshHistory } from '../ssh/publicSshHistory';
-import { isAboutOpenSsh } from './breakIn';
-import { describeNeverClosed, openToInternet, sshListensOn } from './judges/ssh';
+import { isAboutOpenSsh, isSetupOpening } from './breakIn';
+import { describeNeverClosed, sshListensOn } from './judges/ssh';
+import { openToInternet } from './observation';
 
 const mostLines = 10;
 const longestLine = 300;
@@ -16,8 +17,12 @@ export const joinLines = (lines: string[], separator: string) =>
   );
 
 const neverClosed = 'Public SSH was never closed';
-export const titleOfFinding = (key: CheckKey, history: PublicSshHistory): string =>
-  key === 'ssh_public_ports' && history === 'never_closed' ? neverClosed : checkDefinitions[key].problemTitle;
+type FoundValue = Pick<CheckDifference, 'id' | 'actual'>;
+const isNeverClosed = (key: CheckKey, history: PublicSshHistory, differences: readonly FoundValue[]) =>
+  history === 'never_closed' && differences.some((difference) => isSetupOpening({ key, ...difference }));
+/** Of all that the check found. */
+export const titleOfFinding = (key: CheckKey, history: PublicSshHistory, differences: readonly FoundValue[]): string =>
+  isNeverClosed(key, history, differences) ? neverClosed : checkDefinitions[key].problemTitle;
 
 /** One line for the owner, with the findings that it stands for. */
 export interface FindingLine<Difference> {
@@ -29,18 +34,25 @@ type Finding = Pick<CheckDifference, 'id' | 'actual' | 'expected' | 'isIpv6Untes
 
 /**
  * What is wrong, as a statement. The saved values are compared with the next check, so they never change: only this text is made from them.
- * All ports of public SSH are one line.
+ * All ports of public SSH are one line. Those that were never closed are one of their own, because nobody knows that of the others.
  */
 export function describeFindings<Difference extends Finding>(
   key: CheckKey,
   differences: readonly Difference[],
   history: PublicSshHistory,
 ): FindingLine<Difference>[] {
-  const title = titleOfFinding(key, history);
+  const title = titleOfFinding(key, history, differences);
+  if (isNeverClosed(key, history, differences)) {
+    const others = differences.filter((difference) => !isSetupOpening({ key, ...difference }));
+    if (others.length > 0) {
+      const ofSetup = differences.filter((difference) => !others.includes(difference));
+      return [...describeFindings(key, ofSetup, history), ...describeFindings(key, others, history)];
+    }
+  }
   if (key === 'ssh_public_ports' && differences.length > 0) {
     const openings = differences.map(({ actual }) => readOpenings(actual));
     if (openings.every((found) => found !== null)) {
-      const ports = describeOpenings(openings.flat(), history === 'never_closed');
+      const ports = describeOpenings(openings.flat(), title === neverClosed);
       const untested = differences.some(({ isIpv6Untested }) => isIpv6Untested) ? `. ${ipv6Untested}` : '';
       return [{ text: `${title}: ${shorten(ports)}${untested}`, differences: [...differences] }];
     }
@@ -49,9 +61,7 @@ export function describeFindings<Difference extends Finding>(
     const isOfSshServer = key === 'ssh_listening' && difference.actual?.startsWith(sshListensOn);
     const text = describeDifference(difference);
     const reason =
-      history === 'never_closed' && isAboutOpenSsh({ key, id: difference.id })
-        ? ', and public SSH was never closed'
-        : '';
+      history === 'never_closed' && isAboutOpenSsh({ key, ...difference }) ? ', and public SSH was never closed' : '';
     return {
       text: isOfSshServer ? text.replace(sshListensOn, 'SSH also listens on port ') + reason : `${title}: ${text}`,
       differences: [difference],
@@ -68,13 +78,10 @@ export const describeAdvice = (
     machine,
   }: {
     history: PublicSshHistory;
-    differences: readonly unknown[] | null;
+    differences: readonly FoundValue[] | null;
     machine: Parameters<typeof describeNeverClosed>[0];
   },
-): string | null =>
-  key === 'ssh_public_ports' && history === 'never_closed' && differences?.length
-    ? `${describeNeverClosed(machine)}.`
-    : null;
+): string | null => (isNeverClosed(key, history, differences ?? []) ? `${describeNeverClosed(machine)}.` : null);
 
 const ipv6Untested = 'IPv6 was not tested from outside, see Settings > Checks';
 

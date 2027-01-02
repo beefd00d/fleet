@@ -1,10 +1,12 @@
-import { checkDefinitions, defaultSshPort, homePortsCheckKey, type CheckKey } from '../../shared';
+import { checkDefinitions, defaultSshPort, fleetSshPort, homePortsCheckKey, type CheckKey } from '../../shared';
 import type { PublicSshHistory } from '../ssh/publicSshHistory';
-import { portId } from './observation';
+import { openToInternet, portId, subjectOf } from './observation';
 
 interface FoundThing {
   key: CheckKey;
   id: string;
+  /** The value of the finding. */
+  actual: string | null;
 }
 
 /** The sentence for the owner, now and in the messages of 0.3.0. */
@@ -18,9 +20,17 @@ export const breakInSentences: readonly string[] = [
 const notOfBreakIns: readonly CheckKey[] = ['ssh_setup_key', homePortsCheckKey];
 const areasOfBreakIns: readonly string[] = ['ssh', 'accounts', 'exposure'];
 
-/** That SSH is open to the internet, or that it still listens on port 22, which stays so until the lockdown. */
-export const isAboutOpenSsh = ({ key, id }: FoundThing) =>
-  key === 'ssh_public_ports' || (key === 'ssh_listening' && id === portId('tcp', defaultSshPort));
+const setupSubjects = [defaultSshPort, fleetSshPort, 'any'].map((port) => portId('tcp', port));
+
+/** A port that the setup leaves open until the lockdown, and open to the whole internet. */
+export const isSetupOpening = ({ key, id, actual }: FoundThing): boolean =>
+  key === 'ssh_public_ports' &&
+  setupSubjects.includes(subjectOf(id) ?? '') &&
+  (actual ?? '').split('; ').some((value) => value.endsWith(`: ${openToInternet}`));
+
+/** The same, or that SSH still listens on port 22, which stays so until the lockdown too. */
+export const isAboutOpenSsh = (finding: FoundThing): boolean =>
+  isSetupOpening(finding) || (finding.key === 'ssh_listening' && finding.id === portId('tcp', defaultSshPort));
 
 /**
  * Only for what got worse. What was there before Fleet ever looked, or before the first lockdown, is no change. A list counts only once it

@@ -15,6 +15,7 @@ import {
   cannotTellFromOutside,
   Evidence,
   makeId,
+  openToInternet,
   placeOf,
   portId,
   showText,
@@ -32,10 +33,12 @@ export const isOpeningToInternet = (
   { hosting }: Pick<Subject['machine'], 'hosting'>,
 ) => hosting !== 'home' || (family === 'ipv6' && !isPrivateSource(source));
 
-const portsSchemaOf = (ports: unknown): number[] =>
-  Array.isArray(ports) ? ports.filter((port): port is number => typeof port === 'number') : [];
+/** A rule that names no port lets every one in. */
+export function listPortsOfRule(ports: unknown): (number | 'any')[] {
+  const listed = Array.isArray(ports) ? ports.filter((port): port is number => typeof port === 'number') : [];
+  return listed.length > 0 ? listed : ['any'];
+}
 
-export const openToInternet = 'Open to the internet';
 export const sshListensOn = 'SSH listens on port ';
 /** Of the SSH server that comes with the system, which the role `sshd` sets up. */
 export const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
@@ -110,8 +113,7 @@ export const judgePublicSsh: Judge = (subject) => {
     if (!isOpeningToInternet({ family, source }, machine)) continue;
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
     const value = source === null ? openToInternet : `Open to ${showText(source)}`;
-    const listed = portsSchemaOf(ports);
-    for (const port of listed.length > 0 ? listed : ['any']) {
+    for (const port of listPortsOfRule(ports)) {
       if (isHome && !hasPublicIpv6) withoutAddress.push(portId('tcp', port, family));
       else add(family, port, value, text);
     }
@@ -148,12 +150,12 @@ function isIpv6Silent({ audit, outside, publicAddresses, isOnlyFromOutside }: Su
 export const isReachable = (scope: string) => scope !== 'loopback' && scope !== 'tailnet';
 
 /**
- * Until the lockdown, the SSH server of the system keeps port 22 open. The finding about public SSH says so already, also when this check
- * could not look at it again, so this one is left out then. Any other program on that port is a finding of its own.
+ * That the SSH server of the system listens on port 22 follows from the finding that the internet reaches it there. Any other program on that
+ * port is a finding of its own.
  */
 function isSaidByPublicSsh(subject: Subject, { port, processes }: AuditValue<'ssh.listening'>[number]): boolean {
   return (
-    subject.publicSsh === 'never_closed' &&
+    subject.isPort22Said &&
     port === defaultSshPort &&
     processes.some(({ unit }) => ownSshUnits.includes(unit ?? '')) &&
     processes.every(({ executable }) => ownServerPrograms.some((program) => program === executable))

@@ -1325,6 +1325,16 @@ describe('closing public SSH', () => {
     expect(state).toBe('failed');
     expect(note).toContain('cannot use sudo');
     expect(has('tags')).toBe(false);
+    expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(false);
+  });
+
+  it('may have changed something when a login fails after the change', async () => {
+    let time = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
+    onTestFinished(() => void vi.restoreAllMocks());
+    set('break-sudo-with-the-role');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    expect(readLockdownState(database, machineId)?.mayHaveChanged).toBe(true);
   });
 
   it('waits for the undo of a lockdown that was cut off, and then starts again', async () => {

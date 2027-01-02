@@ -91,6 +91,7 @@ export function readSubject(
     ...found,
     roleCode,
     publicSsh: readPublicSshHistory(database, id),
+    isPort22Said: false,
     oldAudit: findOldAudit(found.audit, settings),
     missedByOldAudit: new Set(),
     adminUser: settings.FLEET_ADMIN_USER,

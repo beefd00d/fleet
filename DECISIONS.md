@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.139.0 |
+| Version | 0.140.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:54 CST |
+| Last modified | 2027-01-02 00:33 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -672,6 +672,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 811 | A log server with at least three failed looks over an hour, without a calm hour between them, is critical, as the same finding as one that does not answer. A store that discards the lines of today is critical, and so is one whose disk is too full | Critical ones are sent at once and once. A warning waits for the daily summary. A calm hour, because Fleet looks every 5 minutes and a server that comes and goes is often up at two or three looks in a row. Trouble after a calm hour is new, so a server that is away for an hour every two hours is told each time. A full disk does not end by itself |
 | 812 | The task `log_silence` does not fail when no log server responds | It did its work: each check says why it is unknown, and the log server has the finding |
 | 813 | Every check has a second title for what is wrong, `problemTitle`, and all texts about a finding are made from it and the saved values when they are shown. All ports of public SSH are one line | "Public SSH is closed: Port 22: Open to the internet" contradicts itself. The saved values are compared, so new words in them would open again what the owner accepted |
-| 814 | Public SSH that was never closed stays critical, and is called an unfinished setup and not a possible break-in. It is one finding with the port 22 of the SSH server, and is told once. In doubt it counts as closed before | The spec calls open SSH critical, and only the owner can change that. Nothing got worse, so the alarm of a break-in would teach the owner to ignore it. A machine that was closed and is open now is told as before |
-| 815 | Messages from before the panel Notifications arrive in it as read when they are over. One with something that may still be open stays unread. The panel takes their findings from their text | An owner who updated saw messages of the day before as news, in old words |
+| 814 | Public SSH that was never closed stays critical, and is called an unfinished setup and not a possible break-in. That is said only while every check since the first one found port 22 open to the whole internet. Anything that breaks this, also one look without an answer, makes it "closed before" for good. It only chooses words: no finding is left out unless another one says the same, and nothing that was accepted is dropped | The spec calls open SSH critical, and only the owner can change that. Nothing got worse, so the alarm of a break-in would teach the owner to ignore it. An earlier rule weighed many signs, and each review found a machine that was closed and was called "never closed". A false alarm is better than that |
+| 815 | Messages from before the panel Notifications arrive in it as read when they are over. One stays unread while a check that it names has a critical finding on that machine, also when that finding is newer. The panel takes their findings from their text | An owner who updated saw messages of the day before as news, in old words |
 | 816 | A new check `audit_program` warns when a `fleet-audit` older than Fleet left out something that a check needs. Beyond the spec, and waiting for the owner to confirm it | Each check said it in technical words, and none said what to do. The spec wants a warning for what cannot be checked |

@@ -50,6 +50,8 @@ const lockdownStateSchema = z.object({
   publicPorts: z.array(publicTcpPortSchema).default([]),
   /** Why the last check failed. Nothing may call the machine closed until one has got to its end. */
   failure: z.string().nullable().default(null),
+  /** False only when `isLockedDown` comes from a job that had changed nothing on the machine yet. */
+  mayHaveChanged: z.boolean().default(true),
   /** A job got to its end and found nothing. Without that, what is known is not the whole answer. */
   hasCheckFinished: z.boolean().default(false),
 });
@@ -273,20 +275,29 @@ interface LastLook {
   /** Only then does silence mean something. Otherwise it can come from the network of Fleet. */
   hasLoggedIn: boolean;
 }
+export const noLook: LastLook = { openPorts: [], hasLoggedIn: false };
 
 /**
  * Until a check gets to its end, nothing that the machine says about itself makes it closed again. Ports that were open
- * before still count as open until a look has shown something else.
+ * before still count as open until a look has shown something else. `mayHaveChanged` once the job has begun to change the machine.
  */
 export function saveUnfinishedCheck(
   database: Reader & Pick<Database, 'insert'>,
   machineId: string,
   failure: string,
-  { openPorts: answering, hasLoggedIn }: LastLook = { openPorts: [], hasLoggedIn: false },
+  { openPorts: answering, hasLoggedIn, mayHaveChanged = false }: LastLook & { mayHaveChanged?: boolean } = noLook,
 ) {
+  const saved = readLockdownState(database, machineId);
   const kept = readOpenPorts(database, machineId).filter((port) => !hasLoggedIn || !lookedAtPorts.includes(port));
   const openPorts = [...new Set([...kept, ...answering])].sort((first, second) => first - second);
-  saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure, openPorts });
+  saveLockdownState(database, machineId, {
+    isLockedDown: true,
+    since: null,
+    failure,
+    openPorts,
+    // What an earlier job did is still true.
+    mayHaveChanged: mayHaveChanged || Boolean(saved?.isLockedDown && saved.mayHaveChanged),
+  });
 }
 
 /**

@@ -12,6 +12,7 @@ import { event, expectedState, machine, notification } from '../../src/server/da
 import { notify } from '../../src/server/notifications/notify';
 import { countUnread, readPanel } from '../../src/server/notifications/panel';
 import { startPanel } from '../../src/server/notifications/startPanel';
+import { readPublicSshHistory } from '../../src/server/ssh/publicSshHistory';
 import { writeSavedSetting } from '../../src/server/savedSettings';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey } from '../../src/shared';
@@ -78,7 +79,7 @@ const reach = (address: string): OutsideLook => ({
 });
 
 /** The same as 0.3.0 saw. */
-function check(name: string, address: string) {
+function check(name: string, outside: OutsideLook) {
   const audit = createFullAudit();
   setAnswer(audit, 'firewall.ssh_openings', { status: 'unknown', reason: 'no answer' });
   const parsed = parseAudit(audit);
@@ -91,7 +92,7 @@ function check(name: string, address: string) {
   database.transaction((transaction) =>
     saveResults(
       transaction,
-      readSubject(transaction, settings, { machine: target, audit: parsed, outside: reach(address), now: new Date() }),
+      readSubject(transaction, settings, { machine: target, audit: parsed, outside, now: new Date() }),
     ),
   );
 }
@@ -108,8 +109,8 @@ describe('the first checks after an update from 0.3.0', () => {
     expect(before).toHaveLength(3);
     expect(open).toHaveLength(2);
     for (let round = 0; round < 2; round += 1) {
-      check('atlas', '192.0.2.7');
-      check('app01', '192.0.2.8');
+      check('atlas', reach('192.0.2.7'));
+      check('app01', reach('192.0.2.8'));
     }
     expect(database.select().from(notification).all()).toEqual(before);
     expect(of('atlas', 'ssh_public_ports')).toEqual(open);
@@ -122,10 +123,35 @@ describe('the first checks after an update from 0.3.0', () => {
     expect(reopened.filter(({ createdAt }) => createdAt >= new Date('2026-12-31T00:00:00Z'))).toEqual([]);
   });
 
+  it('say that public SSH of the Fleet host was never closed, also after looks from outside that failed', () => {
+    const failed: OutsideLook = { answers: [], problems: ['No route to 192.0.2.7'], notChecked: [] };
+    check('atlas', failed);
+    check('atlas', reach('192.0.2.7'));
+    check('atlas', failed);
+    check('atlas', reach('192.0.2.7'));
+    const found = readMachineChecks(database, idOf('atlas')).checks.find(({ key }) => key === 'ssh_public_ports');
+    expect(found?.title).toBe('Public SSH was never closed');
+    expect(readPublicSshHistory(database, idOf('atlas'))).toBe('never_closed');
+  });
+
+  it('leave a message unread whose finding has another value since then', () => {
+    const body = 'Public SSH is closed: Port 22 over IPv4: Open to 203.0.113.9';
+    const machineId = idOf('atlas');
+    const values = { kind: 'finding', severity: 'critical', machineId, body } as const;
+    notify(database, { dedupeKey: `finding:${machineId}:2026-12-28T00:00:00.000Z:x`, title: 'older', ...values });
+    const accepted = idOf('app01');
+    const dedupeKey = `finding:${accepted}:2026-12-28T00:00:00.000Z:x`;
+    notify(database, { ...values, dedupeKey, title: 'accepted', machineId: accepted });
+    startPanel(database);
+    const isReadOf = (title: string) => readPanel(database).entries.find((entry) => entry.title === title)?.isRead;
+    expect(isReadOf('older')).toBe(false);
+    expect(isReadOf('accepted')).toBe(true);
+  });
+
   it('show the old messages as read when they are over, with what is still open in the others', () => {
     startPanel(database);
     expect(countUnread(database)).toBe(2);
-    check('atlas', '192.0.2.7');
+    check('atlas', reach('192.0.2.7'));
     const { entries } = readPanel(database);
     // As it was sent: nobody can tell any more whether an older version saw public SSH closed.
     const warning = 'Somebody may have broken in. Look at the machine before you change anything.';
@@ -199,7 +225,7 @@ describe('the first checks after an update from 0.3.0', () => {
         .all();
     const accepted = readAccepted();
     expect(accepted.map(({ checkKey }) => checkKey)).toEqual(['ssh_listening', 'ssh_public_ports']);
-    check('app01', '192.0.2.8');
+    check('app01', reach('192.0.2.8'));
     expect(of('app01', 'ssh_public_ports')).toEqual([]);
     expect(of('app01', 'ssh_listening')).toEqual([]);
     expect(readAccepted()).toEqual(accepted);

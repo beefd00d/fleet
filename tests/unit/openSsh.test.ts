@@ -9,7 +9,8 @@ import { checkResult, machine, machineAddress, notification, snapshot } from '..
 import { recordEvent } from '../../src/server/events/events';
 import { readPanel } from '../../src/server/notifications/panel';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { publicSshClosed } from '../../src/server/ssh/lockdownState';
+import { noLook, publicSshClosed, saveUnfinishedCheck } from '../../src/server/ssh/lockdownState';
+import { readPublicSshHistory } from '../../src/server/ssh/publicSshHistory';
 import { parseAudit, type CheckKey } from '../../src/shared';
 import { createFullAudit, setAnswer, valueOf, type AuditAnswer } from '../systemAudit';
 import { createDatabase, prepareMachines } from '../testDatabase';
@@ -45,12 +46,17 @@ interface State {
   ports?: number[];
   /** Those that answer from outside. */
   reached?: number[];
+  /** SSH servers of something else, such as one for git in a container, that answer too. */
+  others?: number[];
+  /** What a port that does not answer does instead. */
+  closedAnswer?: 'silent' | 'refused';
   /** Why the look from outside failed. */
   problems?: string[];
   loginFails?: boolean;
   /** Over which the machine was tried. */
   tried?: Family[];
   isMarked?: boolean;
+  /** By default the rules of the firewall agree with the look from outside. */
   openings?: AuditAnswer;
   lockdown?: AuditAnswer;
   prepare?: (audit: ReturnType<typeof createFullAudit>) => void;
@@ -59,15 +65,21 @@ interface State {
   hours?: number;
 }
 
+/** The rules that let the whole internet reach these ports. */
+const openTo = (families: Family[], ports: number[], source: string | null = null) =>
+  families.flatMap((family) => ports.map((port) => ({ family, rule: `-A mine ${port}`, source, ports: [port] })));
+
 /** One check, by default six hours after the one before. Without a mark, as of a machine that was never locked down. */
 function check({
   ports = [22, 5822],
   reached = ports,
+  others = [],
+  closedAnswer = 'silent',
   tried = ['ipv4'],
   problems = [],
   loginFails = false,
   isMarked = false,
-  openings = { status: 'known', value: [] },
+  openings = { status: 'known', value: openTo(tried, reached) },
   lockdown,
   prepare,
   keys,
@@ -86,9 +98,9 @@ function check({
   const target = database.select().from(machine).get();
   if (!parsed || !target) throw new Error('The recording has another form');
   const answers = tried.flatMap((family) =>
-    [22, 5822].map((port) => {
-      const isOpen = reached.includes(port);
-      const answer = isOpen ? ('open' as const) : ('silent' as const);
+    [22, 5822, ...others].map((port) => {
+      const isOpen = reached.includes(port) || others.includes(port);
+      const answer = isOpen ? ('open' as const) : closedAnswer;
       return { address: addresses[family], family, port, answer, isSsh: isOpen };
     }),
   );
@@ -163,9 +175,10 @@ describe('a machine whose public SSH was never closed', () => {
     expect(bodies()[0]).not.toContain(breakIn);
   });
 
-  it('tells it once, also when only the second check can look from outside', () => {
+  it('tells it when only the second check can look from outside, and once', () => {
     const openings = { status: 'unknown', reason: 'no answer' };
-    check({ tried: [], openings });
+    check({ tried: [], problems: ['No route'], openings });
+    check({ tried: [], problems: ['No route'], openings });
     expect(open()).toEqual(['ssh_listening']);
     check({ openings });
     check({ openings });
@@ -175,10 +188,15 @@ describe('a machine whose public SSH was never closed', () => {
         "atlas: a critical finding
       SSH also listens on port 22
       Fleet has never seen public SSH closed on this machine. To close public SSH, press "Close public SSH" on the machine's page.",
+        "atlas: a critical finding
+      Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4
+      This is an unfinished step of the setup. To close public SSH, press "Close public SSH" on the machine's page.",
       ]
     `);
+    const neverClosed = 'Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4';
     expect(readPanel(database).entries.map(({ openFindings }) => openFindings.map(({ text }) => text))).toEqual([
-      ['Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4'],
+      [neverClosed],
+      [neverClosed],
     ]);
   });
 
@@ -350,21 +368,26 @@ describe('a machine whose public SSH was closed and is open now', () => {
     },
   );
 
-  it('is told although the owner accepted that it was open before it was closed', () => {
+  it('is told although the owner accepted that it was open, once a whole check saw it closed', () => {
     check();
     accept('ssh_public_ports');
-    check({ ports: [5822], reached: [], problems: ['The other machine did not respond'] });
+    check({ ports: [5822], reached: [] });
     database.delete(notification).run();
     check();
     expectAlarm();
   });
 
-  it('is told when it was closed and opened between two checks, and the mark is still there', () => {
+  it.each<[string, State, State]>([
+    ['no check saw it closed', { keys: [] }, { isMarked: true }],
+    ['the look that could have seen it failed', { ports: [5822], reached: [], problems: ['No route'] }, {}],
+  ])('stays accepted when %s, but counts as closed before', (_, whenClosed, whenOpen) => {
     check();
     accept('ssh_public_ports');
+    check(whenClosed);
     database.delete(notification).run();
-    check({ isMarked: true, keys: ['ssh_public_ports', 'firewall_on'] });
-    expectAlarm();
+    check({ ...whenOpen, keys: ['ssh_public_ports'] });
+    expect(bodies()).toEqual([]);
+    expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
   });
 
   it('is told when a job closed it and it was opened before the next check', () => {
@@ -417,7 +440,7 @@ describe('a machine whose public SSH was closed and is open now', () => {
   });
 
   it('is not told again when a look fails while a container answers on port 22 and the machine itself is closed', () => {
-    const state: State = { ports: [5822], reached: [22], isMarked: true };
+    const state: State = { ports: [5822], reached: [22], isMarked: true, openings: { status: 'known', value: [] } };
     check(state);
     accept('ssh_public_ports');
     database.delete(notification).run();
@@ -429,15 +452,15 @@ describe('a machine whose public SSH was closed and is open now', () => {
     expect(open()).toEqual([]);
   });
 
-  it('is not told again after two looks without an answer within a minute', () => {
-    const value = [{ family: 'ipv4', rule: '-A mine -j ACCEPT', source: null, ports: [22, 5822] }];
-    const openings = { status: 'known', value };
-    check({ openings });
+  it('is told again after one look without an answer, which can be a false alarm', () => {
+    check();
     database.delete(notification).run();
-    check({ openings, reached: [], keys: ['ssh_public_ports', 'firewall_on'] });
-    check({ openings, reached: [], hours: 1 / 60 });
-    check({ openings });
+    check({ openings: { status: 'known', value: openTo(['ipv4'], [22, 5822]) }, reached: [] });
     expect(bodies()).toEqual([]);
+    check({ hours: 1 / 60 });
+    expectAlarm();
+    check();
+    expect(bodies()).toHaveLength(1);
   });
 
   it('is not told again after a restart while it is open', () => {
@@ -547,6 +570,149 @@ const prepareMachinesOfNode = () => {
   if (!found) throw new Error('No role');
   return found.id;
 };
+
+describe('a machine that only looks as if its SSH was never closed', () => {
+  const toEverybody: AuditAnswer = { status: 'known', value: openTo(['ipv4'], [22, 5822]) };
+  const toOffice: AuditAnswer = { status: 'known', value: openTo(['ipv4'], [22, 5822], '203.0.113.9') };
+  const rulesClosed: AuditAnswer = { status: 'known', value: [] };
+  const checksOfFiveDays = 20;
+  const repeat = (state: State) => {
+    for (let round = 0; round < checksOfFiveDays; round += 1) check(state);
+  };
+  /** Told at the same check, as a break-in, with a finding for each of both. */
+  const expectOpened = () => {
+    expect(bodies()).toHaveLength(1);
+    expect(bodies()[0]).toContain('Public SSH is open: ports 22 and 5822 over IPv4');
+    expect(bodies()[0]).toContain(breakIn);
+    expect(bodies()[0]).not.toContain('never closed');
+    expect(new Set(open())).toEqual(new Set(['ssh_public_ports', 'ssh_listening']));
+  };
+  const forgetMessages = () => void database.delete(notification).run();
+
+  it.each([
+    ['IPv6 tested', 6, false],
+    ['IPv6 untested', 6, true],
+    ['half an hour later', 0.5, false],
+  ])('was open to one address, accepted, and is then open to everybody: %s', (_, hours, hasIpv6) => {
+    if (hasIpv6) addAddress('ipv6');
+    check({ reached: [], openings: toOffice });
+    expect(bodies()[0]).toContain(breakIn);
+    accept('ssh_public_ports');
+    check({ reached: [], openings: toOffice });
+    expect(open()).toEqual(['ssh_listening']);
+    forgetMessages();
+    check({ openings: toEverybody, hours });
+    expectOpened();
+  });
+
+  it('was closed while another SSH server was open and accepted', () => {
+    const git: State = { ports: [5822], reached: [], others: [2222] };
+    check(git);
+    expect(bodies()[0]).toContain('Public SSH is open: port 2222 over IPv4');
+    accept('ssh_public_ports');
+    check(git);
+    forgetMessages();
+    check({ others: [2222] });
+    expectOpened();
+  });
+
+  it('still has its finding about port 22 behind a closed firewall while another SSH server is open', () => {
+    check({ reached: [], others: [2222] });
+    expect(new Set(open())).toEqual(new Set(['ssh_public_ports', 'ssh_listening']));
+    expect(bodies()[0]).toContain('SSH also listens on port 22');
+  });
+
+  it('was open with everything accepted, then closed by hand while another server stayed open', () => {
+    check({ others: [2222] });
+    expect(bodies()[0]).toContain('Public SSH was never closed: ports 22 and 5822 are open');
+    expect(bodies()[0]).toContain('Public SSH is open: port 2222 over IPv4');
+    accept('ssh_public_ports');
+    repeat({ ports: [5822], reached: [], others: [2222] });
+    forgetMessages();
+    check({ others: [2222] });
+    expectOpened();
+  });
+
+  it('refused for days, and keeps its finding about port 22 in the meantime', () => {
+    check({ openings: rulesClosed });
+    repeat({ reached: [], closedAnswer: 'refused' });
+    expect(open()).toEqual(['ssh_listening']);
+    forgetMessages();
+    check({ openings: rulesClosed });
+    expectOpened();
+  });
+
+  it.each([true, false])(
+    'was closed by the firewall of the provider for days, with an untested IPv6: %s',
+    (hasIpv6) => {
+      if (hasIpv6) addAddress('ipv6');
+      check({ openings: toEverybody });
+      expect(bodies()[0]).toContain('Public SSH was never closed');
+      forgetMessages();
+      repeat({ reached: [], openings: toEverybody });
+      // The finding cannot end, because the rules of the machine are still open.
+      expect(bodies()).toEqual([]);
+      expect(checksOf()[0]?.title).toBe('Public SSH is open');
+      check({ openings: toEverybody });
+      expectOpened();
+    },
+  );
+
+  it('was silent once while port 22 still listened', () => {
+    check();
+    forgetMessages();
+    check({ reached: [] });
+    expect(open()).toEqual(['ssh_listening']);
+    forgetMessages();
+    check({ hours: 0.5 });
+    expect(bodies()[0]).toContain(breakIn);
+    expect(new Set(open())).toEqual(new Set(['ssh_public_ports', 'ssh_listening']));
+  });
+
+  it('had only another SSH server open in the result of an older version', () => {
+    const git: State = { ports: [5822], reached: [], others: [2222] };
+    check(git);
+    accept('ssh_public_ports');
+    check(git);
+    database.delete(snapshot).run();
+    forgetMessages();
+    check({ others: [2222] });
+    expectOpened();
+  });
+});
+
+describe('a machine that is open on purpose, and accepted', () => {
+  beforeEach(() => {
+    check();
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+  });
+  const stillOpen: AuditAnswer = { status: 'known', value: openTo(['ipv4'], [22, 5822]) };
+
+  it('is not told after looks without an answer while its rules stay open', () => {
+    check({ reached: [], openings: stillOpen });
+    check({ reached: [], openings: stillOpen });
+    check();
+    check();
+    expect(bodies()).toEqual([]);
+    expect(open()).toEqual([]);
+  });
+
+  it('still counts as never closed after a lockdown job that changed nothing', () => {
+    saveUnfinishedCheck(database, machineId, 'It failed.');
+    check();
+    expect(readPublicSshHistory(database, machineId)).toBe('never_closed');
+    expect(bodies()).toEqual([]);
+    expect(open()).toEqual([]);
+  });
+
+  it('counts as closed before after one that may have changed something, also when the next one changed nothing', () => {
+    saveUnfinishedCheck(database, machineId, 'It failed.', { ...noLook, mayHaveChanged: true });
+    saveUnfinishedCheck(database, machineId, 'It failed.');
+    check();
+    expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
+  });
+});
 
 it('says nothing of a machine that is closed', () => {
   check(closed);

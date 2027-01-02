@@ -1,5 +1,7 @@
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { checkDefinitions, isCheckKey, type CheckKey } from '../../shared';
+import { breakInSentences } from '../checks/breakIn';
 import type { Database, Reader } from '../database/connection';
 import { checkResult, notification } from '../database/schema';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
@@ -9,31 +11,43 @@ export const isUnread = and(isNull(notification.readAt), isNull(notification.dis
 
 const panelStartKey = 'notification_panel_started';
 
-type OldMessage = Pick<typeof notification.$inferSelect, 'kind' | 'dedupeKey' | 'createdAt'>;
+type OldMessage = Pick<typeof notification.$inferSelect, 'kind' | 'dedupeKey' | 'createdAt' | 'machineId' | 'body'>;
+
+const titles = new Set<string>(Object.values(checkDefinitions).map(({ title }) => title));
 
 /**
- * Whether what a message from before the panel said may still be so. The key of one about checks has the moment of its check, which is also
- * when its findings were first seen.
+ * Whether a message from before the panel can be about this check: 0.3.0 began each line with the title of its check. A title that has other
+ * words now, and lines that were cut off, can be about any.
+ */
+export function mayBeAboutCheck(body: string, key: CheckKey): boolean {
+  const lines = body.split('\n').filter((line) => line !== '' && !breakInSentences.includes(line));
+  return lines.some((line) => {
+    const title = [...titles].find((one) => line.startsWith(`${one}: `));
+    return title === undefined || title === checkDefinitions[key].title;
+  });
+}
+
+/**
+ * Whether what a message from before the panel said may still be so. Not by the time: a finding that changed since then has a new one, and
+ * 0.3.0 did not save that it was open before.
  */
 function readMayBeOpen(database: Reader) {
-  const openKeys = database
-    .select({ machineId: checkResult.machineId, differences: checkResult.differences })
+  const openChecks = database
+    .select({ machineId: checkResult.machineId, key: checkResult.checkKey, differences: checkResult.differences })
     .from(checkResult)
     .where(isNotNull(checkResult.differences))
     .all()
-    .flatMap(({ machineId, differences }) =>
-      (differences ?? [])
-        // No other was told.
-        .filter(({ severity }) => severity === 'critical')
-        .flatMap(({ firstSeenAt, openSince }) =>
-          [firstSeenAt, openSince ?? firstSeenAt].map((seenAt) => `finding:${machineId}:${seenAt}:`),
-        ),
-    );
-  return ({ kind, dedupeKey, createdAt }: OldMessage): boolean => {
+    // No other was told.
+    .filter(({ differences }) => differences?.some(({ severity }) => severity === 'critical'));
+  return ({ kind, dedupeKey, createdAt, machineId, body }: OldMessage): boolean => {
     // The second says what of an outage is still down.
     if (/^monitor-(down|part):/.test(dedupeKey)) return hasOutageFromBefore(database, createdAt);
     if (kind !== 'finding') return false;
-    if (dedupeKey.startsWith('finding:')) return openKeys.some((key) => dedupeKey.startsWith(key));
+    if (dedupeKey.startsWith('finding:')) {
+      return openChecks.some(
+        (check) => check.machineId === machineId && isCheckKey(check.key) && mayBeAboutCheck(body, check.key),
+      );
+    }
     // Of the others nothing says whether they are over.
     return true;
   };
@@ -54,6 +68,8 @@ export function startPanel(database: Database, now = new Date()) {
           kind: notification.kind,
           dedupeKey: notification.dedupeKey,
           createdAt: notification.createdAt,
+          machineId: notification.machineId,
+          body: notification.body,
         })
         .from(notification)
         .where(and(isUnread, isNull(notification.findings)))

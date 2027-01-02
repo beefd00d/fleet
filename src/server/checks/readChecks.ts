@@ -86,7 +86,7 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
           }),
           key,
           machineName: nameOf(name, label),
-          title: row.differences?.length ? titleOfFinding(key, history) : checkDefinitions[key].title,
+          title: row.differences?.length ? titleOfFinding(key, history, row.differences) : checkDefinitions[key].title,
           differences: (row.differences ?? []).map((difference) => ({
             difference,
             canFix: actions.canFix(machineId, key, difference),
