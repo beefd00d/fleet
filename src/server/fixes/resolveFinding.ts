@@ -161,8 +161,7 @@ function resolveSetupKey({ audit, difference, fleetFingerprints }: Finding): Res
 function resolveContainer({ audit, difference }: Finding): Resolution {
   const published = valueOf(audit, 'exposure.container_ports');
   const container = published?.containers.find(
-    ({ protocol, port, container, image }) =>
-      portId(protocol, port, nameContainer({ container, image })) === difference.id,
+    (entry) => portId(entry.protocol, entry.port, nameContainer(entry)) === difference.id,
   );
   if (container) return stopContainer(published, container);
   const service = published?.services.find(
