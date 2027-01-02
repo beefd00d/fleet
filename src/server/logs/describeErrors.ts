@@ -6,6 +6,7 @@ import { queueJob, type JobStarted } from '../jobs/changeJobs';
 import { readLogServers } from '../logServers/logServers';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { taskDefinitions } from '../../shared';
+import { harmlessLines } from './errorQuery';
 import { isBehind, isCountOld, isShort } from './errorCounts';
 import { isHidden, listIgnoreRules } from './ignoreRules';
 import { readAllLogCounts, readLogErrors } from './logSnapshots';
@@ -59,6 +60,7 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
       ? {
           errors: counts.errors,
           hidden: counts.hidden,
+          harmless: counts.harmless,
           unclassified: counts.unclassified,
           serverName: nameOf(counts.serverId),
           lastLineAt: formatIso(counts.lastLineAt),
@@ -85,6 +87,8 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
       noLinesAfter: isBehind(errors.askedAt, errors.lastLineAt) ? formatIso(errors.lastLineAt) : null,
       linesSince: isShort(errors.askedAt, errors.firstLineAt) ? formatIso(errors.firstLineAt) : null,
     },
+    /** What is left out of the errors on every machine, when this one has such lines. */
+    harmlessLines: counts?.harmless ? harmlessLines : [],
     rules: rules.map((rule) => ({
       id: rule.id,
       pattern: rule.pattern,

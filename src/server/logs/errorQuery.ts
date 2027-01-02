@@ -23,6 +23,9 @@ export const systemServiceStart = 'system/';
 const quote = quoteForLogsQl;
 const listOf = (texts: readonly string[]) => texts.map(quote).join(', ');
 
+const vsockReason =
+  'systemd on Debian 13 tries to offer SSH to the host of a virtual machine, and this machine has no such connection. SSH over the network is not affected.';
+
 /** Journal severity 0 to 3. */
 const systemErrorPriorities = ['0', '1', '2', '3'];
 /** In lower case. Those of loggers and databases that containers use. */
@@ -134,6 +137,31 @@ const findLevel = [
   `format if (${isContainer} may_be_error:"" ${hasOtherLevel}) ${quote(someLevel)} as app_level`,
 ];
 const isError = `(CONTAINER_ID:"" or app_level:in(${listOf([...errorLevels, ...numberedErrorLevels])}))`;
+
+/**
+ * Lines that the system calls errors and that say nothing is wrong, whatever the machine does. They are left out of the errors, counted on
+ * their own, and stay on the log servers. A line has to be the same to the letter. Before adding one: take it from a real machine, and be sure
+ * that it can never be the only sign of a fault.
+ */
+export const harmlessLines: readonly { program: string; text: string; reason: string }[] = [
+  {
+    program: 'systemd-ssh-generator',
+    text: 'Failed to query local AF_VSOCK CID: Cannot assign requested address',
+    reason: vsockReason,
+  },
+  {
+    // The name of a process of systemd, cut by the system.
+    program: '(sd-exec-',
+    text: '/usr/lib/systemd/system-generators/systemd-ssh-generator failed with exit status 1.',
+    reason: vsockReason,
+  },
+];
+const isHarmless = `(CONTAINER_ID:"" (${harmlessLines
+  .map(
+    ({ program, text }) =>
+      `(_msg:=${quote(text)} (SYSLOG_IDENTIFIER:=${quote(program)} or SYSLOG_IDENTIFIER:"" _COMM:=${quote(program)}))`,
+  )
+  .join(' or ')}))`;
 const isUnclassified = `(${isContainer} app_level:"")`;
 
 const months = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
@@ -206,7 +234,7 @@ const countLines = 'count_uniq_hash(_time, CONTAINER_ID, SYSLOG_IDENTIFIER, _msg
 
 const join = (...parts: string[]) => parts.join('\n| ');
 
-/** One row with `found`, which is all errors, `hidden` of them, and `unclassified`. `rules` are those for this machine. */
+/** One row with `found`, which is all errors but the `harmless` ones, `hidden` of them, and `unclassified`. `rules` are those for this machine. */
 export const countQuery = (journalId: string, rules: readonly IgnoreRule[]) =>
   join(
     linesOf(journalId),
@@ -214,18 +242,19 @@ export const countQuery = (journalId: string, rules: readonly IgnoreRule[]) =>
     // Groups cost time, and only rules need them.
     ...(rules.length > 0 ? findGroup : []),
     `stats ${[
-      `${countLines} if (${isError}) as found`,
-      ...(rules.length > 0 ? [`${countLines} if (${isError} ${isHiddenBy(rules)}) as hidden`] : []),
+      `${countLines} if (${isError} !${isHarmless}) as found`,
+      `${countLines} if (${isHarmless}) as harmless`,
+      ...(rules.length > 0 ? [`${countLines} if (${isError} !${isHarmless} ${isHiddenBy(rules)}) as hidden`] : []),
       `${countLines} if (${isUnclassified}) as unclassified`,
     ].join(', ')}`,
   );
 
-/** One row for each group that no rule hides, with the latest first. */
+/** One row for each group that no rule hides and that is not harmless, with the latest first. */
 export const groupQuery = (journalId: string, rules: readonly IgnoreRule[], most: number) =>
   join(
     linesOf(journalId),
     ...findLevel,
-    `filter ${isError}`,
+    `filter ${isError} !${isHarmless}`,
     ...findGroup,
     ...(rules.length > 0 ? [`filter !${isHiddenBy(rules)}`] : []),
     `extract_regexp ${quote(`^(?P<sample>(?s:.{0,${longestGroupText}}))`)} from _msg`,

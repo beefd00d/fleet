@@ -125,7 +125,12 @@ const lastLine = (ago = 0, journalId = exampleJournalId, firstAgo = 24 * hour - 
   last: new Date(Date.now() - ago).toISOString(),
 });
 const counted = (found: number, unclassified = 0, hidden?: number): LogRow[] => [
-  { found: String(found), unclassified: String(unclassified), ...(hidden !== undefined && { hidden: String(hidden) }) },
+  {
+    found: String(found),
+    harmless: '0',
+    unclassified: String(unclassified),
+    ...(hidden !== undefined && { hidden: String(hidden) }),
+  },
 ];
 const count = () => countLogErrors(database, settings, signal, []);
 const look = () => findSilentMachines(database, settings, signal, []);
@@ -187,7 +192,28 @@ describe('counting', () => {
     const server = await startLogServer({ count: recorded.count.rows, lastLines: recorded.lineTimes.rows });
     setServers({ machineId: atlas, port: server.port });
     await count();
-    expect(describeOf(atlas).counts).toMatchObject({ errors: 1003, hidden: 0, unclassified: 1 });
+    expect(describeOf(atlas).counts).toMatchObject({ errors: 1003, hidden: 0, harmless: 2, unclassified: 1 });
+  });
+
+  it('leaves known harmless lines out of the errors, and says how many and which', async () => {
+    const atlas = addMachine('atlas', exampleJournalId);
+    const answer = (harmless: string) => [{ found: '3', harmless, unclassified: '0' }];
+    setServers({
+      machineId: atlas,
+      port: (await startLogServer({ count: answer('102'), lastLines: [lastLine()] })).port,
+    });
+    await count();
+    expect(describeOf(atlas)).toMatchObject({
+      counts: { errors: 3, harmless: 102 },
+      harmlessLines: [{ program: 'systemd-ssh-generator' }, { program: '(sd-exec-' }],
+    });
+    expect(shownOnDashboard(atlas)).toMatchObject({ count: 3 });
+    setServers({
+      machineId: atlas,
+      port: (await startLogServer({ count: answer('0'), lastLines: [lastLine()] })).port,
+    });
+    await count();
+    expect(describeOf(atlas).harmlessLines).toEqual([]);
   });
 
   it('asks the second server when the first is away, and adds nothing up', async () => {
@@ -316,9 +342,10 @@ describe('counting', () => {
 
   it.each([
     ['another form', [{ total: '4' }]],
-    ['a number below zero', [{ found: '-1', unclassified: '0' }]],
+    ['a number below zero', [{ found: '-1', harmless: '0', unclassified: '0' }]],
     ['nothing at all', []],
-    ['no number', [{ found: 'many', unclassified: '0' }]],
+    ['no number', [{ found: 'many', harmless: '0', unclassified: '0' }]],
+    ['no harmless lines named', [{ found: '4', unclassified: '0' }]],
   ])('takes an answer with %s for no answer', async (_, rows: LogRow[]) => {
     const atlas = addMachine('atlas', exampleJournalId);
     const server = await startLogServer({ count: rows, lastLines: [lastLine()] });

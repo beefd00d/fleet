@@ -1665,6 +1665,8 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 - **A line of the system** is an error with priority 0 to 3, and only when it comes from no container.
 - Docker cuts a line at 16 KB. Only the first part counts.
 - The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
+- **Known harmless lines** (`harmlessLines` in `errorQuery.ts`) are not among the errors. They are two lines that systemd on Debian 13 writes at each reload, because a virtual machine without AF_VSOCK cannot offer SSH over it. The whole text and the program must be the same, so another reason or exit status is an error as before.
+  They are counted apart (`harmless`), the tab Errors shows their number, texts and reason, and they stay on the log servers. Add one only when it can never be the only sign of a fault (835).
 
 **Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
 

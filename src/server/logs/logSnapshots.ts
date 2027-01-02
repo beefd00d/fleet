@@ -18,6 +18,8 @@ const countsSchema = z.object({
       /** Without those that a rule hides. */
       errors: count,
       hidden: count,
+      /** Of `harmlessLines`. They are not among the errors. */
+      harmless: count,
       /** Container lines without a level. They are never errors. */
       unclassified: count,
       /** The machine whose log server answered. */

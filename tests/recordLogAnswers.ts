@@ -47,6 +47,9 @@ const exampleLines = [
   example(1, 2 * hour, { ...shop, _msg: 'level=error msg="<img src=x onerror=alert(1)> \u202E password=example"' }),
   example(2, 2 * hour, { ...shop, _msg: 'no level' }),
   example(3, 2 * hour, { SYSLOG_IDENTIFIER: 'backup', PRIORITY: '3', _msg: 'copy to 192.0.2.9 failed' }),
+  ...errorQuery.harmlessLines.map(({ program, text }, index) =>
+    example(4 + index, 2 * hour, { SYSLOG_IDENTIFIER: program, PRIORITY: '3', _msg: text }),
+  ),
 ];
 // As after a crash of the machine, when it sends its lines again.
 const sentTwice = exampleLines.slice(-100);
@@ -62,8 +65,13 @@ let wrong = 0;
 for (const { journalId, fields, verdict } of cases) {
   const [count] = await ask(errorQuery.countQuery(journalId, []));
   const [group] = await ask(errorQuery.groupQuery(journalId, [], 1));
-  const found: Verdict =
-    count?.found === '1' ? { pattern: group?.group_text ?? '' } : count?.unclassified === '1' ? 'unclassified' : 'none';
+  // Each line has one of them only, and only an error is in the list.
+  const kinds: [string | undefined, Verdict][] = [
+    [count?.found, { pattern: group?.group_text ?? '' }],
+    [count?.harmless, group ? 'none' : 'harmless'],
+    [count?.unclassified, 'unclassified'],
+  ];
+  const found = kinds.find(([lines]) => lines === '1')?.[1] ?? 'none';
   if (isDeepStrictEqual(found, verdict)) continue;
   wrong += 1;
   console.log(JSON.stringify({ line: JSON.stringify(fields).slice(0, 200), wanted: verdict, found }));

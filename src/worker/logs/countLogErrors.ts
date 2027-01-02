@@ -50,7 +50,7 @@ async function countOne({ database, access, found, now, signal }: Round, machine
       const hidden = row?.hidden === undefined ? 0 : readCount(row.hidden);
       const errors = readCount(row?.found) - hidden;
       if (errors < 0) throw new VictoriaLogsError('The log server hid more errors than there are');
-      return { errors, hidden, unclassified: readCount(row?.unclassified) };
+      return { errors, hidden, harmless: readCount(row?.harmless), unclassified: readCount(row?.unclassified) };
     },
   );
   const times = places.find((place) => place.server === server)?.times;

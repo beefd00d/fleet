@@ -369,7 +369,7 @@ After a change of `src/server/logs/errorQuery.ts` or of the version of VictoriaL
 FLEET_TEST_LOG_SERVER=127.0.0.1:9428 pnpm exec tsx tests/recordLogAnswers.ts
 ```
 
-It prints each line that is not as wanted. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new folder each time, because old lines change the answers.
+It prints each line that is not as wanted, also of those that are known to be harmless. When all are, it writes `tests/recorded/victoriaLogs.json`. It sends some lines twice, as a machine does after a crash, and the counts must not change. Use a new folder each time, because old lines change the answers.
 
 ## Location lookups in tests
 
