@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.130.0 |
+| Version | 0.131.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:49 CST |
+| Last modified | 2027-01-01 19:09 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -147,8 +147,12 @@ No test runs two versions together. Check a change to one of these by hand in bo
 - **SQLite cannot open the database without free space,** not even to read, because it needs a `-shm` file beside it. So
   `openDatabaseOrCopy` in `connection.ts` copies the database to `/tmp`, which is memory, and opens that one for reading.
   `getDatabase` tries the real one again at each call. A connection that is already open keeps reading.
-- **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers` compares before it writes.
-  When a migration is needed on a full disk, `web` does not start and says why.
+- **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers`, `keepSchedulesInUtc` and `seedDatabase` look
+  before they write. SQLite also refuses `BEGIN IMMEDIATE` on the copy, before anything is written, so look outside the transaction first.
+  When a migration, a changed trigger or the first data is needed on a full disk, `web` does not start and says why.
+- **Schedules that are not in UTC yet** do not stop `web`. Its pages then show their times shifted by the offset of the timezone. They are
+  converted as soon as there is space: by `getDatabase` when it opens the real database, by the worker in `cleanUp`, before its first task, and
+  before a schedule is saved. Otherwise the new one would be converted too.
 - **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
   transaction, so nothing is half saved. The locked file with the keys of an integration is replaced or
   removed after the database has saved its part: see `saveRest` of `writeSealedFile`.
