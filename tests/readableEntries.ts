@@ -12,7 +12,8 @@ export function expectReadableEntries(database: Reader, titles: RegExp[]) {
   for (const entry of entries) {
     const row = rows.find(({ id }) => id === entry.id);
     expect(entry.title).toMatch(/^\S.*\S$/);
-    expect(entry.body.trim()).not.toBe('');
+    // What is still open is shown from the findings, and not a second time from the text.
+    expect([entry.body, ...entry.openFindings.map(({ text }) => text)].join('').trim()).not.toBe('');
     expect(entry.at).toMatch(/20\d\d/);
     expect(entry.machine?.id ?? null).toBe(row?.machineId);
     expect(entry.machine?.name).not.toBe('');

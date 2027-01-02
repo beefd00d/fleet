@@ -57,7 +57,7 @@ YAML
 
   if [ -e "$LOG_FILE" ]; then mv -f "$LOG_FILE" "$LOG_FILE.1"; fi
   : > "$LOG_FILE"
-  rm -f "$RESULT_FILE" "$RESTART_FILE"
+  rm -f "$RESULT_FILE" "$RESTART_FILE" "$RESTARTING_FILE"
   # central includes everything in machine, so running only the machine part does not change what it is.
   if [ "$playbook" = central ] || { [ "$playbook" = machine ] && [ ! -e "$PLAYBOOK_FILE" ]; }; then
     printf '%s\n' "$playbook" > "$PLAYBOOK_FILE"

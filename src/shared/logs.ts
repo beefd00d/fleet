@@ -33,6 +33,8 @@ export const logServersSchema = z.array(logServerSchema).max(mostLogServers);
 export const logSignText = 'This machine sends its logs';
 export const logSignProgram = 'fleet-log-sign';
 export const silentMinutes = 15;
+/** A log server that fails again and again for this long is a finding, and it ends after as long without a failure. */
+export const unsteadyMinutes = 60;
 
 /** What the counts are about. */
 export const errorCountHours = 24;

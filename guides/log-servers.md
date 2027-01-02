@@ -35,6 +35,12 @@ The other log server continues. Each machine keeps the missing lines: up to 2 GB
 
 TrueNAS keeps nothing: what it sends while a log server is down is only on the other one.
 
+Fleet continues to find silent machines with the log server that works. If none works, the check is unknown and says why. If a log server fails for more than an hour, all the time or again and again, you get one message. The finding ends after at least an hour without a failure, and a failure after that is a new message.
+
+## How long logs are kept
+
+Up to 30 days, or until the logs use 70% of the disk. Then the oldest day is deleted. The two newest days are never deleted, so a machine that writes very much can fill the disk beyond that limit. When only 5% of the disk is free, the log server accepts no more logs until you free up some space, and you get a message.
+
 ## Two machines with one ID
 
 Every Linux has an ID in `/etc/machine-id`. A copy of a virtual machine has the same ID, and then Fleet cannot tell their logs apart. Give the copy a new ID. The machine restarts:
@@ -47,8 +53,9 @@ sudo sh -c 'rm /etc/machine-id /var/lib/dbus/machine-id; systemd-machine-id-setu
 
 - **The log server was started, but nothing responds:** your Tailscale policy must allow `tag:fleet` and `tag:server` to reach `tag:server` on port 9427. TrueNAS needs port 5514.
 - **A log server responds without a token:** another program listens on port 9427 of that machine. Find it with `sudo ss -ltnp`.
-- **The clock of a machine is wrong:** log servers discard lines that are more than 2 days ahead or older than 30 days. Check `timedatectl` on the machine.
+- **The clock of a machine is wrong:** log servers discard lines that are dated later than tomorrow (UTC) or older than 30 days. Lines with a time in the future are a finding on the machine, and until that time has passed, Fleet may not notice that its logs stop. Check `timedatectl` on the machine.
 - **A test line did not arrive:** on the machine, run `journalctl -u vlagent -u systemd-journal-upload`.
 - **The disk of a log server is nearly full:** it accepts no more logs, and the machines keep them. Free up some space, or use a larger disk and choose **Install again**.
+- **The log server discards new lines:** run `sudo systemctl restart fleet-log-store` on it, then choose **Install again**. Lines from that time are only on the other log server.
 - **You have to rebuild a log server:** it receives only new logs. "Rebuilding a log server" in `docs/operations.md` explains how to copy the older days from the other one.
 - **The log server tokens cannot be decrypted:** Fleet's secret key has changed, for example after a restore on a new machine. Restore the old key. Without it, "New tokens for the log servers" in `docs/operations.md` says what to do.

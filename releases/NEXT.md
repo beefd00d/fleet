@@ -5,7 +5,7 @@
 - **Services** is a new page, and a tab on each machine. It lists Dokploy services and whether their containers really run, TrueNAS apps, and containers that Dokploy does not manage. The dashboard counts them. If Dokploy could not deploy an app, its machine shows a warning.
 - **Fleet suggests DNS records and monitors** for your apps' domains in Dokploy. The check before a move says whether Dokploy has the domain on the new machine. Nothing is created until you click.
 - **Log servers.** Fleet installs up to two log servers on machines with the role Logs, and every machine can send its logs to both. If one is down, each machine keeps the lines and sends them later, as long as its buffer has space. Logs are kept for up to 30 days, or until they use 70% of the disk.
-  Fleet warns if a machine's logs stop arriving, and if lines were lost. The guide "Log servers" has the steps. There is no page yet to read and search all logs.
+  Fleet warns if a machine's logs stop arriving, and if lines were lost. It also warns if a log server fails again and again, or does not store new lines. If one log server is down, Fleet still finds silent machines with the other one. The guide "Log servers" has the steps. There is no page yet to read and search all logs.
 - **Errors in logs.** With log servers, the dashboard shows each machine's errors from the last 24 hours, and the new **Errors** tab shows the latest ones, each message once with its count. You can hide a message. **Log lines can contain passwords:** Fleet reads them only when you ask, and deletes them after an hour.
 - **TrueNAS can send its logs too.** The setup with a temporary key adds both log servers in TrueNAS and turns on its audit logs, after you approve it. Servers that you entered there stay. It needs TrueNAS 25.10 or newer. The logs of its apps stay in TrueNAS.
 - **Notifications in the title bar.** The bell opens a panel with what Fleet told you, and with the short messages of this session. Mark them as read, or dismiss them. A finding that is still open cannot be dismissed. It has **Open the machine**, and **Fix it** if Fleet can fix it. Error messages now stay on the screen for 10 seconds.
@@ -30,6 +30,23 @@
 - **Notifications from before this update are already marked as read** in the new panel, and show which of their findings are still open.
 - **The texts in the web app are reworded** in plain, consistent English, including notifications and guides. The terminal messages of `install.sh` and `fleet` are unchanged. The machine that Fleet runs on is now called the **Fleet host**. Some checks and buttons have new names. For example, **Bring it to the machine** is now
   **Apply to the machine**.
+- **Schedules show what Fleet always skips.** If a scheduled task never runs on a machine, such as benchmarks on the Fleet host, its schedule now says **Not on this machine** and why. Until now it said **On**, and **Settings > Schedules** showed a next run.
+- **Smaller changes:**
+  - **Settings > Health limits** looks like the other settings pages.
+  - The finding about port 22 now says when the SSH server there is the machine's own, and how to close the port.
+  - After `install.sh` restarts the Fleet host, the **Hardware** tab no longer warns about that restart. Restarts from before this update can still show a warning for up to 7 days.
+  - In **Settings > Diagnostics**, the graphs of **Running at once** are easier to read over 7 days and longer, and reading TrueNAS without an API key no longer counts as a very short run.
+  - A page that is open during an update notices sooner that it has to reload.
+  - If a release has no signature, Fleet now says so, and that nothing was installed. When it accepts a signature, the updater's log says who signed the release.
+
+Also in 0.3.0, but missing from its notes:
+
+- A schedule can run on the last day of the month.
+- Each schedule has the tag **On** or **Off**.
+- If a setting was changed somewhere else while you had its form open, Fleet does not save your form over it, and tells you.
+- You can see and edit the notification addresses that you have saved.
+
+After the release of 0.3.0, its download from GitHub, its signature and a new installation were tested, on Ubuntu 24.04 and Debian 13.
 
 ## To do by hand
 
@@ -57,5 +74,11 @@ If you neither connect Dokploy to Fleet nor install log servers, nothing is requ
 If you send the heartbeat less often than every minute, make sure that the grace time at the external service is longer than the interval. A single failed check of the web app now skips a signal, which could otherwise cause a false alert.
 
 If you filter or forward Fleet's notifications by their text, check your rules, because titles and messages have changed.
+
+## Going back to 0.3.0
+
+**Settings > Updates** offers **Go back to** 0.3.0 for 7 days. This version changes the database, so the one from before the update is restored, and everything you changed in
+Fleet since then is lost. Fleet first saves the current database as `before-go-back-<time>.sqlite`. Wait 3 minutes and reload the page before you change anything.
+Changes on your machines stay. Do not use `install.sh --allow-downgrade` for this: 0.3.0 cannot read the new database.
 
 Machine setup: changed

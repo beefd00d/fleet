@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.134.0 |
+| Version | 0.136.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:37 CST |
 
 ## The web app
 
@@ -22,7 +22,7 @@
   so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
 - **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
-- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test, whose limits are long because every processor can be busy: with 96 busy programs on 32 processors the first page took 50 seconds in place of 8.
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error. A test that causes refused answers
   on purpose names them with `test.use({ expectedStatuses: [403] })`.
   `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
@@ -164,7 +164,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands, and one part for each scheduled task with its first schedule. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
-| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
+| `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile, and `startProcessGroup` leaves no program behind, also when the test run is killed. Use that one for a command that starts programs of its own |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends, and that the pages can see each end of a job or a step |
 | `tests/unit/oldData.test.ts` | That what was read before the end of a job is read again, also an answer that was on its way, and is there for the open page until then. With the real `QueryClient`. Also that no route reads with `staleTime: 'static'` |
 | `tests/end-to-end/oldData.spec.ts` | With slow answers: no empty picture and no lost place when going to a page, back and forward, while no job waits, while one waits, and when one ends before the click or during it. What a page says when the sign-in was taken away, and that it asks no more |
@@ -312,7 +312,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too, and `loading.json` those about what UFW loads from its files, which `tests/unit/findFileOpening.test.ts` uses: add one there, and both sides are tested. Runs no `ufw` |
-| `python3 -m unittest discover bootstrap/roles/log_server/tests` | The tokens of a log server: what is taken, which paths each gets, and what counts as proof. Starts no log server |
+| `python3 -m unittest discover bootstrap/roles/log_server/tests` | The tokens of a log server: what is taken, which paths each gets, and what counts as proof. Days from the future: when the store restarts for them. With `FLEET_VICTORIA_LOGS=<path of victoria-logs-prod>`, also a real store on this computer that is flooded with lines of the next two days, with the setting of the role and with the default. Without it those two tests are skipped, also in CI |
 | `python3 -m unittest discover bootstrap/roles/logs/tests` | `fleet-logs`: the folders of what waits, how far the upload goes back after a crash, and what it counts. Runs no `vlagent` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
@@ -692,6 +692,8 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 - **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.
 - **A clock that is 3 days ahead** on the sender, without time synchronisation. `clock_ahead_seconds` must be in the state, and the lines are on no server. Then 1 hour back, 2 hours ahead and 30 days ahead between two runs of the role, with a changed unit: it must restart what runs with old files.
 - **On a log machine with the log server stopped,** try as `nobody` to listen on 9427 and 9428. Both must say "Address already in use". 5514 is free (`KNOWN_ISSUES.md` 543).
+- **Lines from the future, on a log machine:** set `-retention.maxDiskSpaceUsageBytes=300000000` in a drop-in, send 1,200 MB dated tomorrow and 1,200 MB dated 1.9 days ahead with the token for sending, then 300 lines of now. All 300 must be stored, and `partitions` has nothing later than tomorrow. Then set `-futureRetention=2d` in the drop-in and repeat: the 300 are missing, and within two looks Fleet has one critical finding and one message. Remove the drop-in and restart: new lines are stored.
+- **A log server that comes and goes:** stop and start `fleet-log-store` every 20 seconds for more than an hour, and stop `vlagent` on a machine that sends. With a second log server the machine is found after 15 to 20 minutes. With none, its check is unknown with the reason. Either way there is one message about the log server.
 - **Tailscale that comes late:** `ExecStartPre=/bin/sleep 25` for `tailscaled`, five restarts, while another machine dials the public address all the time. Dial 5822 too, to see that the address answers at all. Done: 379 rounds, and only 5822 answered.
 - For a full buffer: `-e '{"logs_buffer": 536871040}'` and a run of lines of 8 KB. The missing numbers must be the lowest ones that were written during the outage.
 

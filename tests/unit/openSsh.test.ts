@@ -150,6 +150,16 @@ describe('a machine whose public SSH was never closed', () => {
     `);
   });
 
+  it('has no step of a setup to offer for a machine that Fleet only monitors', () => {
+    database.update(machine).set({ manageLevel: 'monitor' }).run();
+    check();
+    expect(open()).toEqual(['ssh_public_ports', 'ssh_public_ports']);
+    expect(bodies()).toHaveLength(1);
+    expect(bodies()[0]).toContain('Fleet only monitors this machine');
+    expect(bodies()[0]).not.toMatch(/unfinished|Close public SSH/);
+    expect(bodies()[0]).not.toContain(breakIn);
+  });
+
   it('tells it once, also when only the second check can look from outside', () => {
     const openings = { status: 'unknown', reason: 'no answer' };
     check({ tried: [], openings });
@@ -328,6 +338,13 @@ describe('a machine whose public SSH was closed and is open now', () => {
       'an event of 0.3.0',
       () => {
         const message = 'As expected again, Public SSH is closed: Port 22 over IPv4: Open to the internet';
+        recordEvent(database, { machineId, type: 'check_changed', message, actor: 'fleet' });
+      },
+    ],
+    [
+      'the end of the finding about port 22 in 0.3.0',
+      () => {
+        const message = 'As expected again, SSH listens only on its own port: SSH listens on port 22';
         recordEvent(database, { machineId, type: 'check_changed', message, actor: 'fleet' });
       },
     ],

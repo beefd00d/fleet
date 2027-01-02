@@ -16,6 +16,7 @@ import {
 import { describeError } from '../../src/server/log';
 import { notify } from '../../src/server/notifications/notify';
 import { listMessages, takeMessage } from '../../src/server/notifications/outbox';
+import { readPanel } from '../../src/server/notifications/panel';
 import { sendMessage, type Message } from '../../src/server/notifications/sendMessage';
 import {
   readTargetAccess,
@@ -106,6 +107,33 @@ const send = () => sendNotifications(database, settings, signal, []);
 const rows = () => database.select().from(notification).all();
 /** Moves only the clock, so that the sockets still work. */
 const passTime = (milliseconds: number) => vi.useFakeTimers({ now: Date.now() + milliseconds, toFake: ['Date'] });
+
+it('touches no message while there is no address, and never calls one sent', async () => {
+  addFinding();
+  addFinding({ severity: 'warning' });
+  const before = rows();
+  const expectUntouched = async () => {
+    expect(await send()).toEqual({ isNotSetUp: true });
+    expect(await sendDailySummary(database, settings, signal, [])).toMatchObject({ skipped: expect.any(String) });
+    expect(rows()).toEqual(before);
+    expect(before.every(({ sentAt }) => sentAt === null)).toBe(true);
+  };
+  await expectUntouched();
+  useTargets('webhook');
+  removeTarget(database, settings, 'webhook', actor);
+  await expectUntouched();
+  expect(listMessages(database).map(({ state }) => state)).toEqual(['for_summary', 'waiting']);
+  passTime(25 * hour);
+  await expectUntouched();
+  expect(listMessages(database).map(({ state }) => state)).toEqual(['for_summary', 'given_up']);
+  expect(JSON.stringify(readPanel(database))).not.toMatch(/sent/i);
+  // With an address, and only then, the time says that it arrived.
+  passTime(-25 * hour);
+  useTargets('webhook');
+  await send();
+  expect(rows().map(({ sentAt }) => sentAt !== null)).toEqual([true, false]);
+  expect(listMessages(database).map(({ state }) => state)).toEqual(['for_summary', 'sent']);
+});
 
 describe('the addresses', () => {
   it('are saved in a locked file without a message, and are nowhere else', async () => {

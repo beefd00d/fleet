@@ -207,10 +207,20 @@ test('draws which work takes time, how much runs at once and when one became slo
   await expect(page).toHaveURL(/period=day/);
   await expect(totals).toContainText('in 115 runs');
   await expect(rows.filter({ hasText: 'Quick check' })).toContainText('115');
+  await takeScreenshot(page, 'diagnostics-graphs-24-hours');
+  await page.getByRole('radiogroup', { name: 'Period' }).getByText('30 days').click();
+  await expect(page.getByText(/highest number at once within each 2 h/)).toBeVisible();
+  await takeScreenshot(page, 'diagnostics-graphs-30-days');
   await page.getByRole('radiogroup', { name: 'Period' }).getByText('90 days').click();
   await expect(totals).toContainText('in 2,395 runs');
   await expect(page.getByText(/There are no records from before/)).toBeVisible();
   await takeScreenshot(page, 'diagnostics-graphs-90-days');
+  await page.getByRole('button', { name: 'What these graphs leave out' }).click();
+  await expect(page.getByText('An interrupted run counts only at its start.')).toBeVisible();
+  await expectReadableText(page);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(0, 0);
+  await expect(page.getByText('An interrupted run counts only at its start.')).toBeHidden();
 
   await typical.getByRole('button', { name: 'Set up the machine' }).click();
   await expect(page).toHaveURL(/view=jobs/);

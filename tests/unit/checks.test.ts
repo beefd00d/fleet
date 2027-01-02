@@ -1496,6 +1496,56 @@ describe('a machine that Fleet has set up', () => {
     expect(messages()).toHaveLength(2);
   });
 
+  /** A machine of which nobody can tell whether public SSH is or was closed. */
+  const hidePublicSsh = () => {
+    setAnswer('firewall.ssh_openings', { status: 'unknown', reason: 'no answer' });
+    outside.answers = [];
+    database.delete(checkResult).run();
+    database.delete(snapshot).run();
+  };
+  it.each([
+    ['its own server on port 22', true, {}, [22, 5822], 'run install.sh with --lockdown'],
+    ['its own server on port 22', false, {}, [22, 5822], "use Close public SSH on the machine's page"],
+    ['its own server on another port', false, { port: 2222 }, [2222, 5822], 'is set to listen on this port too'],
+    ['a port that is not in its settings', true, {}, [2222, 5822], 'An SSH server that Fleet did not set up'],
+    [
+      'another program on a port in its settings',
+      true,
+      { processes: [{ program: 'dropbear', executable: '/usr/sbin/dropbear', user: 'root', unit: null }] },
+      [22, 5822],
+      'An SSH server that Fleet did not set up',
+    ],
+  ])('says which SSH server listens: %s (Fleet host: %s)', (_, isCentral, entry, port, text) => {
+    database.update(machine).set({ isCentral }).run();
+    const [first] = valueOf<object[]>('ssh.listening');
+    set('ssh.settings', { ...valueOf<object>('ssh.settings'), port });
+    set('ssh.listening', [...valueOf<object[]>('ssh.listening'), { ...first, port: 22, ...entry }]);
+    hidePublicSsh();
+    check();
+    const finding = database.select().from(checkResult).where(eq(checkResult.checkKey, 'ssh_listening')).get();
+    expect(finding?.differences).toMatchObject([
+      {
+        actual: expect.stringMatching(/^SSH listens on port \d+$/) as string,
+        meaning: expect.stringContaining(text) as string,
+      },
+    ]);
+  });
+
+  it.each([
+    ['after a lockdown', 'manage', true, 'listens on this port, although public SSH was closed.'],
+    ['on a machine that Fleet only monitors', 'monitor', false, 'SSH server also listens on this port.'],
+  ] as const)('gives no advice to close public SSH %s', (_, manageLevel, isLockedDown, ending) => {
+    database.update(machine).set({ isCentral: false, manageLevel }).run();
+    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLockedDown });
+    const [first] = valueOf<object[]>('ssh.listening');
+    set('ssh.settings', { ...valueOf<object>('ssh.settings'), port: [22, 5822] });
+    set('ssh.listening', [...valueOf<object[]>('ssh.listening'), { ...first, port: 22 }]);
+    hidePublicSsh();
+    check();
+    const finding = database.select().from(checkResult).where(eq(checkResult.checkKey, 'ssh_listening')).get();
+    expect(finding?.differences?.[0]?.meaning.endsWith(ending)).toBe(true);
+  });
+
   it('does not accept a port over IPv6 together with the one over IPv4', () => {
     addIpv6();
     outside.answers.push(answerOpen('192.0.2.7', 8080));

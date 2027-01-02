@@ -34,6 +34,12 @@ const browserFiles = staticMiddleware({ dir: browserFilesDirectory, maxAge: oneY
 /** TanStack Start fails on a server function without a name before it checks the sign-in. */
 const nameOfServerFunctionMissing = /^\/+_serverFn\/*$/;
 
+/**
+ * `browserFiles` has answered for each file that exists. After an update a page that is still open asks for many that are gone, and a
+ * whole page that says so for each of them held up the request from which it learns that it has to be loaded again.
+ */
+const browserFileMissing = /^\/assets\//;
+
 /** Keeps another site from showing Fleet in a frame and tricking the owner into pressing its buttons. */
 const protectPages: ServerMiddleware = async (request, next) => {
   const response = await next();
@@ -88,10 +94,12 @@ async function start() {
     maxRequestBodySize: largestRequestBytes,
     silent: true,
     middleware: [protectPages, browserFiles],
-    fetch: (request) =>
-      nameOfServerFunctionMissing.test(new URL(request.url).pathname)
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      return nameOfServerFunctionMissing.test(pathname) || browserFileMissing.test(pathname)
         ? new Response(null, { status: notFound })
-        : pages.fetch(request),
+        : pages.fetch(request);
+    },
     error: (error) => {
       writeLog('error', 'A request failed', { error: describeError(error) });
       return new Response(serverProblem, { status: internalServerError });

@@ -2,7 +2,6 @@ import { and, eq, gt, lte } from 'drizzle-orm';
 import {
   findSetupExclusion,
   formatGigabytes,
-  isProxmoxNode,
   isServer,
   leastAllowanceLeft,
   limitInBytes,
@@ -13,8 +12,9 @@ import type { Reader } from '../database/connection';
 import { machine, trafficPeriod } from '../database/schema';
 import { readMainRoleCode } from '../machines/mainRole';
 import { countTraffic, toTerabytes } from '../machines/traffic';
+import { alwaysSkippedReasons } from '../schedules/alwaysSkipped';
 import { canLogInAlone, type AccessSettings } from '../ssh/access';
-import { readBenchmarkChoice, readBenchmarkSettings } from './benchmarkSettings';
+import { findScheduleProblem, readBenchmarkChoice, readBenchmarkSettings } from './benchmarkSettings';
 
 type Machine = typeof machine.$inferSelect;
 
@@ -25,13 +25,13 @@ const diskChecks: readonly string[] = ['hardware_disks', 'hardware_raid', 'hardw
 export function findBenchmarkProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return 'This machine no longer exists';
-  if (target.isCentral) return 'This is the Fleet host, and a benchmark would slow down Fleet itself';
+  if (target.isCentral) return alwaysSkippedReasons.benchmark.fleetHost;
   const exclusion = findSetupExclusion(target.kind, readMainRoleCode(database, machineId));
   if (exclusion) return exclusion;
   if (!isServer(target.kind)) return 'Benchmarks run only on servers';
   if (target.lifecycle === 'retired') return 'This machine is retired';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
-  if (target.manageLevel !== 'manage') return 'Fleet only monitors this machine and runs no tests on it';
+  if (target.manageLevel !== 'manage') return alwaysSkippedReasons.benchmark.monitored;
   if (!canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
     return 'Fleet has no working login on this machine. Run its setup again from the Jobs tab';
   }
@@ -44,9 +44,12 @@ export function findDiskProblem(database: Reader, machineId: string): string | n
   return open.length > 0 ? `There is a problem with the disks. Open: ${describeFindings(open)}` : null;
 }
 
-/** Off on a Proxmox node until the owner turns it on, because its guests would notice. */
 export const isOnSchedule = (database: Reader, machineId: string): boolean =>
-  readBenchmarkChoice(database, machineId).schedule ?? !isProxmoxNode(readMainRoleCode(database, machineId));
+  findScheduleProblemOf(database, machineId) === null;
+
+/** Why no benchmark starts on a schedule here, or null. */
+export const findScheduleProblemOf = (database: Reader, machineId: string): string | null =>
+  findScheduleProblem(readBenchmarkChoice(database, machineId), readMainRoleCode(database, machineId));
 
 /** Null when Fleet does not know it. The part of the allowance, from 0 to 1. */
 function readUsedShare(database: Reader, target: Machine, now: Date): number | null {

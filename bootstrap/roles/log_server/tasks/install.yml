@@ -105,6 +105,14 @@
     msg: >-
       The logs use at most {{ log_server_limit | int | human_readable }} of the disk, and at most {{ log_server_retention_days }} days
 
+- name: Install the program that removes days from the future
+  ansible.builtin.copy:
+    src: fleet-log-days
+    dest: /usr/local/sbin/fleet-log-days
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Write the units
   ansible.builtin.template:
     src: "{{ item }}.j2"
@@ -112,7 +120,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: "{{ log_server_units }}"
+  loop: "{{ log_server_units + ['fleet-log-days.service', 'fleet-log-days.timer'] }}"
 
 - name: Write the units that hold the ports
   ansible.builtin.template:
@@ -132,7 +140,7 @@
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ log_server_ports | map('regex_replace', '$', '.socket') | list + log_server_units }}"
+  loop: "{{ log_server_ports | map('regex_replace', '$', '.socket') | list + log_server_units + ['fleet-log-days.timer'] }}"
   when: not ansible_check_mode
 
 # No handlers, because a run that is cut off before them would leave the old tokens or the old program in use.

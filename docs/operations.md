@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:37 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -29,7 +29,7 @@ changed settings.
 damaged or left over, and starts Fleet. It changes nothing when Fleet works, and fails with the reason when it cannot repair it, such as when the backup of the change is gone. The
 same happens at every start of the machine and whenever the updater runs, so **a Fleet that you stopped by hand runs again after that**.
 
-`journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
+`journalctl -u fleet-updater` has every update, also refused ones, and who signed each release that was accepted. `docker compose --project-directory /opt/fleet logs`
 has the app's log.
 
 ### What can run at the same time
@@ -247,7 +247,7 @@ The spec's
 - **The bell in the title bar** has the same messages, also without any address, and what this page has said since it was loaded. An entry with a finding that is open cannot be dismissed: fix it, or press **This is expected** on the page of the machine.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
 - **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
-- **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
+- **"There is a problem with the logs"** names the log server that gets nothing, or what is wrong with the one on the machine. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, comes and goes for an hour, or stores no lines, the finding is on the machine that it runs on.
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. It stops when the machine, the worker or the web app is down, and when the disk is full. Its grace time at the external service must be longer than an update of Fleet takes, so 5 minutes: no signal is sent from the start of the download until the 2 minutes of watching are over. With a slow connection, or when the update is undone, that can take longer, and the alarm comes although nothing is wrong. It ends with the next signal.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Gave up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
@@ -340,6 +340,7 @@ What does not work:
 | "Fleet sends signals even if the web app is down" in Settings > Integrations | `/opt/fleet/compose.yaml` is older than the images, and the two containers share no `/socket`. Run `install.sh` again |
 | "The web app did not respond, so no heartbeat was sent" or "The web app is not working ..." at the task Heartbeat | The container `web` is stopped, hangs or cannot read the database. If Fleet opens and the text stays for more than 2 minutes, look for "The worker cannot ask" in `sudo docker compose -p fleet logs web`, which has the reason |
 | "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
+| "Release ... has no signature" | The release has no file with its signature: its workflow did not finish, or someone made the release by hand. Nothing was installed. Look at the run of the release workflow |
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
@@ -429,7 +430,7 @@ Notes for a release that has no number yet are collected in `releases/NEXT.md`.
 
 1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it, and make a new `releases/NEXT.md` with the two headings below and nothing under them. The notes need the headings `## What changed` and `## To do by hand`, and one line
    `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
-   existing machines. The owner reads this text in Fleet, so write it in plain language.
+   existing machines. The owner reads this text in Fleet, so write it in plain language. Fleet leaves that one line out, and for `changed` shows a tag and the command for `install.sh` instead.
    Lines can be wrapped as everywhere: the workflow makes one line of each paragraph, because GitHub shows every line break
    in the notes of a release. `node scripts/release.mjs notes X.Y.Z <file>` writes the same text.
 2. Set the version in `package.json` and in `bootstrap/VERSION`. A test compares them.
@@ -492,7 +493,8 @@ Two machines with the role `log` keep the logs of all machines, each a full copy
 | Seen | What to do |
 |---|---|
 | A log server is away | On it: `systemctl status 'fleet-log-*'`, then `journalctl -u fleet-log-store -u fleet-log-gateway -n 50`. "Tailscale does not have the address" means what it says, and only the reader of syslog says it. What waits arrives afterwards by itself |
-| A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
+| A log server takes no more logs | Less than 5% of its disk is free. Free some space: when the two newest days fill the disk, the store deletes nothing by itself, and no new day can begin. The machines keep the lines until then |
+| "The log server on this machine discards new lines" | `journalctl -u fleet-log-store \| grep inactive` shows it. `sudo systemctl restart fleet-log-store`, and if the store was set up before this finding existed, **Install again** in **Settings > Integrations**. Lines that were discarded meanwhile are only on the other log server |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
 | A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics | grep pending_data` shows what waits |
 

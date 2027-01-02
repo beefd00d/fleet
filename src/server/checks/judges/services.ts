@@ -165,7 +165,7 @@ const readJournalLosses: ItemsReader = (evidence) => {
   if (isRecent(clockWrongAt, now) && aheadSeconds !== null) {
     const hours = Math.round(Math.abs(aheadSeconds) / 3600);
     const meaning =
-      'Log servers discard lines that are more than 2 days ahead or older than 30 days, and they keep the others with the wrong time. Lines that arrived before the clock was corrected keep the wrong time.';
+      'Log servers discard lines that are dated later than tomorrow (UTC) or older than 30 days, and they keep the others with the wrong time. Lines that arrived before the clock was corrected keep the wrong time.';
     const value = `The clock was ${hours} ${hours === 1 ? 'hour' : 'hours'} ${aheadSeconds > 0 ? 'ahead of' : 'behind'} the log servers, last seen on ${showMoment(clockWrongAt)}`;
     items.push({ ...problemOf(makeId('clock'), value, 'The same time', meaning), state: dayOf(clockWrongAt) });
   }

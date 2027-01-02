@@ -1,0 +1,9 @@
+[Unit]
+Description=Removes days from the future from the log server, which could make it refuse the lines of today
+After=fleet-log-store.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet-log-days
+SyslogIdentifier=fleet-log-days
+TimeoutStartSec=5min

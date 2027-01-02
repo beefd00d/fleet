@@ -43,11 +43,13 @@ function describeCopies({ isReadable, servers, mostServers }: ShownLogDelivery):
   return servers.length < mostServers ? 'Logs have only one copy' : null;
 }
 
+const describeLines = (count: number) => `${count} ${count === 1 ? 'line' : 'lines'}`;
+
 function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
   const { isStarting, start } = useStartJob();
   return (
     <ul className="m-0 flex list-none flex-col gap-4 p-0">
-      {servers.map(({ machineId, name, address, space, testProblem, installProblem }) => (
+      {servers.map(({ machineId, name, address, space, isReadOnly, health, testProblem, installProblem }) => (
         <li key={machineId} className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <MachineLink id={machineId} name={name} />
@@ -71,14 +73,42 @@ function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
               Install again
             </Button>
           </div>
-          {space?.isReadOnly && (
+          {health?.silentSince && (
+            <Alert type="warning" showIcon title={`It has not responded since ${health.silentSince}`} />
+          )}
+          {health?.isRefusing && (
+            <Alert
+              type="error"
+              showIcon
+              title="It discards today's lines. They are lost unless the other log server has them. Restart it with “sudo systemctl restart fleet-log-store”, then choose Install again"
+            />
+          )}
+          {health?.hasLaterDays && (
+            <Alert
+              type="warning"
+              showIcon
+              title="It has lines dated later than tomorrow, which can push out today's logs. An up-to-date log server removes them within an hour. If this stays, choose Install again"
+            />
+          )}
+          {isReadOnly && (
             <Alert
               type="error"
               showIcon
               title="Its disk is nearly full, so it no longer accepts logs. Free up some space on it"
             />
           )}
-          {space && <span className="text-text-secondary">{space.text}</span>}
+          {space && <span className="text-text-secondary">{space}</span>}
+          {health !== null && health.linesAhead > 0 && (
+            <span className="text-text-secondary">
+              {describeLines(health.linesAhead)} with a time in the future, from machines with a wrong clock.
+            </span>
+          )}
+          {health !== null && health.discardedLines > 0 && (
+            <span className="text-text-secondary">
+              {describeLines(health.discardedLines)} discarded since its last start, because they were dated later than
+              tomorrow (UTC).
+            </span>
+          )}
           {testProblem && (
             <span className="text-text-secondary">
               Cannot be tested now:{' '}
@@ -198,8 +228,9 @@ export function LogServers() {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        Every machine sends its logs to two log servers, and each log server keeps all logs for up to 30 days. Each log
-        server needs its own machine, with the role <code>log</code>.{' '}
+        Every machine sends its logs to two log servers, and each log server keeps all logs for up to 30 days, or until
+        they reach its limit. The two newest days always stay, so they can use more than the limit, until only 5% of the
+        disk is free. Each log server needs its own machine, with the role <code>log</code>.{' '}
         <GuideLink to={guideLinks.logServers}>How it works</GuideLink>
       </p>
       {missing && <Alert type="warning" showIcon title={missing} />}
@@ -234,7 +265,9 @@ function describeStatus(delivery: ShownLogDelivery): IntegrationStatus {
   const isWhole =
     describeCopies(delivery) === null &&
     delivery.machines.every(({ sends }) => sends === 'yes') &&
-    !delivery.servers.some(({ space }) => space?.isReadOnly);
+    !delivery.servers.some(
+      ({ isReadOnly, health }) => isReadOnly || health?.silentSince || health?.isRefusing || health?.hasLaterDays,
+    );
   return isWhole ? { color: 'success', text: 'Two copies' } : { color: 'warning', text: 'Needs attention' };
 }
 

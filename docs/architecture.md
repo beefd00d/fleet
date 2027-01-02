@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.135.0 |
+| Version | 0.138.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 23:27 CST |
+| Last modified | 2027-01-01 23:40 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1082,7 +1082,7 @@ The code for this is in `src/components/connection/`. Three things failed before
   because it may have worked: the owner is told to look.
 - **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
 - **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
-  an empty page while Fleet is away.
+  an empty page while Fleet is away. `src/web/main.ts` answers 404 without a page for everything in `/assets/` that is not there. A machine's page asks for 25 files, a browser without HTTP/2 sends six requests at a time, and the question to `/healthz` waits behind them.
 - **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
   text and are not sent to the server.
 - `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
@@ -1190,7 +1190,7 @@ are always about all machines. A press on a bar sets the view and the work of th
 |---|---|---|
 | **Where the time goes** | `readWorkTimes` | The sum of the durations of each task and type of job, failed runs apart, the first ten and the rest as one. The same numbers as the column Total time |
 | **Longest typical run** | `readWorkTimes`, in the same pass | The median and the 95% of the runs that succeeded, the first ten. The table also counts failed runs in its median. One with fewer than three runs is listed and dashed |
-| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits |
+| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits. The highest number of each part is a level line with nothing between two parts, because work in every hour otherwise filled the whole graph |
 | **Duration over time**, above the runs of a row | `readRunPoints` | Each run as a point, with its wait below |
 | **Duration over time** of a poll, in place of its runs | `readPollPoints` | The median, the slowest run and the slowest failed one of each hour, or of 2 or 6 hours in the two longer periods |
 
@@ -1240,7 +1240,7 @@ Before that index, the same table took 620 ms for 90 days. While another choice 
 - **While the database cannot be written, such as on a full disk,** the sums stay in memory and are tried again each minute, with one line in the log. No work starts on a full disk, so they hardly grow. For any other reason the memory holds 2,000 hours of single polls, about eight days of all ten, and then drops the oldest. A worker that stops or crashes before it could save loses all that it still held: it tries once at the end and does not wait. `web` reads `poll_hour` from its copy on a full disk, without what the worker still holds.
 - **Nothing counts twice.** All rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
 - **The time of a poll includes a stall of Fleet,** because all of the worker shares one thread. While another process locked the database for 5 seconds, a poll of 50 ms was recorded with 5 s. So a single slow run says little, and the median more.
-- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show.
+- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show, as for TrueNAS without an API key.
 - After the clock was set back, hours that lie ahead are left out until they have come.
 - A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
 
@@ -1624,6 +1624,8 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
+- **"Not on this machine"** is the tag of a task that Fleet always skips there, such as the benchmark on the central machine. The card then has only the reason, and nothing to change. `readAlwaysSkipped` (`alwaysSkipped.ts`) has the rules and the reasons, and the tasks give the same ones. Such a machine is also left out of the
+  default in Settings: its next runs, its last run and the preview in the form. A reason that can pass by itself, such as a login that does not work, stays the result of a run.
 - **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
 - **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
 - **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
@@ -1671,7 +1673,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 |---|---|
 | `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
 | `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
-| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine. Judges `logs_silent` |
+| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so |
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
 
@@ -1680,7 +1682,10 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 **Silence.**
 
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
-- A server that does not answer for 15 minutes is one finding, on the machine that it runs on. Findings about other machines stay as they are meanwhile, and no new ones come. Nothing is judged there in its first 15 minutes after it is back, because it first gets what waited.
+- **Each server is a witness of its own.** One that is away or stores no new lines, and one in its first 15 minutes after either (it first gets what waited), says nothing about the machines (`storesSince` and `answersSince`). A store that received lines and has none of today may be refusing them, and is no witness from the first look on: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
+- **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. At least three failed looks over an hour or more, without a calm hour between them, are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). With a schedule of 15 minutes or more the calm time is twice the longest pause between looks. That is the same finding with another value, so the owner gets one message. It ends after the calm time, and trouble after that is a new message.
+- **A store that discards the lines of today** says so nowhere: the warning is only in its own journal, and the senders get HTTP 200. Fleet finds it by three signs together: between two looks it went on receiving lines (`vl_rows_ingested_total`), it has none of today in UTC, and those of the 7 days before did not become more. After an outage over midnight they do, because the machines send first what waited. That takes two looks. Not judged in the first 15 minutes of a day or after an outage, or while the disk is full. Critical, as is a disk that is too full to take lines. Both findings end an hour after the store takes lines again, or after twice the longest pause with a slower schedule, so a disk at the edge is one message.
+- Lines with a time in the future are counted on each server, from 10 minutes ahead. A machine with such lines has a warning, because its silence could go unnoticed until that time has passed.
 - A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, that was away at a look in the last 15 minutes (`log_absence` in `snapshot`), or on which a job worked in the last 15 minutes, gives no new finding.
 
 **Hiding.** A rule in `log_ignore_rule` has the exact text of a group, for a service on a machine, a machine, or all. The server takes only a text that is in the saved reading, so nobody types a pattern. The page leaves out the group at once, and the counts are made again.
@@ -1831,7 +1836,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
 Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array. Each critical finding says to check the backup first.
 
 1. `kernel_check` and `hardware_check` read one section of `fleet-audit` each (`src/worker/hardware/readHardware.ts`). For the central machine they read `latest.json`, and are skipped while the program there is too old to have the section.
-2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran. The first look only sets the start. A machine that may be switched off has no finding for a restart.
+2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran and that `install.sh` did not ask for (`kernel.boot.started_by_setup`). The first look only sets the start. A machine that may be switched off has no finding for a restart.
 3. `judges/hardware.ts` judges the ten checks from the section and that history.
 
 - **A number that grows is not in the `value` of a finding.** The value is part of its identity, so it would be reported again each time. Counts are in `meaning`. Where a finding has a `state`, only that counts and not the value. An array has the number of its working disks in both, and a filesystem or pool that counts errors has how many digits the count has, and its state, in `state`. So an accepted "5 of 6 disks work" does not cover 4 of 6. Beside it, `harm` says how bad it is, in numbers, and of which disk or array (`of`): when it is the same one, a number is lower than before and none is higher, the open finding changes without an event or a message. What was accepted is then lowered too, so it is news when it gets worse again. **Neither has a serial number,** because the first goes into events and messages and the second into the daily summary. The tab shows the serial number beside the disk.
@@ -2167,7 +2172,7 @@ value when there is none, and saves it with `writeSavedSetting` and an event. No
 `docs/data-model.md`.
 
 Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsForm`. Give it the saved value, the fields, the two conversions between the value and what the fields hold, and the
-schema of the server. It makes the card, the form and the button:
+schema of the server. It makes the card, the form and the button. Every card has a title, and what the owner reads first is inside it, above the fields:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
   A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Fill in the defaults** on a `SettingCard` only fills in the fields, and **Save** is still needed. Filters that only change what is shown are no settings.

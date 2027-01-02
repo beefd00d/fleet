@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { event, job, machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { checkForReleases, parseGithubReleases, readKnownReleases } from '../../src/server/updates/releases';
+import {
+  checkForReleases,
+  parseGithubReleases,
+  readKnownReleases,
+  withoutSetupLine,
+} from '../../src/server/updates/releases';
 import {
   getCurrentVersion,
   getUpdateState,
@@ -111,6 +116,14 @@ describe('the list of releases', () => {
       ['0.9.0', false],
       ['0.8.0', false],
     ]);
+  });
+
+  it.each([
+    ['Text\r\n\r\nMachine setup: changed\r\n', 'Text'],
+    ['Text\n\nMachine setup: unchanged', 'Text'],
+    ['If it says Machine setup: changed, run it', 'If it says Machine setup: changed, run it'],
+  ])('shows the notes %j without the line for the program', (notes, shown) => {
+    expect(withoutSetupLine(notes)).toBe(shown);
   });
 
   it('keeps the known releases when GitHub does not answer', async () => {

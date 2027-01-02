@@ -469,6 +469,17 @@ describe('the space of the logs', () => {
     expect(describeSpace(usage)).toMatch(/larger disks/);
     expect(describeSpace({ ...usage, limitBytes: 1e12 })).toMatch(/is enough/);
   });
+
+  it('is told also when one of the servers does not respond that day', async () => {
+    addServers([first, firstAddress], [second, secondAddress]);
+    for (const server of Object.values(servers)) server.metrics = metrics(700 * mebibyte, 35_000 * mebibyte);
+    database.transaction((transaction) => saveLogSpace(transaction, [], new Date(Date.now() - 7 * day)));
+    expect(readLogSpaceState(database).reportedAt).toBeNull();
+    serverAt(firstAddress).awayUntil = Infinity;
+    await expect(readLogSpace(database, settings, new AbortController().signal, [])).rejects.toThrow(firstAddress);
+    expect(readLogSpaceState(database).reportedAt).not.toBeNull();
+    expect(database.select().from(notification).all()).toHaveLength(1);
+  });
 });
 
 describe('what the page and the installer are told', () => {

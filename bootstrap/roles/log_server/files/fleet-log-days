@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""Removes days later than tomorrow from VictoriaLogs.
+
+It always keeps its two newest days. With two days after today and a full limit, it deletes today and refuses every new line. The setting
+-futureRetention=1d does not take such lines, and deletes such days at each start. They can still be there when the clock of this machine was ahead
+and was then corrected. So a restart of the store is the whole repair. Only lines with a time later than tomorrow are deleted.
+"""
+import datetime
+import os
+import re
+import subprocess
+import sys
+
+PARTITIONS = "/var/lib/fleet-log-store/partitions"
+STORE = "fleet-log-store.service"
+DAY_NAME = re.compile(r"[0-9]{8}")
+
+
+def list_future_days(today):
+    """VictoriaLogs has one folder for each day in UTC, such as 20260131."""
+    tomorrow = (today + datetime.timedelta(days=1)).strftime("%Y%m%d")
+    return sorted(name for name in os.listdir(PARTITIONS) if DAY_NAME.fullmatch(name) and name > tomorrow)
+
+
+def is_clock_right():
+    """With a clock that is far behind, every day would look like one from the future."""
+    answer = subprocess.run(["timedatectl", "show", "--property=NTPSynchronized", "--value"], stdout=subprocess.PIPE, text=True, check=True)
+    return answer.stdout.strip() == "yes"
+
+
+def main(today):
+    future = list_future_days(today)
+    if not future:
+        return
+    if not is_clock_right():
+        sys.exit(f"The log server has days from the future ({', '.join(future)}), or the clock of this machine is behind. It is not synchronized, so nothing was changed")
+    print(f"The log server has days from the future: {', '.join(future)}. It restarts and deletes them, so that it goes on taking the lines of today", flush=True)
+    # Not when it was stopped on purpose. It deletes them at its next start.
+    subprocess.run(["systemctl", "try-restart", STORE], check=True)
+
+
+if __name__ == "__main__":
+    main(datetime.datetime.now(datetime.timezone.utc).date())

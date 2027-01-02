@@ -1,15 +1,15 @@
 ---
 title: Scheduled tasks
-version: 1.8.0
+version: 1.9.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 20:55 CST
+modified: 2027-01-01 22:20 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** nothing. Every task has a schedule from the start, and all but the restart window are on. Change it in **Settings > Schedules**, or for one machine on its **Schedules** tab.
 
-The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
+The times under "At first" are winter times in the timezone that Fleet was installed with. A machine without its own schedule uses the default. Fleet does not log in to the Fleet host, the machine that Fleet runs on. If a task never runs on a machine, its card on the **Schedules** tab says **Not on this machine**, and why. Where a check below reads a machine over SSH, Fleet reads the Fleet host from a file that it writes about itself every hour.
 
 ## The timezone
 
@@ -231,7 +231,7 @@ Related: [Log servers](log-servers.md).
 
 ## Find machines that send no logs
 
-Fleet asks each log server when the last line from each machine arrived. A machine counts as silent if nothing arrived for 15 minutes. A machine that is off, or came back a short time ago, is left out. Fleet also notes if a log server itself does not respond. Nothing is changed.
+Fleet asks each log server when the last line from each machine arrived. A machine counts as silent if nothing arrived for 15 minutes. A machine that is off, or came back a short time ago, is left out. If a log server does not respond, only the other one decides. If none can tell, the check is unknown. Fleet also notes if a log server itself does not respond, fails again and again, or does not store new lines. Nothing is changed.
 
 Each problem is a finding on its machine's **Checks** tab.
 

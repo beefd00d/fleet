@@ -22,8 +22,15 @@ const historySchema = z.object({
   openPlaces: z.array(z.string()).default([]),
 });
 type SavedHistory = z.infer<typeof historySchema>;
-/** How the event began, before this row existed, when the finding about public SSH ended. */
-const closedAgainMessage = 'As expected again, Public SSH is closed%';
+/**
+ * Before this row existed: how the event began when the finding about public SSH ended, or the one about port 22, which ends with the
+ * lockdown.
+ */
+const closedAgainMessages = [
+  'As expected again, Public SSH is closed%',
+  'As expected again, SSH listens only on its own port:%SSH listens on port 22',
+  'As expected again, SSH listens only on its own port:%SSH listens on port 22;%',
+];
 
 function readSaved(database: Reader, machineId: string): SavedHistory | null {
   const row = database
@@ -60,7 +67,10 @@ const hasClosedEvent = (database: Reader, machineId: string) =>
         eq(event.machineId, machineId),
         or(
           eq(event.type, publicSshClosed),
-          and(eq(event.type, 'check_changed'), like(event.message, closedAgainMessage)),
+          and(
+            eq(event.type, 'check_changed'),
+            or(...closedAgainMessages.map((message) => like(event.message, message))),
+          ),
         ),
       ),
     )

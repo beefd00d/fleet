@@ -5,6 +5,7 @@ import { location, machine, machineAddress, role, sshAccess } from '../../src/se
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { logServerAccess, saveLogServer } from '../../src/server/logServers/logServers';
 import { saveLogSpace } from '../../src/server/logServers/logSpace';
+import { saveLogServerState } from '../../src/server/logs/logSnapshots';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit } from '../../src/shared';
 import {
@@ -84,8 +85,24 @@ function addServers(database: Database, ids: string[]) {
     const space = { limitBytes: 35 * gibibyte, freeBytes: 20 * gibibyte, days: 7 };
     saveLogSpace(
       transaction,
-      ids.map((machineId, index) => ({ machineId, usedBytes: 2 * gibibyte, ...space, isReadOnly: index === 1 })),
+      ids.map((machineId) => ({ machineId, usedBytes: 2 * gibibyte, ...space, isReadOnly: false })),
     );
+    const now = new Date().toISOString();
+    const store = {
+      receivedLines: 5000,
+      olderLines: null,
+      refusingSince: now,
+      storesSince: null,
+      refusedAt: now,
+      fullAt: now,
+      isReadOnly: true,
+      hasLaterDays: true,
+      linesAhead: 12,
+      discardedLines: 1,
+    };
+    const [, second] = ids;
+    if (second)
+      saveLogServerState(transaction, second, { lastAnswerAt: now, answersSince: null, trouble: null, store });
   });
 }
 const environment = { FLEET_SECRET_KEY: secretKey };
@@ -118,7 +135,17 @@ test('with two it sends from all machines and tests one of them', async ({ page,
   logServerAccess.save(settings, { readToken: 'b'.repeat(64), writeToken: 'c'.repeat(64) });
   await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('log-servers');
-  await expect(card.getByText('Its disk is nearly full')).toBeVisible();
+  for (const text of [
+    'Its disk is nearly full',
+    'It has not responded since',
+    "It discards today's lines",
+    'It has lines dated later than tomorrow',
+    '12 lines with a time in the future',
+    '1 line discarded since its last start',
+  ]) {
+    await expect(card.getByText(text)).toHaveCount(1);
+    await expect(card.getByText(text)).toBeVisible();
+  }
   await expect(card.getByText('Sends its logs', { exact: true })).toHaveCount(1);
   await expect(card.getByText('./bootstrap/install.sh --logs')).toBeVisible();
   await expect(card.getByText(/can be down for about \d+ (hours|days)/)).toBeVisible();

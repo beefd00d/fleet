@@ -60,12 +60,18 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
     actions.machineIds.filter(isAsked).map((machineId) => [machineId, readPublicSshHistory(database, machineId)]),
   );
   return database
-    .select({ row: checkResult, name: machine.name, label: machine.providerLabel, isCentral: machine.isCentral })
+    .select({
+      row: checkResult,
+      name: machine.name,
+      label: machine.providerLabel,
+      isCentral: machine.isCentral,
+      manageLevel: machine.manageLevel,
+    })
     .from(checkResult)
     .innerJoin(machine, eq(checkResult.machineId, machine.id))
     .where(inArray(checkResult.machineId, actions.machineIds.filter(isAsked)))
     .all()
-    .flatMap(({ row, name, label, isCentral }) => {
+    .flatMap(({ row, name, label, isCentral, manageLevel }) => {
       const { checkKey: key, machineId } = row;
       if (!isCheckKey(key) || !actions.isShown(machineId, key)) return [];
       const history = histories.get(machineId) ?? 'unknown';
@@ -73,7 +79,11 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
         {
           row,
           history,
-          advice: describeAdvice(key, { history, differences: row.differences, machine: { name, isCentral } }),
+          advice: describeAdvice(key, {
+            history,
+            differences: row.differences,
+            machine: { name, isCentral, manageLevel },
+          }),
           key,
           machineName: nameOf(name, label),
           title: row.differences?.length ? titleOfFinding(key, history) : checkDefinitions[key].title,

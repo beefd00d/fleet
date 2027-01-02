@@ -40,16 +40,24 @@ export const sshListensOn = 'SSH listens on port ';
 /** Of the SSH server that comes with the system, which the role `sshd` sets up. */
 export const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
 
-const describeLockdown = ({ isCentral, name }: Pick<Subject['machine'], 'isCentral' | 'name'>) =>
+type LockdownTarget = Pick<Subject['machine'], 'isCentral' | 'manageLevel' | 'name'>;
+
+const describeLockdown = ({ isCentral, name }: LockdownTarget) =>
   isCentral
     ? `To close public SSH, run ./bootstrap/install.sh --lockdown ${name ?? '<name>'} on the workstation that installed Fleet, in the same folder`
     : 'To close public SSH, press "Close public SSH" on the machine\'s page';
+const monitoredAdvice =
+  'Fleet only monitors this machine, and has never seen public SSH closed on it. Close it on the machine, or mark it as expected if it is meant to be open';
 
 /** What the owner has to know and do about a machine whose public SSH was never closed. */
-export const describeNeverClosed = (machine: Parameters<typeof describeLockdown>[0]) =>
-  `This is an unfinished step of the setup. ${describeLockdown(machine)}`;
-export const describeNotSeen = (machine: Parameters<typeof describeLockdown>[0]) =>
-  `Fleet has never seen public SSH closed on this machine. ${describeLockdown(machine)}`;
+export const describeNeverClosed = (machine: LockdownTarget) =>
+  machine.manageLevel === 'manage'
+    ? `This is an unfinished step of the setup. ${describeLockdown(machine)}`
+    : monitoredAdvice;
+export const describeNotSeen = (machine: LockdownTarget) =>
+  machine.manageLevel === 'manage'
+    ? `Fleet has never seen public SSH closed on this machine. ${describeLockdown(machine)}`
+    : monitoredAdvice;
 
 /** The installer can give the central machine another port, and then the settings have only that one. */
 function listExpectedPorts({ machine, roleCode }: Subject, evidence: Evidence): number[] {
@@ -148,7 +156,7 @@ function isSaidByPublicSsh(subject: Subject, { port, processes }: AuditValue<'ss
     subject.publicSsh === 'never_closed' &&
     port === defaultSshPort &&
     processes.some(({ unit }) => ownSshUnits.includes(unit ?? '')) &&
-    processes.every(({ program }) => program === 'sshd' || program === 'systemd')
+    processes.every(({ executable }) => ownServerPrograms.some((program) => program === executable))
   );
 }
 
@@ -165,13 +173,24 @@ export const judgeSshListening: Judge = (subject) => {
       .map((port) => ({ unit, port })),
   );
   if (now.length > 0 && later.length === 0 && now.every((entry) => isSaidByPublicSsh(subject, entry))) return null;
+  // Only for the text, so what cannot be read is no problem of this check.
+  const forText = new Evidence(subject);
+  const settings = forText.readIfPresent('ssh.settings');
+  const isOwnServer = ({ port, processes }: AuditValue<'ssh.listening'>[number]) =>
+    settings !== null &&
+    typeof settings === 'object' &&
+    settings.port.includes(port) &&
+    processes.length > 0 &&
+    processes.every(({ executable }) => ownServerPrograms.some((program) => program === executable));
   const common = { expected: `Only ${listPorts(expected)}`, severity: 'critical' } as const;
   return evidence.found([
-    ...now.map(({ port, processes }) => ({
+    ...now.map((entry) => ({
       ...common,
-      id: portId('tcp', port),
-      value: `${sshListensOn}${port}`,
-      meaning: `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(processes)}.`,
+      id: portId('tcp', entry.port),
+      value: `${sshListensOn}${entry.port}`,
+      meaning: isOwnServer(entry)
+        ? describeOwnServer(entry.port, subject)
+        : `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(entry.processes)}.`,
     })),
     ...later.map(({ port, unit }) => ({
       ...common,
@@ -181,6 +200,25 @@ export const judgeSshListening: Judge = (subject) => {
     })),
   ]);
 };
+
+/** systemd holds the port where `ssh.socket` starts the server. */
+const ownServerPrograms: readonly string[] = ['/usr/sbin/sshd', '/usr/lib/systemd/systemd'];
+
+function describeOwnServer(
+  port: number,
+  { machine: { isCentral, manageLevel }, publicSsh }: Pick<Subject, 'machine' | 'publicSsh'>,
+) {
+  if (port !== defaultSshPort) return "The machine's own SSH server is set to listen on this port too.";
+  // Not from the mark on the machine, which somebody who broke in can take away.
+  if (publicSsh === 'closed_before')
+    return "The machine's own SSH server listens on this port, although public SSH was closed.";
+  if (manageLevel !== 'manage') return "The machine's own SSH server also listens on this port.";
+  return `The machine's own SSH server also listens on this port. Fleet's setup leaves it open until public SSH is closed. ${
+    isCentral
+      ? 'To close it, run install.sh with --lockdown'
+      : "To close it, use Close public SSH on the machine's page"
+  }.`;
+}
 
 const describePrograms = (processes: AuditValue<'ssh.listening'>[number]['processes']) =>
   [...new Set(processes.map(({ executable, program }) => showText(executable ?? program ?? 'unknown')))].join(', ') ||

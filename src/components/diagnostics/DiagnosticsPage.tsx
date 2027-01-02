@@ -18,6 +18,7 @@ import {
   type DiagnosticsRow,
   type DiagnosticView,
 } from '../../shared';
+import { NoteWithMore } from '../common/MoreInformation';
 import { RunningAtOnceCharts } from './charts/RunningAtOnceCharts';
 import { WorkTimesCharts } from './charts/WorkTimesCharts';
 import { DiagnosticsList } from './DiagnosticsList';
@@ -130,15 +131,21 @@ export function DiagnosticsPage({ search, next, onSearch }: DiagnosticsPageProps
             </label>
           </div>
           <DiagnosticsList rows={rows} perMachine={perMachine} hasWaiting={view !== 'steps'} onOpen={setOpened} />
-          <Typography.Paragraph type="secondary">
-            A run belongs to the period in which it started. Half of the runs took no longer than the median, and 95 out
-            of 100 no longer than the 95% value. Runs that were skipped or cancelled, are still running or ended because
-            Fleet was stopped count as runs, but are left out of the durations. A job that was run again counts once,
-            with its last attempt, and a deleted machine's runs are deleted with it. The total time leaves out jobs that
-            pause, because Fleet does not record how long they paused. For frequent polls, such as{' '}
-            {taskDefinitions.pulse_read.title}, Fleet keeps only hourly totals: values marked ≈ are within 6%, and their
-            wait before start is not recorded. Runs of scheduled tasks are kept for 90 days.
-          </Typography.Paragraph>
+          <NoteWithMore
+            title="How runs are counted"
+            more={[
+              'A run belongs to the period in which it started.',
+              'A job that was run again counts once, with its last attempt.',
+              "A deleted machine's runs are deleted with it.",
+              'Fleet does not record how long jobs paused, so their total time is not known.',
+              `For frequent polls, such as ${taskDefinitions.pulse_read.title}, Fleet keeps only hourly totals. Their wait before start is not recorded.`,
+              'Runs of scheduled tasks are kept for 90 days.',
+            ]}
+          >
+            Half of the runs took no longer than the median, and 95 out of 100 no longer than the 95% value. Runs that
+            were skipped, cancelled or interrupted, or are still running, count as runs, but not toward the durations.
+            The total time leaves out jobs that pause. Values marked ≈ are within 6%.
+          </NoteWithMore>
         </div>
       </Spin>
       <RunDrawer row={opened} request={request} onClose={() => setOpened(null)} />
