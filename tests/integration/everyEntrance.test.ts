@@ -179,16 +179,21 @@ describe('every entrance', () => {
       expect(await askThroughFile('/healthz', 'GET')).toEqual({ status: 200, text: '{"status":"ok"}' });
     });
 
-    it.each(closedPaths)('refuses %s, also with the login of the owner', async (path) => {
-      for (const method of methods.filter((each) => each !== 'HEAD')) {
-        expect((await askThroughFile(path, method, forged)).status).toBe(401);
-      }
-    });
-
-    it.each(serverFunctions)('refuses the server function %s, also with the login of the owner', async (id) => {
-      const headers = { ...forged, 'x-tsr-serverFn': 'true' };
-      for (const method of ['GET', 'POST']) {
-        expect((await askThroughFile(`/_serverFn/${id}`, method, headers)).status).toBe(401);
+    it('passes on nothing else, also with the login of the owner', async () => {
+      const [asset = ''] = readdirSync('dist/client/assets');
+      const addresses = [
+        ...closedPaths,
+        '/healthz?x=1',
+        '//healthz',
+        `/assets/${asset}`,
+        `/_serverFn/${serverFunctions[0]}`,
+      ];
+      const requests = [
+        ...addresses.flatMap((path) => methods.map((method) => [path, method] as const)),
+        ...methods.filter((method) => method !== 'GET').map((method) => ['/healthz', method] as const),
+      ];
+      for (const [path, method] of requests) {
+        expect(await askThroughFile(path, method, forged), `${method} ${path}`).toEqual({ status: notFound, text: '' });
       }
     });
   });

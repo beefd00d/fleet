@@ -168,7 +168,7 @@ describe('the certificate', () => {
     trueNas.changeCertificate();
     await poll();
     expect(trueNas.received).toEqual([]);
-    expect(page()?.problem?.text).toContain('another certificate than the one that you trusted');
+    expect(page()?.problem?.text).toContain('a different certificate than the one you trusted');
     expect(page()?.reading?.data.version).toBe('25.10.10');
   });
 
@@ -243,7 +243,7 @@ describe('reading', () => {
     const data = page()?.reading?.data;
     expect(data).toMatchObject({ pools: null, disks: null, replications: null, version: '25.10.10' });
     expect(data?.notRead).toEqual([
-      expect.stringContaining('pool.query: an answer that Fleet does not know'),
+      expect.stringContaining('pool.query: a response that Fleet does not recognize'),
       'replication.query: [EACCES] Not authorized',
     ]);
     // Nobody looked, which is not the same as nothing found.
@@ -264,7 +264,7 @@ describe('reading', () => {
     trueNas.silentMethods.push('update.status');
     await connect();
     expect(page()?.problem).toBeNull();
-    expect(page()?.reading?.data.notRead).toEqual(['update.status: TrueNAS did not answer in time']);
+    expect(page()?.reading?.data.notRead).toEqual(['update.status: TrueNAS did not respond in time']);
     expect(findings()).toContain('warning: The pool tank is DEGRADED');
   });
 
@@ -301,12 +301,12 @@ describe('reading', () => {
     trueNas.loginResult = 'EXPIRED';
     await failWith('The API key has expired');
     trueNas.loginResult = 'NEW';
-    await failWith('in a way that Fleet does not know');
+    await failWith('in a way that Fleet does not recognize');
     trueNas.loginResult = null;
     trueNas.isOld = true;
     await failWith('Fleet needs TrueNAS 25.04 or newer');
     await trueNas.stop();
-    await failWith(`TrueNAS does not answer at ${address}:${trueNas.port}`);
+    await failWith(`TrueNAS does not respond at ${address}:${trueNas.port}`);
     expect(messages()).toEqual([]);
   });
 
@@ -317,7 +317,7 @@ describe('reading', () => {
     const later = new Date(Date.now() + 3_600_000);
     expect(readMonitoring(database, { machineId, now: later }).get(machineId)).toMatchObject({
       isDown: false,
-      reasons: ['Only old data from TrueNAS'],
+      reasons: ['Only outdated data from TrueNAS'],
     });
     expect(describeTrueNas(database, settings, machineId, later)?.reading?.isCurrent).toBe(false);
   });
@@ -326,10 +326,10 @@ describe('reading', () => {
     const id = addAddress(machineId, '10.0.0.9', 'private');
     enter({ address: '10.0.0.9' });
     await poll();
-    expect(page()?.problem?.text).toContain('it is not at home');
+    expect(page()?.problem?.text).toContain('is not at home');
     database.update(machineAddress).set({ status: 'missing' }).where(eq(machineAddress.id, id)).run();
     await poll();
-    expect(page()?.problem?.text).toContain('is no address of this machine any more');
+    expect(page()?.problem?.text).toContain('is no longer an address of this machine');
     expect(enter({ address: '10.0.0.9' })).toMatchObject({ ok: false });
   });
 
@@ -430,7 +430,7 @@ describe('the checks', () => {
     trueNas.answers['alert.list'] = [
       replicationAlert,
       { ...degradedAlert, uuid: 'hot', klass: 'DiskTemperatureTooHot', formatted: 'Disk sda is 66 °C' },
-      { ...degradedAlert, uuid: 'calm', klass: 'AppUpdate', level: 'INFO', formatted: 'An update is there' },
+      { ...degradedAlert, uuid: 'calm', klass: 'AppUpdate', level: 'INFO', formatted: 'Update available' },
       { ...degradedAlert, uuid: 'seen', klass: 'UPSOnBattery', dismissed: true },
     ];
     trueNas.answers['auth.me'] = { privilege: { roles: { $set: ['READONLY_ADMIN', 'POOL_WRITE'] } } };
@@ -539,7 +539,7 @@ describe('the key', () => {
     expect(describeTrueNas(database, settings, other)).toBeNull();
   });
 
-  it('asks to be entered again when it cannot be opened', async () => {
+  it('asks to be entered again when it cannot be decrypted', async () => {
     await connect();
     settings = { ...settings, FLEET_SECRET_KEY: 'b2'.repeat(32) };
     await poll();
@@ -608,13 +608,13 @@ exec ${process.execPath} -e 'const s=require("net").connect(${trueNas.port},"127
     enter({ address: homeAddress });
     playGateway("echo 'connect to host: Connection timed out' >&2; exit 255");
     await poll();
-    expect(page()?.problem?.text).toContain('The home gateway harbor does not answer over Tailscale');
+    expect(page()?.problem?.text).toContain('The home gateway harbor does not respond over Tailscale');
     playGateway("echo 'channel 0: open failed: administratively prohibited: open failed' >&2; exit 255");
     await poll();
     expect(page()?.problem?.text).toContain('AllowTcpForwarding yes');
     playGateway("echo 'channel 0: open failed: connect failed: Connection refused' >&2; exit 255");
     await poll();
-    expect(page()?.problem?.text).toContain(`TrueNAS does not answer at ${homeAddress}`);
+    expect(page()?.problem?.text).toContain(`TrueNAS does not respond at ${homeAddress}`);
   });
 });
 
@@ -622,7 +622,7 @@ describe('jobs', () => {
   const adminLogin = { host: '100.64.0.9', port: 5822, username: 'alex' };
   const refusal = {
     ok: false,
-    problem: expect.stringMatching(/only with a temporary key|only watches a TrueNAS system/),
+    problem: expect.stringMatching(/only with a temporary key|only monitors a TrueNAS system/),
   };
 
   /** As if Fleet had set it up before it became a TrueNAS system, so that nothing but the role can be the reason. */
@@ -709,7 +709,10 @@ describe('jobs', () => {
         },
         actor,
       );
-    expect(become()).toMatchObject({ ok: false, problem: expect.stringContaining('A job for this machine waits') });
+    expect(become()).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('A job for this machine is waiting'),
+    });
     database.update(job).set({ status: 'cancelled' }).where(eq(job.id, jobId)).run();
     expect(become()).toMatchObject({ ok: true });
   });

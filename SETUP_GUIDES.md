@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 3.10.0 |
+| Version | 3.11.0 |
 | Created | 2026-12-28 13:03 CST |
-| Last modified | 2026-12-31 23:43 CST |
+| Last modified | 2027-01-01 16:47 CST |
 
 This file is the starting content for the guides shown inside Fleet. Section 6 of `FLEET_SPEC.md` describes how Fleet displays them.
 
@@ -38,7 +38,7 @@ It then asks what it is, showing only what fits. Every combination below is supp
 
 Inside a Proxmox node, wherever it is: VM (G11) or LXC container (G12).
 
-Other guides: installing Fleet (G1), first-run setup (G2), using the bootstrap without Fleet (G22), updating Fleet (G23), moving a service (G24), SFTP storage (G25), choosing what to buy (G26), log servers (G14), reinstalling (G16), changing role or location (G17), retiring (G18), locked out (G19), connecting Claude (G21).
+Other guides: installing Fleet (G1), getting started (G2), using the bootstrap without Fleet (G22), updating Fleet (G23), moving a service (G24), SFTP storage (G25), choosing what to buy (G26), log servers (G14), reinstalling (G16), changing role or location (G17), retiring (G18), locked out (G19), connecting Claude (G21).
 
 ---
 
@@ -70,7 +70,7 @@ Best for machines already in use. Fleet never sees your password or private key.
    `-f` is needed because you have only Fleet's public key, not its private one. Run it once, because it adds the key again each time.
 
    If you normally connect with a shortcut from your SSH config, such as `ssh myserver`, use that name in place of `-p {{port}} {{user}}@{{host}}`.
-3. **You:** choose **I've run it**. **Check:** Fleet tries its key once, then continues. It does not keep trying by itself, because `fail2ban` could block it.
+3. **You:** choose **I have run it**. **Check:** Fleet tries its key once, then continues. It does not keep trying by itself, because `fail2ban` could block it.
 
 The user needs sudo. If sudo asks for a password, Fleet asks you for it once and does not keep it.
 
@@ -192,11 +192,11 @@ Suggested size: 2 to 4 vCPU, 4 GB RAM or more, 60 to 80 GB disk, with a current 
 6. **Installer:** sets up the machine, firewall, Docker, Dokploy and Fleet, checks from your workstation that nothing private is public, then prints Fleet's address. If your connection drops, run the same command again.
 7. **You:** open the address on a device that is on Tailscale, and continue with G2.
 
-# G2. First-run setup
+# G2. Getting started
 
-**Your part:** connect your accounts. Fleet tests each one as you enter it. You can skip any item and return later.
+**Your part:** connect your accounts. The panel **Getting started** on the dashboard lists what is not set up yet, and each line leads to the page where you enter it. Fleet tests each one as you enter it. You can skip any line.
 
-1. **This machine.** **You:** check the details and choose **Register**. If you already have named machines, type their names under **Reserved names**, so Fleet does not reuse them.
+1. **Fleet host.** **You:** check the details and choose **Register**. If you already have named machines, type their names in **Settings > General**, so Fleet does not reuse them.
 2. **Tailscale access.** **You:** in Tailscale's **Access controls**, add these to `tagOwners`:
    ```
    "tag:fleet":  ["autogroup:admin"],
@@ -596,6 +596,7 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 
 ## Changelog
 
+- **3.11.0** (2027-01-01 16:47 CST): The first-run setup is a panel on the dashboard that links to the pages of the settings.
 - **3.9.0** (2026-12-29 04:53 CST): Fleet, Pulse and Dokploy get fixed addresses during the first-run setup.
 - **3.8.1** (2026-12-29 04:42 CST): Fleet tests a login once when asked, instead of repeatedly.
 - **3.8.0** (2026-12-29 04:41 CST): Removed Windows support.

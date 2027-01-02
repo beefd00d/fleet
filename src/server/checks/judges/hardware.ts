@@ -24,7 +24,7 @@ import {
 
 const backupFirst = 'Check your backup first.';
 const backupBeforeRepair =
-  'Check your backup first. Run no repair such as fsck before that, because it can make the damage worse.';
+  'Check your backup first. Do not run a repair such as fsck before that, because it can make the damage worse.';
 const countOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const repeatedErrors = 3;
 const wornPercent = 80;
@@ -108,7 +108,7 @@ function noteUnclear(evidence: Evidence, kind: Part['kind']): string[] {
   evidence.notes.push(
     ...unclear.map(({ name }) =>
       showText(
-        `${name} was not found, but another ${kind} does not say which one it is, so Fleet cannot tell whether it is gone`,
+        `${name} was not found, but another ${kind} does not identify itself, so Fleet cannot tell whether it is gone`,
       ),
     ),
   );
@@ -138,10 +138,10 @@ function describeUnread({ hardware }: Subject): string[] {
   const more =
     lost.length > mostSpans && last ? `, and ${lost.length - mostSpans} more times until ${at(last.until)},` : '';
   return [
-    ...(after ? [`The messages of the kernel after ${at(after)} are not read yet`] : []),
+    ...(after ? [`The kernel messages after ${at(after)} have not been read yet`] : []),
     ...(shown.length > 0
       ? [
-          `The messages of the kernel ${shown.join(' and ')}${more} were gone from the journal before Fleet read them, or are damaged`,
+          `The kernel messages ${shown.join(' and ')}${more} were gone from the journal before Fleet read them, or are damaged`,
         ]
       : []),
   ];
@@ -153,7 +153,7 @@ function readMessages(evidence: Evidence, ...kinds: Message['kind'][]): Message[
   if (!Array.isArray(messages)) return [];
   evidence.notes.push(...describeUnread(evidence.subject));
   if (kinds.some((kind) => evidence.subject.hardware?.unread.cut.includes(kind))) {
-    evidence.problems.push('The kernel wrote about so many different things that Fleet could not keep the oldest');
+    evidence.problems.push('The kernel logged so many different messages that Fleet could not keep the oldest');
   }
   return messages.filter(({ kind }) => kinds.includes(kind));
 }
@@ -182,9 +182,9 @@ const judgeReadOnly = judgeFrom('hardware_read_only', 'kernel.mounts', (mounts, 
           severity: 'critical',
           meaning: joinSentences(
             backupBeforeRepair,
-            'Programs cannot save anything there. A filesystem does this by itself after an error of its disk.',
+            'Programs cannot save anything there. A filesystem becomes read-only by itself after a disk error.',
             showText(`It is ${mount.type}${mount.device ? ` on ${mount.device}` : ''}.`),
-            message && `The kernel said so ${at(message.last_at)}: ${showText(message.last_message)}`,
+            message && `The kernel reported this ${at(message.last_at)}: ${showText(message.last_message)}`,
           ),
         },
       ];
@@ -202,7 +202,7 @@ const describeResets = (message: Message): ObservedItem => ({
   expected: 'Always answers',
   severity: 'warning',
   meaning: joinSentences(
-    'The kernel had to wait for the disk or connect it again. Often a cable or its power is the reason, and sometimes the disk.',
+    'The kernel had to wait for the disk or reconnect it. The cause is often a cable or the power supply, and sometimes the disk itself.',
     describeMessage(message),
   ),
 });
@@ -218,8 +218,8 @@ function describeUnreadFinding(subject: Subject): ObservedItem[] {
       expected: 'All of them',
       severity: 'warning',
       meaning: joinSentences(
-        `${describeUnread(subject).join('. ')}. An error of a disk can be among them.`,
-        'Look on the machine whether something writes very many (journalctl -k), or whether the journal is damaged (journalctl --verify).',
+        `${describeUnread(subject).join('. ')}. A disk error may be among them.`,
+        'Check on the machine whether something logs a very large number of messages (journalctl -k), or whether the journal is damaged (journalctl --verify).',
       ),
     },
   ];
@@ -241,7 +241,7 @@ const judgeDiskMessages = judgeFrom('hardware_disk_errors', 'kernel.messages', (
           severity: isRepeated ? 'critical' : 'warning',
           meaning: joinSentences(
             backupFirst,
-            'The kernel could not read or write something there. The disk, its cable or the storage of the provider can be the reason.',
+            "The kernel could not read or write something there. The cause can be the disk, its cable or the provider's storage.",
             describeMessage(message),
           ),
         };
@@ -291,7 +291,7 @@ const judgeFilesystems = judgeFrom(
       ...rest,
       expected: 'None',
       severity: 'critical',
-      meaning: joinSentences(backupBeforeRepair, 'Files there can be damaged.', ...evidenceText),
+      meaning: joinSentences(backupBeforeRepair, 'Files there may be damaged.', ...evidenceText),
     });
     const found = evidence.found([
       ...counted.map((filesystem) => {
@@ -336,7 +336,12 @@ const judgeFilesystems = judgeFrom(
           });
         }),
       ...(hardware?.listParts('pool', 'missing') ?? []).map((part) =>
-        describeMissing(part, part.name, 'critical', 'This ZFS pool was there before. Its data cannot be reached now.'),
+        describeMissing(
+          part,
+          part.name,
+          'critical',
+          'This ZFS pool was there before. Its data is currently inaccessible.',
+        ),
       ),
     ]);
     const present = [
@@ -368,7 +373,7 @@ const judgeMemory = judgeFromEither('hardware_memory', memorySources, (evidence,
     value: `Errors of ${describePart(message.subject)} that could not be corrected`,
     expected: 'None',
     severity: 'critical',
-    meaning: joinSentences(backupFirst, 'Data can be damaged without a sign.', describeMessage(message)),
+    meaning: joinSentences(backupFirst, 'Data can be damaged without any sign of it.', describeMessage(message)),
   }));
   if (counted && counted.uncorrected > 0) {
     const same = items.find(({ id }) => id === makeId('memory', 'uncorrected', 'memory'));
@@ -380,7 +385,7 @@ const judgeMemory = judgeFromEither('hardware_memory', memorySources, (evidence,
         value: `Errors of ${describePart('memory')} that could not be corrected`,
         expected: 'None',
         severity: 'critical',
-        meaning: joinSentences(backupFirst, 'Data can be damaged without a sign.', text),
+        meaning: joinSentences(backupFirst, 'Data can be damaged without any sign of it.', text),
       });
     }
   }
@@ -393,7 +398,7 @@ const judgeMemory = judgeFromEither('hardware_memory', memorySources, (evidence,
       expected: 'None',
       severity: 'warning',
       meaning: joinSentences(
-        'Nothing was damaged yet, but a part that makes more and more of them is about to fail.',
+        'Nothing has been damaged yet, but a part that causes more and more of them is about to fail.',
         subject === 'memory' && increase > 0 && `The memory counted ${increase} more in the last 7 days.`,
         message && describeMessage(message),
       ),
@@ -423,7 +428,7 @@ const judgeTemperature = judgeFromEither('hardware_temperature', heatSources, (e
   };
   const describeHeat = ({ chip, label }: (typeof all)[number]) => showText(`${chip}, ${label} is too hot`);
   const advice =
-    'Look whether the fans turn and the air can pass. Heat makes the machine slow and its parts fail early.';
+    'Check that the fans are turning and the airflow is not blocked. Heat slows the machine down and makes its parts fail early.';
   const found = evidence.found([
     ...all
       .filter((sensor) => isHotterThan(sensor, 0))
@@ -461,8 +466,8 @@ const judgeCrashes = judgeFrom('hardware_crashes', 'kernel.boot', (_, evidence, 
       expected: 'Only restarts by Fleet',
       severity: 'warning',
       meaning: wasInOrder
-        ? 'You, a program or the provider restarted it. If nobody did, look who was logged in.'
-        : 'Without an orderly stop it is a crash, a loss of power, or the provider switched it off. If it happens again, the hardware can be the reason.',
+        ? 'You, a program or the provider restarted it. If you cannot explain it, check who was logged in.'
+        : 'Without an orderly shutdown, it was a crash, a power loss, or the provider switched it off. If it happens again, the hardware may be the cause.',
     })),
     ...readMessages(evidence, 'out_of_memory', 'out_of_memory_limit').map((message): ObservedItem => {
       const isWholeMachine = message.kind === 'out_of_memory';
@@ -475,8 +480,8 @@ const judgeCrashes = judgeFrom('hardware_crashes', 'kernel.boot', (_, evidence, 
         severity: 'warning',
         meaning: joinSentences(
           isWholeMachine
-            ? 'The whole machine had no memory left. Stop something there, or get more memory.'
-            : 'The machine had memory left, but the service or container may not use more. Raise its limit, or look why it needs so much.',
+            ? 'The whole machine ran out of memory. Stop something there, or get more memory.'
+            : 'The machine had memory left, but the service or container reached its own limit. Raise the limit, or find out why it needs so much.',
           describeMessage(message),
         ),
       };
@@ -558,7 +563,7 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
             'critical',
             'is failing',
             'Healthy',
-            `The disk says so itself${reasons.length > 0 ? `: ${reasons.join(', ')}` : ''}. Have it replaced.`,
+            `The disk reports this itself${reasons.length > 0 ? `: ${reasons.join(', ')}` : ''}. Have it replaced.`,
           ),
         ]
       : []),
@@ -569,7 +574,7 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
             'warning',
             'is worn',
             `Below ${wornPercent}%`,
-            `${health.wear_percent}% of the writing that it was made for is used. Plan to replace it.`,
+            `${health.wear_percent}% of its rated write endurance is used. Plan to replace it.`,
           ),
         ]
       : []),
@@ -580,7 +585,7 @@ function judgeDisk(disk: Disk, { hardware }: Subject): ObservedItem[] {
             'warning',
             'has new errors',
             'No new ones',
-            `In the last 7 days: ${increases.join(', ')}. A disk on which they grow often fails soon, so check your backup.`,
+            `In the last 7 days: ${increases.join(', ')}. A disk on which these numbers grow often fails soon, so check your backup.`,
           ),
         ]
       : []),
@@ -614,8 +619,8 @@ const listUnsaid = ({ health }: Disk): (typeof diskFindings)[number][] =>
 
 function describeSilence({ name, state, problem }: Disk): string {
   const texts: Readonly<Record<string, string>> = {
-    unsupported: `${name}: it says nothing about its health any more`,
-    asleep: `${name} sleeps and was not woken`,
+    unsupported: `${name}: it no longer reports its health`,
+    asleep: `${name} is in standby and was not woken`,
     off: `SMART is switched off on ${name}`,
   };
   return showText(texts[state] ?? `${name}: ${problem ?? 'no answer'}`);
@@ -660,8 +665,8 @@ const describeSilent = (now: Date, { name, hiddenAs, reference, silentSince, det
           expected: 'Says how healthy it is',
           severity: 'warning',
           meaning: joinSentences(
-            `It said something about its health before, and has not since ${at(silentSince)}.`,
-            'The disk or its cable can be broken, so check your backup.',
+            `It reported its health before, and has not since ${at(silentSince)}.`,
+            'The disk or its cable may be broken, so check your backup.',
             describeDisk(detail),
           ),
         },
@@ -674,7 +679,7 @@ const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, s
   const missing = subject.hardware?.listParts('disk', 'missing') ?? [];
   const unclear = subject.hardware?.listParts('disk', 'unclear') ?? [];
   if (disks.length + missing.length + unclear.length === 0) {
-    return { notThere: 'No disk says anything about its health' };
+    return { notThere: 'No disk reports its health' };
   }
   return foundOnDisks(disks, evidence, [
     ...disks.flatMap((disk) => judgeDisk(disk, subject)),
@@ -685,9 +690,9 @@ const judgeDisks = judgeFrom('hardware_disks', 'health.disks', (all, evidence, s
         part.name,
         part.wasFailing ? 'critical' : 'warning',
         joinSentences(
-          'This disk was there before. One that fails completely disappears like this.',
+          'This disk was there before. A disk that fails completely disappears like this.',
           subject.hardware?.hasTwin(part) &&
-            'Another disk has the same serial number, so it can also be that one. Compare them with their labels.',
+            'Another disk has the same serial number, so it may be that one instead. Compare the disks with their labels.',
           describeDisk(part.detail),
         ),
       ),
@@ -716,7 +721,7 @@ const judgeDiskTests = judgeFrom('hardware_disk_tests', 'health.disks', (all, ev
           severity: 'critical',
           meaning: joinSentences(
             backupFirst,
-            showText(`The test "${last.kind}"${hours} found a part of the disk that does not work. Have it replaced.`),
+            showText(`The test "${last.kind}"${hours} found a defective area on the disk. Have the disk replaced.`),
             describeDisk(disk.model),
           ),
         },
@@ -754,7 +759,7 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
         part,
         `${part.name}${part.detail ? ` (${part.detail})` : ''}`,
         'critical',
-        'This array was there before. Its data cannot be reached now.',
+        'This array was there before. Its data is currently inaccessible.',
       ),
     ),
     ...arrays.flatMap((array): ObservedItem[] => {
@@ -800,8 +805,8 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
                 meaning: joinSentences(
                   backupFirst,
                   array.is_running && !hasLostData
-                    ? 'The data is still there, but another disk that fails can take it away.'
-                    : 'Its data cannot be reached.',
+                    ? 'The data is still there, but it can be lost if another disk fails.'
+                    : 'Its data is inaccessible.',
                   facts,
                 ),
               },
@@ -816,8 +821,8 @@ const judgeRaid = judgeFrom('hardware_raid', 'health.arrays', (arrays, evidence,
                 expected: 'The same data on each',
                 severity: 'warning' as const,
                 meaning:
-                  `The last check found ${mismatches} sectors that are not the same on all disks. On RAID 1 and 10 with swap on them this can ` +
-                  'be harmless. Otherwise a disk or its cable writes wrong data. Look at the health of the disks.',
+                  `The last check found ${mismatches} sectors that differ between the disks. On RAID 1 and RAID 10 that hold swap space, this can ` +
+                  'be harmless. Otherwise, a disk or its cable writes incorrect data. Check the health of the disks.',
               },
             ]
           : []),
@@ -853,8 +858,8 @@ const judgeScrubs = judgeFrom('hardware_scrubs', 'health.scrubs', (scrubs, evide
           expected: `Every ${longestWithoutScrubDays} days`,
           severity: 'warning',
           meaning: joinSentences(
-            'Damaged data that nobody reads is found only by a scrub.',
-            last ? `The last one finished ${formatMoment(last)}.` : 'Fleet knows of none that finished.',
+            'Only a scrub finds damaged data that is never read.',
+            last ? `The last one finished ${formatMoment(last)}.` : 'Fleet does not know of a completed one.',
             describeScrubCommand(type, name),
           ),
         },

@@ -12,7 +12,7 @@ export const Route = createFileRoute('/discovered')({
   component: () => (
     <PageContainer
       title="Discovered"
-      content="Devices that an outside service knows and Fleet does not. Fleet never adds one by itself."
+      content="Devices that are in an external service but not in Fleet. Fleet never adds a device automatically."
     >
       <DiscoveredPage />
     </PageContainer>

@@ -24,7 +24,13 @@ import { createTemporaryDirectory } from '../testDatabase';
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
   startProcess(
     'dist/worker/main.js',
-    { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: dataDirectory, FLEET_SECRET_KEY: 'a1'.repeat(32), ...environment },
+    {
+      NODE_ENV: 'production',
+      FLEET_DATA_DIRECTORY: dataDirectory,
+      FLEET_SOCKET_DIRECTORY: dataDirectory,
+      FLEET_SECRET_KEY: 'a1'.repeat(32),
+      ...environment,
+    },
     'The worker is ready',
   );
 
@@ -88,7 +94,7 @@ describe('the worker', () => {
       expect(await fleet.stop()).toBe(0);
       const sent = signals;
       runNow();
-      await vi.waitFor(() => expect(readProblem()).toBe('The web app did not answer, so no heartbeat was sent'), {
+      await vi.waitFor(() => expect(readProblem()).toBe('The web app did not respond, so no heartbeat was sent'), {
         timeout: 10_000,
       });
       expect(signals).toBe(sent);

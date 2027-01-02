@@ -41,7 +41,7 @@ interface Finding {
 }
 
 const changedMeanwhile =
-  'What Fleet read last on the machine does not have this any more. Press "Check now" and look at the result';
+  'This is no longer in the latest data from the machine. Press "Check now" and review the result';
 const byHand = (reason: string, ...commands: string[]): Resolution => ({
   reason,
   ...(commands.length && { commands }),
@@ -80,7 +80,7 @@ export function resolveFinding(finding: Finding): Resolution {
   const { fix } = checkDefinitions[finding.key];
   const tag = fix === null ? undefined : tagOfAction[fix];
   if (tag) return runRole(tag);
-  return byHand('Fleet cannot put this right by itself');
+  return byHand('Fleet cannot fix this automatically');
 }
 
 /** The programs that `fleet-audit` knows as SSH servers. */
@@ -101,12 +101,12 @@ function resolveSshServer({ audit, difference }: Finding): Resolution {
     const container = published?.containers.find((entry) => entry.protocol === 'tcp' && entry.port === port);
     return container
       ? stopContainer(published, container)
-      : byHand('A container has this port. Stop it on the machine');
+      : byHand('A container uses this port. Stop it on the machine');
   }
   const other = processes.find(({ program }) => program && program !== 'systemd' && !sshServers.test(program));
   if (other) {
     return byHand(
-      `${showText(other.program ?? '')} listens there and leads to an SSH server. Fleet does not stop it, because other things may need it. Change its settings on the machine`,
+      `${showText(other.program ?? '')} listens there and forwards to an SSH server. Fleet does not stop it, because other things may need it. Change its settings on the machine`,
     );
   }
   const units = [...new Set([...processes.flatMap(({ unit }) => unit ?? []), ...later.map(({ unit }) => unit)])];
@@ -122,7 +122,7 @@ function resolveKey({ audit, difference, adminUser, fleetFingerprints, adminFing
     const isNeeded = [fleetFingerprints, adminFingerprints].some((needed) => needed.has(found?.fingerprint ?? ''));
     if (found && user === adminUser && isNeeded) {
       return byHand(
-        `You or Fleet log in as ${showText(adminUser)} with this key, so Fleet does not take it out. Leave the line that has only the key, and take out others with the same key, such as one with options in front`,
+        `You or Fleet log in as ${showText(adminUser)} with this key, so Fleet does not remove it. Keep the line that has only the key, and remove others with the same key, such as one with options in front`,
         ...(isPlainText(path) ? [`sudo nano ${path}`] : []),
       );
     }
@@ -133,14 +133,14 @@ function resolveKey({ audit, difference, adminUser, fleetFingerprints, adminFing
     }
     if (makeId('lines', path) === difference.id) {
       return byHand(
-        'Fleet cannot tell what these lines are, so it takes none of them out. Look at the file on the machine',
+        'Fleet cannot tell what these lines are, so it does not remove any of them. Check the file on the machine',
         ...(isPlainText(path) ? [`sudo nano ${path}`] : []),
       );
     }
   }
   if (difference.id === makeId('command') || difference.id === makeId('authorities')) {
     return byHand(
-      'This is a setting of the SSH server, and something may depend on it. Find the file that has it, take the line out, then restart SSH',
+      'This is a setting of the SSH server, and something may depend on it. Find the file that contains it, remove the line, then restart SSH',
       'sudo grep -riE "AuthorizedKeysCommand|TrustedUserCAKeys" /etc/ssh',
     );
   }
@@ -185,7 +185,7 @@ function stopContainer(
 
 function describeService(service: Published['services'][number]): Resolution {
   return byHand(
-    'Swarm runs this service and would start it again. Take the port away in Dokploy, or on the machine that manages the swarm',
+    'Swarm runs this service and would start it again. Remove the port in Dokploy, or on the machine that manages the swarm',
     ...(isPlainText(service.service)
       ? [`sudo docker service update --publish-rm ${service.container_port} ${service.service}`]
       : []),
@@ -194,7 +194,7 @@ function describeService(service: Published['services'][number]): Resolution {
 
 const lockUser = (name: string, adminUser: string | undefined): Resolution =>
   adminUser === undefined
-    ? byHand('Fleet does not know which user you and Fleet log in with, so it does not lock one')
+    ? byHand('Fleet does not know which user you and Fleet log in with, so it does not lock any user')
     : name === 'root' || name === adminUser
       ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
       : { change: { type: 'remove_access', access: { kind: 'user', name } } };
@@ -212,7 +212,7 @@ function resolveSudo({ audit, difference, adminUser }: Finding): Resolution {
     if (member === undefined) continue;
     if (member !== adminUser) return lockUser(member, adminUser);
     return byHand(
-      `Fleet does not lock ${showText(member)}, because you and Fleet get in with it. Take it out of the group yourself if it should not be there`,
+      `Fleet does not lock ${showText(member)}, because you and Fleet log in with it. Remove it from the group yourself if it should not be there`,
       ...(isPlainText(group) && isPlainText(member) ? [`sudo gpasswd --delete ${member} ${group}`] : []),
     );
   }
@@ -221,7 +221,7 @@ function resolveSudo({ audit, difference, adminUser }: Finding): Resolution {
   );
   if (!rule) return byHand(changedMeanwhile);
   return byHand(
-    'A wrong line in this file can take away your own right to become root, so Fleet does not touch it. Edit it with visudo, which checks it first',
+    'A wrong line in this file can take away your own root access, so Fleet does not touch it. Edit it with visudo, which checks it first',
     ...(isPlainText(rule.file) ? [`sudo visudo -f ${rule.file}`] : []),
   );
 }
@@ -257,7 +257,7 @@ function resolveRule({ audit, difference }: Finding): Resolution {
     const missing = expected.endsWith(`(${ownerComment})`) ? parseOwnerRule(expected) : null;
     if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };
     return byHand(
-      'Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it',
+      'Fleet did not create this rule, so it does not know how to restore it. Add it on the Firewall tab if you need it',
     );
   }
   const files = Object.keys(valueOf(audit, 'firewall.ufw_rules')?.other_files_sha256 ?? {});
@@ -265,7 +265,7 @@ function resolveRule({ audit, difference }: Finding): Resolution {
   if (file) {
     if (ownFirewallFiles.some((name) => name === file)) return runRole('firewall');
     return byHand(
-      `Somebody or a program changed the file ${showText(file)} of UFW, and Fleet does not know what was in it. Read it. When everything in it is right, press "This is expected"`,
+      `Someone or a program changed the UFW file ${showText(file)}, and Fleet does not know what was in it before. Read it. If everything in it is correct, press "This is expected"`,
       ...(isPlainText(file) ? [`sudo less /etc/ufw/${file}`] : []),
     );
   }
@@ -273,20 +273,20 @@ function resolveRule({ audit, difference }: Finding): Resolution {
   const source = loaded && rules.find((rule) => mayBelongTo(rule, loaded.family, loaded.line));
   if (source) {
     return byHand(
-      `${actual === null ? 'UFW has not loaded all of this rule' : 'UFW made this of a rule that it shows'}: ${describeRule(source)}. ` +
+      `${actual === null ? 'UFW has not loaded all of this rule' : 'UFW created this from a rule that it lists'}: ${describeRule(source)}. ` +
         (actual === null
-          ? 'Load the files again'
-          : 'If that rule is a finding too, put that one right, and this goes with it. Otherwise press "This is expected"'),
+          ? 'Reload the files'
+          : 'If that rule is a finding too, fix that one, and this is resolved with it. Otherwise, press "This is expected"'),
       actual === null ? reloadCommand : 'sudo ufw status numbered',
     );
   }
   if (loaded && actual === null) {
     return byHand(
-      'The rule of UFW that made this is gone too. If you removed it, press "This is expected". If not, add it again on the tab Firewall',
+      'The UFW rule that created this is gone too. If you removed it, press "This is expected". If not, add it again on the Firewall tab',
     );
   }
   return byHand(
-    'This is not a rule that "ufw" shows. Look at where it comes from. If only the loaded rules differ from the files of UFW, load the files again',
+    '"ufw" does not list this rule. Find out where it comes from. If only the loaded rules differ from the UFW files, reload the files',
     'sudo ufw show raw',
     reloadCommand,
   );

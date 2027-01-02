@@ -19,10 +19,10 @@ const refusedStatuses: readonly number[] = [401, 403];
 const refusalPauseMilliseconds = 60_000;
 
 const updatedProblem =
-  'Fleet runs another version now. Reload this page, and look whether this was done before you try again.';
-const cutOffProblem = 'Fleet stopped answering. Look whether this was done before you try again.';
-const unreachableProblem = 'Fleet did not answer. Try again.';
-const missingFileText = 'A part of this page could not be loaded: ';
+  'Fleet is now running a different version. Reload this page, and check whether this was done before you try again.';
+const cutOffProblem = 'Fleet stopped responding. Check whether this was done before you try again.';
+const unreachableProblem = 'Fleet did not respond. Try again.';
+const missingFileText = 'Part of this page could not be loaded: ';
 
 /** Its message is for the owner. Every other error is a fault, in Fleet or in the page. */
 export class ConnectionProblem extends Error {}
@@ -227,5 +227,5 @@ export function describeFailure(error: unknown): string {
   if (error instanceof ConnectionProblem) return error.message;
   const message = messageOf(error);
   if (message === diskFullProblem || message === serverProblem) return message;
-  return `This went wrong in the browser, so Fleet's log says nothing about it: ${message}`;
+  return `This failed in the browser, so Fleet's log has nothing about it: ${message}`;
 }

@@ -34,5 +34,5 @@ function findProblem(version: string | undefined, hasSettings: boolean): string 
   }
   return hasSettings
     ? null
-    : "Proxmox's settings in /etc/pve cannot be read, because its service pve-cluster does not run";
+    : "Proxmox's settings in /etc/pve cannot be read, because its service pve-cluster is not running";
 }

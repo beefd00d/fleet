@@ -21,7 +21,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
   const cancel = async () => {
     const result = await change(
       () => cancelMachineOrder({ data: { machineId: machine.id } }),
-      `Cancelled. ${name} is free again`,
+      `Cancelled. ${name} is available again`,
     );
     if (result) await navigate({ to: '/' });
   };
@@ -46,7 +46,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
             : []),
           {
             key: 'short',
-            label: machine.hostname ? 'Hostname, if dots are refused' : 'Hostname',
+            label: machine.hostname ? 'Hostname, if dots are not allowed' : 'Hostname',
             children: <CopyableText text={name} />,
           },
           { key: 'label', label: 'Label', children: <CopyableText text={name} /> },
@@ -56,7 +56,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
             children: machine.publicKey ? (
               <CopyableText text={machine.publicKey} />
             ) : (
-              'Use your own. Fleet has no key yet'
+              'Use your own. Fleet does not have a key yet'
             ),
           },
           { key: 'system', label: 'System', children: possibleSystems },
@@ -70,7 +70,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
         />
         <Popconfirm
           title={`Cancel the order of ${name}?`}
-          description={`${name} and ${machine.identifier ?? 'its identifier'} become free again.`}
+          description={`${name} and ${machine.identifier ?? 'its identifier'} become available again.`}
           okText="Cancel the order"
           cancelText="Keep it"
           onConfirm={() => void cancel()}

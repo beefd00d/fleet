@@ -11,7 +11,7 @@ export function checkHealth(): Response {
     getDatabase().get(sql`select 1 from machine limit 1`);
     return Response.json({ status: healthyStatus });
   } catch (error) {
-    writeLog('error', 'The database does not answer', { error: describeError(error) });
+    writeLog('error', 'The database does not respond', { error: describeError(error) });
     return Response.json({ status: 'failed' }, { status: serviceUnavailable });
   }
 }

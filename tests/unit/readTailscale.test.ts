@@ -140,8 +140,8 @@ describe('reading the devices of the tailnet', () => {
 
   it.each([
     ['is away', () => (tailscale.isWorking = false), 'HTTP 500'],
-    ['gives an empty list', () => (tailscale.devices = []), 'empty list'],
-    ['gives something else', () => (tailscale.devices = [{ name: 'atlas' }]), 'does not know'],
+    ['gives an empty list', () => (tailscale.devices = []), 'empty device list'],
+    ['gives something else', () => (tailscale.devices = [{ name: 'atlas' }]), 'does not recognize'],
     ['refuses the right to read devices', () => (tailscale.hasDevicesScope = false), '"Devices, Core: Read"'],
   ])('changes nothing when Tailscale %s', { timeout: 15_000 }, async (_, breakIt, problem) => {
     await poll();
@@ -232,7 +232,7 @@ describe('links that Fleet made', () => {
     expect(ignored?.name).toBe('atlas');
     setIgnored(database, ignored?.id ?? '', false, actor);
     expect(readDiscovered(database).found.find(({ name }) => name === 'atlas')?.hint).toContain(
-      'with the next reading',
+      'the next time it reads the devices',
     );
     expect(findDueTasks(database).map(({ taskKey }) => taskKey)).toContain('tailscale_read');
     await poll();
@@ -285,7 +285,7 @@ describe('while Tailscale is stopped', () => {
     expect(statusOf('atlas').status).toBe('down');
     vi.setSystemTime(Date.now() + 2 * minute);
     expect(readIntegrationHealth(database, 'tailscale')).toMatchObject({ isOutdated: true, isEnabled: true });
-    expect(statusOf('atlas')).toEqual({ status: 'unknown', reasons: ['Only old data from Tailscale'] });
+    expect(statusOf('atlas')).toEqual({ status: 'unknown', reasons: ['Only outdated data from Tailscale'] });
     expect(readMachine(database, atlasId)?.sources).toMatchObject([{ label: 'Tailscale', isUp: false, age: 'old' }]);
   });
 
@@ -296,7 +296,7 @@ describe('while Tailscale is stopped', () => {
     expect(statusOf('atlas').status).toBe('healthy');
     expect(readIntegrationHealth(database, 'tailscale').isOutdated).toBe(false);
     database.update(integrationState).set({ enabled: false }).run();
-    expect(statusOf('atlas')).toEqual({ status: 'unknown', reasons: ['Reading Tailscale is switched off'] });
+    expect(statusOf('atlas')).toEqual({ status: 'unknown', reasons: ['Reading Tailscale is turned off'] });
     expect(readIntegrationHealth(database, 'tailscale')).toMatchObject({ isOutdated: false, isEnabled: false });
   });
 });
@@ -321,7 +321,7 @@ describe('what the owner decides about a device', () => {
     const item = find('atlas-1');
     expect(item).toMatchObject({
       suggestedMachineId: atlasId,
-      hint: expect.stringContaining('new installation') as string,
+      hint: expect.stringContaining('reinstallation') as string,
     });
     expect(linkItem(database, { itemId: item.id, machineId: atlasId }, actor)).toEqual({ ok: true });
     // The answer about the old device says nothing about the new one.

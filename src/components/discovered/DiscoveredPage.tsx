@@ -25,7 +25,7 @@ export function DiscoveredPage() {
       <ServiceNotes />
       {found.length === 0 ? (
         <Card>
-          <Empty description="Nothing waits for you here" />
+          <Empty description="Nothing to review" />
         </Card>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-4 p-0" aria-label="Found">
@@ -44,12 +44,12 @@ export function DiscoveredPage() {
             {ignored.map(({ id, name, service }) => (
               <li key={id} className="flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all">
-                  {name} of {service}
+                  {name} in {service}
                 </span>
                 <Button
                   size="small"
                   onClick={() =>
-                    void change(() => restoreDiscovered({ data: { itemId: id } }), `${name} is on the list again`)
+                    void change(() => restoreDiscovered({ data: { itemId: id } }), `${name} is back on the list`)
                   }
                 >
                   Show again
@@ -72,7 +72,7 @@ function LinkList({ title, links }: { title: string; links: Discovered['links'] 
         {links.map(({ id, name, service, machineId, machineName, isByOwner }) => (
           <li key={id} className="flex flex-wrap items-center justify-between gap-2">
             <span className="break-all">
-              {name} of {service} is{' '}
+              {name} in {service} is{' '}
               <Link to="/machines/$machineId" params={{ machineId }}>
                 {machineName ?? 'a machine without a name'}
               </Link>
@@ -81,11 +81,11 @@ function LinkList({ title, links }: { title: string; links: Discovered['links'] 
               title="Remove this link?"
               description={
                 isByOwner
-                  ? 'Fleet then looks for the device of this machine by its address and name again.'
-                  : 'The device is then ignored. The link comes back while the machine has an address of the device.'
+                  ? 'Fleet then matches this machine to a device by address and name again.'
+                  : "The device is then ignored. The link comes back as long as the machine has one of the device's addresses."
               }
               okText="Remove"
-              onConfirm={() => void change(() => unlinkDiscovered({ data: { linkId: id } }), 'The link is removed')}
+              onConfirm={() => void change(() => unlinkDiscovered({ data: { linkId: id } }), 'Link removed')}
             >
               <Button size="small">Remove link</Button>
             </Popconfirm>
@@ -115,7 +115,9 @@ function ServiceNotes() {
           key={key}
           type={isEnabled ? 'warning' : 'info'}
           showIcon
-          title={isEnabled ? `${read}${isOutdated ? '. This is old data' : ''}` : `${read}. Reading it is switched off`}
+          title={
+            isEnabled ? `${read}${isOutdated ? '. This data is outdated' : ''}` : `${read}. Reading it is turned off`
+          }
           description={problem && <LinkedText text={problem} />}
         />
       );
@@ -170,9 +172,9 @@ function DeviceCard({ device, machines }: DeviceCardProps) {
         </Button>
         <Space.Compact>
           <Select
-            aria-label={`Machine that ${name} is`}
+            aria-label={`Machine that matches ${name}`}
             className="w-48"
-            placeholder="It is this machine"
+            placeholder="Choose the machine"
             showSearch={{ optionFilterProp: 'label' }}
             value={machineId}
             onChange={setMachineId}

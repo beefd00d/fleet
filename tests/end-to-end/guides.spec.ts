@@ -18,7 +18,7 @@ test('the guides can be searched, read and downloaded', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search the guides' }).fill('fleet-restore-ssh rescue');
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search the guides' }).fill('nosuchword');
-  await expect(page.getByText('No guide has all of these words')).toBeVisible();
+  await expect(page.getByText('No guides contain all of these words')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search the guides' }).clear();
 
   const [download] = await Promise.all([
@@ -50,13 +50,13 @@ test('a guide for something that Fleet leaves out says why', async ({ page }) =>
 });
 
 test('a link opens the guide over the page at its heading, and what was typed stays', async ({ page }) => {
-  await openPage(page, '/settings/setup');
+  await openPage(page, '/settings/integrations');
   const clientId = page.getByLabel('Client ID');
   await clientId.fill('typed-before');
   await page.getByRole('button', { name: 'How to create the client' }).click();
-  const guide = page.getByRole('dialog', { name: 'First-run setup' });
+  const guide = page.getByRole('dialog', { name: 'Getting started' });
   await expect(guide.getByRole('heading', { name: 'Tailscale' })).toBeInViewport();
-  await expect(guide.getByRole('heading', { name: 'This machine' })).not.toBeInViewport();
+  await expect(guide.getByRole('heading', { name: 'Fleet host' })).not.toBeInViewport();
   await takeScreenshot(page, 'guide-drawer');
 
   await guide.getByRole('button', { name: 'Adding a new VPS' }).click();
@@ -69,9 +69,9 @@ test('a link opens the guide over the page at its heading, and what was typed st
 
 test('a link brings a heading near the end of a guide to the top', async ({ page }) => {
   const largestDistanceFromTop = 150;
-  await openPage(page, '/settings/setup');
+  await openPage(page, '/settings/integrations');
   await page.getByRole('button', { name: 'How to create the key' }).first().click();
-  const heading = page.getByRole('dialog', { name: 'First-run setup' }).getByRole('heading', { name: 'Porkbun' });
+  const heading = page.getByRole('dialog', { name: 'Getting started' }).getByRole('heading', { name: 'Porkbun' });
   await expect(heading).toBeInViewport();
   await expect.poll(async () => (await heading.boundingBox())?.y).toBeLessThan(largestDistanceFromTop);
 });
@@ -85,5 +85,5 @@ test('the menu leads to the guides', async ({ page }, { project }) => {
 
 test('there is no page for an unknown guide', async ({ page }) => {
   await openPage(page, '/guides/nothing');
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });

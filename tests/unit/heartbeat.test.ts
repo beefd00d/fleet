@@ -1,13 +1,22 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { connect, type AddressInfo, type Socket } from 'node:net';
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
+import { describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { event, integrationState, setting } from '../../src/server/database/schema';
 import { sendSignal } from '../../src/server/integrations/heartbeat';
 import {
-  isHeartbeatReady,
   readHeartbeatAccess,
   readHeartbeatAddress,
   removeHeartbeat,
@@ -18,6 +27,7 @@ import { addMissingSchedules, runScheduledTask } from '../../src/server/schedule
 import { webSocketFileIn, type WorkerSettings } from '../../src/server/settings';
 import { heartbeatAddressSchema } from '../../src/shared';
 import { listenForWorker } from '../../src/web/listenForWorker';
+import { askWebApp } from '../../src/worker/uptime/askWebApp';
 import { sendHeartbeat } from '../../src/worker/uptime/sendHeartbeat';
 import { createDatabase, createTemporaryDirectory } from '../testDatabase';
 
@@ -33,6 +43,7 @@ let answer: (response: ServerResponse) => void;
 /** Stands in for the web app. */
 let answerWorker: (response: ServerResponse) => void;
 let askedOfWeb: string[];
+let socketFile: string;
 
 beforeEach(async () => {
   const directory = createTemporaryDirectory();
@@ -40,6 +51,7 @@ beforeEach(async () => {
   addMissingSchedules(database);
   settings = {
     FLEET_DATA_DIRECTORY: directory,
+    FLEET_SOCKET_DIRECTORY: createTemporaryDirectory(),
     FLEET_SECRET_KEY: 'a'.repeat(64),
   } as WorkerSettings;
   received = [];
@@ -55,17 +67,19 @@ beforeEach(async () => {
     server.close();
   });
   askedOfWeb = [];
+  socketFile = webSocketFileIn(settings.FLEET_SOCKET_DIRECTORY ?? '');
   answerWorker = (response) => void response.end('{"status":"ok"}');
 });
 
 /** The real way in, before a web app that answers as the test says. */
 async function startWeb() {
-  const socketFile = webSocketFileIn(settings.FLEET_DATA_DIRECTORY);
-  listenForWorker((request, response) => {
+  const stop = listenForWorker((request, response) => {
     askedOfWeb.push(`${request.method} ${request.url}`);
     answerWorker(response);
   }, socketFile);
+  onTestFinished(stop);
   await vi.waitFor(() => expect(statSync(socketFile).isSocket()).toBe(true));
+  return stop;
 }
 
 const save = () => saveHeartbeat(database, settings, address, actor);
@@ -85,7 +99,7 @@ describe('the address of the heartbeat', () => {
     expect(await save()).toEqual({ ok: true });
     expect(received).toEqual([`GET /${secretPart}`]);
     expect(readHeartbeatAddress(settings)).toEqual({ state: 'set', address });
-    expect(isHeartbeatReady(database, settings)).toBe(true);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('done');
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['heartbeat']);
     expect(statSync(join(directory, 'heartbeat')).mode & 0o777).toBe(0o600);
@@ -101,11 +115,11 @@ describe('the address of the heartbeat', () => {
 
   it('is not saved when the signal does not arrive or Fleet cannot lock it', async () => {
     answer = (response) => void response.writeHead(404).end();
-    expect(await save()).toEqual({ ok: false, problem: 'The outside service answered with HTTP 404' });
+    expect(await save()).toEqual({ ok: false, problem: 'The external service responded with HTTP 404' });
     answer = (response) => void response.end('OK (not found)');
-    expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('does not know') as string });
+    expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('does not recognize') as string });
     answer = (response) => void response.writeHead(302, { location: 'http://127.0.0.1:1/' }).end();
-    expect(await save()).toMatchObject({ ok: false, problem: 'The outside service answered with HTTP 302' });
+    expect(await save()).toMatchObject({ ok: false, problem: 'The external service responded with HTTP 302' });
     settings = { ...settings, FLEET_SECRET_KEY: undefined };
     expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('FLEET_SECRET_KEY') as string });
     expect(readHeartbeatAddress(settings).state).toBe('missing');
@@ -116,9 +130,9 @@ describe('the address of the heartbeat', () => {
     await save();
     answer = (response) => void response.writeHead(500).end();
     expect(await testHeartbeat(database, settings)).toMatchObject({ ok: false });
-    expect(isHeartbeatReady(database, settings)).toBe(false);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).not.toBe('done');
     expect(removeHeartbeat(database, settings, actor)).toEqual({ ok: true });
-    expect(readHeartbeatAccess(database, settings)).toMatchObject({ state: 'missing', check: null, problem: null });
+    expect(readHeartbeatAccess(database, settings)).toMatchObject({ state: 'missing', check: null });
   });
 
   it.each([
@@ -144,11 +158,26 @@ describe('the signal', () => {
     expect(received).toHaveLength(2);
     expect(askedOfWeb).toEqual(['GET /healthz']);
     answer = (response) => void response.writeHead(503).end();
-    await expect(runOnSchedule()).rejects.toThrow('The outside service answered with HTTP 503');
+    await expect(runOnSchedule()).rejects.toThrow('The external service responded with HTTP 503');
     const poll = database.select().from(integrationState).all();
-    expect(poll).toMatchObject([{ integration: 'heartbeat', problem: 'The outside service answered with HTTP 503' }]);
+    expect(poll).toMatchObject([{ integration: 'heartbeat', problem: 'The external service responded with HTTP 503' }]);
     expect(JSON.stringify(poll)).not.toContain(secretPart);
-    expect(readHeartbeatAccess(database, settings).problem).toContain('503');
+    expect(describeKeys(readHeartbeatAccess(database, settings))).toMatchObject({
+      state: 'failing',
+      problem: 'The external service responded with HTTP 503',
+    });
+  });
+
+  it('counts when it arrives after a test that failed', async () => {
+    await save();
+    answer = (response) => void response.writeHead(500).end();
+    await testHeartbeat(database, settings);
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('failing');
+    answer = (response) => void response.end('OK');
+    await startWeb();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await runOnSchedule();
+    expect(describeKeys(readHeartbeatAccess(database, settings)).state).toBe('done');
   });
 
   it('names a refused connection without the address', async () => {
@@ -164,9 +193,13 @@ describe('the signal', () => {
 });
 
 describe('the signal while the web app does not work', () => {
-  const doesNotWork = (status: number) =>
-    `The web app does not work (it answered with HTTP ${status}), so no heartbeat was sent`;
-  const noAnswer = 'The web app did not answer, so no heartbeat was sent';
+  const doesNotWork = (status: number) => `The web app is not working (HTTP ${status}), so no heartbeat was sent`;
+  const noAnswer = 'The web app did not respond, so no heartbeat was sent';
+
+  const listProblems = () =>
+    readGettingStarted(database, settings)
+      .filter(({ key }) => key === 'heartbeat')
+      .map(({ state, problem }) => ({ state, problem }));
 
   async function expectNoSignal(problem: string) {
     await expect(runOnSchedule()).rejects.toThrow(problem);
@@ -175,42 +208,37 @@ describe('the signal while the web app does not work', () => {
     const poll = database.select().from(integrationState).all();
     expect(poll).toMatchObject([{ integration: 'heartbeat', problem }]);
     expect(JSON.stringify(poll)).not.toContain(secretPart);
-    expect(readHeartbeatAccess(database, settings).problem).toBe(problem);
+    // Not "Not working", because the ping URL is in order.
+    expect(listProblems()).toEqual([{ state: 'withheld', problem }]);
   }
 
   it('is not sent when nobody listens, and again when somebody does', async () => {
     await save();
     await expectNoSignal(noAnswer);
     // What a web app that was killed leaves behind.
-    writeFileSync(webSocketFileIn(settings.FLEET_DATA_DIRECTORY), '');
+    writeFileSync(socketFile, '');
     await expectNoSignal(noAnswer);
     await startWeb();
     await vi.waitFor(() => runOnSchedule());
     expect(received).toHaveLength(2);
-    expect(readHeartbeatAccess(database, settings).problem).toBeNull();
+    expect(listProblems()).toEqual([]);
   });
 
-  it.each([
-    ['somebody removed the file', () => undefined],
-    ['it could not be made', (socketFile: string) => mkdirSync(socketFile)],
-  ])('is sent again within a minute after %s', async (_case, block) => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-    onTestFinished(() => {
-      vi.useRealTimers();
-      log.mockRestore();
-    });
+  it('gives way to a newer test of the ping URL', async () => {
     await save();
-    const socketFile = webSocketFileIn(settings.FLEET_DATA_DIRECTORY);
-    block(socketFile);
-    listenForWorker((_request, response) => answerWorker(response), socketFile);
-    await vi.waitFor(() => expect(existsSync(socketFile)).toBe(true));
-    rmSync(socketFile, { recursive: true });
     await expectNoSignal(noAnswer);
-    vi.advanceTimersByTime(60_000);
-    await vi.waitFor(() => expect(statSync(socketFile).isSocket()).toBe(true));
+    answer = (response) => void response.writeHead(404).end();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await testHeartbeat(database, settings);
+    expect(listProblems()).toEqual([{ state: 'failing', problem: 'The external service responded with HTTP 404' }]);
+  });
+
+  it('is sent without the question when compose.yaml is from before the shared folder', async () => {
+    await save();
+    settings = { ...settings, FLEET_SOCKET_DIRECTORY: undefined };
     await runOnSchedule();
     expect(received).toHaveLength(2);
+    expect(listProblems()).toEqual([]);
   });
 
   it.each([
@@ -258,5 +286,113 @@ describe('the signal while the web app does not work', () => {
     expect(waited).toBeGreaterThan(4_500);
     expect(waited).toBeLessThan(8_000);
     expect(askedOfWeb).toHaveLength(1);
+  });
+});
+
+describe('the file through which the worker asks the web app', () => {
+  const isAnswering = async () => (await askWebApp(socketFile, neverAborted)) === null;
+  const look = () => vi.advanceTimersByTime(10_000);
+  let log: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      log.mockRestore();
+    });
+  });
+
+  /** As another process that listens there. Not by its own path, because closing it would then remove the file. */
+  async function putForeignSocket() {
+    const foreign = createServer((_request, response) => void response.end('{"status":"ok"}'));
+    const elsewhere = `${socketFile}.foreign`;
+    await new Promise<void>((resolve) => foreign.listen(elsewhere, resolve));
+    renameSync(elsewhere, socketFile);
+    return () => new Promise<void>((resolve) => foreign.close(() => resolve()));
+  }
+
+  it('stays while it is its own, and no warning is logged', async () => {
+    await startWeb();
+    await vi.waitFor(() => expect(isAnswering()).resolves.toBe(true));
+    const before = statSync(socketFile).ino;
+    look();
+    await expect(isAnswering()).resolves.toBe(true);
+    expect(statSync(socketFile).ino).toBe(before);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('is made again after somebody removed it, also while connections are held open', async () => {
+    await startWeb();
+    const held = [
+      'GET /healthz HTTP/1.1\r\nHost: x\r\n',
+      'GET /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n',
+      '',
+    ].map((text) =>
+      connect(socketFile)
+        .on('error', () => undefined)
+        .on('connect', function (this: Socket) {
+          this.write(text);
+        }),
+    );
+    onTestFinished(() => held.forEach((each) => void each.destroy()));
+    await vi.waitFor(() => expect(askedOfWeb).toHaveLength(1));
+    rmSync(socketFile);
+    look();
+    await vi.waitFor(() => expect(isAnswering()).resolves.toBe(true));
+    expect(JSON.stringify(log.mock.calls)).toContain('was removed or replaced');
+  });
+
+  it.each([
+    ['still listens', false],
+    ['has ended and left its file', true],
+  ])('is taken back from another process that %s', async (_case, hasEnded) => {
+    await startWeb();
+    const stopForeign = await putForeignSocket();
+    if (hasEnded) await stopForeign();
+    else onTestFinished(stopForeign);
+    look();
+    await vi.waitFor(async () => {
+      await expect(isAnswering()).resolves.toBe(true);
+      expect(askedOfWeb).not.toEqual([]);
+    });
+    expect(JSON.stringify(log.mock.calls)).toContain('was removed or replaced');
+  });
+
+  it('does not end the web app when the file is a link to itself', async () => {
+    await startWeb();
+    rmSync(socketFile);
+    symlinkSync(socketFile, socketFile);
+    look();
+    await vi.waitFor(() => expect(isAnswering()).resolves.toBe(true));
+  });
+
+  it('is gone after it was ended, and is not made again', async () => {
+    const stop = await startWeb();
+    stop();
+    await vi.waitFor(() => expect(readdirSync(dirname(socketFile))).toEqual([]));
+    look();
+    expect(await isAnswering()).toBe(false);
+  });
+
+  it('is made when it could not be made at the start', async () => {
+    mkdirSync(socketFile);
+    onTestFinished(listenForWorker((_request, response) => answerWorker(response), socketFile));
+    look();
+    expect(await isAnswering()).toBe(false);
+    rmSync(socketFile, { recursive: true });
+    look();
+    await vi.waitFor(() => expect(isAnswering()).resolves.toBe(true));
+    // Once, and not at every look.
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a connection that never finishes its request', async () => {
+    await startWeb();
+    const startedAt = performance.now();
+    const held = connect(socketFile);
+    held.write('GET /healthz HTTP/1.1\r\n');
+    await new Promise((resolve) => held.on('close', resolve).resume());
+    expect(performance.now() - startedAt).toBeLessThan(12_000);
+    expect(askedOfWeb).toEqual([]);
   });
 });

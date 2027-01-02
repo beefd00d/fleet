@@ -20,8 +20,7 @@ import { readMainRoleCode } from './mainRole';
 
 type Machine = typeof machine.$inferSelect;
 
-const startAgain =
-  'Install its system again, so that nothing of that is left, and add it as a new machine with another name';
+const startAgain = 'Reinstall its system so nothing of that is left, and add it as a new machine with a different name';
 
 /**
  * Why "Is it rented or at home?" cannot be corrected any more, or null. The names in DNS, the firewall and public SSH follow
@@ -30,9 +29,9 @@ const startAgain =
 export function findHostingChangeProblem(database: Reader, target: Machine): string | null {
   const { id: machineId, lifecycle, isCentral, tailnetName } = target;
   const place = describeHosting(target).toLowerCase();
-  if (isCentral) return 'Fleet runs on this machine, and only the settings of its installer decide how it is treated';
+  if (isCentral) return 'This is the Fleet host, and only the installer settings decide how it is treated';
   if (lifecycle === 'awaiting_ip') {
-    return 'This is the order of a rented machine. Cancel it, and then add the machine at home';
+    return 'This is an order for a rented machine. Cancel it, then add the machine at home';
   }
   const hasJob = database.select({ id: job.id }).from(job).where(eq(job.machineId, machineId)).get();
   if (hasJob || (lifecycle !== 'draft' && lifecycle !== 'active')) {
@@ -43,14 +42,14 @@ export function findHostingChangeProblem(database: Reader, target: Machine): str
     .from(dnsRecord)
     .where(and(eq(dnsRecord.machineId, machineId), eq(dnsRecord.purpose, machineNamePurpose)))
     .get();
-  if (hasNames) return `Fleet has already made names in DNS for this machine as one that is ${place}. ${startAgain}`;
+  if (hasNames) return `Fleet has already created DNS names for this machine as one that is ${place}. ${startAgain}`;
   const isOnTailnet = database
     .select({ id: machineAddress.id })
     .from(machineAddress)
     .where(and(eq(machineAddress.machineId, machineId), eq(machineAddress.scope, 'tailnet')))
     .get();
   if (isOnTailnet || tailnetName !== null) {
-    return `This machine is on your tailnet already, as one that is ${place}. ${startAgain}`;
+    return `This machine is already on your tailnet, as one that is ${place}. ${startAgain}`;
   }
   return null;
 }
@@ -80,7 +79,7 @@ function findPublicAddressProblem(database: Reader, target: Machine, next: Hosti
     .get();
   return publicAddress
     ? null
-    : 'Fleet reaches a rented server over the internet. First add its public address, under Addresses';
+    : 'Fleet reaches a rented server over the internet. First add its public address on the Addresses tab';
 }
 
 /** Corrects where a machine is, with the kind, the location and the identifier that follow from it. Before Fleet has touched it. */
@@ -89,10 +88,10 @@ export function changeHosting(database: Database, input: HostingChange, actor: s
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
-      if ('problem' in found) return { ok: false, problem: `${found.problem}. Load the page again` };
+      if ('problem' in found) return { ok: false, problem: `${found.problem}. Reload the page` };
       const { target } = found;
       if (hosting === target.hosting) {
-        return { ok: false, problem: `This machine is ${describeHosting(target).toLowerCase()} already` };
+        return { ok: false, problem: `This machine is already ${describeHosting(target).toLowerCase()}` };
       }
       const isMoving = locationId !== target.locationId;
       const problem =

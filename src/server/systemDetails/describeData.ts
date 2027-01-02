@@ -27,7 +27,7 @@ export interface DescribedSection {
   lists: DetailGroup[];
 }
 
-const unknownText = 'Not known';
+const unknownText = 'Unknown';
 
 export const listFacts = (facts: Facts): Fact[] =>
   Object.entries(facts).flatMap(([label, text]) => (text ? [{ label, text }] : []));

@@ -96,10 +96,12 @@ async function start() {
     },
   });
   await server.ready();
-  listenForWorker(
-    (request, response) => void server.node?.handler(request, response),
-    webSocketFileIn(settings.FLEET_DATA_DIRECTORY),
-  );
+  if (settings.FLEET_SOCKET_DIRECTORY) {
+    listenForWorker(
+      (request, response) => void server.node?.handler(request, response),
+      webSocketFileIn(settings.FLEET_SOCKET_DIRECTORY),
+    );
+  }
   writeLog('info', 'Fleet is ready', { host: settings.FLEET_HOST, port: settings.FLEET_PORT });
 }
 

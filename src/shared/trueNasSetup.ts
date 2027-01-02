@@ -18,9 +18,9 @@ const versionSchema = z.string().regex(/^[\w.+-]{1,60}$/);
 const connectionStates = ['works', 'broken', 'unknown'] as const;
 export type ConnectionState = (typeof connectionStates)[number];
 export const connectionStateTexts: Record<ConnectionState, string> = {
-  works: 'which works now',
-  broken: 'which does not work now',
-  unknown: 'which Pulse could not test now',
+  works: 'which currently works',
+  broken: 'which currently does not work',
+  unknown: 'which Pulse could not test',
 };
 
 const connectionShape = {
@@ -101,13 +101,13 @@ export function listTrueNasChanges(
   const changes: string[] = [];
   if (tailscale.action === 'install' && !withoutTailscale) {
     changes.push(
-      `In TrueNAS: installs the app "Tailscale", version ${tailscale.version}, from the catalog of TrueNAS, with "Userspace" off and "Host Network" on. ` +
+      `In TrueNAS: installs the app "Tailscale", version ${tailscale.version}, from the TrueNAS catalog, with "Userspace" off and "Host Network" on. ` +
         `It joins your tailnet as ${tailscale.hostname}, and keeps its state on the pool ${tailscale.pool}`,
     );
   }
   if (user === 'create') {
     changes.push(
-      `In TrueNAS: creates the user "${pulseUsername}" without a password, in the group "${trueNasReadOnlyGroup}", which may only look`,
+      `In TrueNAS: creates the user "${pulseUsername}" without a password, in the group "${trueNasReadOnlyGroup}", which has read-only access`,
     );
   }
   if (key === 'replace') {
@@ -116,16 +116,16 @@ export function listTrueNasChanges(
       .map((name) => `"${name}"`)
       .join(' and ');
     changes.push(
-      `In TrueNAS: deletes the old API key "${pulseKeyName}" of that user${others && `. Whatever else uses that key stops working. In Pulse this can be ${others}`}`,
+      `In TrueNAS: deletes the old API key "${pulseKeyName}" of that user${others && `. Anything else that uses that key stops working. In Pulse, this may be ${others}`}`,
     );
   }
   if (key !== 'none') changes.push(`In TrueNAS: creates the API key "${pulseKeyName}" for the user "${pulseUsername}"`);
   if (pulse.action === 'add') {
-    changes.push(`In Pulse: adds "${pulse.name}" with that key and the fingerprint of the certificate`);
+    changes.push(`In Pulse: adds "${pulse.name}" with that key and the certificate fingerprint`);
   }
   if (pulse.action === 'update') {
     changes.push(
-      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.isChosen ? 'which is this system, as you say' : connectionStateTexts.broken}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
+      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.isChosen ? 'which you identified as this system' : connectionStateTexts.broken}. It gets a working address, the user "${pulseUsername}", that key and the fingerprint, and is turned on with everything that Pulse can monitor`,
     );
   }
   return changes;
@@ -146,11 +146,11 @@ export const temporaryKeyStates = [
 ] as const;
 export type TemporaryKeyState = (typeof temporaryKeyStates)[number];
 
-const whereToDelete = 'In the web page of TrueNAS, open the menu of your user at the top right, then "My API Keys"';
+const whereToDelete = 'In the TrueNAS web interface, open your user menu at the top right, then "My API Keys"';
 
 const isErased = 'Fleet has erased its copy';
 const isLeft =
-  'Fleet could not erase its own copy yet, which is encrypted, and goes on trying. The log of the worker says why';
+  'Fleet has not been able to erase its own encrypted copy yet, and keeps trying. The reason is in the worker log';
 
 /** For a job that has ended. Null as the state means that no login with the key has said anything about it. */
 export function describeTemporaryKey(
@@ -160,10 +160,10 @@ export function describeTemporaryKey(
   const key = name ? `The temporary key "${name}"` : 'The temporary key';
   const texts: Record<TemporaryKeyState, string> = {
     exists: `${key} still exists on TrueNAS, because Fleet did not delete it. ${whereToDelete}, and delete it there`,
-    deleting: `Fleet asked TrueNAS to delete the temporary key and does not know whether it did. ${whereToDelete}, and delete it if it is still there`,
-    deleted: `TrueNAS says that it deleted the temporary key, but Fleet could not prove it with a login. ${whereToDelete}, and check that it is gone`,
+    deleting: `Fleet told TrueNAS to delete the temporary key, but does not know whether it did. ${whereToDelete}, and delete it if it is still there`,
+    deleted: `TrueNAS reported that it deleted the temporary key, but Fleet could not verify this with a login. ${whereToDelete}, and check that it is gone`,
     dead: `${key} is deleted on TrueNAS, and TrueNAS refused a login with it`,
-    refused: `TrueNAS refused a login of this user with the temporary key. The key can still be there and work. ${whereToDelete}, and delete it if it is there`,
+    refused: `TrueNAS refused a login of this user with the temporary key. The key may still exist and work. ${whereToDelete}, and delete it if it is there`,
   };
   const unused = `Fleet could not log in with the temporary key, or did not get that far, and did not delete it. ${whereToDelete}, and delete it there`;
   return `${state ? texts[state] : unused}. ${isCopyLeft ? isLeft : isErased}`;

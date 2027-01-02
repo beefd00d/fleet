@@ -17,9 +17,9 @@ import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule, useIsEntered } from './savedKeys';
 
 /** Enters, tests and removes the address that Fleet signals to. A saved address is never shown. */
-export function HeartbeatForm() {
+function HeartbeatForm() {
   const {
-    data: { state, check, interval, lastSentAt, problem },
+    data: { state, check, interval, lastSentAt, isWebAppChecked },
   } = useSuspenseQuery(heartbeatQuery());
   const [form] = Form.useForm<{ address: string }>();
   const isEntered = useIsEntered(form);
@@ -29,7 +29,7 @@ export function HeartbeatForm() {
     setBusyWith('save');
     const saved = await change(
       () => saveHeartbeatAddress({ data: { address } }),
-      'The test signal arrived, and the address is saved',
+      'The test signal arrived. Ping URL saved',
     );
     if (saved) form.resetFields();
     setBusyWith(null);
@@ -39,17 +39,15 @@ export function HeartbeatForm() {
     await change(() => testHeartbeatAddress(), 'The test signal arrived');
     setBusyWith(null);
   };
-  // A problem of the schedule is newer than the last test, or the same one.
-  const problems = problem === null ? (check?.problems ?? []) : [problem];
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        When this machine is down, Fleet and all its messages are down too. So Fleet sends a signal to an outside
+        If the Fleet host is down, Fleet cannot send any notifications. So Fleet regularly sends a signal to an external
         service, such as{' '}
         <a href="https://healthchecks.io" target="_blank" rel="noreferrer">
           healthchecks.io
         </a>
-        , and that service tells you when the signals stop.
+        , and that service alerts you when the signals stop.
       </p>
       <div>
         <GuideLink to={guideLinks.heartbeat}>How to create the check</GuideLink>
@@ -69,17 +67,24 @@ export function HeartbeatForm() {
           }
         />
       )}
-      {problems.map((text) => (
+      {state === 'set' && interval !== null && !isWebAppChecked && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Fleet sends signals even if the web app is down, because the setup of the Fleet host is outdated. Run install.sh again to fix this"
+        />
+      )}
+      {check?.problems.map((text) => (
         <Alert key={text} type="warning" showIcon title={<LinkedText text={text} />} />
       ))}
       {lastSentAt && <Typography.Text type="secondary">Last signal: {lastSentAt}</Typography.Text>}
       <Form form={form} name="heartbeat" layout="vertical" onFinish={(values) => void save(values)}>
         <Form.Item
           name="address"
-          label="Address for the signals"
+          label="Ping URL"
           validateTrigger="onBlur"
           rules={[fieldRule(heartbeatAddressSchema)]}
-          extra={`Fleet sends one ${interval ?? 'every minute'}. Set the same time as the period of the check there, and 5 minutes as its grace time, because an update stops Fleet for some minutes.`}
+          extra={`Fleet sends one ${interval ?? 'every minute'}. Set the check's period there to the same interval and its grace time to 5 minutes, because an update stops Fleet for a few minutes.`}
         >
           <Input.Password placeholder="https://hc-ping.com/..." autoComplete="new-password" visibilityToggle={false} />
         </Form.Item>
@@ -99,10 +104,10 @@ export function HeartbeatForm() {
           )}
           {state !== 'missing' && (
             <Popconfirm
-              title="Remove this address?"
-              description="Nobody tells you any more when Fleet is down. Pause or delete the check at the outside service too, or it raises the alarm."
+              title="Remove this ping URL?"
+              description="You will no longer be alerted when Fleet is down. Also pause or delete the check at the external service, or it will raise an alarm."
               okText="Remove"
-              onConfirm={() => void change(() => removeHeartbeatAddress(), 'It is removed')}
+              onConfirm={() => void change(() => removeHeartbeatAddress(), 'Ping URL removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>
@@ -113,17 +118,15 @@ export function HeartbeatForm() {
   );
 }
 
-/** The same form on the page of the integrations, with its state in the title bar. */
 export function HeartbeatCard() {
   const {
-    data: { state, check, problem },
+    data: { state, check },
   } = useSuspenseQuery(heartbeatQuery());
-  const shownCheck = check && problem !== null ? { problems: [problem] } : check;
   return (
     <IntegrationCard
       title="Heartbeat"
       name="heartbeat"
-      status={describeStatus(state, shownCheck)}
+      status={describeStatus(state, check)}
       testedAt={check?.checkedAt}
     >
       <HeartbeatForm />

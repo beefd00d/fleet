@@ -8,9 +8,9 @@ export function TakeOverButton({ recordIds, name }: { recordIds: string[]; name:
   return (
     <Popconfirm
       title={`Manage ${name} in Fleet?`}
-      description="Nothing changes in DNS now. From then on you can change it here."
+      description="Nothing changes in DNS. From then on, you can edit it here."
       okText="Manage"
-      onConfirm={() => void change(() => takeOverRecords({ data: { recordIds } }), 'Fleet manages it now')}
+      onConfirm={() => void change(() => takeOverRecords({ data: { recordIds } }), 'Fleet now manages it')}
     >
       <Button size="small">Manage in Fleet</Button>
     </Popconfirm>

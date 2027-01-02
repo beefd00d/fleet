@@ -98,7 +98,7 @@ test('joins a Proxmox node with a command that goes on when the paid package sou
   await page.getByRole('button', { name: 'Set up', exact: true }).click();
   await page.getByRole('button', { name: 'Connect without SSH' }).click();
   await expect(page.getByText(/^On a node without a subscription/)).toBeVisible();
-  await page.getByText('The console cannot paste').click();
+  await page.getByText('The console does not support pasting').click();
   await expect(
     page.getByText('curl -fsSL https://tailscale.com/install.sh | sh || apt-get install -y tailscale', { exact: true }),
   ).toBeVisible();

@@ -10,7 +10,7 @@ export const rejectOtherDomain = (domains: readonly NamedDomain[], chosenName: s
     const typed = withoutDomain(text ?? '', chosenName);
     const other = domains.find(({ name }) => name !== chosenName && typed !== withoutDomain(typed, name));
     return other && chosenName
-      ? Promise.reject(new Error(`This name is in ${other.name}, and ${chosenName} is chosen`))
+      ? Promise.reject(new Error(`This name belongs to ${other.name}, but ${chosenName} is selected`))
       : Promise.resolve();
   },
 });

@@ -23,6 +23,6 @@ export function describeOpening(opening: string): string {
   const [kind, ...words] = opening.split(' ');
   const text = showText(words.join(' '));
   return kind === 'open'
-    ? `that would open SSH to the internet: ${text}. Take it out of its file first`
+    ? `that would open SSH to the internet: ${text}. Remove it from its file first`
     : `Fleet cannot tell whether that opens SSH: ${text}`;
 }

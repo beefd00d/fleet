@@ -51,7 +51,7 @@ export function AddMachine({ discoveredId }: { discoveredId?: string | undefined
           type="info"
           showIcon
           className="mb-6"
-          title={`This adds ${device.name}, which ${device.service} knows. Fleet links the two`}
+          title={`This adds ${device.name}, which was found in ${device.service}. Fleet links the two`}
         />
       )}
       <Steps current={step} items={steps} size="small" titlePlacement="vertical" responsive={false} className="mb-6" />
@@ -130,8 +130,8 @@ function LocationStep({ address, hosting, value, onBack, onDone }: LocationStepP
       )}
       <p className="mb-4 text-text-secondary">
         {isHome
-          ? 'Choose the nearest city. Fleet does not look up your home address, and suggests the city of your last machine at home.'
-          : 'The location becomes part of the identifier. Check it with your provider, because a lookup can be wrong.'}
+          ? 'Choose the nearest city. Fleet does not look up your home address. It suggests the city of the last machine you added at home.'
+          : 'The location becomes part of the identifier. Check it with your provider, because lookups can be wrong.'}
       </p>
       <Space>
         <Button onClick={onBack}>Back</Button>
@@ -228,7 +228,7 @@ function NameStep({ answers, location, device, onBack }: NameStepProps) {
         htmlFor="name"
         validateStatus={problem ? 'error' : ''}
         help={problem}
-        extra={`${isServer(kind) ? 'The name is also the hostname. It' : 'The name'} stays the same for as long as the machine exists.`}
+        extra={`${isServer(kind) ? 'The name is also the hostname. It' : 'The name'} never changes for as long as the machine exists.`}
       >
         <NamePicker id="name" roles={chosenRoles} locationId={location.id} value={name} onChange={setName} />
       </Form.Item>
@@ -240,7 +240,7 @@ function NameStep({ answers, location, device, onBack }: NameStepProps) {
           title={`${name} is on your list of reserved names`}
           description={
             <>
-              <p>The list is for machines that have their name already. Is this that machine?</p>
+              <p>That list is for machines that already have a name. Is this that machine?</p>
               <Checkbox
                 checked={usesReservedName}
                 onChange={({ target }) => setConfirmedName(target.checked ? name : null)}
@@ -281,7 +281,7 @@ function NameStep({ answers, location, device, onBack }: NameStepProps) {
                       />
                     ) : (
                       (!problem && !needsConfirmation && identifierProblem) ||
-                      'Follows from the role, the location and the next free number'
+                      'Made from the role, the location and the next free number'
                     ),
                 },
                 { key: 'role', label: 'Role', children: mainRole?.name },
@@ -325,11 +325,11 @@ interface ReservedIdentifierProps {
 function ReservedIdentifier({ reserved, identifier, hasIdentifier }: ReservedIdentifierProps) {
   const text = () => {
     if (!hasIdentifier)
-      return `It gets no identifier. ${reserved}, which is reserved with the name, is then never given to another machine.`;
+      return `It gets no identifier. ${reserved}, which is reserved with the name, is never given to another machine.`;
     if (identifier === null) return null;
     return identifier === reserved
       ? `It gets ${identifier}, which is reserved with the name.`
-      : `It gets ${identifier}, and not ${reserved}, which is reserved with the name. That one is then never given to another machine.`;
+      : `It gets ${identifier} instead of ${reserved}, which is reserved with the name and is never given to another machine.`;
   };
   return <p className="mt-2 mb-0">{text()}</p>;
 }

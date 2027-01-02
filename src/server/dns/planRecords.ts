@@ -175,7 +175,7 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
     );
   for (const record of blocking) {
     const explanation =
-      'Fleet does not keep it for this machine. Delete it, on the page Domains or at Porkbun, or give the machine another name';
+      'Fleet does not manage it for this machine. Delete it on the Domains page or at Porkbun, or give the machine a different name';
     add(record, {
       outcome: 'conflict',
       present: record.content,
@@ -192,8 +192,8 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
         outcome: 'stay',
         present: value,
         wanted: target.content,
-        explanation: 'Has the right value already and was not made by Fleet, so Fleet never changes it',
-        message: `${describe(target)} already has the right value from outside Fleet. Fleet will not change it`,
+        explanation: 'Already has the right value and was not created by Fleet, so Fleet never changes it',
+        message: `${describe(target)} already has the right value and was created outside Fleet. Fleet will not change it`,
       });
     const record = managed.find((candidate) => isSameName(candidate, target));
     const found = record && present.find(({ externalId }) => externalId === record.externalId);
@@ -209,7 +209,7 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
       if (!isSameRecord(record, target)) alreadyRight.push({ record, after: target });
     } else if (!isSameRecord(found, record)) {
       const advice = 'Change it back or delete it at Porkbun';
-      const renamed = isSameName(found, record) ? '' : `. It is ${describe(found)} now`;
+      const renamed = isSameName(found, record) ? '' : `. It is now ${describe(found)}`;
       add(record, {
         outcome: 'conflict',
         present: found.content,
@@ -238,8 +238,8 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
         outcome: 'stay',
         present: value,
         wanted: record.content,
-        explanation: 'It stays, although the address was not found on the machine lately',
-        message: `${describe(record)} stays, although ${record.content} was not found on the machine lately`,
+        explanation: 'It stays, although the address was not recently found on the machine',
+        message: `${describe(record)} stays, although ${record.content} was not recently found on the machine`,
       });
     } else if (found && isSameRecord(found, record)) {
       const change = { action: 'delete', record } as const;

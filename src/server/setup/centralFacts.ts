@@ -50,7 +50,7 @@ export function readCentralDetection(
     const { audit, seenAt } = readCentralAudit(directory, now);
     const detection = describeAudit(audit);
     if (detection) return { detection, seenAt };
-    writeLog('warning', 'The output of fleet-audit has a form that this version of Fleet does not know');
+    writeLog('warning', 'The output of fleet-audit has a format that this version of Fleet does not recognize');
   } catch (error) {
     // The setup works without it: the owner can add addresses on the machine's page.
     writeLog('warning', 'The output of fleet-audit could not be read', { error: describeError(error) });

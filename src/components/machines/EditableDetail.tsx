@@ -93,7 +93,7 @@ function DetailEditor({ machine, field, onClose }: DetailEditorProps) {
     setConflict(null);
     const { data: wanted, error } = machineDetailsSchema.safeParse({ ...current.details, ...changes });
     if (error) {
-      setProblem(error.issues[0]?.message ?? 'This value is not right');
+      setProblem(error.issues[0]?.message ?? 'This value is not valid');
       return;
     }
     const differences = listChanges(current.details, wanted);
@@ -174,14 +174,14 @@ function DetailEditor({ machine, field, onClose }: DetailEditorProps) {
           title={`${conflict.reason}. Nothing was saved.`}
           description={
             conflict.value === null ? (
-              `The change was in another field. ${label} is as you saw it. Save again to change it.`
+              `Another field was changed. ${label} still has the value you saw. Save again to change it.`
             ) : (
               <>
                 <div>{label} is now:</div>
                 <div className="max-h-40 overflow-y-auto font-semibold wrap-anywhere whitespace-pre-wrap">
                   {conflict.value}
                 </div>
-                <div>Save again to replace it, or cancel to keep it.</div>
+                <div>Save again to overwrite it, or cancel to keep it.</div>
               </>
             )
           }

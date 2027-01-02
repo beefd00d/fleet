@@ -26,16 +26,12 @@ export function askWebApp(socketFile: string, signal: AbortSignal): Promise<stri
       resolve(problem);
       request.destroy();
     };
-    const endWithoutAnswer = () => end('The web app did not answer');
+    const endWithoutAnswer = () => end('The web app did not respond');
     request.once('response', (response) => {
       const status = response.statusCode ?? 0;
       let text = '';
       const judge = () =>
-        end(
-          status === success && saysHealthy(text)
-            ? null
-            : `The web app does not work (it answered with HTTP ${status})`,
-        );
+        end(status === success && saysHealthy(text) ? null : `The web app is not working (HTTP ${status})`);
       response.setEncoding('utf8');
       response.on('data', (part: string) => {
         text += part;

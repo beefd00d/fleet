@@ -32,6 +32,7 @@ export async function startFleet(
       {
         NODE_ENV: 'production',
         FLEET_DATA_DIRECTORY: dataDirectory,
+        FLEET_SOCKET_DIRECTORY: dataDirectory,
         FLEET_OWNER_LOGINS: ownerLogin,
         ...environment,
         FLEET_PORT: chosen,

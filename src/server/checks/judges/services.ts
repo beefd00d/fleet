@@ -50,19 +50,19 @@ const describeUnit = (
 export const judgeFail2ban = judgeUnit(
   'services_fail2ban',
   'services.fail2ban',
-  'It shuts out those who guess logins again and again.',
+  'It blocks addresses that keep guessing logins.',
 );
-export const judgeDocker = judgeUnit('services_docker', 'services.docker', 'All containers of this machine need it.');
+export const judgeDocker = judgeUnit('services_docker', 'services.docker', 'All containers on this machine need it.');
 export const judgePulseAgent = judgeUnit(
   'services_pulse_agent',
   'services.pulse_agent',
-  'Without it Fleet does not see how busy the machine is.',
+  'Without it, Fleet cannot see how busy the machine is.',
 );
 
 export const judgeJournal: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const storage = evidence.read('services.journal_storage');
-  const meaning = 'After a crash or restart nothing is left that says what happened before.';
+  const meaning = 'After a crash or restart, there is no record of what happened before.';
   return evidence.found(
     storage && !storage.persistent ? [problemOf(makeId('journal'), 'Only in memory', 'On the disk', meaning)] : [],
   );
@@ -72,7 +72,7 @@ export const judgeClock: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const clock = evidence.read('services.clock');
   const program = evidence.readIfPresent('services.time_sync');
-  const meaning = 'With a wrong clock certificates and logins fail, and the times in logs are wrong.';
+  const meaning = 'If the clock is wrong, certificates and logins fail, and the times in logs are wrong.';
   const items: ObservedItem[] = [];
   if (clock && !clock.synchronized) {
     items.push(problemOf(makeId('clock', 'right'), 'Not compared with other clocks', 'Synchronized', meaning));
@@ -90,8 +90,7 @@ export const judgeHostname: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const hostname = evidence.read('system.hostname');
   const isRight = (found: string) => found.split('.')[0]?.toLowerCase() === name;
-  const meaning =
-    'Logs and other machines show another name than Fleet, so it is easy to take one machine for another.';
+  const meaning = 'Logs and other machines show a different name than Fleet, so it is easy to confuse machines.';
   const items: ObservedItem[] = [];
   if (hostname && !isRight(hostname.running)) {
     items.push(problemOf(makeId('hostname', 'running'), showText(hostname.running), name, meaning));
@@ -116,12 +115,7 @@ export const judgeRestoreProgram: Judge = (subject) => {
   const add = (id: string, value: string, expected: string, meaning: string) =>
     items.push({ ...problemOf(makeId('program', id), value, expected, meaning), severity: 'notice' });
   if (program && !program.present) {
-    add(
-      'there',
-      'Not there',
-      'There',
-      'It is the way back in from the console when SSH is closed and Tailscale fails.',
-    );
+    add('there', 'Not there', 'There', 'It lets you back in from the console when SSH is closed and Tailscale fails.');
   } else if (program) {
     const { sha256, owner } = program;
     if (subject.restoreProgramHash && sha256 !== subject.restoreProgramHash) {
@@ -129,7 +123,7 @@ export const judgeRestoreProgram: Judge = (subject) => {
         'content',
         `Another content: ${showText(sha256?.slice(0, 16) ?? 'unknown')}`,
         `As in this version of Fleet: ${subject.restoreProgramHash.slice(0, 16)}`,
-        'It is from another version of Fleet, or somebody changed it. It runs as root when you need it most.',
+        'It is from another version of Fleet, or someone changed it. It runs as root when you need it most.',
       );
     }
     if (owner !== undefined && owner !== 'root') {
@@ -164,7 +158,7 @@ export const judgeTailscaleSsh: Judge = (subject) => {
   if (!isExpectedOnTailnet(subject) || isProxmoxNode(subject.roleCode)) return null;
   const evidence = new Evidence(subject);
   const ssh = evidence.read('tailscale.ssh');
-  const meaning = 'It is the way in for you when the SSH server of the machine does not work.';
+  const meaning = "It is your way in when the machine's SSH server does not work.";
   return evidence.found(ssh && !ssh.on ? [problemOf(makeId('ssh'), 'Off', 'On', meaning)] : []);
 };
 
@@ -173,7 +167,7 @@ export const judgeTailscaleTag: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const connection = evidence.read('tailscale.connection');
   const tag = subject.machine.isCentral ? centralTag : serverTag;
-  const meaning = 'The rules of your tailnet go by the tag. Without it Fleet may be shut out, or others let in.';
+  const meaning = "Your tailnet's rules depend on the tag. Without it, Fleet may be locked out, or others let in.";
   const found = connection && showText(connection.tags.join(', ') || 'No tag');
   return evidence.found(
     connection && !connection.tags.includes(tag) ? [problemOf(makeId('tag'), found ?? '', tag, meaning)] : [],
@@ -196,6 +190,6 @@ export const judgeTailscaleKey: Judge = (subject) => {
   const isSoon = expiresAt.getTime() - subject.now.getTime() < keyWarningDays * millisecondsPerDay;
   const day = expiresAt.toISOString().slice(0, 10);
   const value = `${expiresAt <= subject.now ? 'Expired' : 'Expires'} on ${day}`;
-  const meaning = 'The machine leaves the tailnet then. Turn off the expiry of its key in the Tailscale admin console.';
+  const meaning = 'The machine then leaves the tailnet. Turn off key expiry for it in the Tailscale admin console.';
   return evidence.found(isSoon ? [problemOf(makeId('key'), value, 'Does not expire', meaning)] : []);
 };

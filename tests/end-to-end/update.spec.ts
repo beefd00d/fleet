@@ -70,7 +70,7 @@ test('updates, connects again after the restart, and says how it went', async ({
   let running = fleet;
   try {
     await page.goto(fleet.address);
-    await page.getByRole('link', { name: 'Read what changed' }).click();
+    await page.getByRole('link', { name: 'See what changed' }).click();
     await expect(page.getByText('Machines can sing now.')).toBeVisible();
     await expect(page.getByText("Also changes this machine's setup")).toBeVisible();
     await expect(page.getByText('git pull && ./bootstrap/install.sh root@<ip>', { exact: true })).toBeVisible();
@@ -99,7 +99,7 @@ test('updates, connects again after the restart, and says how it went', async ({
     await fleet.stop();
     await expect(page.getByText('Fleet is restarting')).toBeVisible();
     running = await start();
-    await expect(page.getByText('This page follows by itself')).toBeVisible();
+    await expect(page.getByText('This page updates automatically')).toBeVisible();
     writeStatus('update.json', {
       ...report,
       result: 'succeeded',
@@ -236,14 +236,14 @@ test('asks the machine for a backup of Pulse and shows how it ended', async ({ p
     await openPage(page, `${fleet.address}/settings/backups`);
     await expect(page.getByText(problem)).toBeVisible();
     await page.getByRole('button', { name: 'Back up now' }).click();
-    await expect(page.getByText('A backup of Pulse is being made')).toBeVisible();
+    await expect(page.getByText('Pulse is being backed up')).toBeVisible();
     expect(readFileSync(pulseRequestFile, 'utf8')).toBe('manual');
 
     writeStatus('pulse-backups.json', { ...report, last: { ...report.last, result: 'succeeded' }, backups: [backup] });
     rmSync(pulseRequestFile);
     await expect(page.getByText(backup.name)).toBeVisible();
     await expect(page.getByText('12.3 MB')).toBeVisible();
-    await expect(page.getByText('A backup of Pulse is being made')).toBeHidden();
+    await expect(page.getByText('Pulse is being backed up')).toBeHidden();
     await expect(page.getByText(problem)).toBeHidden();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);

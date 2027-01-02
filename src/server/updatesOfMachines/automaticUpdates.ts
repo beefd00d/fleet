@@ -139,7 +139,8 @@ export const findUnappliedReason = (database: Reader, machineId: string): string
 function judgeApplied(wanted: WantedUpdates, { settings, problem }: Applied): string | null {
   if (wanted.problem) return wanted.problem;
   // Its rules can be older too, such as which packages are left out.
-  if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
+  if (!settings)
+    return problem ?? 'It was set up by an older version of Fleet and still has the rules from that version';
   // A try that failed can have changed a part of it.
   if (problem) return problem;
   return isSame(wanted, settings) ? null : 'Fleet has not changed it on the machine yet';
@@ -183,7 +184,7 @@ export function describeUnapplied(database: Reader, machineId: string | null): s
     .all()
     .filter((judged) => problemOf(judged) === null && stateOf(judged.target.id).notApplied !== null).length;
   if (count === 0) return null;
-  return `${count === 1 ? '1 machine does' : `${count} machines do`} not follow its schedule yet. The tab Updates of the machine says why`;
+  return `${count === 1 ? '1 machine does' : `${count} machines do`} not follow its schedule yet. The machine's Updates tab says why`;
 }
 
 interface ApplyOptions {

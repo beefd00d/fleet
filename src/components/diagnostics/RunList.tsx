@@ -62,7 +62,7 @@ function RunList({ row, request }: Pick<RunDrawerProps, 'request'> & { row: Diag
             { value: 'slowest', label: 'Slowest first' },
           ]}
         />
-        {data.runs.length === 0 && <Empty description="No runs in this time" />}
+        {data.runs.length === 0 && <Empty description="No runs in this period" />}
         <ul className="m-0 flex list-none flex-col divide-y divide-border p-0" aria-label="Runs">
           {data.runs.map((run) => (
             <li key={run.id} className="py-3">

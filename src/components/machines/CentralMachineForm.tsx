@@ -1,20 +1,34 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, Form, Input } from 'antd';
+import { Alert, Button, Card, Form, Input } from 'antd';
 import { useState } from 'react';
-import { registerThisMachine } from '../../functions/setup';
-import type { Setup } from '../../server/setup/readSetup';
+import { fleetHostQuery, registerFleetHost } from '../../functions/fleetHost';
+import type { CentralRegistration } from '../../server/setup/readCentralRegistration';
 import { addressFamilyLabels, addressScopeLabels, type CentralMachine } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
-import { KindSelect } from '../machines/KindSelect';
 import { IdentifierField } from '../naming/IdentifierField';
 import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
+import { KindSelect } from './KindSelect';
 
 const kinds = ['vps', 'dedicated'] as const satisfies CentralMachine['kind'][];
 
 /** Registers the machine that Fleet runs on. What the installer knows is already filled in. */
-export function CentralMachineForm({ setup: { central, installer, managementRoleId } }: { setup: Setup }) {
+export function CentralMachinePage() {
+  const { data: registration } = useSuspenseQuery(fleetHostQuery());
+  return (
+    <Card className="max-w-settings" data-testid="central_machine">
+      <CentralMachineForm registration={registration} />
+    </Card>
+  );
+}
+
+function CentralMachineForm({
+  registration: { central, installer, managementRoleId },
+}: {
+  registration: CentralRegistration;
+}) {
   if (central) {
     return (
       <p className="m-0">
@@ -33,7 +47,7 @@ export function CentralMachineForm({ setup: { central, installer, managementRole
 }
 
 interface RegistrationFormProps {
-  installer: Setup['installer'];
+  installer: CentralRegistration['installer'];
   managementRoleId: string;
 }
 
@@ -56,7 +70,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
     if (!identifier || !location) return;
     setIsSaving(true);
     await change(
-      () => registerThisMachine({ data: { name, kind, locationId: location.id, identifier } }),
+      () => registerFleetHost({ data: { name, kind, locationId: location.id, identifier } }),
       `Registered ${name}`,
     );
     setIsSaving(false);
@@ -64,7 +78,9 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
 
   return (
     <Form layout="vertical" onFinish={() => void register()}>
-      <p className="mb-4">Fleet runs on this machine, so it is the first one in the list. Check the details.</p>
+      <p className="mb-4">
+        Fleet runs on this machine, so it is the Fleet host and the first machine in your list. Check the details.
+      </p>
       <Form.Item
         label="Name"
         htmlFor="central-name"
@@ -72,7 +88,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         help={problem}
         extra={
           installer.name === null
-            ? 'Use the hostname of this machine.'
+            ? "Use this machine's hostname."
             : 'The hostname that the installer set. It cannot be changed here.'
         }
       >
@@ -95,7 +111,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         {suggested && identifier ? (
           <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
         ) : (
-          (!problem && identifierProblem) || 'Follows from the name and the location'
+          (!problem && identifierProblem) || 'Shown once the name and the location are filled in'
         )}
       </Form.Item>
       <Form.Item label="Addresses">
@@ -112,7 +128,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
             ))}
           </ul>
         ) : (
-          'Not known yet. You can add them on the page of the machine.'
+          "Unknown so far. You can add them on the machine's page."
         )}
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>

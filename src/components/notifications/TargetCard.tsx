@@ -16,9 +16,8 @@ import { describeStatus, fieldRule } from '../integrations/savedKeys';
 const explanations: Readonly<Record<NotificationFormat, string>> = {
   webhook:
     'Fleet sends JSON with id, kind, severity, machine, title, body and createdAt. The same id never means two messages.',
-  ntfy: 'Choose a long, random topic, because whoever knows it can read the messages. Subscribe to it in the ntfy app.',
-  discord:
-    'In Discord, open the settings of a channel, then Integrations > Webhooks, and copy the address of a new one.',
+  ntfy: 'Choose a long, random topic, because anyone who knows it can read the messages. Subscribe to it in the ntfy app.',
+  discord: 'In Discord, open the settings of a channel, then Integrations > Webhooks, create one and copy its URL.',
 };
 const placeholders: Readonly<Record<NotificationFormat, string>> = {
   webhook: 'https://...',
@@ -39,18 +38,18 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
     saved: address,
     toTyped,
     save: ({ seen, value }) => saveNotificationTarget({ data: { seen, target: { format, address: value } } }),
-    success: 'Saved. Send a test message to see whether it arrives',
+    success: 'Saved. Send a test message to check that it arrives',
   });
   const [isTesting, setIsTesting] = useState(false);
   const change = useChange();
   const test = async () => {
     setIsTesting(true);
-    await change(() => testNotificationTarget({ data: { format } }), 'The test message is sent');
+    await change(() => testNotificationTarget({ data: { format } }), 'Test message sent');
     setIsTesting(false);
   };
   const remove = async () => {
     // Also what was typed, or the form would still hold it against the address that is gone.
-    if (await change(() => removeNotificationTarget({ data: { format } }), 'It is removed')) {
+    if (await change(() => removeNotificationTarget({ data: { format } }), 'Removed')) {
       form.setFieldsValue(toTyped(''));
     }
   };
@@ -67,7 +66,7 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
           <Alert
             type="error"
             showIcon
-            title="Fleet's secret key is missing or has changed. Enter all addresses for notifications again"
+            title="Fleet's secret key is missing or has changed. Enter all notification addresses again"
           />
         )}
         {problem && <Alert type="warning" showIcon title={<LinkedText text={problem} />} />}
@@ -83,7 +82,7 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
             label={`Address for ${label}`}
             validateTrigger="onBlur"
             rules={[fieldRule(schema)]}
-            extra={state === 'set' && isChanged && 'Save the address before you send a test message to it.'}
+            extra={state === 'set' && isChanged && 'Save the address before you send a test message.'}
           >
             <Input placeholder={placeholders[format]} inputMode="url" autoComplete="off" spellCheck={false} />
           </Form.Item>
@@ -98,8 +97,8 @@ export function TargetCard({ target: { format, state, address, problem, testedAt
             )}
             {state !== 'missing' && (
               <Popconfirm
-                title={state === 'unreadable' ? 'Remove all addresses for notifications?' : 'Remove this address?'}
-                description="Fleet sends nothing there any more."
+                title={state === 'unreadable' ? 'Remove all notification addresses?' : 'Remove this address?'}
+                description="Fleet then stops sending notifications there."
                 okText="Remove"
                 onConfirm={() => void remove()}
               >

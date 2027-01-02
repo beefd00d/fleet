@@ -70,16 +70,16 @@ function hasAddressStill(database: Reader, { type, content, link }: SavedRecord)
 export function findUndoProblem(database: Reader, changes: readonly SavedChange[]): string | null {
   const made = changes.filter(({ result }) => result === 'succeeded');
   const saveId = changes[0]?.saveId;
-  if (saveId && isSaveUnfinished(database, saveId)) return 'The job that makes it has not ended yet';
-  if (saveId && isBeingUndone(database, saveId)) return 'A job is undoing it already';
+  if (saveId && isSaveUnfinished(database, saveId)) return 'The job that makes this change has not finished yet';
+  if (saveId && isBeingUndone(database, saveId)) return 'A job is already undoing it';
   if (changes.some(({ result }) => result === 'pending')) {
-    return 'Fleet does not know yet whether this was made. Choose "Read now" first';
+    return 'Fleet does not know yet whether this change was made. Choose "Read now" first';
   }
   if (made.length === 0) return 'Nothing was changed';
-  if (made.some((change) => change.saveId === null)) return 'It was made before Fleet could undo changes';
-  if (made.some(({ isManaged }) => !isManaged)) return 'Fleet does not manage this domain any more';
+  if (made.some((change) => change.saveId === null)) return 'It was made before Fleet was able to undo changes';
+  if (made.some(({ isManaged }) => !isManaged)) return 'Fleet no longer manages this domain';
   if (made.some(({ before, after }) => (after ?? before)?.link?.purpose === machineNamePurpose)) {
-    return 'The names of machines follow the machine';
+    return 'Machine names follow the machine and cannot be undone here';
   }
   const siblings = listSiblingsOfSave(database, made);
   if (siblings.some(({ outside }) => outside !== null)) return outsideProblem;
@@ -95,7 +95,7 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
         (before ? row.machineId !== link.machineId || row.reach !== link.reach : added.has(row)),
     );
     if (inTheWay.some((row) => added.has(row) || isChangedSince(database, row, madeAt))) {
-      return 'Another record of this name was added or changed since then';
+      return 'Another record for this name has been added or changed since then';
     }
     // This save ended a move that was cut off. An address from outside follows no machine, and may come back.
     const others = [
@@ -112,10 +112,9 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
         (machineId !== link.machineId || reach !== link.reach),
     );
     if (before && isAddressType(before.type) && wasSplit) {
-      return 'Before this, the records of this name did not lead to the same place';
+      return 'Before this change, the records for this name did not point to the same place';
     }
-    if (before && !hasAddressStill(database, before))
-      return `The machine does not have the address ${before.content} any more`;
+    if (before && !hasAddressStill(database, before)) return `The machine no longer has the address ${before.content}`;
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {
@@ -126,7 +125,7 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
         ({ type, name, groupId }) =>
           isAddressType(type) && name === before.name && (groupId === null || groupId !== before.link?.groupId),
       );
-      if (isTaken) return 'The name has another entry by now';
+      if (isTaken) return 'The name now has a different entry';
     }
     if (after === null) {
       const conflict =
@@ -139,7 +138,7 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
     const row = dnsRecordId ? database.select().from(dnsRecord).where(eq(dnsRecord.id, dnsRecordId)).get() : undefined;
     const hasOtherTtl = before !== null && before.ttl !== after.ttl && row?.ttl !== after.ttl;
     if (!row || row.owner !== 'fleet' || !isUnchanged(row, after) || hasOtherTtl)
-      return 'It was changed again since then';
+      return 'It has been changed again since then';
     if (row.outside) return outsideProblem;
   }
   return null;
@@ -162,7 +161,7 @@ export function readMove(database: Reader, saveId: string): Move | null {
   return {
     name: wholeName(moved.domainName, moved.before),
     saveId,
-    machineName: database.select().from(machine).where(eq(machine.id, machineId)).get()?.name ?? 'the machine before',
+    machineName: database.select().from(machine).where(eq(machine.id, machineId)).get()?.name ?? 'the previous machine',
     problem: findUndoProblem(database, changes),
   };
 }

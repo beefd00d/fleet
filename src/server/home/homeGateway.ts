@@ -85,8 +85,8 @@ export function findRouteIntoHome(database: Reader, home: Home): Route {
   }
   return blocked(
     ways.length > 0
-      ? `The fingerprint of the home gateway ${name} has changed, so Fleet does not go through it. Set ${name} up again first`
-      : `Fleet has no login of its own on the home gateway ${name}. Set ${name} up with Fleet first`,
+      ? `The fingerprint of the home gateway ${name} has changed, so Fleet does not connect through it. Run the setup of ${name} again first`
+      : `Fleet has no login of its own on the home gateway ${name}. Set up ${name} with Fleet first`,
   );
 }
 

@@ -157,8 +157,8 @@ echo result=stopped
 `;
 
 const cutOffText =
-  'Fleet stopped in the middle. If the user was turned off, either the machine turns it on again by itself, at the latest ' +
-  `${undoMinutes} minutes after the change, or it stays off for good, because the login of Fleet worked. ` +
+  'Fleet stopped partway. If the user was turned off, either the machine turns it on again by itself, at the latest ' +
+  `${undoMinutes} minutes after the change, or it stays off for good, because Fleet's login worked. ` +
   'Run the job again to finish\n';
 
 export const explainCutOffTurnOff = (transaction: Transaction, jobId: string) =>
@@ -183,7 +183,7 @@ export const turnOffFirstLogin: Step = async (context) => {
   const problem = findFirstLoginProblem(database, { machineId, username }, settings);
   if (problem) throw new StepFailure(problem);
   const wayIn = openWayIn(context);
-  log(`Fleet has to get in as ${wayIn.access.username} with sudo before it turns off ${username}`);
+  log(`Fleet has to log in as ${wayIn.access.username} with sudo before it turns off ${username}`);
   await proveAdminLogin(context, wayIn, wayIn.access);
 
   const { result, problems } = await runAbout(context, wayIn, username, turnOff).catch((error: unknown) =>
@@ -194,7 +194,7 @@ export const turnOffFirstLogin: Step = async (context) => {
   );
   switch (result) {
     case 'missing':
-      log(`There is no user ${username} on this machine any more`);
+      log(`The user ${username} no longer exists on this machine`);
       break;
     case 'needed':
       throw new StepFailure(
@@ -206,7 +206,7 @@ export const turnOffFirstLogin: Step = async (context) => {
       );
       break;
     case 'off':
-      log(`${username} was turned off already`);
+      log(`${username} was already turned off`);
       break;
     default:
       throw new StepFailure(`${username} could not be turned off. ${problems}`);
@@ -220,7 +220,7 @@ export const turnOffFirstLogin: Step = async (context) => {
       .delete(sshAccess)
       .where(and(eq(sshAccess.machineId, machineId), eq(sshAccess.username, username)))
       .run();
-    const message = `${username}, the user of the first login, ${result === 'missing' ? 'does not exist any more' : 'is turned off'}`;
+    const message = `${username}, the initial user, ${result === 'missing' ? 'no longer exists' : 'is turned off'}`;
     recordEvent(transaction, { machineId, type: 'login_turned_off', message, actor: 'fleet' });
   });
   return succeeded;
@@ -265,11 +265,11 @@ async function stopWhatStillRuns(context: JobContext, wayIn: WayIn, username: st
       `${username} is turned off, but some of its programs may still run. Run this job again, or restart the machine. ${problems}`,
     );
   }
-  context.log(`Nothing that ${username} started runs any more, and its scheduled commands do not start`);
+  context.log(`Nothing that ${username} started is still running, and its scheduled commands do not start`);
   const services = /^services=(.*)$/m.exec(output)?.[1]?.trim();
   if (services) {
     context.log(
-      `These services of the machine still run programs as ${username}, because Fleet leaves them alone: ${services}`,
+      `These system services still run programs as ${username}, because Fleet leaves them alone: ${services}`,
     );
   }
   const lingerCommand = output.includes('lingering=yes') ? ` && ${turnLingeringOnCommand(username)}` : '';

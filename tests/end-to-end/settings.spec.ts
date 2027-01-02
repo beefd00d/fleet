@@ -41,14 +41,14 @@ const textForm = (within: Page | Locator, button: string, label: string, text: s
 const keyForms = (page: Page) => [
   textForm(page.getByTestId('tailscale'), 'Test and save', 'Client ID', 'example'),
   textForm(page.getByTestId('porkbun'), 'Test and save', 'Secret key', 'example'),
-  textForm(page.getByTestId('heartbeat'), 'Test and save', 'Address for the signals', 'https://example.dev/x'),
+  textForm(page.getByTestId('heartbeat'), 'Test and save', 'Ping URL', 'https://example.dev/x'),
 ];
 
 /** Every page of the settings, with its forms. A page without one only starts something. */
 const pages: Record<string, (page: Page) => SettingForm[]> = {
-  setup: (page) => [
-    textForm(page.getByTestId('reserved_names'), 'Save', 'One name on each line', 'copper'),
-    ...keyForms(page),
+  general: (page) => [
+    textForm(page.locator('#work-limits'), 'Save', 'Machines at the same time', '8', '4'),
+    textForm(page.getByTestId('reserved_names'), 'Save', 'One name per line', 'copper'),
   ],
   updates: () => [],
   backups: () => [],
@@ -83,9 +83,9 @@ const pages: Record<string, (page: Page) => SettingForm[]> = {
     ].map(([name = '', label = '']) =>
       textForm(page.getByTestId(name), 'Save', `Address for ${label}`, 'https://example.dev/x'),
     ),
-  health: (page) => [textForm(page, 'Save', 'Disk used', '70', '85')],
-  benchmarks: (page) => [textForm(page, 'Save', 'Most traffic of one run', '4', '10')],
-  diagnostics: (page) => [textForm(page, 'Save', 'Machines at the same time', '8', '4')],
+  health: (page) => [textForm(page, 'Save', 'Disk usage', '70', '85')],
+  benchmarks: (page) => [textForm(page, 'Save', 'Traffic limit per run', '4', '10')],
+  diagnostics: () => [],
 };
 
 /** The only control that saves as soon as it is used: it changes how times are shown and nothing else. */
@@ -112,14 +112,16 @@ for (const [name, listForms] of Object.entries(pages)) {
 
     const forms = listForms(page);
     const controls = page.locator('main').locator('input, textarea, select, [role="switch"]');
-    if (forms.length === 0) await expect(controls).toHaveCount(0);
-    if (name === 'schedules') {
-      // All others of this page are in the window of a schedule.
-      await expect(controls).toHaveCount(1);
-      await expect(controls).toHaveAccessibleName(savesAtOnce);
-    } else {
-      await expect(page.getByRole('combobox', { name: savesAtOnce })).toHaveCount(0);
+    if (name === 'diagnostics') {
+      // Only filters, which save nothing.
+      await page.getByRole('switch', { name: 'One row per machine' }).click();
+      await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    } else if (forms.length === 0) {
+      await expect(controls).toHaveCount(0);
     }
+    // All of this page are in the window of a schedule.
+    if (name === 'schedules') await expect(controls).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: savesAtOnce })).toHaveCount(name === 'general' ? 1 : 0);
     for (const { open, save, enter, takeBack } of forms) {
       await open?.();
       await expect(save).toBeDisabled();
@@ -168,7 +170,7 @@ test('a form follows what is saved elsewhere, and is refused when something was 
   await openPage(page, health);
   const other = await page.context().newPage();
   await openPage(other, health);
-  const fieldOf = (on: Page) => on.getByLabel('Disk used');
+  const fieldOf = (on: Page) => on.getByLabel('Disk usage');
   const saveOf = (on: Page) => on.getByRole('button', { name: 'Save' });
 
   await fieldOf(page).fill('070');
@@ -177,7 +179,7 @@ test('a form follows what is saved elsewhere, and is refused when something was 
   await expect(fieldOf(page)).toHaveValue('70');
   await expect(saveOf(page)).toBeDisabled();
 
-  const ram = other.getByLabel('RAM used');
+  const ram = other.getByLabel('RAM usage');
   await ram.fill('80');
   await saveOf(other).click();
   await expect(other.getByText('This was changed after you opened the page')).toBeVisible();
@@ -204,7 +206,7 @@ test('a value that is typed while another one is saved stays, also the one from 
     if (route.request().method() === 'POST') await isAnswered;
     await route.continue();
   });
-  const disk = page.getByLabel('Disk used');
+  const disk = page.getByLabel('Disk usage');
   const save = page.getByRole('button', { name: 'Save' });
   await disk.fill('70');
   await save.click();
@@ -240,7 +242,7 @@ test('a choice and a schedule are refused when they were changed on another page
   await choose(page);
   await choose(other);
   await saveOn(page);
-  await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
+  await expect(page.getByText('Saved. The next check uses this machine')).toBeVisible();
   await saveOn(other);
   await expect(other.getByText(refusal)).toBeVisible();
   // Both chose the same, so nothing is left to save.
@@ -250,7 +252,7 @@ test('a choice and a schedule are refused when they were changed on another page
   await openSchedule(other);
   await at(page).fill('09:00');
   await saveSchedule(page);
-  await expect(page.getByText('Saved. It works from now on')).toBeVisible();
+  await expect(page.getByText('Saved. The new schedule is active')).toBeVisible();
   await at(other).fill('10:00');
   await saveSchedule(other);
   await expect(other.getByText(refusal)).toBeVisible();
@@ -262,8 +264,8 @@ test('a choice and a schedule are refused when they were changed on another page
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false });
 
-  // Not Schedules, where every button to save is in a window that only scripts open.
-  for (const name of ['checks', 'notifications', 'health', 'benchmarks', 'diagnostics']) {
+  // Not Schedules, where every button to save is in a window that only scripts open, and not Diagnostics, which has none.
+  for (const name of ['general', 'checks', 'notifications', 'health', 'benchmarks']) {
     test(`Save is disabled in what the server sends of Settings > ${name}`, async ({ page }) => {
       await openPage(page, `/settings/${name}`);
       const buttons = await page.getByRole('button', { name: 'Save', exact: true }).all();

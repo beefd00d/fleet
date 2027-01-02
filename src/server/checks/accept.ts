@@ -3,12 +3,16 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
 import { readActual, readExpected, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 
 const changedMeanwhile =
-  'This changed after the page was loaded, so nothing was accepted. Look at what is there now and choose again';
+  'This changed after the page was loaded, so nothing was accepted. Review the current findings and choose again';
+const notChecked = 'Fleet does not currently check this machine, so there is nothing to accept';
+const nothingToAccept = 'This check has not found anything that you could accept';
+const notLeftOut = "Fleet already checks this machine's firewall, or does not check this machine at all";
 
 export const markOfDifference = ({ id, actual, state }: Pick<CheckDifference, 'id' | 'actual' | 'state'>) =>
   markOf(id, state === undefined ? actual : JSON.stringify([actual, state]));
@@ -38,8 +42,9 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
   const definition = checkDefinitions[checkKey];
   return database.transaction(
     (transaction): ChangeResult => {
+      if (!readCheckActions(transaction).isShown(machineId, checkKey)) return { ok: false, problem: notChecked };
       const row = transaction.select().from(checkResult).where(findRow(checkResult, acceptance)).get();
-      if (!row) return { ok: false, problem: 'Fleet has no result of this check any more' };
+      if (!row) return { ok: false, problem: 'Fleet no longer has a result for this check' };
       const actual = readActual(row);
       const open = row.differences ?? [];
       const expectedRow = transaction.select().from(expectedState).where(findRow(expectedState, acceptance)).get();
@@ -47,6 +52,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       let items: ExpectedItem[];
       let accepted: string[];
       if (!actual.isReviewed) {
+        if (!needsReview(actual)) return { ok: false, problem: nothingToAccept };
         if (seen.size !== 1 || !seen.has(markOfList(actual))) return { ok: false, problem: changedMeanwhile };
         items = actual.items.map((item) => ({ ...item }));
         accepted = items.map(({ value }) => value);
@@ -129,6 +135,7 @@ export function startFirewallChecks(database: Database, machineId: string, actor
   return database.transaction((transaction): ChangeResult => {
     const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
     if (!target) return { ok: false, problem: 'This machine no longer exists' };
+    if (!isFirewallLeftOut(transaction, machineId)) return { ok: false, problem: notLeftOut };
     transaction
       .insert(expectedState)
       .values({
@@ -143,7 +150,7 @@ export function startFirewallChecks(database: Database, machineId: string, actor
     recordEvent(transaction, {
       machineId,
       type: 'check_changed',
-      message: 'The firewall of this machine is checked from now on',
+      message: 'The firewall of this machine is now checked',
       actor,
     });
     return { ok: true };

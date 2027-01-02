@@ -22,16 +22,17 @@ import { Route as GuidesIndexRouteImport } from './routes/guides/index'
 import { Route as GuidesGuideRouteImport } from './routes/guides/$guide'
 import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
+import { Route as MachinesFleetHostRouteImport } from './routes/machines.fleet-host'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
 import { Route as SettingsBenchmarksRouteImport } from './routes/settings/benchmarks'
 import { Route as SettingsChecksRouteImport } from './routes/settings/checks'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
+import { Route as SettingsGeneralRouteImport } from './routes/settings/general'
 import { Route as SettingsHealthRouteImport } from './routes/settings/health'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsSchedulesRouteImport } from './routes/settings/schedules'
-import { Route as SettingsSetupRouteImport } from './routes/settings/setup'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings/updates'
 import { Route as MachinesMachineIdSetupRouteImport } from './routes/machines.$machineId_.setup'
 
@@ -100,6 +101,11 @@ const MachinesMachineIdRoute = MachinesMachineIdRouteImport.update({
   path: '/machines/$machineId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MachinesFleetHostRoute = MachinesFleetHostRouteImport.update({
+  id: '/machines/fleet-host',
+  path: '/machines/fleet-host',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MachinesNewRoute = MachinesNewRouteImport.update({
   id: '/machines/new',
   path: '/machines/new',
@@ -125,6 +131,11 @@ const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
   path: '/settings/diagnostics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/settings/general',
+  path: '/settings/general',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsHealthRoute = SettingsHealthRouteImport.update({
   id: '/settings/health',
   path: '/settings/health',
@@ -143,11 +154,6 @@ const SettingsNotificationsRoute = SettingsNotificationsRouteImport.update({
 const SettingsSchedulesRoute = SettingsSchedulesRouteImport.update({
   id: '/settings/schedules',
   path: '/settings/schedules',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SettingsSetupRoute = SettingsSetupRouteImport.update({
-  id: '/settings/setup',
-  path: '/settings/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
@@ -173,16 +179,17 @@ export interface FileRoutesByFullPath {
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
+  '/machines/fleet-host': typeof MachinesFleetHostRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
-  '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
@@ -200,16 +207,17 @@ export interface FileRoutesByTo {
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
+  '/machines/fleet-host': typeof MachinesFleetHostRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
-  '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains': typeof DomainsIndexRoute
   '/guides': typeof GuidesIndexRoute
@@ -228,16 +236,17 @@ export interface FileRoutesById {
   '/guides/$guide': typeof GuidesGuideRoute
   '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
+  '/machines/fleet-host': typeof MachinesFleetHostRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/benchmarks': typeof SettingsBenchmarksRoute
   '/settings/checks': typeof SettingsChecksRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
-  '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
@@ -257,16 +266,17 @@ export interface FileRouteTypes {
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
+    | '/machines/fleet-host'
     | '/machines/new'
     | '/settings/backups'
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
-    | '/settings/setup'
     | '/settings/updates'
     | '/domains/'
     | '/guides/'
@@ -284,16 +294,17 @@ export interface FileRouteTypes {
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
+    | '/machines/fleet-host'
     | '/machines/new'
     | '/settings/backups'
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
-    | '/settings/setup'
     | '/settings/updates'
     | '/domains'
     | '/guides'
@@ -311,16 +322,17 @@ export interface FileRouteTypes {
     | '/guides/$guide'
     | '/jobs/$jobId'
     | '/machines/$machineId'
+    | '/machines/fleet-host'
     | '/machines/new'
     | '/settings/backups'
     | '/settings/benchmarks'
     | '/settings/checks'
     | '/settings/diagnostics'
+    | '/settings/general'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
-    | '/settings/setup'
     | '/settings/updates'
     | '/domains/'
     | '/guides/'
@@ -339,16 +351,17 @@ export interface RootRouteChildren {
   GuidesGuideRoute: typeof GuidesGuideRoute
   JobsJobIdRoute: typeof JobsJobIdRoute
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
+  MachinesFleetHostRoute: typeof MachinesFleetHostRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
   SettingsBenchmarksRoute: typeof SettingsBenchmarksRoute
   SettingsChecksRoute: typeof SettingsChecksRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
   SettingsHealthRoute: typeof SettingsHealthRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsSchedulesRoute: typeof SettingsSchedulesRoute
-  SettingsSetupRoute: typeof SettingsSetupRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
   DomainsIndexRoute: typeof DomainsIndexRoute
   GuidesIndexRoute: typeof GuidesIndexRoute
@@ -448,6 +461,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MachinesMachineIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/machines/fleet-host': {
+      id: '/machines/fleet-host'
+      path: '/machines/fleet-host'
+      fullPath: '/machines/fleet-host'
+      preLoaderRoute: typeof MachinesFleetHostRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/machines/new': {
       id: '/machines/new'
       path: '/machines/new'
@@ -483,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDiagnosticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/settings/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/health': {
       id: '/settings/health'
       path: '/settings/health'
@@ -509,13 +536,6 @@ declare module '@tanstack/react-router' {
       path: '/settings/schedules'
       fullPath: '/settings/schedules'
       preLoaderRoute: typeof SettingsSchedulesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings/setup': {
-      id: '/settings/setup'
-      path: '/settings/setup'
-      fullPath: '/settings/setup'
-      preLoaderRoute: typeof SettingsSetupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/updates': {
@@ -547,16 +567,17 @@ const rootRouteChildren: RootRouteChildren = {
   GuidesGuideRoute: GuidesGuideRoute,
   JobsJobIdRoute: JobsJobIdRoute,
   MachinesMachineIdRoute: MachinesMachineIdRoute,
+  MachinesFleetHostRoute: MachinesFleetHostRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
   SettingsBenchmarksRoute: SettingsBenchmarksRoute,
   SettingsChecksRoute: SettingsChecksRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
   SettingsHealthRoute: SettingsHealthRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsSchedulesRoute: SettingsSchedulesRoute,
-  SettingsSetupRoute: SettingsSetupRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
   DomainsIndexRoute: DomainsIndexRoute,
   GuidesIndexRoute: GuidesIndexRoute,

@@ -9,6 +9,7 @@ import {
 import type { Database, Reader } from '../database/connection';
 import { machine, reservedLabel } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { markItemSkipped, reservedNamesItem } from './skippedItems';
 
 export const listReservedNames = (database: Reader): ReservedName[] =>
   database
@@ -30,7 +31,8 @@ export function saveReservedNames(
       const inFleet = names.find(({ name }) =>
         transaction.select({ id: machine.id }).from(machine).where(eq(machine.name, name)).get(),
       );
-      if (inFleet) return { ok: false, problem: `${inFleet.name} is a machine in Fleet, so it needs no reservation` };
+      if (inFleet)
+        return { ok: false, problem: `${inFleet.name} is a machine in Fleet, so it does not need to be reserved` };
 
       const current = listReservedNames(transaction);
       const known = `${seen}\n${formatReservedNames(names)}`.split('\n');
@@ -38,13 +40,15 @@ export function saveReservedNames(
       if (unseen) {
         return {
           ok: false,
-          problem: `${unseen.name} was put on the list after you opened it. Add it here too, or load the page again`,
+          problem: `${unseen.name} was added to the list after you opened it. Add it here too, or reload the page`,
         };
       }
       const before = current.map(({ name }) => name);
       const after = names.map(({ name }) => name);
       transaction.delete(reservedLabel).run();
       names.forEach((values) => transaction.insert(reservedLabel).values(values).run());
+      // An empty list says that there are none, so "Getting started" does not ask again.
+      if (names.length === 0) markItemSkipped(transaction, reservedNamesItem);
       const added = after.filter((name) => !before.includes(name));
       const removed = before.filter((name) => !after.includes(name));
       recordEvent(transaction, {

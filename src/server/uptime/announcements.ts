@@ -201,7 +201,7 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
       severity: null,
       machineId: target.machineId,
       title: machineId
-        ? `All ${covered.length} monitors of ${nameOfMachine(transaction, machineId)}${isEvery ? '' : ' that expect an answer'} are down`
+        ? `All ${covered.length} monitors of ${nameOfMachine(transaction, machineId)}${isEvery ? '' : ' that expect a response'} are down`
         : `${target.name} ${wordOutage(target).is}`,
       body: covered
         .map((one) => describeOutage(one, incidentsOf(one.id).filter(isDownNow), machineId !== null))
@@ -233,7 +233,7 @@ function announceNew(transaction: Transaction, { monitors, open, going, now }: N
 function describeOutage(target: Monitor, incidents: readonly Incident[], isNamed: boolean): string {
   const families = incidents.map(
     ({ addressFamily, cause, locationsFailing }) =>
-      `${addressFamilyLabels[addressFamily]}: ${cause ?? 'No answer'}, from ${locationsFailing.join(', ')}`,
+      `${addressFamilyLabels[addressFamily]}: ${cause ?? 'No response'}, from ${locationsFailing.join(', ')}`,
   );
   return `${isNamed ? `${target.name}. ` : ''}${describeMonitorTarget(target)}. ${families.join('. ')}`;
 }

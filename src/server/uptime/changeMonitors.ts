@@ -49,7 +49,7 @@ function findPlaceProblem(database: Reader, placeIds: readonly string[], kept: r
   const usable = new Set(listCheckedMachines(database).flatMap(({ id, isCentral }) => (isCentral ? [] : [id])));
   // One that was chosen before stays, also when Fleet does not check it now.
   kept.forEach((id) => usable.add(id));
-  return placeIds.every((id) => usable.has(id)) ? null : 'Fleet cannot check from one of these machines any more';
+  return placeIds.every((id) => usable.has(id)) ? null : 'Fleet can no longer check from one of these machines';
 }
 
 /** What was known about a monitor belongs to what it checked before. */

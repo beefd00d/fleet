@@ -12,7 +12,7 @@ const settleMilliseconds = 5000;
 const pauseMilliseconds = 15_000;
 const longestPauseMilliseconds = 60_000;
 const longestWaitMinutes = 20;
-export const outdatedNote = 'The records are not as this job left them, or Fleet does not manage the domain any more';
+export const outdatedNote = 'The records have changed since this job set them, or Fleet no longer manages the domain';
 
 /** With two others that have the change, a nameserver that says nothing is not waited for after so many looks. */
 const mostSilentLooks = 3;
@@ -37,20 +37,20 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
   if (!pointed) throw new StepFailure('This job does not say what to look for');
   if (pointed.isOutdated) return skipped(outdatedNote);
   if (pointed.areNameserversOk === false) {
-    return skipped('The domain does not use the nameservers of Porkbun, so public DNS never shows this change');
+    return skipped("The domain does not use Porkbun's nameservers, so this change never appears in public DNS");
   }
-  if (!mayLookUpNames(settings.NODE_ENV)) return skipped('Only an installed Fleet asks DNS servers');
+  if (!mayLookUpNames(settings.NODE_ENV)) return skipped('Only an installed Fleet queries DNS servers');
   const waitedMilliseconds = Date.now() - startedAt.getTime();
   const waitedMinutes = Math.floor(waitedMilliseconds / 60_000);
   const isTooLong = waitedMinutes >= longestWaitMinutes;
   if (pointed.nameservers.length === 0) {
     if (!pointed.isRead && !isTooLong) {
-      return lookAgainIn(pauseMilliseconds, 'Fleet has to read the domain first, to know its nameservers');
+      return lookAgainIn(pauseMilliseconds, 'Fleet has to read the domain first to learn its nameservers');
     }
-    return skipped('Fleet has read no nameservers of this domain, so it does not know whom to ask');
+    return skipped('Fleet found no nameservers for this domain, so it does not know which servers to query');
   }
   // From here on it is a job that looks again, and those share a place among the jobs.
-  if (!isLookingAgain) return lookAgainIn(publishMilliseconds, 'Porkbun publishes the change');
+  if (!isLookingAgain) return lookAgainIn(publishMilliseconds, 'Waiting for Porkbun to publish the change');
 
   let atPorkbun: ServerLook[];
   let atPublic: ServerLook[] | null = null;
@@ -82,24 +82,24 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
     }
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
-    if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
+    if (signal.aborted) return lookAgainIn(0, 'Fleet checks again when its worker has started');
     throw error;
   }
   const without =
-    givenUp.length > 0 ? `. Without ${givenUp.join(' and ')}, which did not answer ${mostSilentLooks} times` : '';
+    givenUp.length > 0 ? `. Without ${givenUp.join(' and ')}, which did not respond ${mostSilentLooks} times` : '';
   if (settlingMilliseconds > 0) {
-    const note = `Porkbun's nameservers have it. Fleet asks them once more before public DNS${without}`;
+    const note = `Porkbun's nameservers have it. Fleet queries them once more before public DNS${without}`;
     return lookAgainIn(settlingMilliseconds, note);
   }
   if (atPublic?.every(hasChange)) {
     const servers = publicDnsServers.join(', ');
     log(`${servers} give the new addresses of ${pointed.name}${without}`);
     return succeededWith(
-      `${servers} agree. Other DNS servers can keep the earlier answer for a while longer${without}`,
+      `${servers} agree. Other DNS servers can keep the previous answer for a while longer${without}`,
     );
   }
   const looks = atPublic ?? atPorkbun;
-  const differences = looks.flatMap(({ name, behind, isSilent }) => (isSilent ? `${name} does not answer` : behind));
+  const differences = looks.flatMap(({ name, behind, isSilent }) => (isSilent ? `${name} does not respond` : behind));
   const stage = atPublic
     ? `Porkbun's nameservers have it; waiting for public DNS${without}`
     : "Waiting for Porkbun's nameservers";
@@ -151,7 +151,7 @@ const lookAt = (
             (addresses) => addresses.length !== wanted.length || addresses.some((one) => !wanted.includes(one)),
           );
           return {
-            behind: other ? [`${server.name} still gives ${other.join(', ') || 'no address'} for ${type}`] : [],
+            behind: other ? [`${server.name} still returns ${other.join(', ') || 'no address'} for ${type}`] : [],
             hasAnswered: given.length > 0,
           };
         }),

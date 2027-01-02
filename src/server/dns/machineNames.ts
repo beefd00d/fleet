@@ -68,7 +68,7 @@ export function findNamesSkip(database: Reader, settings: PorkbunSettings, machi
   const target = findMachine(database, machineId);
   const reason = findSkipReason(database, settings, target);
   return reason && target && hasRecords(database, target)
-    ? `${reason}. Names that Fleet created before are still there`
+    ? `${reason}. Names that Fleet created earlier are still there`
     : reason;
 }
 
@@ -107,9 +107,9 @@ function prepareNames(
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_PORKBUN_ADDRESS: address } = settings;
   const note = findNamesSkip(database, settings, machineId);
   if (note) return skipped(note);
-  if (saved.state === 'missing' || !baseDomain) return failed('The settings for names in DNS were just removed');
+  if (saved.state === 'missing' || !baseDomain) return failed('The DNS settings were just removed');
   if (saved.state === 'unreadable') {
-    return failed('The keys of Porkbun cannot be opened. Enter them again in Settings > Integrations');
+    return failed('The Porkbun API keys cannot be decrypted. Enter them again in Settings > Integrations');
   }
   const target = findMachine(database, machineId);
   if (!target?.name) return failed(noNameProblem);
@@ -126,7 +126,7 @@ function describeMissingAddress(database: Reader, { id }: Machine): string {
     .from(machineAddress)
     .where(and(eq(machineAddress.machineId, id), eq(machineAddress.status, 'active')))
     .get();
-  return `Fleet knows no public address of this machine${other ? ', only private ones' : ''}`;
+  return `Fleet does not know a public address of this machine${other ? ', only private ones' : ''}`;
 }
 
 interface NamesPlan extends CurrentRecords, RecordPlan {}
@@ -162,7 +162,7 @@ export async function previewMachineNames(
   if (access.status === 'skipped') return { state: 'none', reason: access.note };
   if (access.status === 'failed') return { state: 'refused', problem: access.problem };
   if (newIdentifier !== null && !keepsNames(database, settings, machineId)) {
-    return { state: 'none', reason: 'Fleet has made no names in DNS for this machine, so nothing changes there' };
+    return { state: 'none', reason: 'Fleet has not created any DNS names for this machine, so nothing changes there' };
   }
   const { address, keys, baseDomain } = access;
   const signal = AbortSignal.timeout(limitMilliseconds);
@@ -170,9 +170,9 @@ export async function previewMachineNames(
   try {
     present = await connectToPorkbun({ address, keys, signal }).list(baseDomain);
   } catch (error) {
-    if (signal.aborted) return { state: 'unknown', problem: 'Porkbun does not answer' };
+    if (signal.aborted) return { state: 'unknown', problem: 'Porkbun does not respond' };
     if (!(error instanceof DnsProviderError)) throw error;
-    logProviderFailure('The names in DNS could not be previewed', error);
+    logProviderFailure('The DNS names could not be previewed', error);
     return { state: error.isTemporary ? 'unknown' : 'refused', problem: error.message };
   }
   const target = findMachine(database, machineId);
@@ -181,7 +181,7 @@ export async function previewMachineNames(
   const { records, lost } = planNames(database, wantedMachine, { baseDomain, present });
   const notes = lost.map((record) => describeLoss(baseDomain, record));
   if (newIdentifier !== null && !records.some(({ name }) => name === newIdentifier)) {
-    notes.push(`${newIdentifier} gets no name in DNS, because the public address was not found on the machine lately`);
+    notes.push(`${newIdentifier} gets no DNS name, because the public address was not recently found on the machine`);
   }
   return {
     state: 'planned',
@@ -258,7 +258,7 @@ export async function publishMachineNames(
   } catch (error) {
     if (error instanceof RecordsChanged) return failed(error.message, lines);
     if (!(error instanceof DnsProviderError)) throw error;
-    logProviderFailure('Names in DNS could not be updated', error);
+    logProviderFailure('The DNS names could not be updated', error);
     return failed(error.message, lines);
   }
 }

@@ -43,12 +43,12 @@ export function readNtfyTopic(address: string): { server: string; topic: string 
   return { server: `${url.origin}${url.pathname.slice(0, -topic.length)}`, topic };
 }
 
-const addressText = z.string().trim().max(longestAddress, 'This is too long for an address');
+const addressText = z.string().trim().max(longestAddress, 'This address is too long');
 const hasNoLogin = (address: string) => {
   const url = parseWebAddress(address);
   return !url || (url.username === '' && url.password === '');
 };
-const loginProblem = 'Fleet cannot use an address with a user name or password in it';
+const loginProblem = 'The address must not contain a user name or password';
 
 /** The messages never repeat what was entered, because they can end up in the log, and whoever has one of these addresses can post to it. */
 export const notificationAddressSchemas: Readonly<Record<NotificationFormat, z.ZodType<string, string>>> = {

@@ -15,7 +15,7 @@ export interface LoginValues {
   tryAnyway?: boolean;
 }
 
-const refusalWarning = "Another one could get Fleet's address banned. Many servers ban after 5.";
+const refusalWarning = "Another failed login could get Fleet's address banned. Many servers ban after 5.";
 
 /** Asked before a login that has no form of its own. */
 export const refusalQuestion = (refusedLogins: number) => ({
@@ -46,12 +46,12 @@ export function LoginFields({ publicKeys, refusedLogins }: LoginFieldsProperties
   const keyType = way === 'rsa4096' ? 'rsa4096' : 'ed25519';
   return (
     <>
-      <Form.Item name="way" label="How does Fleet log in?">
+      <Form.Item name="way" label="How should Fleet log in?">
         <Radio.Group
           className="flex flex-col gap-2"
           options={[
             { value: 'ed25519', label: "With Fleet's key" },
-            { value: 'rsa4096', label: "With Fleet's RSA key, for providers that take no other kind" },
+            { value: 'rsa4096', label: "With Fleet's RSA key, for providers that accept no other type" },
             { value: 'password', label: 'With a password' },
           ]}
         />
@@ -67,7 +67,7 @@ export function LoginFields({ publicKeys, refusedLogins }: LoginFieldsProperties
         </Form.Item>
       ) : (
         publicKeys && (
-          <Form.Item label="This key must be on the machine already">
+          <Form.Item label="This key must already be on the machine">
             <CopyableText text={publicKeys[keyType]} />
           </Form.Item>
         )
@@ -77,8 +77,8 @@ export function LoginFields({ publicKeys, refusedLogins }: LoginFieldsProperties
         label="Sudo password"
         extra={
           way === 'password'
-            ? 'Only when it is not the same as the password above.'
-            : 'Only for a user other than root whose sudo asks for a password.'
+            ? 'Only if it differs from the password above.'
+            : 'Only for a user other than root, if sudo asks for a password.'
         }
       >
         <Input.Password autoComplete="off" />

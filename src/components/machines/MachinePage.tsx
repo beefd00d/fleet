@@ -67,9 +67,9 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
           machineId={machine.id}
           emptyText={
             isActiveStorage ? (
-              <>Fleet checks this storage once you entered its login on the tab {tabLink('storage')}</>
+              <>Fleet checks this storage once you have entered its login on the {tabLink('storage')} tab</>
             ) : machine.isTrueNas ? (
-              <>Fleet checks TrueNAS once Pulse reads it. The tab {tabLink('truenas')} says how</>
+              <>Fleet checks TrueNAS once Pulse reads it. The {tabLink('truenas')} tab explains how</>
             ) : (
               'Fleet checks this machine once it is set up'
             )
@@ -138,7 +138,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       <PageContainer
         title={machineTitle(machine)}
         subTitle={machine.identifier}
-        tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
+        tags={machine.isCentral ? <Tag>Fleet host</Tag> : undefined}
         extra={
           <Space wrap>
             <SetUpButton machine={machine} />
@@ -178,7 +178,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
 }
 
 function EventList({ events }: { events: MachineEvent[] }) {
-  if (events.length === 0) return <p>Nothing has happened to this machine yet.</p>;
+  if (events.length === 0) return <p>No events for this machine yet.</p>;
   return (
     <Timeline
       className="pt-2"

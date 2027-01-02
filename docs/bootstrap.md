@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 18:40 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -423,7 +423,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 Hostname, `/etc/hosts`, full upgrade, standard packages and time sync. The clock of every machine is
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
-Fleet shows times until the owner saves another timezone in **Settings > Schedules**, and where the first times of its schedules are meant. Schedules are kept in UTC. When it is not a timezone, the role stops before it changes anything.
+Fleet shows times until the owner saves another timezone in **Settings > General**, and where the first times of its schedules are meant. Schedules are kept in UTC. When it is not a timezone, the role stops before it changes anything.
 
 - **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
   `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,
@@ -1011,7 +1011,7 @@ installation and an update with the button use the same code and the same checks
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/etc/fleet/private/secret-key.env` | A second copy of `FLEET_SECRET_KEY`, and nothing else | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the registration of the Fleet host starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 | `/var/lib/fleet/updater/reserve` | 256 MB that are kept for a full disk | The updater |
@@ -1024,6 +1024,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version` and `pulse-backup`, the only two requests that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. With Pulse also `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
 
+- The volume `fleet-socket` is the folder `/socket` of both containers, in memory. The worker asks the web app there whether it works. It holds no data and needs no setting: `docker compose` makes it.
 - Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
   another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
@@ -1106,9 +1107,9 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
 - **The service also starts a Fleet that is stopped without a change to undo,** such as after `install.sh` was killed while it used other
   settings. It cannot tell this from a Fleet that somebody stopped on purpose.
 
-### What the first-run setup knows
+### What the registration of the Fleet host knows
 
-The role passes on what it knows about the central machine, for the first item of Fleet's setup:
+The role passes on what it knows about the central machine, for the form at `/machines/fleet-host`:
 
 | Setting of `web` | From |
 |---|---|
@@ -1334,7 +1335,7 @@ Each look is a moment before the load, and root can write a file in between. Tha
 - `closed`: it runs the real `ufw`.
 - Anything else: it leaves the command out, says so in the output of `apt` and in the journal (`journalctl -t fleet`), and ends without an error. The packages are installed, and what is loaded stays as it is. A rule with a profile keeps its old ports until the next update.
 
-It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. `firewall.package_guard` says whether it is in place and whether `apt` uses it, and the check "Updates of packages cannot open SSH" warns when not. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
+It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. `firewall.package_guard` says whether it is in place and whether `apt` uses it, and the check "Package updates cannot open SSH" warns when not. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come

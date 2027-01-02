@@ -92,7 +92,7 @@ export const checkDefinitions = {
   },
   ssh_logins: {
     area: 'ssh',
-    title: 'Logins as root and with a password are off',
+    title: 'Root and password logins are disabled',
     severity: 'critical',
     fix: 'run_sshd_role',
     appliesFrom: 'always',
@@ -106,14 +106,14 @@ export const checkDefinitions = {
   },
   ssh_setup_key: {
     area: 'ssh',
-    title: "Fleet's key for the setup is gone",
+    title: "Fleet's setup key has been removed",
     severity: 'critical',
     fix: 'remove_setup_key',
     appliesFrom: 'always',
   },
   firewall_on: {
     area: 'firewall',
-    title: 'The firewall is on and starts with the machine',
+    title: 'The firewall is on and starts at boot',
     severity: 'critical',
     fix: 'run_firewall_role',
     appliesFrom: 'always',
@@ -121,14 +121,14 @@ export const checkDefinitions = {
   },
   firewall_defaults: {
     area: 'firewall',
-    title: 'The firewall refuses what no rule allows, over IPv4 and IPv6',
+    title: 'The firewall blocks everything that no rule allows, over IPv4 and IPv6',
     severity: 'critical',
     fix: 'run_firewall_role',
     appliesFrom: 'always',
   },
   firewall_rules: {
     area: 'firewall',
-    title: 'The rules of the firewall are unchanged',
+    title: 'The firewall rules are unchanged',
     severity: 'critical',
     fix: 'run_firewall_rules_role',
     appliesFrom: 'reviewed',
@@ -142,14 +142,14 @@ export const checkDefinitions = {
   },
   firewall_package_guard: {
     area: 'firewall',
-    title: 'Updates of packages cannot open SSH',
+    title: 'Package updates cannot open SSH',
     severity: 'warning',
     fix: 'run_firewall_role',
     appliesFrom: 'always',
   },
   exposure_from_outside: {
     area: 'exposure',
-    title: 'No unexpected port answers from outside',
+    title: 'No unexpected port responds from outside',
     severity: 'critical',
     fix: null,
     appliesFrom: 'reviewed',
@@ -163,14 +163,14 @@ export const checkDefinitions = {
   },
   exposure_containers: {
     area: 'exposure',
-    title: 'No new port of a container is public',
+    title: 'No new container port is public',
     severity: 'critical',
     fix: 'stop_container',
     appliesFrom: 'reviewed',
   },
   exposure_home_ports: {
     area: 'exposure',
-    title: 'No unexpected port answers at the home',
+    title: 'No unexpected port responds at the home address',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -184,7 +184,7 @@ export const checkDefinitions = {
   },
   accounts_sudo: {
     area: 'accounts',
-    title: 'No new rights to become root',
+    title: 'No new ways to become root',
     severity: 'critical',
     fix: 'lock_user',
     appliesFrom: 'reviewed',
@@ -205,7 +205,7 @@ export const checkDefinitions = {
   },
   tailscale_tag: {
     area: 'tailscale',
-    title: 'The machine has the right tag',
+    title: 'The machine has the correct tag',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -226,21 +226,21 @@ export const checkDefinitions = {
   },
   updates_automatic: {
     area: 'updates',
-    title: 'Automatic updates run and work',
+    title: 'Automatic updates run and succeed',
     severity: 'warning',
     fix: 'run_automatic_updates_role',
     appliesFrom: 'always',
   },
   updates_restart: {
     area: 'updates',
-    title: 'No restart is needed for long',
+    title: 'No restart is overdue',
     severity: 'warning',
     fix: 'restart_machine',
     appliesFrom: 'always',
   },
   updates_support: {
     area: 'updates',
-    title: 'The system is supported',
+    title: 'The operating system is supported',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -275,7 +275,7 @@ export const checkDefinitions = {
   },
   services_clock: {
     area: 'services',
-    title: 'The clock is right',
+    title: 'The clock is correct',
     severity: 'warning',
     fix: 'start_time_sync',
     appliesFrom: 'always',
@@ -289,14 +289,14 @@ export const checkDefinitions = {
   },
   dns_names: {
     area: 'dns',
-    title: 'The names in DNS point at the machine',
+    title: 'The DNS names point at the machine',
     severity: 'warning',
     fix: 'update_names',
     appliesFrom: 'always',
   },
   recovery_restore_ssh: {
     area: 'recovery',
-    title: 'fleet-restore-ssh is there and unchanged',
+    title: 'fleet-restore-ssh is present and unchanged',
     severity: 'notice',
     fix: 'run_firewall_role',
     appliesFrom: 'always',
@@ -311,7 +311,7 @@ export const checkDefinitions = {
   },
   truenas_disks: {
     area: 'storage',
-    title: 'The disks of the pools are healthy',
+    title: 'The pool disks are healthy',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -332,7 +332,7 @@ export const checkDefinitions = {
   },
   truenas_access: {
     area: 'truenas',
-    title: 'Fleet can read TrueNAS, and only read',
+    title: 'Fleet has read-only access to TrueNAS',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
@@ -347,7 +347,7 @@ export const checkDefinitions = {
   },
   hardware_disk_tests: {
     area: 'hardware',
-    title: 'The self-tests of the disks pass',
+    title: 'The disk self-tests pass',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -396,22 +396,22 @@ export const checkDefinitions = {
   },
   hardware_crashes: {
     area: 'hardware',
-    title: 'No unexpected restarts, and no lack of memory',
+    title: 'No unexpected restarts and no memory shortage',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
   },
   hardware_scrubs: {
     area: 'hardware',
-    title: 'The data of ZFS and Btrfs was verified lately',
+    title: 'ZFS and Btrfs data was verified recently',
     severity: 'warning',
     fix: null,
     appliesFrom: 'always',
   },
   sftp_host_key: {
     area: 'storage',
-    title: 'The fingerprint of the storage is unchanged',
-    findingTitle: 'The fingerprint of the storage changed',
+    title: 'The storage fingerprint is unchanged',
+    findingTitle: 'The storage fingerprint changed',
     severity: 'critical',
     fix: null,
     appliesFrom: 'always',
@@ -549,7 +549,7 @@ const mostSeenMarks = 2000;
 export const acceptCheckSchema = z.strictObject({
   machineId: idSchema,
   checkKey: checkKeySchema,
-  reason: z.string().trim().min(1, 'Say why this is expected').max(longestReason),
+  reason: z.string().trim().min(1, 'Enter why this is expected').max(longestReason),
   /** `mark` of everything that the owner saw. Nothing else is accepted. */
   seen: z.array(seenMarkSchema).min(1).max(mostSeenMarks),
 });
@@ -564,7 +564,7 @@ export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
   firstSeenAt: string;
   /** Stands for exactly this finding. Send it back to accept it. */
   mark: string;
-  /** False for what the fix of the check cannot put right. */
+  /** Whether **Fix it** is there. The server refuses a fix by the same rule. */
   canFix: boolean;
 }
 
@@ -588,8 +588,6 @@ export interface ShownCheck {
   review: { lines: string[]; mark: string } | null;
   /** What was accepted last, and by whom it was said. Null when nothing was. */
   accepted: { by: 'setup' | 'owner'; reason: string | null; at: string } | null;
-  /** Whether **Fix it** is there. Never where Fleet does not log in. */
-  canFix: boolean;
   checkedAt: string;
 }
 

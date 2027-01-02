@@ -138,7 +138,7 @@ describe('the machine of Fleet', () => {
   it('stops a redirect without an end', async () => {
     expect(await check('/loop')).toMatchObject({
       ok: false,
-      error: expect.stringContaining('without an end') as string,
+      error: expect.stringContaining('redirects endlessly') as string,
     });
   });
 
@@ -183,7 +183,7 @@ const runScript = async (questions: readonly Question[], change = (command: stri
 };
 
 it('says at once that an answer with another protocol is not what was expected', async () => {
-  expect(await check('/other-protocol')).toMatchObject({ ok: false, error: 'It answered with 101' });
+  expect(await check('/other-protocol')).toMatchObject({ ok: false, error: 'It responded with status 101' });
 });
 
 it('finds a name of this machine that no name server knows', async () => {
@@ -204,7 +204,7 @@ it('takes no lack of files for an answer', async () => {
 
 it('reads the time when curl is too old to say how it ended', () => {
   const read = (text: string) => readAnswerLine(`H 1 ${text}`);
-  const silent = { number: 1, answer: { kind: 'failed', reason: 'No answer in time' } };
+  const silent = { number: 1, answer: { kind: 'failed', reason: 'No response in time' } };
   expect(read('200 0.1 - 0 20 10.001 10.0 ')).toEqual(silent);
   expect(read('000 0.0 - 0 0 10.001 10.0 ')).toEqual(silent);
   expect(read('204 0.1 - 0 20 0.100 10.0 ')).toMatchObject({ answer: { kind: 'answered', statusCode: 204 } });
@@ -548,7 +548,7 @@ describe('a name without an address', () => {
       number: 1,
       lookup: { unanswered: neither, canLookUpOthers: false, isWithoutIpv6, hasHiddenIpv6: false },
     });
-    expect(own).toMatchObject({ message: 'This machine cannot look up names now' });
+    expect(own).toMatchObject({ message: 'This machine currently cannot look up names' });
   });
 
   it.each([
@@ -581,7 +581,7 @@ describe('a name without an address', () => {
       expect(own).toMatchObject({ addresses: [], unanswered: ['ipv4'] });
       expect(await check('/', { target: `http://${host}/`, addressFamily: 'both' })).toMatchObject({
         ok: false,
-        error: `The name servers of ${host} give no answer`,
+        error: `The nameservers of ${host} do not respond`,
       });
     },
   );
@@ -666,7 +666,7 @@ describe('a name without an address', () => {
     answer = (name) => (name === host ? 'broken' : 'missing');
     expect(await check('/', target)).toMatchObject({
       ok: false,
-      error: `The name servers of ${host} give no answer`,
+      error: `The nameservers of ${host} do not respond`,
     });
     answer = () => 'broken';
     expect(await check('/', target)).toMatchObject({ ok: null, excludedBy: null });

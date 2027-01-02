@@ -82,7 +82,7 @@ export function describeWaiting(waiting: WaitingUpdates | null): string {
   const { security = null, other = null, areListsOld = false } = waiting ?? {};
   if (security === null && other === null) return unknownText;
   const parts = [...(security ? [`${security} security`] : []), ...(other ? [`${other} other`] : [])];
-  if (areListsOld) return parts.length === 0 ? unknownText : `${parts.join(', ')} (old lists)`;
+  if (areListsOld) return parts.length === 0 ? unknownText : `${parts.join(', ')} (outdated lists)`;
   return parts.join(', ') || 'None';
 }
 

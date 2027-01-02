@@ -9,7 +9,7 @@ const mostNames = 10;
 function describeRepair({ machine, roleCode }: Subject): string {
   if (isProxmoxNode(roleCode)) return 'Run "dpkg --configure -a" on the node.';
   return machine.isCentral
-    ? 'On the machine, run "sudo fleet-audit --ssh-after-load". When it says "closed", or public SSH is open anyway, run "sudo dpkg --configure -a".'
+    ? 'On the machine, run "sudo fleet-audit --ssh-after-load". If it says "closed", or if public SSH is open anyway, run "sudo dpkg --configure -a".'
     : '"Install all updates" finishes it.';
 }
 
@@ -30,7 +30,9 @@ export const judgeSecurityUpdates: Judge = (subject) => {
   if (waiting === 'absent' || waiting === 'missing') return notThere('updates.waiting', waiting);
   if (!updates) return null;
   if (areListsOld(updates, now)) {
-    evidence.problems.push('The lists of packages on this machine are old, so nobody knows which updates wait');
+    evidence.problems.push(
+      'The package lists on this machine are outdated, so it is unknown which updates are available',
+    );
   }
   const names = updates.packages.filter(({ isSecurity }) => isSecurity).map(({ name }) => showText(name));
   const rest = names.length > mostNames ? ` and ${names.length - mostNames} more` : '';
@@ -41,7 +43,7 @@ export const judgeSecurityUpdates: Judge = (subject) => {
     ...toItems(findProblems(subject)?.waiting, {
       id: makeId('security'),
       expected: 'Installed',
-      meaning: `Known holes stay open on this machine. Waiting: ${names.slice(0, mostNames).join(', ')}${rest}.`,
+      meaning: `Known vulnerabilities stay open on this machine. Waiting: ${names.slice(0, mostNames).join(', ')}${rest}.`,
     }),
     ...toItems(cutOff && { severity: 'warning', text: 'An installation of packages was cut off' }, {
       id: makeId('unfinished'),
@@ -55,7 +57,7 @@ export const judgeAutomaticUpdates: Judge = (subject) => {
   if (!subject.automaticUpdatesSince) return null;
   const evidence = new Evidence(subject);
   const settings = evidence.read('services.automatic_updates');
-  const meaning = 'Security updates are then not installed by themselves.';
+  const meaning = 'Security updates are then not installed automatically.';
   const add = (id: string, value: string, expected: string): ObservedItem[] => [
     { id: makeId('automatic', id), value, expected, severity: 'warning', meaning },
   ];
@@ -80,7 +82,7 @@ export const judgeRestart: Judge = (subject) => {
     toItems(findProblems(subject)?.restart, {
       id: makeId('restart'),
       expected: 'Not needed',
-      meaning: `Updates that are installed already do not work before a restart${reasons ? `: ${reasons}` : ''}.`,
+      meaning: `Updates that are already installed take effect only after a restart${reasons ? `: ${reasons}` : ''}.`,
     }),
   );
 };
@@ -91,7 +93,7 @@ export const judgeSupport: Judge = (subject) => {
     const { id, versionId } = 'sections' in audit ? identifySystem(audit) : { id: null, versionId: null };
     const isIdentified = id !== null && versionId !== null && (!isProxmoxNode(roleCode) || id === 'proxmox');
     // Nobody has said yet when the support of some systems ends, such as the newest one.
-    return isIdentified ? null : { notThere: 'The machine does not say which system it has' };
+    return isIdentified ? null : { notThere: 'The machine does not report which system it runs' };
   }
   const evidence = new Evidence(subject);
   // Without its own answer a node looks like the Debian that it is made of, whose support ends on another day.
@@ -101,7 +103,7 @@ export const judgeSupport: Judge = (subject) => {
       id: makeId('support'),
       expected: 'Supported',
       meaning:
-        'The maker of the system closes no more holes after that. Set up a new machine with a newer system and move over.',
+        'After that, the system no longer gets security fixes. Set up a new machine with a newer system and move to it.',
     }),
   );
 };

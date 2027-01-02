@@ -51,7 +51,7 @@ export async function runAudit(context: JobContext, wayIn: WayIn): Promise<unkno
   });
   const audit = readAudit(output);
   if (audit === undefined) {
-    throw new StepFailure(`fleet-audit gave no answer on the machine. ${problems.split('\n').at(-1) ?? ''}`);
+    throw new StepFailure(`fleet-audit returned nothing on the machine. ${problems.split('\n').at(-1) ?? ''}`);
   }
   return audit;
 }

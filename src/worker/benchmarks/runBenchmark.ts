@@ -54,17 +54,17 @@ const checkMilliseconds = 90_000;
 /** Shorter than the time that Docker gives the worker to stop. */
 const stopMilliseconds = 20_000;
 const endsByItself =
-  'The test ends there by itself within 2 minutes without Fleet, and deletes its file and everything else of it';
+  'Without contact to Fleet, the test ends there by itself within 2 minutes, and deletes its file and everything else it created';
 
 /** The network is never judged, so a repeat of it would only use traffic. */
 const networkOfRepetition: NetworkPlan = {
   isOn: false,
-  reason: 'This run only shows whether a slow result was chance',
+  reason: 'This run only shows whether a slow result was a one-off',
   isOwnersChoice: false,
 };
 
 /** One that gives no result holds the place until its time is over. */
-const explainWaiting = `Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}`;
+const explainWaiting = `Fleet benchmarks one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}`;
 
 type Beginning =
   | { state: 'started'; runId: string; network: NetworkPlan; isRepetition: boolean }
@@ -98,7 +98,7 @@ function begin({ database, settings, job, startedAt }: JobContext): Beginning {
           queueNextNight(transaction, machineId, { settings, isRepetition: benchmark?.isRepetition ?? false });
         }
         return skip(
-          `Its time was over at ${formatMoment(new Date(until))}${obstacle ? `. It waited for ${obstacle}` : ''}`,
+          `Its time ran out at ${formatMoment(new Date(until))}${obstacle ? `. It waited for ${obstacle}` : ''}`,
         );
       }
       if (obstacle)
@@ -129,11 +129,11 @@ async function prepare(context: JobContext, wayIn: WayIn): Promise<string | null
     const script = checkScript(context.settings);
     const { output, problems } = await runAsRoot(context, wayIn, { script, timeoutMilliseconds: checkMilliseconds });
     const check = readCheck(output);
-    if (!check) throw new StepFailure(`The machine could not be looked at. ${problems}`);
+    if (!check) throw new StepFailure(`The machine could not be checked. ${problems}`);
     return check;
   };
   const before = await look();
-  if (before.isBusy) return 'A benchmark of Fleet still runs on the machine';
+  if (before.isBusy) return 'A Fleet benchmark is still running on the machine';
   if (before.obstacle) return showText(before.obstacle);
   if (!before.isToolMissing) return null;
   await installTools(context, wayIn);
@@ -154,10 +154,10 @@ async function follow(
     await wait(lookMilliseconds, undefined, { signal: context.signal });
     const output = await askMachine(context, wayIn, lookScript);
     const look = output === null ? null : readLook(output);
-    if (look?.isDamaged) throw new StepFailure('The machine gave a result that Fleet cannot read');
+    if (look?.isDamaged) throw new StepFailure('The machine returned a result that Fleet cannot read');
     if (!look) {
       if (Date.now() - lastAnswer < longestSilenceMilliseconds) continue;
-      throw new StepFailure(`The machine has not answered for 2 minutes. ${endsByItself}`, 'no_answer');
+      throw new StepFailure(`The machine has not responded for 2 minutes. ${endsByItself}`, 'no_answer');
     }
     lastAnswer = Date.now();
     look.state?.lines.slice(linesShown).forEach((line) => context.log(showText(line)));
@@ -171,7 +171,7 @@ async function follow(
         );
       }
       throw new StepFailure(
-        'The test ended on the machine without a result. Its journal has the reason, under fleet-benchmark',
+        'The test ended on the machine without a result. The reason is in its journal, under fleet-benchmark',
       );
     }
   }
@@ -213,7 +213,7 @@ async function save(
     saveResults(transaction, subject, { keys: [benchmarkCheckKey] });
     // One repeat at most. With eight values, one of them is often slow by chance, and the repeats would never end.
     if (isRepetition || !needsRepetition(runs)) return;
-    context.log('Something was slower than usual for the first time. Fleet measures again the next day');
+    context.log('Something was slower than usual for the first time. Fleet runs the benchmark again the next day');
     queueRepetition(transaction, machineId, settings);
   });
   return missing;
@@ -235,7 +235,7 @@ const measure: Step = async (context) => {
   const plan = { network: network.isOn ? { limitBytes: network.limitBytes, places: network.places } : null };
   try {
     const { output, problems } = await runAsRoot(context, wayIn, { script: startScript(context.settings, plan) });
-    if (output.includes('state=busy')) return await skip('A benchmark of Fleet still runs on the machine');
+    if (output.includes('state=busy')) return await skip('A Fleet benchmark is still running on the machine');
     if (!output.includes('state=started')) throw new StepFailure(`The test could not be started. ${problems}`);
     const outcome = await follow(context, wayIn, readBootId(output));
     if ('skipped' in outcome) return await skip(outcome.skipped);
@@ -244,7 +244,7 @@ const measure: Step = async (context) => {
   } finally {
     await stop(context, wayIn);
   }
-  return succeededWith('Measured. The results are on the tab Benchmarks of the machine');
+  return succeededWith("Done. The results are on the machine's Benchmarks tab");
 };
 
 /** Without this its row would keep every other benchmark waiting for ever. */

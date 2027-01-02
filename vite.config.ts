@@ -24,10 +24,13 @@ export default defineConfig({
       // `src/web/main.ts` does this, and `pnpm dev` runs without it.
       name: 'listen-for-worker',
       configureServer: ({ middlewares, httpServer }) => {
+        const { FLEET_SOCKET_DIRECTORY: directory } = process.env;
         // Not before, so that a second one, which finds the port taken, leaves the file of the first alone.
-        httpServer?.once('listening', () =>
-          listenForWorker(middlewares, webSocketFileIn(process.env.FLEET_DATA_DIRECTORY ?? '.data')),
-        );
+        if (!directory) return;
+        httpServer?.once('listening', () => {
+          const stop = listenForWorker(middlewares, webSocketFileIn(directory));
+          httpServer.once('close', stop);
+        });
       },
     },
   ],

@@ -19,8 +19,8 @@ export function ConnectionNotice() {
   useEffect(() => {
     if (!wasReloadedForUpdate()) return;
     notification.info({
-      title: 'Fleet runs another version now',
-      description: 'This page was loaded again. If you had just pressed a button, look whether it worked.',
+      title: 'Fleet is now running a different version',
+      description: 'This page has been reloaded. If you had just pressed a button, check whether it worked.',
     });
   }, [notification]);
 
@@ -28,8 +28,8 @@ export function ConnectionNotice() {
     if (!isAway) return undefined;
     notification.warning({
       key: awayKey,
-      title: 'Fleet is restarting, or cannot be reached',
-      description: 'This page tries again by itself.',
+      title: 'Fleet is restarting or cannot be reached',
+      description: 'This page reconnects automatically.',
       duration: false,
       closable: false,
     });
@@ -40,8 +40,8 @@ export function ConnectionNotice() {
     if (refusal === null) return undefined;
     notification.warning({
       key: refusedKey,
-      title: 'You are not signed in to Fleet any more',
-      description: `${refusal} What this page shows can be old.`,
+      title: 'You are no longer signed in to Fleet',
+      description: `${refusal} The information on this page may be out of date.`,
       duration: false,
       closable: false,
       actions: (
@@ -63,9 +63,9 @@ export function ConnectionNotice() {
       }
       notification.info({
         key: updatedKey,
-        title: 'Fleet runs another version now',
+        title: 'Fleet is now running a different version',
         description: isPageHeld()
-          ? 'Reload to continue. What you have entered here and not saved is then gone.'
+          ? 'Reload to continue. Anything you have entered here but not saved will be lost.'
           : 'Reload to continue.',
         duration: false,
         closable: false,

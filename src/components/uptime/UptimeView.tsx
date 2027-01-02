@@ -34,7 +34,7 @@ export function UptimeView({ machineId }: UptimeViewProps) {
   const pause = (hours: number | null) =>
     void change(
       () => pauseMonitorAlerts({ data: { monitorId: null, machineId, hours } }),
-      hours === null ? 'The alerts are on again' : 'The alerts are paused',
+      hours === null ? 'Alerts turned on' : 'Alerts paused',
     );
   return (
     <div className="flex flex-col gap-4">
@@ -42,7 +42,7 @@ export function UptimeView({ machineId }: UptimeViewProps) {
         <Alert
           type="warning"
           showIcon
-          title="Nobody tells you when Fleet itself is down"
+          title="You are not alerted when Fleet itself is down"
           description={
             <>
               Set up the heartbeat first, in <Link to="/settings/integrations">Settings &gt; Integrations</Link>.{' '}
@@ -70,7 +70,7 @@ export function UptimeView({ machineId }: UptimeViewProps) {
           showIcon
           title={
             <>
-              Register the machine that Fleet runs on first, in <Link to="/settings/setup">Settings &gt; Setup</Link>
+              <Link to="/machines/fleet-host">Register the Fleet host</Link> first
             </>
           }
         />

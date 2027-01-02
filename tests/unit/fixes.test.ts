@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readMachineChecks } from '../../src/server/checks/readChecks';
-import { itemOfRule } from '../../src/server/checks/judges/firewall';
+import { itemOfRule, overriddenGuardId } from '../../src/server/checks/judges/firewall';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import {
+  checkResult,
   event,
   expectedState,
   firewallState,
@@ -16,6 +17,7 @@ import {
   jobStep,
   machine,
   machineAddress,
+  role,
   sshAccess,
 } from '../../src/server/database/schema';
 import { readSavedAudit, saveAudit } from '../../src/server/detection/savedAudit';
@@ -25,6 +27,7 @@ import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall
 import { writeInsertCommand, writeUfwCommand } from '../../src/server/fixes/centralCommands';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
 import { formatMoment } from '../../src/server/formatMoment';
+import { runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
@@ -488,6 +491,147 @@ describe('making the change that the owner saw', () => {
   });
 });
 
+describe('what Fleet does not fix', () => {
+  const notFixable = { ok: false, problem: expect.stringContaining('Fleet cannot fix this finding') };
+  const jobs = () => database.select().from(job).all();
+  /** An open finding of a check that the sample has no answer for. */
+  const open = (checkKey: CheckKey, id: string) => {
+    const firstSeenAt = new Date();
+    const difference = { id, actual: 'Found', expected: null, severity: 'warning', meaning: 'Example' } as const;
+    database
+      .insert(checkResult)
+      .values({
+        machineId,
+        checkKey,
+        status: 'changed',
+        severity: 'warning',
+        actual: { items: [], problem: null, notChecked: null, isReviewed: true },
+        differences: [{ ...difference, firstSeenAt: firstSeenAt.toISOString() }],
+        firstSeenAt,
+        checkedAt: firstSeenAt,
+      })
+      .run();
+  };
+  const overrideGuard = () => open('firewall_package_guard', overriddenGuardId);
+  const findingOf = (key: CheckKey, text = '') => ({ checkKey: key, mark: findMark(key, text) });
+  const isOffered = (key: CheckKey) =>
+    readMachineChecks(database, machineId, checkedAt)
+      .checks.find((entry) => entry.key === key)
+      ?.differences.map(({ canFix }) => canFix);
+  /** A job that got a finding before Fleet refused it. */
+  const giveFinding = (jobId: string, finding: ReturnType<typeof findingOf>) => {
+    const { parameters } = jobs().find(({ id }) => id === jobId) ?? {};
+    database
+      .update(job)
+      .set({ parameters: { ...(parameters as object), finding } })
+      .where(eq(job.id, jobId))
+      .run();
+  };
+  const runAgain = (jobId: string) =>
+    runJobAgain(database, { jobId, login: null, tryAnyway: false }, { actor, settings });
+
+  it('starts nothing for the protection that somebody has overridden', () => {
+    overrideGuard();
+    expect(isOffered('firewall_package_guard')).toEqual([false]);
+    expect(fix('firewall_package_guard')).toEqual(notFixable);
+    expect(jobs()).toEqual([]);
+  });
+
+  it('starts nothing for a check without a fix', () => {
+    open('tailscale_tag', 'tag');
+    expect(isOffered('tailscale_tag')).toEqual([false]);
+    expect(fix('tailscale_tag')).toEqual(notFixable);
+    expect(jobs()).toEqual([]);
+  });
+
+  it.each([{ manageLevel: 'record' }, { lifecycle: 'retired' }, { kind: 'network_device' }] as const)(
+    'starts nothing on a machine that Fleet does not check: %o',
+    (values) => {
+      addUser();
+      check();
+      const mark = findMark('accounts_logins', 'sam');
+      database.update(machine).set(values).run();
+      expect(startFix(database, { machineId, checkKey: 'accounts_logins', mark }, options())).toEqual(notFixable);
+      expect(jobs()).toEqual([]);
+    },
+  );
+
+  it('does not let a preview of it be confirmed, or run again', async () => {
+    const id = await previewUser();
+    overrideGuard();
+    giveFinding(id, findingOf('firewall_package_guard'));
+    const before = jobs();
+    expect(applyPreview(database, id, options())).toEqual(notFixable);
+    expect(runAgain(id)).toEqual(notFixable);
+    expect(jobs()).toEqual(before);
+  });
+
+  it('runs a failed fix again to finish it, but not once Fleet cannot fix it', async () => {
+    applyPreview(database, await previewUser(), options());
+    set('arms-nothing');
+    const { id, status } = await runNext();
+    expect(status).toBe('failed');
+    const finding = findingOf('accounts_logins', 'sam');
+    overrideGuard();
+    giveFinding(id, findingOf('firewall_package_guard'));
+    const before = jobs();
+    expect(runAgain(id)).toEqual(notFixable);
+    expect(jobs()).toEqual(before);
+    giveFinding(id, finding);
+    expect(runAgain(id)).toEqual({ ok: true, jobId: id });
+    database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+    valueOf<object[]>(audit, 'accounts.login_users').pop();
+    check();
+    // The change can be on the machine with the undo still armed, so the owner has to be able to finish.
+    expect(runAgain(id)).toEqual({ ok: true, jobId: id });
+    database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+    database.update(machine).set({ manageLevel: 'record' }).run();
+    expect(runAgain(id)).toEqual(notFixable);
+    database.update(machine).set({ manageLevel: 'manage' }).run();
+    database.update(job).set({ status: 'succeeded' }).where(eq(job.id, id)).run();
+    const ended = jobs();
+    expect(runAgain(id)).toMatchObject({ ok: false, problem: expect.stringContaining('no longer open') });
+    expect(jobs()).toEqual(ended);
+  });
+
+  const neverChanged: [string, string, () => void][] = [
+    ['the Fleet host', 'This is the Fleet host', () => database.update(machine).set({ isCentral: true }).run()],
+    [
+      'a Proxmox node',
+      'Proxmox node',
+      () => {
+        const nodeRole = database.select().from(role).where(eq(role.code, 'pve')).get();
+        database.update(machine).set({ primaryRoleId: nodeRole?.id }).run();
+      },
+    ],
+    [
+      'a machine behind a home gateway',
+      'only through the home gateway',
+      () => {
+        database.update(sshAccess).set({ host: '192.168.50.9', port: 22 }).run();
+        database.update(machine).set({ hosting: 'home' }).where(eq(machine.id, machineId)).run();
+      },
+    ],
+  ];
+  it.each(neverChanged)('changes nothing on %s, whichever function is called', async (_, problem, become) => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    set('arms-nothing');
+    const failed = await runNext();
+    const before = jobs();
+    become();
+    const refused = { ok: false, problem: expect.stringContaining(problem) };
+    expect(fix('accounts_logins', 'sam')).toMatchObject({ ok: true, start: { kind: 'by_hand' } });
+    const added = { action: 'allow', protocol: 'tcp', port: '8080', source: null } as const;
+    const change = startFirewallChange(database, { machineId, add: added, remove: null }, options());
+    expect(change.ok && change.start.kind === 'preview').toBe(false);
+    expect(applyPreview(database, id, options())).toEqual(refused);
+    expect(runAgain(id)).toEqual(refused);
+    expect(runAgain(failed.id)).toEqual(refused);
+    expect(jobs()).toEqual(before);
+  });
+});
+
 describe('the tab Firewall', () => {
   const rule: OwnerRule = { action: 'allow', protocol: 'tcp', port: '8080', source: null };
   const ruleOnMachine = (values: Partial<UfwRule> = {}): UfwRule => ({
@@ -567,7 +711,7 @@ describe('the tab Firewall', () => {
     expect(problem).toBeNull();
     expect(rules).toHaveLength(3);
     expect(rules[0]).toMatchObject({ madeBy: 'owner', isUnused: true, problem: null, form: rule });
-    expect(rules[0]?.text).toBe('Lets in TCP port 8080 from everywhere');
+    expect(rules[0]?.text).toBe('Allows TCP port 8080 from everywhere');
     expect(rules[1]).toMatchObject({ madeBy: 'fleet', problem: expect.stringContaining('setup'), form: null });
     expect(rules[2]).toMatchObject({ madeBy: 'other', form: null });
     expect(rules[2]?.comment).not.toContain('\u001b');
@@ -733,7 +877,7 @@ describe('the tab Firewall', () => {
     const isBack = 'The settings from before the change are back';
     const answers = [
       ['"result":"open","ssh":"open to the internet"', 'The undo ran, and SSH is open to the internet'],
-      ['"result":"restored","ssh":"not known"', 'could not read whether SSH is closed now'],
+      ['"result":"restored","ssh":"not known"', 'could not determine whether SSH is closed now'],
       ['"result":"restored","ssh":"as before"', isBack],
     ] as const;
     for (const [answer, expected] of answers) {
@@ -803,14 +947,14 @@ describe('the tab Firewall', () => {
       const result = remove(other);
       expect(result).toMatchObject({ start: { commands: ['sudo ufw status numbered', 'sudo ufw delete <number>'] } });
       const reason = result.ok && result.start.kind === 'by_hand' ? result.start.reason : '';
-      expect(reason).toContain('Delete only the rule that "Lets in TCP port 9000 from everywhere, only over IPv4"');
-      expect(reason).toContain(`what the machine said at ${formatMoment(checkedAt)}`);
+      expect(reason).toContain('Delete only the rule that "Allows TCP port 9000 from everywhere, only over IPv4"');
+      expect(reason).toContain(`what the machine reported at ${formatMoment(checkedAt)}`);
       expect(reason).toContain('sudo systemctl start fleet-audit');
       expect(reason).not.toContain('Then run');
     });
 
     it.each([
-      ['firewall', 'ufw_rules', 'the rules of the firewall'],
+      ['firewall', 'ufw_rules', 'the firewall rules'],
       ['firewall', 'ufw_settings', 'the settings of UFW'],
       ['ssh', 'settings', 'the settings of the SSH server'],
     ])('gives no command while %s.%s is not known', (section, name, text) => {
@@ -863,7 +1007,7 @@ describe('the tab Firewall', () => {
       defaults.incoming = 'allow';
       check();
       expect(fix('firewall_rules', '9999')).toMatchObject({
-        start: { commands: [], reason: expect.stringContaining('what no rule refuses') },
+        start: { commands: [], reason: expect.stringContaining('everything that no rule blocks') },
       });
       defaults.incoming = before;
       const files = valueOf<{ other_files_sha256: Record<string, string> }>(
@@ -881,7 +1025,7 @@ describe('the tab Firewall', () => {
       setRules(other);
       generatedAt = new Date(Date.now() - 11 * 60_000);
       check();
-      expect(remove(other)).toMatchObject(refuses(`it did that at ${formatMoment(generatedAt)}`));
+      expect(remove(other)).toMatchObject(refuses(`the last check was at ${formatMoment(generatedAt)}`));
       expect(remove(other)).toMatchObject(refuses('sudo systemctl start fleet-audit'));
       generatedAt = new Date(Date.now() + 3 * 24 * 60 * 60_000);
       check();
@@ -896,7 +1040,7 @@ describe('the tab Firewall', () => {
       check();
       setUnknown('firewall', 'ufw_rules');
       check();
-      expect(remove(other)).toMatchObject(refuses('does not know all of the rules of the firewall'));
+      expect(remove(other)).toMatchObject(refuses('does not know all of the firewall rules'));
     });
 
     it('names the line of a file that the machine could not judge', () => {
@@ -1100,14 +1244,14 @@ describe('the tab Firewall', () => {
       setRules(web, opening, ...home);
       setLoaded([...fromSetup, web, ...home]);
       check();
-      expect(remove(web)).toMatchObject(refuses('can make UFW load all its rules from its files again'));
+      expect(remove(web)).toMatchObject(refuses('can make UFW reload all its rules from its files'));
       expect(remove(opening)).toMatchObject(deleted);
       // It is there for both address families, and the first delete would load the other one.
       const six = { ...opening, family: 'ipv6', to_address: '::/0', from_address: '::/0' } as const;
       setRules(web, opening, ...home, six);
       setLoaded([...fromSetup, web, ...home]);
       check();
-      expect(remove(opening)).toMatchObject(refuses('Take all its lines out of /etc/ufw/user.rules'));
+      expect(remove(opening)).toMatchObject(refuses('remove all its lines from /etc/ufw/user.rules'));
       setLoaded([...fromSetup, web, opening, ...home, six]);
       check();
       expect(remove(opening).ok).toBe(true);
@@ -1396,7 +1540,7 @@ it('reads from a preview what would change, without the names of temporary files
   read('Needs the file', { failed: true, action: 'command', msg: 'not there' }, 'failed');
   expect(report).toMatchObject({
     changes: ['Write the file\n- old\n+ new'],
-    notes: ['Cannot be shown before it runs: Run it'],
+    notes: ['Cannot be previewed: Run it'],
     reason: 'not there',
     isRefused: false,
   });

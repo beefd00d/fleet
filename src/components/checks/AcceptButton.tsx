@@ -45,7 +45,7 @@ export function AcceptButton({ check, lines, marks, label = 'This is expected' }
         confirmLoading={isSaving}
         destroyOnHidden
       >
-        <p>{title}. Fleet stops reporting this:</p>
+        <p>{title}. Fleet will stop reporting this:</p>
         <ul className="max-h-72 overflow-y-auto pl-5">
           {(asked?.lines ?? []).map((line, index) => (
             // Two of them can read the same.
@@ -58,7 +58,9 @@ export function AcceptButton({ check, lines, marks, label = 'This is expected' }
           <Form.Item
             name="reason"
             label="Why is it expected?"
-            rules={[schemaRule(acceptCheckSchema.shape.reason, 'Say why this is expected', 'Use up to 500 characters')]}
+            rules={[
+              schemaRule(acceptCheckSchema.shape.reason, 'Enter why this is expected', 'Use up to 500 characters'),
+            ]}
           >
             <Input autoFocus placeholder="I added this user for the backup" />
           </Form.Item>
