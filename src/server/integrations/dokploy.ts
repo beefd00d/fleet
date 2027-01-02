@@ -43,9 +43,9 @@ export class DokployError extends Error {
   }
 }
 
-const tooLong = () => new DokployError('The answer of Dokploy is too long for Fleet');
+const tooLong = () => new DokployError("Dokploy's response is too long for Fleet");
 
-/** Dokploy did not answer in time, so nobody knows whether it did what was asked. */
+/** Dokploy did not respond in time, so nobody knows whether it did what was asked. */
 class NoAnswerInTimeError extends DokployError {}
 
 const shownText = z.string().transform((text) => text.replace(/\p{C}/gu, '').slice(0, longestText));
@@ -173,15 +173,15 @@ async function ask(
     signal.throwIfAborted();
     if (error instanceof TooLongError) throw tooLong();
     if (error instanceof Error && error.name === 'TimeoutError') {
-      throw new NoAnswerInTimeError('Dokploy did not answer in time');
+      throw new NoAnswerInTimeError('Dokploy did not respond in time');
     }
     throw new DokployError('Dokploy cannot be reached');
   }
   if (text !== null) return parseJson(text);
   if (status === unauthorizedStatus || status === forbiddenStatus) {
-    throw new DokployError('Dokploy does not accept the key of Fleet for this', status);
+    throw new DokployError("Dokploy does not accept Fleet's API key for this", status);
   }
-  throw new DokployError(`Dokploy answered with HTTP ${status}`, status);
+  throw new DokployError(`Dokploy responded with HTTP ${status}`, status);
 }
 
 /** Null for anything else. The error of `JSON.parse` has a part of the text in it, so it ends here. */
@@ -198,7 +198,7 @@ function read<Schema extends z.ZodType>(schema: Schema, answer: unknown): z.infe
   const { success, data, error } = schema.safeParse(answer);
   if (success) return data;
   const field = error.issues[0]?.path.filter((part) => typeof part === 'string').join('.');
-  throw new DokployError(`Dokploy gave an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
+  throw new DokployError(`Dokploy sent a response that Fleet does not recognize${field ? `, at ${field}` : ''}`);
 }
 
 /** All items, or an error when Fleet cannot read one. */
@@ -309,7 +309,7 @@ export function connectToDokploy(access: DokployAccess, signal: AbortSignal, pau
         if (error.status === forbiddenStatus) return false;
         throw error;
       }
-      throw new DokployError('Dokploy gave an answer that Fleet does not know');
+      throw new DokployError('Dokploy sent a response that Fleet does not recognize');
     },
   };
 }
@@ -323,7 +323,7 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
   /** For changes of which only the success matters. What is no JSON comes from something else than Dokploy. */
   const change = async (path: string, body: object, limitMilliseconds?: number) => {
     if ((await post(path, body, limitMilliseconds)) === null) {
-      throw new DokployError('Dokploy gave an answer that Fleet does not know');
+      throw new DokployError('Dokploy sent a response that Fleet does not recognize');
     }
   };
   return {
@@ -386,9 +386,9 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
       const parts: [string, boolean][] = [
         ['Docker', found.docker.enabled],
         ['Docker Swarm', found.isSwarmInstalled],
-        ['the network of Dokploy', found.isDokployNetworkInstalled],
+        ["Dokploy's network", found.isDokployNetworkInstalled],
         ['Traefik', found.traefik.enabled],
-        ['the folder of Dokploy', found.isMainDirectoryInstalled],
+        ["Dokploy's folder", found.isMainDirectoryInstalled],
         ['sudo without a password', privilegesForSetup.includes(found.privilegeMode)],
       ];
       return parts.filter(([, isThere]) => !isThere).map(([name]) => name);

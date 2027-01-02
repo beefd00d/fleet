@@ -92,8 +92,8 @@ const phoneOrders: readonly { value: string; label: string; compare: Compare }[]
   { value: 'name', label: 'By name', compare: byName },
   { value: 'waiting', label: 'Most security updates first', compare: byWaiting },
   { value: 'restart', label: 'Longest wait for a restart first', compare: byRestart },
-  { value: 'success', label: 'Oldest automatic success first', compare: byLastSuccess },
-  { value: 'support', label: 'First end of support first', compare: bySupport },
+  { value: 'success', label: 'Longest without automatic updates first', compare: byLastSuccess },
+  { value: 'support', label: 'Earliest end of support first', compare: bySupport },
 ];
 
 interface UpdatesPageProps {
@@ -110,7 +110,7 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
   // Nothing is installed on a machine that the owner does not see.
   const chosenIds = found.filter(({ id, canInstall }) => canInstall && chosen.includes(id)).map(({ id }) => id);
   const nothing = (
-    <Empty description={rows.length === 0 ? 'No machines in use yet' : 'No machine fits this filter'}>
+    <Empty description={rows.length === 0 ? 'No machines in use yet' : 'No machines match this filter'}>
       {rows.length > 0 && <Button onClick={() => onShow(undefined)}>Show all machines</Button>}
     </Empty>
   );
@@ -130,14 +130,14 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
       />
       {supportDatesFrom && (
         <p className="m-0 text-text-secondary">
-          The dates of support were last compared on {supportDatesFrom}, so they can be out of date. A newer version of
-          Fleet can have newer ones.
+          The support dates were last verified on {supportDatesFrom}, so they may be out of date. A newer version of
+          Fleet may have newer dates.
         </p>
       )}
       {run && (
         <Card
           size="small"
-          title={run.isActive ? 'Fleet is updating several machines' : 'The last update of several machines'}
+          title={run.isActive ? 'Fleet is updating several machines' : 'The last multi-machine update'}
           extra={
             <Link to="/jobs/$jobId" params={{ jobId: run.jobId }}>
               Started {run.startedAt}
@@ -151,7 +151,7 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
         <InstallOnMachines machineIds={chosenIds} scope="security" />
         <InstallOnMachines machineIds={chosenIds} scope="all" />
         <span className="text-text-secondary">
-          {chosenIds.length === 0 ? 'Choose the machines first' : `${chosenIds.length} chosen`}
+          {chosenIds.length === 0 ? 'Select machines first' : `${chosenIds.length} selected`}
         </span>
       </div>
       <div className="hidden md:block">
@@ -165,7 +165,7 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
             onChange: (_keys, selected) => setChosen(selected.map(({ id }) => id)),
             getCheckboxProps: (row) => ({
               disabled: !row.canInstall,
-              'aria-label': `Choose ${machineTitle(row)}`,
+              'aria-label': `Select ${machineTitle(row)}`,
             }),
           }}
           scroll={{ x: 'max-content' }}
@@ -196,7 +196,7 @@ function MachineCards({ rows, chosenIds, onChoose }: MachineCardsProps) {
         onChange={setOrder}
         options={phoneOrders.map(({ value, label }) => ({ value, label }))}
       />
-      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Updates of machines">
+      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Machine updates">
         {rows.toSorted(phoneOrders.find(({ value }) => value === order)?.compare).map((row) => (
           <li key={row.id}>
             <Card
@@ -206,7 +206,7 @@ function MachineCards({ rows, chosenIds, onChoose }: MachineCardsProps) {
                   {row.canInstall && (
                     <Checkbox
                       className="me-2"
-                      aria-label={`Choose ${machineTitle(row)}`}
+                      aria-label={`Select ${machineTitle(row)}`}
                       checked={chosenIds.includes(row.id)}
                       onChange={({ target }) =>
                         onChoose(target.checked ? [...chosenIds, row.id] : chosenIds.filter((id) => id !== row.id))
@@ -246,7 +246,7 @@ function MachineLink({ row }: { row: MachineUpdatesRow }) {
       <Link to="/machines/$machineId" params={{ machineId: row.id }} search={{ tab: 'updates' }}>
         {machineTitle(row)}
       </Link>{' '}
-      {row.isCentral && <Tag>Central</Tag>}
+      {row.isCentral && <Tag>Fleet host</Tag>}
     </>
   );
 }
@@ -268,7 +268,7 @@ function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount, trueNas } }:
   if (!waiting) return text;
   return (
     <div>
-      <TimedValue timeText={`Package lists of ${listsRefreshedAt ?? 'an unknown time'}`}>{text}</TimedValue>
+      <TimedValue timeText={`Package lists from ${listsRefreshedAt ?? 'an unknown time'}`}>{text}</TimedValue>
       {paidPlanCount !== null && paidPlanCount > 0 && (
         <div className="text-xs text-text-secondary">{paidPlanCount} more need a paid plan</div>
       )}
@@ -293,7 +293,11 @@ function Automatic({ row }: { row: MachineUpdatesRow }) {
   return (
     <div>
       <div>
-        {lastAutoSuccess ? `Last worked ${lastAutoSuccess.text}` : isTurnedOff ? notApplicableText : 'No success known'}
+        {lastAutoSuccess
+          ? `Last success ${lastAutoSuccess.text}`
+          : isTurnedOff
+            ? notApplicableText
+            : 'No successful run known'}
       </div>
       {isTurnedOff && <div className="text-xs text-text-secondary">Turned off</div>}
       {hasAutoRunFailed && <div className="text-xs text-text-secondary">The last run failed</div>}

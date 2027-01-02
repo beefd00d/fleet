@@ -17,14 +17,14 @@ import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard, type IntegrationStatus } from '../integrations/IntegrationCard';
 import { useStartJob } from '../machineUpdates/useStartJob';
 
-const installerCommand = './bootstrap/install.sh --logs root@<address of the central machine>';
+const installerCommand = './bootstrap/install.sh --logs root@<address of the Fleet host>';
 const hoursPerDay = 24;
 
 const sendingTags: Record<ShownLogDelivery['machines'][number]['sends'], { color: string; text: string }> = {
   yes: { color: 'success', text: 'Sends its logs' },
-  no: { color: 'warning', text: 'Does not send' },
-  other: { color: 'warning', text: 'Not to all log servers' },
-  unknown: { color: 'default', text: 'Not known' },
+  no: { color: 'warning', text: 'Does not send its logs' },
+  other: { color: 'warning', text: 'Not to every log server' },
+  unknown: { color: 'default', text: 'Unknown' },
 };
 
 const MachineLink = ({ id, name }: { id: string; name: string }) => (
@@ -54,7 +54,7 @@ function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
             <code className="break-all">{address}</code>
             <Popconfirm
               title={`Stop the log server on ${name} for 3 minutes?`}
-              description="The other one goes on. What is missing waits on each machine, and arrives afterwards. TrueNAS may leave a gap."
+              description="The other log server continues. Each machine keeps the missing lines and sends them afterwards. Logs from TrueNAS may have a gap."
               okText="Stop and test"
               onConfirm={() => void start(() => startLogTest({ data: { machineId } }))}
             >
@@ -75,13 +75,13 @@ function ServerList({ servers }: Pick<ShownLogDelivery, 'servers'>) {
             <Alert
               type="error"
               showIcon
-              title="Its disk is nearly full, so it takes no more logs. Free some space on it"
+              title="Its disk is nearly full, so it no longer accepts logs. Free up some space on it"
             />
           )}
           {space && <span className="text-text-secondary">{space.text}</span>}
           {testProblem && (
             <span className="text-text-secondary">
-              No test now:{' '}
+              Cannot be tested now:{' '}
               <MachineOfTexts value={machineId}>
                 <LinkedText text={testProblem} />
               </MachineOfTexts>
@@ -145,7 +145,7 @@ function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
       title: started === 1 ? 'One job has started' : `${started} jobs have started`,
       content: (
         <>
-          <p>Each machine shows its job on the tab Jobs.</p>
+          <p>Each machine shows its job on the Jobs tab.</p>
           {refused.length > 0 && (
             <ul>
               {refused.map(({ id, name, problem }) => (
@@ -182,8 +182,8 @@ function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
       </div>
       {central && central.sends !== 'yes' && (
         <div>
-          <p className="mt-0 mb-2">Fleet never changes the machine that it runs on. For {central.name}, run this:</p>
-          <Command where="On your workstation, in the folder of Fleet" text={installerCommand} />
+          <p className="mt-0 mb-2">Fleet never changes the Fleet host. For {central.name}, run this:</p>
+          <Command where="On your workstation, in the Fleet folder" text={installerCommand} />
         </div>
       )}
     </>
@@ -198,8 +198,9 @@ export function LogServers() {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        Every machine sends its logs to two log servers, and each keeps all of them for up to 30 days. They need a
-        machine each, with the role <code>log</code>. <GuideLink to={guideLinks.logServers}>How it works</GuideLink>
+        Every machine sends its logs to two log servers, and each log server keeps all logs for up to 30 days. Each log
+        server needs its own machine, with the role <code>log</code>.{' '}
+        <GuideLink to={guideLinks.logServers}>How it works</GuideLink>
       </p>
       {missing && <Alert type="warning" showIcon title={missing} />}
       {servers.length > 0 && <ServerList servers={servers} />}
@@ -217,7 +218,7 @@ export function LogServers() {
           <SenderList machines={machines} />
           {coveredHours !== null && (
             <p className="m-0">
-              A log server can be away for about {describeTime(coveredHours)} before the machine with the most logs
+              A log server can be down for about {describeTime(coveredHours)} before the machine with the most logs
               starts to lose its oldest ones.
             </p>
           )}

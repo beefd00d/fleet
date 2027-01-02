@@ -101,7 +101,7 @@ export function ServicesView({ machineId, search, onSearch }: ServicesViewProps)
   };
   const nothing = (
     <Empty
-      description={services.length === 0 ? 'Fleet knows of nothing that runs here' : 'No service fits this search'}
+      description={services.length === 0 ? 'Fleet does not know of any services here' : 'No services match this search'}
     >
       {services.length > 0 && <Button onClick={showAll}>Show all services</Button>}
     </Empty>
@@ -114,10 +114,10 @@ export function ServicesView({ machineId, search, onSearch }: ServicesViewProps)
       ))}
       {machineId !== null && canLook && (
         <div className="flex flex-wrap items-center gap-2">
-          <CheckNowButton machineId={machineId} isChecking={isChecking} label="Look now" />
+          <CheckNowButton machineId={machineId} isChecking={isChecking} label="Check now" />
           <span className="text-text-secondary">
-            Pulse does not show the containers of this machine now. Fleet can look at the machine itself to see which of
-            them run.
+            Pulse does not show this machine&apos;s containers now. Fleet can check on the machine itself which of them
+            run.
           </span>
         </div>
       )}
@@ -299,9 +299,9 @@ function OwnLine({ own, hasMachine }: { own: OwnContainers; hasMachine: boolean 
   return (
     <p className="m-0 text-text-secondary">
       {hasMachine && `${machineTitle({ name: machineName })}: `}
-      not listed are the containers of Dokploy and Fleet themselves ({names.join(', ')}).
+      the containers of Dokploy and Fleet themselves are not listed ({names.join(', ')}).
       {isKnown &&
-        ` They use ${processorText(own)} CPU and ${memoryText(own)} RAM${isUsageIncomplete ? ', without those that did not say it' : ''}.`}
+        ` They use ${processorText(own)} CPU and ${memoryText(own)} RAM${isUsageIncomplete ? ', not counting containers that did not report it' : ''}.`}
     </p>
   );
 }

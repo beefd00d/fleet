@@ -30,17 +30,17 @@ export async function findDomainInDokploy(
   const machineName = target?.name ?? 'the machine';
   const unknown = (reason: string) => ({
     state: 'unchecked' as const,
-    text: `Whether Dokploy has ${name} set up on ${machineName} is not known: ${reason}. Look there yourself`,
+    text: `Whether Dokploy has ${name} set up on ${machineName} is unknown: ${reason}. Check in Dokploy yourself`,
   });
   const exclusion = target?.isCentral ? null : findDokployExclusion(database, machineId);
   if (exclusion)
     return {
       state: 'unchecked',
-      text: `Dokploy is not used on ${machineName}, so Fleet did not look there for ${name}`,
+      text: `Dokploy is not used on ${machineName}, so Fleet did not check there for ${name}`,
     };
   const access = dokployReadAccess.read(settings);
   if (access.state === 'missing') return unknown('it is not connected to Fleet');
-  if (access.state === 'unreadable') return unknown('its keys cannot be opened');
+  if (access.state === 'unreadable') return unknown('its API keys cannot be decrypted');
 
   const dokploy = connectToDokploy(access.access, AbortSignal.any([signal, AbortSignal.timeout(limitMilliseconds)]));
   try {
@@ -54,12 +54,12 @@ export async function findDomainInDokploy(
           .filter(({ serverId, ipAddress }) => serverId === registered || own.has(ipAddress.toLowerCase()))
           .map(({ serverId }) => serverId);
     if (serverIds.length === 0) {
-      if (unreadableServers > 0) return unknown('Fleet could not read every server there');
+      if (unreadableServers > 0) return unknown('Fleet could not read every server in Dokploy');
       // Such as one that lost its SSH key there, which a read-only key does not see.
-      if (registered) return unknown('the machine is registered there, but the read-only key does not see it');
+      if (registered) return unknown('the machine is registered in Dokploy, but the read-only key does not show it');
       return {
         state: 'warning',
-        text: `Dokploy has no ${name} on ${machineName}, because that machine is not registered there`,
+        text: `Dokploy has no ${name} on ${machineName}, because that machine is not registered in Dokploy`,
       };
     }
 
@@ -115,7 +115,7 @@ export async function findDomainInDokploy(
         );
       }
     }
-    if (isIncomplete) return unknown('Fleet could not read every service there');
+    if (isIncomplete) return unknown('Fleet could not read every service in Dokploy');
     const present = [
       ...(elsewhere.size > 0 ? [`. It is on ${[...elsewhere].join(' and ')}`] : []),
       ...(below.size > 0 ? [`. It has only ${[...below].join(', ')}`] : []),

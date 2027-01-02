@@ -109,14 +109,14 @@ test('the tab Errors counts, shows the latest when asked, and hides one', async 
   const tab = page.getByRole('tabpanel');
   await expect(tab.getByRole('region', { name: 'Last 24 hours' })).toContainText('1,003');
   await expect(tab).toContainText('Hidden by you12');
-  await expect(tab).toContainText('Lines of containers without a level190');
-  await expect(tab).toContainText('can hold passwords');
+  await expect(tab).toContainText('Container lines without a level190');
+  await expect(tab).toContainText('can contain passwords');
   await expectReadableText(page);
 
   await askForErrors(tab);
   await work(fleet.dataDirectory, { read_log_errors: readGroups });
   const latest = tab.getByRole('region', { name: 'Latest errors' });
-  await expect(tab).toContainText('Errors can be missing in this list');
+  await expect(tab).toContainText('Errors can be missing from this list');
   await expect(latest).toContainText('1,000 times');
   await expect(latest).toContainText('There are more than 50 different errors');
   await expect(latest.getByRole('listitem').filter({ hasText: 'evil' })).toContainText(hostile);

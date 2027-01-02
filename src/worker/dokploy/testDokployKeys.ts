@@ -32,12 +32,12 @@ async function findKeyProblems(address: string, keys: DokployKeys, signal: Abort
   };
   await ask('readKey', async (access) =>
     (await connectToDokploy(access, signal).canChange())
-      ? 'can change things in Dokploy. Create another one with the access "Read-only", and enter that'
+      ? 'can change things in Dokploy. Create another key with "Read-only" access, and enter that'
       : null,
   );
   await ask('setupKey', async (access) => {
     if (!(await connectToDokploy(access, signal).canChange())) {
-      return 'may only look, so it cannot add servers. Create another one with full access, and enter that';
+      return 'has only read access, so it cannot add servers. Create another key with full access, and enter that';
     }
     await changeDokploy(access, signal).listServers();
     return null;
@@ -66,7 +66,7 @@ export const testDokployKeys: Step = async ({ database, settings, job, signal, l
   if (now?.readKey !== before?.readKey || now?.setupKey !== before?.setupKey) {
     throw new StepFailure('The keys were changed while Fleet tested them. Nothing was saved');
   }
-  log('The read-only key can look and change nothing, and the key for setups can add servers');
+  log('The read-only key can read but not change anything, and the key for setups can add servers');
   const saved = saveTestedKeys(database, settings, { address: place.address, keys, isNew: entered !== null });
   if (!saved.ok) throw new StepFailure(saved.problem);
   return succeeded;

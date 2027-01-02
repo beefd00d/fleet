@@ -30,7 +30,7 @@ async function download(address: string, dataDirectory: string, signal: AbortSig
 
 /**
  * Looks every hour whether Fleet has a database that it may use, as long as the worker runs. This is no scheduled task, because the owner could
- * turn that off, and the licence of GeoLite2 still counts. Never throws.
+ * turn that off, and the license of GeoLite2 still counts. Never throws.
  */
 export async function keepLocationDatabases(database: Database, settings: WorkerSettings, signal: AbortSignal) {
   while (!isAborted(signal)) {

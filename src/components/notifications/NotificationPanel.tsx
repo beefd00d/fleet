@@ -54,9 +54,9 @@ export function NotificationPanel() {
       <SessionList timeZone={data?.timeZone} onRead={keepFocus} />
       <section>
         <h3 className="mt-0 mb-2 text-base font-semibold">From Fleet</h3>
-        {isError && <Alert className="mb-3" type="warning" showIcon title="Fleet does not answer" />}
+        {isError && <Alert className="mb-3" type="warning" showIcon title="Fleet does not respond" />}
         {!data && !isError && <Skeleton active />}
-        {data?.entries.length === 0 && 'There is nothing here. New findings, outages and daily summaries will be.'}
+        {data?.entries.length === 0 && 'No notifications. New findings, outages and daily summaries will appear here.'}
         <ul aria-label="From Fleet" className="m-0 list-none p-0">
           {data?.entries.map((entry) => (
             <SavedEntry
@@ -69,7 +69,7 @@ export function NotificationPanel() {
         </ul>
         {data?.hasMore && (
           <p className="mt-3 mb-0 text-text-secondary">
-            Only the newest {data.entries.length} are here. Older ones come up when you dismiss some.
+            Only the newest {data.entries.length} are shown. Older ones appear when you dismiss some.
           </p>
         )}
       </section>
@@ -163,7 +163,7 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
             <LinkedText text={otherLines.join('\n')} />
           </div>
           {isOpen && <OpenFindings findings={openFindings} />}
-          {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any more.</div>}
+          {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any longer.</div>}
         </>
       }
     >
@@ -183,7 +183,7 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
       )}
       {isOpen ? (
         <span className="text-text-secondary">
-          Stays here while it is open. Fix it, or say on the page of the machine that it is expected.
+          Stays here while it is open. Fix it, or mark it as expected on the machine&apos;s page.
         </span>
       ) : (
         <Button size="small" onClick={onDismiss}>
@@ -209,7 +209,7 @@ function OpenFindings({ findings }: { findings: OpenToldFinding[] }) {
         ))}
       </ul>
       {findings.length > findingsShown && (
-        <div>And {findings.length - findingsShown} more on the page of the machine</div>
+        <div>And {findings.length - findingsShown} more on the machine&apos;s page</div>
       )}
     </div>
   );

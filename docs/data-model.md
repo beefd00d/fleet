@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.68.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:30 CST |
+| Last modified | 2027-01-01 18:49 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -53,7 +53,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 |---|---|
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
-| `setup_skipped_items` | The skipped parts of the first-run setup |
+| `setup_skipped_items` | The keys of the items of "Getting started" that the owner skipped. Saving the keys of an item takes it out. `reserved_names` is put there when the list becomes empty |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
 | `iplocate_check`, `maxmind_check` | How the last test of the key went. For iplocate.io also the last lookup, and for MaxMind a download that it refused because of the keys. Never the key |
@@ -305,7 +305,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
-- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again every hour on Fleet's own machine, because of its licence, and one from iplocate.io when its key is removed. The others stay. A source without a place means that no database could be read, and that the worker looks again within an hour.
+- `machine.detected_location` is what the lookup said when the machine was added, and `detected_location_source` who said it. Null there with a place is from before `0012_address_lookup`, and then it was DB-IP. One from GeoLite2 is looked up again every hour on Fleet's own machine, because of its license, and one from iplocate.io when its key is removed. The others stay. A source without a place means that no database could be read, and that the worker looks again within an hour.
 - **An answer of iplocate.io is kept** as long as a machine has the address, and a day longer. Removing the key deletes them. It replaces a row of GeoLite2, never the other way round.
 - The provider that iplocate.io names is only suggested in the form for a new machine. Nothing copies it to `machine.provider_id`.
 
@@ -326,7 +326,7 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
 - **When a row goes,** with everything that only Fleet knew about it:
   - A record of others: Managed is turned off, or it was deleted at Porkbun and the next reading sees that. One with a deletion that has no answer yet stays when Managed is turned off.
   - Any record that Fleet deletes at Porkbun, and a new one whose creation was refused or never arrived.
-  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Put the value of Fleet back** makes the record again in the same row. A name of a machine
+  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Restore Fleet's version** makes the record again in the same row. A name of a machine
     goes already when `publishMachineNames` finds it gone, and is made again as a new row.
   - **Undo of a deletion makes a new row** with a new ID. It has what is in `SavedRecord` and nothing else. The history of the old row has no `dns_record_id` any more.
 - A deleted record of Fleet that is being made again has no `external_id` and keeps `outside`, so that the owner is asked again when it is never made.

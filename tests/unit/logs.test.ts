@@ -324,7 +324,7 @@ describe('counting', () => {
   it('fails as a whole when no server answers, and says so next to the last counts', async () => {
     const atlas = addMachine('atlas', exampleJournalId);
     setServers({ machineId: atlas, ...nowhere });
-    await expect(count()).rejects.toThrow('No log server answered');
+    await expect(count()).rejects.toThrow('No log server responded');
     expect(shownOnDashboard(atlas)).toBeNull();
   });
 
@@ -455,7 +455,7 @@ describe('reading the latest errors', () => {
     expect((await read(atlas))?.status).toBe('failed');
     expect(describeOf(atlas)).toMatchObject({
       isReading: false,
-      readProblem: expect.stringContaining('No log server answered') as string,
+      readProblem: expect.stringContaining('No log server responded') as string,
     });
     expect(describeOf(atlas).reading?.groups).toHaveLength(3);
   });

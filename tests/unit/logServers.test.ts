@@ -208,7 +208,7 @@ describe('which machine can do what', () => {
   it('refuses the central machine, a storage machine and one without the role', () => {
     const central = addOnTailnet('fleet', '100.64.0.10', { isCentral: true });
     for (const type of ['send_logs', 'deploy_log_server', 'test_log_servers'] as const) {
-      expect(problemOf(type, central)).toMatch(/never changes the machine that it runs on/);
+      expect(problemOf(type, central)).toMatch(/never changes the Fleet host/);
     }
     expect(problemOf('deploy_log_server', sender)).toMatch(/role log first/);
     const storage = database.insert(role).values({ name: 'Storage', code: 'sto', color: 'gold' }).returning().get();
@@ -228,8 +228,8 @@ describe('which machine can do what', () => {
   it('makes new tokens only after the old ones were deleted', () => {
     addServers([first, firstAddress]);
     settings = { ...settings, FLEET_SECRET_KEY: 'c3'.repeat(32) };
-    expect(problemOf('deploy_log_server', second)).toMatch(/cannot be opened/);
-    expect(problemOf('send_logs', sender)).toMatch(/cannot be opened/);
+    expect(problemOf('deploy_log_server', second)).toMatch(/cannot be decrypted/);
+    expect(problemOf('send_logs', sender)).toMatch(/cannot be decrypted/);
     logServerAccess.remove(settings);
     expect(problemOf('deploy_log_server', second)).toBeNull();
   });
@@ -238,10 +238,10 @@ describe('which machine can do what', () => {
     addServers([first, firstAddress]);
     expect(problemOf('test_log_servers', first)).toMatch(/second log server first/);
     addServers([second, secondAddress]);
-    expect(problemOf('test_log_servers', sender)).toMatch(/no log server/);
+    expect(problemOf('test_log_servers', sender)).toMatch(/not a log server/);
     expect(problemOf('test_log_servers', first)).toBeNull();
-    expect(problemOf('test_log_servers', second)).toMatch(/Only one may be away/);
-    expect(problemOf('deploy_log_server', second)).toMatch(/Only one may be away/);
+    expect(problemOf('test_log_servers', second)).toMatch(/Only one may be down/);
+    expect(problemOf('deploy_log_server', second)).toMatch(/Only one may be down/);
   });
 
   it('starts one job for each machine, and says which refused', () => {
@@ -290,7 +290,7 @@ describe('the installation of a log server', () => {
     'refuses a log server that answers %s without a token',
     async (path) => {
       serverAt(firstAddress).openPath = path;
-      await expect(deploy(first)).rejects.toThrow(`answers ${path} without a token`);
+      await expect(deploy(first)).rejects.toThrow(`responds at ${path} without a token`);
       expect(readLogServers(database)).toEqual([]);
     },
   );
@@ -402,7 +402,7 @@ describe('the test of a log server', () => {
 
   it('fails when a line is missing afterwards', async () => {
     serverAt(firstAddress).isLosing = true;
-    await expect(test()).rejects.toThrow(/did not get all lines/);
+    await expect(test()).rejects.toThrow(/did not receive all lines/);
   });
 
   it('does not stop it while the other one is away', async () => {
@@ -413,7 +413,7 @@ describe('the test of a log server', () => {
 
   it('starts it again when something goes wrong in the middle', async () => {
     serverAt(secondAddress).receive = () => undefined;
-    await expect(test()).rejects.toThrow(/did not get all lines while/);
+    await expect(test()).rejects.toThrow(/did not receive all lines while/);
     expect(serverAt(firstAddress).isAway()).toBe(false);
   });
 });

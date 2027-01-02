@@ -23,7 +23,7 @@ export interface Difference {
   changes: FactChange[];
 }
 
-const unknownText = 'Not known';
+const unknownText = 'Unknown';
 
 /** What is different in the newer version. A part that one of them does not have was not read then, which is no change. */
 export function compareVersions(section: SystemSection, older: SectionData, newer: SectionData): Difference[] {

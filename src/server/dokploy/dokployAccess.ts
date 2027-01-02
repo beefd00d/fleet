@@ -7,14 +7,14 @@ import type { WorkerSettings } from '../settings';
 /** Cannot change anything in Dokploy, and gets every secret as "[redacted]". For everything that Fleet asks on a schedule. */
 export const dokployReadAccess = defineSealedAccess({
   fileName: 'dokploy-read',
-  label: 'The read-only key of Dokploy',
+  label: "Dokploy's read-only key",
   schema: dokployAccessSchema,
 });
 
 /** Can change everything in Dokploy. Only for a job that the owner started. */
 export const dokploySetupAccess = defineSealedAccess({
   fileName: 'dokploy-setup',
-  label: 'The key of Dokploy for setups',
+  label: "Dokploy's key for setups",
   schema: dokployAccessSchema,
 });
 

@@ -312,7 +312,7 @@ describe('setting up a machine', () => {
       expect(inventoryOf('base')).toContain(`"ansible_become_password": "${password}"`);
       expect(inventoryOf('docker')).not.toContain('ansible_become_password');
       const log = JSON.stringify(readJobLog(database, id, null));
-      expect(log).toContain('The password for sudo is kept until this job ends');
+      expect(log).toContain('The sudo password is kept until this job ends');
       expect(log).not.toContain(password);
       expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
     });
@@ -360,7 +360,7 @@ describe('setting up a machine', () => {
 
   it.each([
     ['nas', 'only with a temporary key'],
-    ['pve', 'this setup does not fit any more'],
+    ['pve', 'this setup no longer applies'],
   ])('is not run again when the main role is %s by now', async (code, problem) => {
     writeFileSync(join(fakes, 'fail-docker'), '');
     const id = await setUp(passwordLogin);
@@ -641,7 +641,7 @@ describe('setting up a machine', () => {
         // A machine with public SSH still open, where the other login only looks as if it works.
         setStatus('127.0.0.1', 'working');
         setStatus('100.64.0.9', status);
-        expect(problem()).toContain('set up already');
+        expect(problem()).toContain('already set up');
         database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
         expect(problem()).toBeNull();
       },
@@ -656,7 +656,7 @@ describe('setting up a machine', () => {
         .values({ ...current, id: 'old-address', host: '100.64.0.8', status: 'unreachable' })
         .run();
       database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
-      expect(problem()).toContain('set up already');
+      expect(problem()).toContain('already set up');
     });
 
     it('starts from the beginning when no login works any more', async () => {
@@ -669,7 +669,7 @@ describe('setting up a machine', () => {
       const id = await setUp(passwordLogin);
       setStatus('127.0.0.1', 'unreachable');
       database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
-      expect(problem()).toContain('set up already');
+      expect(problem()).toContain('already set up');
     });
   });
 
@@ -704,7 +704,7 @@ describe('setting up a machine', () => {
     writeFileSync(join(fakes, 'ssh.log'), '');
     runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options());
     await runNext();
-    expect(stateOf(id).preflight?.note).toContain('You confirmed another fingerprint');
+    expect(stateOf(id).preflight?.note).toContain('You confirmed a different fingerprint');
     expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toBe('');
   });
 
@@ -950,7 +950,7 @@ describe('setting up a machine', () => {
       expect(await logInAt(connection)).toBe('succeeded');
       const again = runJobAgain(database, { jobId: old?.id ?? '', login: passwordLogin, tryAnyway: true }, options());
       await runNext();
-      expect(again.ok && stateOf(again.jobId).test_login?.note).toContain('You confirmed another fingerprint');
+      expect(again.ok && stateOf(again.jobId).test_login?.note).toContain('You confirmed a different fingerprint');
       expect(await readAt(connectionTo(otherAddress))).toMatchObject({ previous: null });
       expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
         previous: { fingerprint: fingerprintOf(newKey) },
@@ -1031,7 +1031,7 @@ describe('setting up a machine', () => {
       expect(inventory).toContain('"ansible_user": "alex"');
       expect(existsSync(join(fakes, 'key-armed'))).toBe(false);
       const output = database.select().from(jobStep).where(eq(jobStep.key, 'finalize')).get()?.output;
-      const problem = "Fleet's key for the setup may still be there";
+      const problem = "Fleet's setup key may still be there";
       expect(output?.includes(problem)).toBe(fails);
       // The page of the job shows the note of a step that succeeded as a warning.
       expect(stateOf(id)).toMatchObject({
@@ -1223,7 +1223,7 @@ describe('setting up a machine', () => {
   it('stops before the first change when it cannot find out what the machine is', async () => {
     writeFileSync(join(fakes, 'audit.json'), 'python3: not found');
     const id = await setUp(passwordLogin);
-    expect(stateOf(id).preflight?.note).toContain('fleet-audit gave no answer');
+    expect(stateOf(id).preflight?.note).toContain('fleet-audit returned nothing');
     expect(existsSync(join(fakes, 'tags'))).toBe(false);
   });
 
@@ -1309,7 +1309,7 @@ describe('setting up a machine', () => {
     });
   });
 
-  describe('through Tailscale SSH', () => {
+  describe('with Tailscale SSH', () => {
     const tailscaleLogin: Login = { method: 'tailscale_ssh', sudoPassword: null };
     const refusal = 'tailscale: tailnet policy does not permit you to SSH to this node';
     const answerWith = (script: string) => writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\n${script}\n`);
@@ -1395,7 +1395,7 @@ describe('setting up a machine', () => {
       mkdirSync(join(fakes, 'machine/tailscale/ssh'), { recursive: true });
       writeFileSync(join(fakes, 'machine/tailscale/ssh/ssh_host_ed25519_key'), 'not a key');
       const id = await setUp(tailscaleLogin);
-      expect(stateOf(id).preflight?.note).toContain('could not be kept');
+      expect(stateOf(id).preflight?.note).toContain('could not be saved');
       expect(existsSync(join(fakes, 'machine/ssh/ssh_host_ed25519_key'))).toBe(false);
     });
 
@@ -1442,7 +1442,7 @@ describe('setting up a machine', () => {
       answerWith("echo '# Tailscale SSH requires an additional check.' >&2; exit 255");
       const id = await setUp(tailscaleLogin);
       expect(read(id)?.failureReason).toBe('tailscale_ssh_refused');
-      expect(stateOf(id).preflight?.note).toContain('approve each login');
+      expect(stateOf(id).preflight?.note).toContain('to be approved in a browser');
     });
 
     it('says that Tailscale SSH is off when nothing or the normal SSH server answers', async () => {
@@ -1462,7 +1462,7 @@ describe('setting up a machine', () => {
       const { id } = database.select().from(job).get() ?? { id: '' };
       await runNext();
       expect(read(id)?.failureReason).toBe('tailscale_ssh_blocked');
-      expect(read(id)?.steps[0]?.note).toContain('install.sh for the central machine again');
+      expect(read(id)?.steps[0]?.note).toContain('install.sh for the Fleet host again');
     });
 
     it('waits two minutes for a machine that is not on the tailnet', async () => {
@@ -1500,7 +1500,7 @@ describe('setting up a machine', () => {
     const other = { machineId, connection, fingerprint, login: passwordLogin, tryAnyway: false };
     expect(startSetup(database, other, options())).toEqual({
       ok: false,
-      problem: 'The fingerprint is no longer the one that you saw. Read it again',
+      problem: 'The fingerprint is no longer the one you saw. Read it again',
     });
   });
 });
@@ -1607,7 +1607,7 @@ describe('setting up a Proxmox node', () => {
       await readNodes();
       expect(existsSync(join(fakes, 'ssh.log'))).toBe(false);
       database.update(machine).set({ lifecycle: 'active' }).run();
-      await expect(readNodes()).rejects.toThrow('Fleet has no login that works there');
+      await expect(readNodes()).rejects.toThrow('Fleet has no working login there');
     });
   });
 
@@ -1664,12 +1664,12 @@ describe('setting up a Proxmox node', () => {
     isStillOpen = true;
     const id = await setUp(passwordLogin);
     expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'failed' });
-    expect(stateOf(id).proxmox_firewall?.note).toContain('port 22 of 127.0.0.1 still answers');
+    expect(stateOf(id).proxmox_firewall?.note).toContain('port 22 of 127.0.0.1 still responds');
     isStillOpen = false;
     saveAnswer({ privileges: ['Sys.Audit', 'VM.PowerMgmt'] });
     runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
     await runNext();
-    expect(stateOf(id).proxmox_api?.note).toContain('may do more than look: VM.PowerMgmt');
+    expect(stateOf(id).proxmox_api?.note).toContain('has more than read-only permissions: VM.PowerMgmt');
 
     // The node then checks the saved secret and makes no other.
     saveAnswer({ secret: null, changes: [] });
@@ -1747,7 +1747,7 @@ describe('connecting a machine to Pulse', () => {
     database.delete(machineAddress).where(eq(machineAddress.scope, 'tailnet')).run();
     expect(startPulseInstallation(database, machineId, options())).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('behind a home gateway needs Tailscale') as string,
+      problem: expect.stringContaining('behind a home gateway needs its own Tailscale') as string,
     });
   });
 
@@ -1934,7 +1934,7 @@ describe('preparing a machine for Dokploy', () => {
     expect(read(await prepare())?.state).toBe('succeeded');
     const second = await prepare();
     expect(read(second)?.state).toBe('succeeded');
-    expect(logOf(second)).toContain('Dokploy has the machine already');
+    expect(logOf(second)).toContain('Dokploy already has the machine');
     expect(dokploy.state).toMatchObject({ servers: { length: 1 }, keys: { length: 1 }, setups: 1 });
   });
 
@@ -2130,7 +2130,7 @@ describe('preparing a machine for Dokploy', () => {
       list?.(response, body);
       if (dokploy.state.servers.length === 0) dokploy.state.servers.push({ ...own });
     });
-    expect(noteOf(await prepare())).toContain('got another SSH key in Dokploy meanwhile');
+    expect(noteOf(await prepare())).toContain('was given another SSH key in Dokploy meanwhile');
     Object.assign(dokploy.state.servers[0] ?? {}, { username: 'root' });
     expect(noteOf(await prepare())).toContain('logs in as root');
     expect(dokploy.state.servers).toEqual([{ ...own, username: 'root' }]);
@@ -2198,7 +2198,7 @@ describe('preparing a machine for Dokploy', () => {
     await setUp(passwordLogin);
     connect();
     dokploy.state.keys.push({ sshKeyId: 'key-1', name: 'Fleet', publicKey: 'command="x" ssh-ed25519 AAAA' });
-    expect(noteOf(await prepare())).toContain('is not one that Fleet knows');
+    expect(noteOf(await prepare())).toContain('is a key that Fleet does not recognize');
     expect(existsSync(join(fakes, 'inventory-dokploy_remote'))).toBe(false);
   });
 });

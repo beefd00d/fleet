@@ -18,7 +18,7 @@ export function TrueNasDetails({ reading: { source, data, readAt } }: { reading:
         <Alert
           type="warning"
           showIcon
-          title={`${trueNasSources[source]} did not give everything`}
+          title={`${trueNasSources[source]} did not return everything`}
           description={
             <ul className="m-0 ps-5">
               {data.notRead.map((text) => (
@@ -30,7 +30,7 @@ export function TrueNasDetails({ reading: { source, data, readAt } }: { reading:
           }
         />
       )}
-      <Entries title="Pools" entries={data.pools} none="There are no pools">
+      <Entries title="Pools" entries={data.pools} none="No pools">
         {(pool) => <Pool key={pool.name} pool={pool} />}
       </Entries>
       <Entries title="Alerts" entries={data.alerts} none="TrueNAS has no alerts">
@@ -49,7 +49,7 @@ export function TrueNasDetails({ reading: { source, data, readAt } }: { reading:
           <Entry
             key={`${disk.pool} ${disk.name} ${disk.serial}`}
             name={disk.name}
-            tag={disk.status ?? 'In no pool'}
+            tag={disk.status ?? 'Not in a pool'}
             isGood={disk.status === null || goodStates.includes(disk.status)}
             note={[
               disk.sizeBytes === null ? null : sizeText(disk.sizeBytes),
@@ -75,9 +75,13 @@ export function TrueNasDetails({ reading: { source, data, readAt } }: { reading:
           />
         )}
       </Entries>
-      <Entries title="Stopped services" entries={data.stoppedServices} none="All services that should run do">
+      <Entries
+        title="Stopped services"
+        entries={data.stoppedServices}
+        none="All services that should be running are running"
+      >
         {(name) => (
-          <Entry key={name} name={name} tag="Stopped" isGood={false} note="It is set to start with the system" />
+          <Entry key={name} name={name} tag="Stopped" isGood={false} note="It is set to start automatically" />
         )}
       </Entries>
       <Entries title="Apps" entries={data.apps} none="No apps are installed">
@@ -87,11 +91,11 @@ export function TrueNasDetails({ reading: { source, data, readAt } }: { reading:
             name={name}
             tag={state}
             isGood={state !== 'CRASHED'}
-            note={hasUpdate ? 'An update is there' : null}
+            note={hasUpdate ? 'Update available' : null}
           />
         )}
       </Entries>
-      <Entries title="Virtual machines" entries={data.virtualMachines} none="There are no virtual machines">
+      <Entries title="Virtual machines" entries={data.virtualMachines} none="No virtual machines">
         {({ name, state }) => <Entry key={name} name={name} tag={state} isGood note={null} />}
       </Entries>
       <System data={data} />
@@ -121,8 +125,8 @@ function System({ data }: { data: Data }) {
       'CPU',
       data.cpuPercent === null ? unknownText : `${Math.round(data.cpuPercent)}% of ${data.threads ?? '?'} threads`,
     ],
-    ['RAM without the cache', `${sizeOrUnknown(data.memoryUsedBytes)} of ${sizeOrUnknown(data.memoryTotalBytes)}`],
-    ['RAM as the cache of ZFS', sizeOrUnknown(data.cacheBytes)],
+    ['RAM, without the cache', `${sizeOrUnknown(data.memoryUsedBytes)} of ${sizeOrUnknown(data.memoryTotalBytes)}`],
+    ['RAM used as ZFS cache', sizeOrUnknown(data.cacheBytes)],
   ];
   return (
     <section aria-label="System">
@@ -196,13 +200,13 @@ function Pool({ pool }: { pool: NonNullable<Data['pools']>[number] }) {
   const percent = usedBytes === null || !sizeBytes ? null : Math.floor((usedBytes * hundredPercent) / sizeBytes);
   return (
     <Entry
-      name={isBoot ? `${name} (TrueNAS itself)` : name}
+      name={isBoot ? `${name} (TrueNAS system)` : name}
       tag={status === 'ONLINE' && !isHealthy ? 'ONLINE, not healthy' : status}
       isGood={status === 'ONLINE' && isHealthy}
       isWorst={isPoolFaulted(pool)}
       note={[
         `${sizeOrUnknown(usedBytes)} of ${sizeOrUnknown(sizeBytes)}`,
-        running && `${running.name} runs${running.percent === null ? '' : `, ${running.percent}% done`}`,
+        running && `${running.name} running${running.percent === null ? '' : `, ${running.percent}% done`}`,
         detail,
       ]
         .filter(Boolean)

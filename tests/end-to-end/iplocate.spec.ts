@@ -31,7 +31,7 @@ const stateOf = (page: Page) => page.getByTestId('iplocate-state');
 async function enterKey(page: Page, address: string, key = exampleIplocateKey) {
   await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('iplocate');
-  await card.getByLabel('API key of iplocate.io').fill(key);
+  await card.getByLabel('iplocate.io API key').fill(key);
   await card.getByRole('button', { name: 'Test and save' }).click();
   return card;
 }
@@ -54,15 +54,15 @@ test('the key of iplocate.io is entered, tested and removed, and never shown', a
   const card = await enterKey(page, address, 'some-wrong-key');
   await expect(page.getByText('iplocate.io does not accept this API key')).toBeVisible();
   await expect(stateOf(page)).toHaveText('Not set');
-  await card.getByLabel('API key of iplocate.io').fill(exampleIplocateKey);
+  await card.getByLabel('iplocate.io API key').fill(exampleIplocateKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(stateOf(page)).toHaveText('Working');
-  await expect(card.getByLabel('API key of iplocate.io')).toHaveValue('');
+  await expect(card.getByLabel('iplocate.io API key')).toHaveValue('');
 
   iplocate.failure = 'limit';
   await card.getByRole('button', { name: 'Test the saved key' }).click();
   await expect(stateOf(page)).toHaveText('Not working');
-  await expect(card.getByText('The request limit of this API key is reached')).toBeVisible();
+  await expect(card.getByText('This API key has reached its request limit')).toBeVisible();
   await openPage(page, `${address}/settings/integrations`);
   expect(await page.content()).not.toContain(exampleIplocateKey);
   await expectToFit(page);

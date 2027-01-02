@@ -67,20 +67,20 @@ export function MachineInDokploy({ machineId }: { machineId: string }) {
       <h3 className="mt-0 mb-2 text-base font-semibold">Dokploy</h3>
       {registeredAt ? (
         <p className="mt-0 mb-2">
-          This machine is a server of Dokploy, at <CopyableAddress address={registeredAt} />.
+          This machine is a Dokploy server, at <CopyableAddress address={registeredAt} />.
         </p>
       ) : (
-        <p className="mt-0 mb-2">This machine is not prepared for Dokploy, so no app can run on it there.</p>
+        <p className="mt-0 mb-2">This machine is not prepared for Dokploy, so Dokploy cannot run apps on it.</p>
       )}
       {newAddress && (
         <Alert
           className="mb-3"
           type="warning"
           showIcon
-          title="Dokploy still has an earlier address of this machine, and cannot reach it"
+          title="Dokploy still has an earlier address for this machine and cannot reach it"
           description={
             <>
-              Its Tailscale address is <CopyableAddress address={newAddress} /> now. The button below gives it to
+              Its Tailscale address is <CopyableAddress address={newAddress} /> now. The button below sends it to
               Dokploy.
             </>
           }
@@ -96,8 +96,8 @@ export function MachineInDokploy({ machineId }: { machineId: string }) {
             isMain={registeredAt === null || newAddress !== null}
           />
           <p className="mt-2 mb-0 text-text-secondary">
-            Dokploy gets an SSH key for your user, who can use sudo, so it can do everything on this machine. It starts
-            Docker Swarm, and Traefik on the ports 80 and 443. The firewall stays as it is.
+            Dokploy gets SSH access as your user, which can use sudo, so Dokploy can do anything on this machine. It
+            starts Docker Swarm, and Traefik on ports 80 and 443. The firewall does not change.
           </p>
         </>
       )}

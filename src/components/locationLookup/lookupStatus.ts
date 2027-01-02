@@ -21,8 +21,8 @@ export const findGeoLiteProblem = ({ state, check, fallback }: MaxmindAccess): s
   state === 'set'
     ? (check?.problems[0] ?? fallback.downloadProblem ?? fallback.geoLiteProblem)
     : state === 'missing'
-      ? 'The keys of MaxMind are missing. Enter them again'
-      : 'The licence key of MaxMind cannot be opened. Enter it again';
+      ? 'The MaxMind keys are missing. Enter them again'
+      : 'The MaxMind license key cannot be decrypted. Enter it again';
 
 /** About the database that the owner chose. */
 export function describeFallback(access: MaxmindAccess): IntegrationStatus {

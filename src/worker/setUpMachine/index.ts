@@ -37,7 +37,7 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
   if (result.status === 'skipped') return skipped(result.note);
   result.lines.forEach(log);
   if (result.status === 'failed') throw new StepFailure(result.problem);
-  if (result.lines.length === 0) log('The names were right already');
+  if (result.lines.length === 0) log('The names were already correct');
   return succeeded;
 };
 

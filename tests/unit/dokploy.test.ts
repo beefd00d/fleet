@@ -83,7 +83,7 @@ describe('what Fleet reads from Dokploy', () => {
   });
 
   it('is refused when it has more rows or bytes than Fleet can hold', async () => {
-    const tooLong = 'The answer of Dokploy is too long for Fleet';
+    const tooLong = "Dokploy's response is too long for Fleet";
     for (const rows of [10_001, 1_000_000]) {
       const items = `[${'{},'.repeat(rows - 1)}{}]`;
       dokploy.answerWith('server.withSSHKey', items);
@@ -108,7 +108,7 @@ describe('what Fleet reads from Dokploy', () => {
     const { serverId: _serverId, ...rest } = application;
     dokploy.answerWith('application.one', rest);
     await expect(look().readPlace({ kind: 'application', id: 'web' })).rejects.toThrow(
-      'Dokploy gave an answer that Fleet does not know, at serverId',
+      'Dokploy sent a response that Fleet does not recognize, at serverId',
     );
   });
 
@@ -131,7 +131,7 @@ describe('what Fleet reads from Dokploy', () => {
     const tries = dokploy.requests.filter(({ path }) => path === 'project.create');
     expect(tries.map(({ body }) => body)).toEqual([{}, {}]);
     const wrong = connectToDokploy({ ...dokploy.readAccess, key: 'not-a-key-of-dokploy' }, signal, noPauses);
-    await expect(wrong.canChange()).rejects.toThrow('Dokploy does not accept the key of Fleet for this');
+    await expect(wrong.canChange()).rejects.toThrow("Dokploy does not accept Fleet's API key for this");
   });
 
   it('is asked for again when Dokploy is busy, and not when it refuses', async () => {
@@ -144,7 +144,7 @@ describe('what Fleet reads from Dokploy', () => {
     expect(asked).toBe(2);
     dokploy.answers.set('project.all', (response) => response.writeHead(400).end());
     dokploy.requests.length = 0;
-    await expect(look([1, 1]).listServices()).rejects.toThrow('Dokploy answered with HTTP 400');
+    await expect(look([1, 1]).listServices()).rejects.toThrow('Dokploy responded with HTTP 400');
     expect(dokploy.requests).toHaveLength(1);
   });
 });
@@ -158,7 +158,7 @@ describe('what Fleet changes in Dokploy', () => {
 
   it('only counts when Dokploy itself answers', async () => {
     dokploy.answerWith('server.setup', '<html>Sign in</html>');
-    await expect(change().setUpServer('server-1')).rejects.toThrow('an answer that Fleet does not know');
+    await expect(change().setUpServer('server-1')).rejects.toThrow('a response that Fleet does not recognize');
   });
 
   it('goes on in Dokploy when a setup takes longer than Fleet waits', async () => {

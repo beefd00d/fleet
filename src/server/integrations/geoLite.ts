@@ -17,7 +17,7 @@ export const geoLiteEditions = ['GeoLite2-City', 'GeoLite2-ASN'] as const;
 export type GeoLiteEdition = (typeof geoLiteEditions)[number];
 
 /**
- * The licence asks to destroy an old version within 30 days after a newer one came out. Counted from the day on which the version itself was made,
+ * The license asks to destroy an old version within 30 days after a newer one came out. Counted from the day on which the version itself was made,
  * because Fleet cannot know about a newer one while its downloads fail.
  */
 const allowedDays = 30;
@@ -56,7 +56,7 @@ export const geoLiteFileIn = (dataDirectory: string, edition: GeoLiteEdition) =>
   join(dataDirectory, `${edition.toLowerCase()}.mmdb`);
 const temporaryFileOf = (file: string) => `${file}.new`;
 
-/** Opens the file only while its licence allows that. */
+/** Opens the file only while its license allows that. */
 function readGeoLite<Answer>(
   dataDirectory: string,
   edition: GeoLiteEdition,
@@ -68,7 +68,7 @@ function readGeoLite<Answer>(
     if (now - buildEpoch.getTime() > allowedDays * dayMilliseconds) {
       const day = buildEpoch.toISOString().slice(0, 'YYYY-MM-DD'.length);
       throw new MaxmindError(
-        `The database ${edition} is from ${day}. Its licence does not allow one that is older than ${allowedDays} days`,
+        `The database ${edition} is from ${day}. The license does not allow a database older than ${allowedDays} days`,
       );
     }
     return work(reader);
@@ -149,7 +149,7 @@ export async function findNewestGeoLite({ service, keys, edition, signal }: Ques
     return { md5: newest.md5.toLowerCase(), buildEpoch: newest.build_epoch };
   } catch {
     // Without the cause, because it can repeat the answer.
-    throw new MaxmindError('MaxMind gave an answer that Fleet does not understand');
+    throw new MaxmindError('MaxMind sent a response that Fleet does not understand');
   }
 }
 
@@ -178,7 +178,7 @@ export async function downloadGeoLite({
       { signal, limitMilliseconds },
       async (response, limited) => {
         throwRefusal(response.status);
-        if (!response.body) throw new Error('The answer is empty');
+        if (!response.body) throw new Error('The response is empty');
         await pipeline(
           response.body,
           createGunzip(),
@@ -220,7 +220,7 @@ async function ask<Answer>(
     signal?.throwIfAborted();
     if (error instanceof MaxmindError || isDiskFull(error)) throw error;
     throw new MaxmindError(
-      limit.aborted ? 'MaxMind gave no answer in time' : 'MaxMind cannot be reached, or its answer broke off',
+      limit.aborted ? 'MaxMind did not respond in time' : 'MaxMind cannot be reached, or its response was cut off',
       { cause: error },
     );
   }
@@ -232,12 +232,12 @@ const describeCaller = ({ accountId, licenseKey }: MaxmindKeys) => ({
 });
 
 function throwRefusal(status: number) {
-  if (status === unauthorized) throw new RefusedKeysError('MaxMind does not accept this account ID and licence key');
+  if (status === unauthorized) throw new RefusedKeysError('MaxMind does not accept this account ID and license key');
   if (status === forbidden) {
-    throw new RefusedKeysError('MaxMind accepts the keys, but this account may not download GeoLite2');
+    throw new RefusedKeysError('MaxMind accepts the keys, but this account has no permission to download GeoLite2');
   }
   if (status === tooManyRequests) {
-    throw new MaxmindError('The download limit of this MaxMind account is reached. GeoLite2 has 30 downloads a day');
+    throw new MaxmindError('This MaxMind account has reached its download limit. GeoLite2 allows 30 downloads a day');
   }
-  if (status !== success) throw new MaxmindError(`MaxMind answered with HTTP ${status}`);
+  if (status !== success) throw new MaxmindError(`MaxMind responded with HTTP ${status}`);
 }

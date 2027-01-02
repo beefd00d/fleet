@@ -27,7 +27,7 @@ const wildcard = '*';
 export function readMonitorChoices(database: Reader, adminUser: string | undefined): MonitorChoices {
   const central = database.select({ name: machine.name }).from(machine).where(eq(machine.isCentral, true)).get();
   return {
-    centralName: central ? (central.name ?? 'The machine that Fleet runs on') : null,
+    centralName: central ? (central.name ?? 'The Fleet host') : null,
     places: listPlaces(database, adminUser),
     machines: database
       .select({ id: machine.id, name: machine.name })

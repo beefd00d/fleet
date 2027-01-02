@@ -49,7 +49,7 @@ function readRefusal(output: string): string | null {
 }
 const readBoot = (output: string | null) => /^boot=([0-9a-f-]+)$/m.exec(output ?? '')?.[1] ?? null;
 
-const neverBack = 'The machine has not come back after 15 minutes. Look at it in the console of its provider';
+const neverBack = "The machine has not come back after 15 minutes. Check it in the provider's console";
 
 /** For a restart that the owner asked for. */
 async function restartNow(context: JobContext): Promise<StepResult> {
@@ -79,7 +79,7 @@ async function waitForReturn(
   wayIn: WayIn,
   { oldBoot, until }: { oldBoot: string; until: number },
 ) {
-  context.log('The machine restarts. Waiting until it answers again');
+  context.log('The machine is restarting. Waiting until it responds again');
   let lastBoot = null as string | null;
   const newBoot = await askUntil(
     context,
@@ -91,10 +91,10 @@ async function waitForReturn(
   );
   if (!newBoot) {
     throw lastBoot
-      ? new StepFailure('The machine answers, but it did not restart within 15 minutes. Look at it')
+      ? new StepFailure('The machine responds, but it did not restart within 15 minutes. Check it')
       : new StepFailure(neverBack, 'no_answer');
   }
-  context.log('The machine has restarted and answers');
+  context.log('The machine has restarted and responds');
 }
 
 /**
@@ -113,7 +113,7 @@ async function restartInWindow(context: JobContext, until: number): Promise<Step
     const facts = await askMachine(context, wayIn, `${bootScript}echo "uptime=$(cut -d . -f 1 /proc/uptime)"\n`);
     const boot = readBoot(facts);
     const uptime = /^uptime=(\d+)$/m.exec(facts ?? '')?.[1];
-    if (!boot || !uptime) throw new StepFailure('The machine did not answer, so Fleet did not restart it');
+    if (!boot || !uptime) throw new StepFailure('The machine did not respond, so Fleet did not restart it');
     const bootedAt = Date.now() - Number(uptime) * 1000;
     const found: RestartMark = { sentAt: Date.now(), boot, running: [...before], isBack: false };
     // Asked again in the change that tells the others, so that no two with the same main role go away together.
@@ -215,7 +215,7 @@ function tellAboutRestart(transaction: Transaction, { id, machineId, status, par
     kind: 'finding',
     severity: 'critical',
     machineId,
-    title: `${showText(target?.name ?? 'A machine')}: ${mark.isBack ? 'not everything runs after its restart' : notBack}`,
+    title: `${showText(target?.name ?? 'A machine')}: ${mark.isBack ? 'not everything is running after its restart' : notBack}`,
     body: `Fleet told it to restart in its window. ${showText(step?.error ?? 'The job has the reason')}`,
   });
 }

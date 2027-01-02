@@ -39,8 +39,8 @@ function UnreadableStorage({ machineId, onRetry }: { machineId: string; onRetry:
       description={
         <>
           <p className="mt-0 mb-2">
-            Only when trying again does not help, remove the login and enter it again. Fleet then also forgets the
-            watched folders.
+            Only if trying again does not help, remove the login and enter it again. This also removes the watched
+            folders from Fleet.
           </p>
           <Space wrap>
             <Button onClick={tryAgain}>Try again</Button>
@@ -66,8 +66,8 @@ function Storage({ machineId }: { machineId: string }) {
         </>
       ) : (
         <p className="m-0">
-          Fleet logs in to see that the storage answers, how full it is, and that new backups arrive. It only looks, and
-          never changes or deletes a file. <GuideLink to={guideLinks.sftpStorage}>How to get a login</GuideLink>
+          Fleet logs in to check that the storage responds, how full it is, and that new backups arrive. It only reads,
+          and never changes or deletes a file. <GuideLink to={guideLinks.sftpStorage}>How to get a login</GuideLink>
         </p>
       )}
       <SftpAccessForm machineId={machineId} access={storage?.access ?? null} publicKeys={publicKeys} />
@@ -87,7 +87,7 @@ function LoginState({ machineId, storage }: LoginStateProps) {
   const test = (
     <Button
       disabled={job?.isActive}
-      onClick={() => void change(() => testLoginToSftp({ data: { machineId } }), 'Fleet logs in now')}
+      onClick={() => void change(() => testLoginToSftp({ data: { machineId } }), 'Fleet is logging in')}
     >
       Test again
     </Button>
@@ -95,7 +95,9 @@ function LoginState({ machineId, storage }: LoginStateProps) {
   const readFingerprint = (
     <Button
       disabled={job?.isActive}
-      onClick={() => void change(() => readFingerprintOfSftp({ data: { machineId } }), 'Fleet asks the storage now')}
+      onClick={() =>
+        void change(() => readFingerprintOfSftp({ data: { machineId } }), 'Fleet is contacting the storage')
+      }
     >
       Read the fingerprint again
     </Button>
@@ -105,13 +107,13 @@ function LoginState({ machineId, storage }: LoginStateProps) {
       <Alert
         type="info"
         showIcon
-        title={job.isTest ? 'Fleet logs in now' : 'Fleet asks the storage for its fingerprint now'}
+        title={job.isTest ? 'Fleet is logging in' : 'Fleet is reading the storage fingerprint'}
         action={<JobLink jobId={job.id} />}
       />
     );
   }
   if (isPasswordMissing) {
-    return <Alert type="error" showIcon title="Fleet cannot open the password. Enter the login again below" />;
+    return <Alert type="error" showIcon title="Fleet cannot decrypt the password. Enter the login again below" />;
   }
   if (shownFingerprint && shownFingerprint !== fingerprint) {
     return <Fingerprint machineId={machineId} storage={storage} shownFingerprint={shownFingerprint} />;
@@ -121,7 +123,7 @@ function LoginState({ machineId, storage }: LoginStateProps) {
       <Alert
         type="warning"
         showIcon
-        title="Fleet does not know the fingerprint of the storage yet"
+        title="Fleet does not know the storage fingerprint yet"
         description={
           <>
             {job?.problem && (
@@ -146,11 +148,11 @@ function LoginState({ machineId, storage }: LoginStateProps) {
         showIcon
         title={
           isChanged
-            ? 'The fingerprint of the storage changed'
+            ? 'The storage fingerprint changed'
             : status === 'refused'
               ? 'The storage refused the login'
               : status === 'unreachable'
-                ? 'The storage does not answer'
+                ? 'The storage does not respond'
                 : 'Fleet cannot read the storage'
         }
         description={
@@ -160,8 +162,8 @@ function LoginState({ machineId, storage }: LoginStateProps) {
             </p>
             {isChanged && (
               <p className="mt-0 mb-2">
-                Fleet sent neither the password nor the key, and does not log in by itself. Ask the provider whether the
-                server was replaced. Then read the fingerprint again and compare it.
+                Fleet sent neither the password nor the key, and no longer logs in automatically. Ask the provider
+                whether the server was replaced. Then read the fingerprint again and compare it.
               </p>
             )}
             {isChanged && !job?.isTest && job?.problem && (
@@ -171,7 +173,7 @@ function LoginState({ machineId, storage }: LoginStateProps) {
             )}
             {status === 'refused' && (
               <p className="mt-0 mb-2">
-                Fleet does not try again by itself, because a provider can lock an account after too many refused
+                Fleet does not try again automatically, because a provider can lock an account after too many refused
                 logins. Check the login at the provider first.
               </p>
             )}
@@ -181,7 +183,7 @@ function LoginState({ machineId, storage }: LoginStateProps) {
             </Space>
             <p className="mt-2 mb-0 text-text-secondary">
               Last tried {problem.at}
-              {lastLogin && `, last worked ${lastLogin.at}`}
+              {lastLogin && `, last success ${lastLogin.at}`}
             </p>
           </>
         }
@@ -189,9 +191,9 @@ function LoginState({ machineId, storage }: LoginStateProps) {
     );
   }
   if (!lastLogin) {
-    return <Alert type="warning" showIcon title="The login was not tested yet" action={test} />;
+    return <Alert type="warning" showIcon title="The login has not been tested yet" action={test} />;
   }
-  return <Alert type="success" showIcon title={`The login works, last tried ${lastLogin.at}`} action={test} />;
+  return <Alert type="success" showIcon title={`The login works, last tested ${lastLogin.at}`} action={test} />;
 }
 
 const JobLink = ({ jobId }: { jobId: string }) => (
@@ -206,32 +208,33 @@ function Fingerprint({ machineId, storage, shownFingerprint }: LoginStateProps &
   const confirm = () =>
     void change(
       () => confirmFingerprintOfSftp({ data: { machineId, fingerprint: shownFingerprint } }),
-      'Saved. Fleet logs in now',
+      'Saved. Fleet is logging in',
     );
   return (
     <Alert
       type="warning"
       showIcon
-      title={fingerprint ? 'Compare the new fingerprint' : 'Compare the fingerprint of the storage'}
+      title={fingerprint ? 'Compare the new fingerprint' : 'Compare the storage fingerprint'}
       description={
         <>
           <p className="mt-0 mb-1">The storage shows:</p>
           <code className="mb-2 block break-all">{shownFingerprint}</code>
           {fingerprint && (
             <>
-              <p className="mt-0 mb-1">You confirmed before:</p>
+              <p className="mt-0 mb-1">You previously confirmed:</p>
               <code className="mb-2 block break-all">{fingerprint}</code>
             </>
           )}
           <p className="mt-0 mb-2">
-            The provider shows it in its panel or its help pages. Fleet sends the password or the key only to a server
-            with this fingerprint. <GuideLink to={guideLinks.sftpStorage}>Where to compare it</GuideLink>
+            The provider shows its fingerprint in its panel or help pages. Fleet sends the password or key only to a
+            server with this fingerprint.{' '}
+            <GuideLink to={guideLinks.sftpStorage}>Where to find the fingerprint</GuideLink>
           </p>
           {place?.address && <Place address={place.address} locationId={place.locationId} />}
           <Popconfirm
-            title="Is it the same as at the provider?"
+            title="Does it match the one from the provider?"
             description="Fleet then logs in there."
-            okText="Yes, it is the same"
+            okText="Yes, it matches"
             onConfirm={confirm}
           >
             <Button type="primary">Confirm the fingerprint</Button>

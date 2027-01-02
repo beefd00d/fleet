@@ -88,7 +88,7 @@ async function askAndSave(
     });
   } catch (error) {
     if (!(error instanceof IplocateError)) throw error;
-    writeLog('warning', 'iplocate.io could not be asked', { error: error.message });
+    writeLog('warning', 'iplocate.io could not be contacted', { error: error.message });
     return isStillInUse(settings, saved.access) ? { facts: null, problem: error.message } : null;
   }
   if (!isStillInUse(settings, saved.access)) return null;
@@ -101,7 +101,7 @@ async function askAndSave(
       .run();
   } catch (error) {
     // The answer is good all the same, for example on a full disk.
-    writeLog('warning', 'What iplocate.io said could not be saved', { error: describeError(error) });
+    writeLog('warning', 'The result from iplocate.io could not be saved', { error: describeError(error) });
   }
   return { facts, problem: null };
 }
@@ -110,7 +110,7 @@ function saveOutcome(database: Database, problem: string | null) {
   try {
     saveLookupOutcome(database, problem);
   } catch (error) {
-    writeLog('warning', 'How a lookup at iplocate.io went could not be saved', { error: describeError(error) });
+    writeLog('warning', 'The outcome of a lookup at iplocate.io could not be saved', { error: describeError(error) });
   }
 }
 

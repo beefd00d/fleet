@@ -26,7 +26,9 @@ export function InstallOnMachines({ machineIds, scope }: { machineIds: string[];
         onOk={() => void start(() => installUpdatesOnMachines({ data: { machineIds, scope } }))}
         onCancel={() => setIsOpen(false)}
       >
-        {error && <Alert type="error" showIcon title="Fleet could not read what waits on these machines" />}
+        {error && (
+          <Alert type="error" showIcon title="Fleet could not read which updates are waiting on these machines" />
+        )}
         {preview ? <Preview preview={preview} /> : !error && <Spin />}
       </Modal>
     </>
@@ -37,7 +39,7 @@ function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview
   return (
     <>
       {problem && <Alert type="error" showIcon title={<LinkedText text={`${problem}.`} />} />}
-      <p>One machine after the other, in this order:</p>
+      <p>One machine at a time, in this order:</p>
       <ol className="max-h-80 overflow-y-auto pl-5" aria-label="What is installed">
         {machines.map(({ id, name, packages, leftOut, interruptions }) => (
           <li key={id} className="mb-2 break-words">
@@ -45,9 +47,9 @@ function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview
             <div>
               {packages.length > 0
                 ? `${packages.length}: ${packages.join(', ')}.`
-                : 'Fleet knows of none that wait. The machine looks again before it installs.'}
+                : 'Fleet knows of no waiting updates. The machine checks again before it installs.'}
             </div>
-            {leftOut.length > 0 && <div>Left out, because they interrupt more: {leftOut.join(', ')}.</div>}
+            {leftOut.length > 0 && <div>Skipped, because they are more disruptive: {leftOut.join(', ')}.</div>}
             {interruptions.map((text) => (
               <div key={text}>{text}.</div>
             ))}
@@ -55,11 +57,11 @@ function Preview({ preview: { machines, problem } }: { preview: UpdateRunPreview
         ))}
       </ol>
       <ul className="pl-5">
-        <li>Fleet watches the first machine for 10 minutes before it goes on with the others.</li>
-        <li>Each machine is checked before the next one starts. At the first problem Fleet stops.</li>
-        <li>A service can stop for a moment when its own package is updated.</li>
-        <li>What was published since the last look is installed too.</li>
-        <li>No machine is restarted by this, also when it needs that afterwards.</li>
+        <li>Fleet monitors the first machine for 10 minutes before it continues with the others.</li>
+        <li>Each machine is checked before the next one starts. Fleet stops at the first problem.</li>
+        <li>A service can stop briefly when its own package is updated.</li>
+        <li>Updates published since the last check are installed too.</li>
+        <li>This does not restart any machine, even if one needs a restart afterwards.</li>
       </ul>
     </>
   );

@@ -46,7 +46,7 @@ function findMainRole(database: Reader, input: NewMachine) {
 
 function describeAdded(input: NewMachine, address: string | null) {
   const label = 'identifier' in input ? `${input.name} (${input.identifier})` : input.name;
-  if (isOrder(input)) return `Reserved ${label} for a machine that is not ordered yet`;
+  if (isOrder(input)) return `Reserved ${label} for a machine that has not been ordered yet`;
   return `Added as ${label}${address === null ? '' : ` with the address ${address}`}`;
 }
 
@@ -61,10 +61,10 @@ export function addMachine(
       const mainRole = findMainRole(transaction, input);
       const chosenLocation = transaction.select().from(location).where(eq(location.id, input.locationId)).get();
       if (mainRole === undefined || !chosenLocation) {
-        return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
+        return { ok: false, problem: 'This role or location no longer exists. Reload the page' };
       }
       if (mainRole?.code === centralRoleCode) {
-        return { ok: false, problem: `${mainRole.name} is only for the machine that Fleet runs on` };
+        return { ok: false, problem: `${mainRole.name} is only for the Fleet host` };
       }
       const address = 'address' in input ? input.address : null;
       const identifier = 'identifier' in input ? input.identifier : null;
@@ -142,7 +142,7 @@ export function cancelOrder(database: Database, machineId: string, actor: string
       recordEvent(transaction, {
         machineId: null,
         type: 'order_cancelled',
-        message: `Cancelled the order of ${order.name ?? ''} (${order.identifier ?? ''}). Both are free again`,
+        message: `Cancelled the order of ${order.name ?? ''} (${order.identifier ?? ''}). The name and identifier are available again`,
         actor,
       });
       return { ok: true };

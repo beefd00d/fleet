@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.75.0 |
+| Version | 0.76.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:30 CST |
+| Last modified | 2027-01-01 18:49 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -116,7 +116,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 ## Keys of outside services
 
 The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
-`integrations/tailscale` and `integrations/notifications` in the data folder. The API key of iplocate.io goes to `integrations/iplocate`, and the account ID and licence key of MaxMind to `integrations/maxmind`. An access to Pulse that is entered goes to `integrations/pulse`, the two keys of Dokploy go to `integrations/dokploy-read` and `integrations/dokploy-setup`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
+`integrations/tailscale` and `integrations/notifications` in the data folder. The API key of iplocate.io goes to `integrations/iplocate`, and the account ID and license key of MaxMind to `integrations/maxmind`. An access to Pulse that is entered goes to `integrations/pulse`, the two keys of Dokploy go to `integrations/dokploy-read` and `integrations/dokploy-setup`, and the address of the heartbeat to `integrations/heartbeat`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -191,7 +191,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 |---|---|---|
 | iplocate.io, only with its key | The key, and one public IPv4 or IPv6 address in each request. No name, role or anything else of the machine. From the address of Fleet's own machine, which it sees as the sender | When you enter an address in a form, once after it was added, and once a day for each. Never because a page was opened |
 | iplocate.io, when you test the key | `8.8.8.8`, a public DNS server | **Test and save**, and **Test the saved key** |
-| MaxMind, only with its keys | The account ID and licence key, and which database Fleet wants. **No address of a machine** | Once a day while GeoLite2 is chosen, and when you test the keys |
+| MaxMind, only with its keys | The account ID and license key, and which database Fleet wants. **No address of a machine** | Once a day while GeoLite2 is chosen, and when you test the keys |
 | The storage of MaxMind at Cloudflare | That somebody at this address downloads GeoLite2. Not the keys | When there is a new version |
 | DB-IP | That somebody at this address downloads its database | Once a month while it is in use |
 
@@ -388,6 +388,7 @@ Machines send logs to port 9427 of a log machine, and Fleet reads them there. Tr
 
 How they work: "Fixes" in `docs/architecture.md`.
 
+- **The server refuses what the pages do not offer.** A finding that Fleet cannot fix, one that is gone, or one of a machine that Fleet does not check starts no job, also when a server function is called without a page. The same holds for confirming a preview, for running such a job again and for **This is expected**. Only a fix that failed or was cut off can be run again after its finding is gone, because its undo can still be armed.
 - **Only the owner starts one, after the preview.** No task and no check does. The job makes only what was shown: when the machine answers something else by then, it stops.
 - **Whatever can close the way in is undone by the machine unless Fleet gets in again** over a new connection through the tailnet. The undo is armed on the machine before the change and survives a restart and the end of the worker.
 - **Refused on the machine itself, and not only in the app:** every change of rules after which the tailnet would lose SSH, or after which the internet would reach SSH on a machine that was closed, also when a rule only goes away, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.

@@ -32,7 +32,7 @@ export function requestPulseBackup(hostDirectory: string | undefined, reason: Pu
     writeRequest(hostDirectory, requestName, reason);
     return true;
   } catch (error) {
-    writeLog('error', 'The machine could not be asked for a backup of Pulse', { error: describeError(error) });
+    writeLog('error', 'The backup of Pulse could not be requested', { error: describeError(error) });
     return false;
   }
 }

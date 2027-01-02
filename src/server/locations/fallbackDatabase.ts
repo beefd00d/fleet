@@ -41,7 +41,7 @@ export function findPlaceLocally(
       const place = findGeoLitePlace(directory, address);
       return place && { place, source: 'geolite2' };
     } catch (error) {
-      writeLog('warning', 'GeoLite2 cannot be used, so DB-IP is asked', { error: describeError(error) });
+      writeLog('warning', 'GeoLite2 cannot be used, so DB-IP is used', { error: describeError(error) });
     }
   }
   return findDbIpPlace(locationDatabaseFileIn(directory), address);
@@ -68,7 +68,7 @@ export function saveDownloadProblem(database: Database, source: FallbackDatabase
 }
 
 /**
- * Looks up again what Fleet keeps of GeoLite2, because its licence also covers that, and every place that was forgotten. A machine keeps its
+ * Looks up again what Fleet keeps of GeoLite2, because its license also covers that, and every place that was forgotten. A machine keeps its
  * source without a place while no database can be read, which marks it for the next time.
  */
 export function renewPlaces(database: Database, settings: FileSettings) {
@@ -112,7 +112,7 @@ function findPlaceOfMachine(database: Reader, settings: FileSettings, machineId:
   return main ? findPlaceLocally(database, settings, main.address) : null;
 }
 
-/** Deletes the files of GeoLite2 and what was read from them, as its licence asks. The owner has chosen DB-IP before. */
+/** Deletes the files of GeoLite2 and what was read from them, as its license asks. The owner has chosen DB-IP before. */
 export function forgetGeoLite(database: Database, settings: FileSettings) {
   deleteGeoLite(settings.FLEET_DATA_DIRECTORY);
   saveDownloadProblem(database, 'geolite2', null);

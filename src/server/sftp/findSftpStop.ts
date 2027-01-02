@@ -8,5 +8,5 @@ export function findSftpStop(endpoint: Pick<SftpEndpoint, 'status' | 'hostKey'> 
   if (status === 'host_key_changed') {
     return 'Its fingerprint changed. Fleet does not log in until you have compared it and choose "Test again"';
   }
-  return hostKey === null || status === 'untested' ? 'Its login was not tested yet' : null;
+  return hostKey === null || status === 'untested' ? 'Its login has not been tested yet' : null;
 }

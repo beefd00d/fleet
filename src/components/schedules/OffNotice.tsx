@@ -12,7 +12,7 @@ export function OffNotice() {
       className="mb-4"
       type="warning"
       showIcon
-      title="Something important is switched off"
+      title="Something important is turned off"
       description={
         <ul className="m-0 list-none p-0">
           {tasks.map(({ taskKey, title, warning, machine }) => (

@@ -88,7 +88,7 @@ export function readDetails(database: Reader, machineId: string): MachineDetails
 /** What to look at when the main role and the system disagree. Fleet changes neither by itself. */
 function findRoleNote({ isNode, hasProxmox, wasRead }: { isNode: boolean; hasProxmox: boolean; wasRead: boolean }) {
   if (hasProxmox && !isNode) {
-    return 'Proxmox runs on this machine, but its main role is another one. Give it the main role Proxmox node to see its virtual machines and containers';
+    return 'Proxmox runs on this machine, but it has a different main role. Give it the main role Proxmox node to see its virtual machines and containers';
   }
   if (isNode && wasRead && !hasProxmox) {
     return 'The main role of this machine is Proxmox node, but Fleet has not found Proxmox on it';

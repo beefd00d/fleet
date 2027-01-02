@@ -67,7 +67,7 @@ export class SftpError extends Error {
   }
 }
 
-const strangeAnswer = () => new SftpError('answer', 'The server sent an answer that Fleet does not understand');
+const strangeAnswer = () => new SftpError('answer', 'The server sent a response that Fleet does not understand');
 const isAbout = (name: Buffer, text: string) => name.equals(Buffer.from(text));
 export const isOwnFolder = ({ name }: SftpEntry) => isAbout(name, '.');
 const isParentFolder = ({ name }: SftpEntry) => isAbout(name, '..');
@@ -136,7 +136,7 @@ export class SftpClient {
       for await (const part of output as AsyncIterable<Buffer>) {
         this.#receivedBytes += part.length;
         if (this.#receivedBytes > mostSessionBytes)
-          throw new SftpError('answer', 'The server sent far more than a list of files');
+          throw new SftpError('answer', 'The server sent far more data than a file list');
         received = Buffer.concat([received, part]);
         while (received.length >= lengthBytes) {
           const length = received.readUInt32BE();

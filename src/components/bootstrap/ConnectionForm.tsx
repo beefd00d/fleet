@@ -157,7 +157,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
       submitter={{
         render: () => (
           <Button type="primary" htmlType="submit" loading={isBusy}>
-            {chosenWay === 'copied_key' ? "I've run it" : 'Continue'}
+            {chosenWay === 'copied_key' ? "I have run it" : 'Continue'}
           </Button>
         ),
       }}
@@ -187,12 +187,12 @@ export function ConnectionForm(props: ConnectionFormProps) {
       <div className="mb-6">
         <AddressForm
           machineId={machineId}
-          trigger={<Button>Use another address</Button>}
+          trigger={<Button>Use a different address</Button>}
           onAdded={({ addressId, address, ...added }) => {
             if (canConnectTo(added, homeGateway)) onNextAddress(addressId);
             else {
               toast.warning(
-                `${address} is on the list of the machine now, but Fleet cannot reach it. Use ${homeGateway ? 'an IPv4 address of the home network' : 'a public address'} or the IPv4 address of Tailscale`,
+                `${address} is now on the machine's address list, but Fleet cannot reach it. Use ${homeGateway ? 'an IPv4 address of the home network' : 'a public address'} or the Tailscale IPv4 address`,
               );
             }
           }}
@@ -204,7 +204,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
       <ProFormDigit
         name="port"
         label="SSH port"
-        extra={`${defaultSshPort}, unless the provider says something else.${canUseTailscale ? ` Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.` : ''}`}
+        extra={`${defaultSshPort}, unless the provider says otherwise.${canUseTailscale ? ` Over Tailscale, use ${fleetSshPort} for a normal login, because Tailscale SSH uses ${defaultSshPort} there.` : ''}`}
         disabled={isTailscale}
         fieldProps={{ precision: 0, controls: false }}
         rules={[
@@ -215,7 +215,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
               const isTaken =
                 offersTailscale(findAddress(addressId)) && username === rootUsername && way !== 'tailscale_ssh';
               return isTaken && port === defaultSshPort
-                ? Promise.reject(new Error(`Port ${defaultSshPort} belongs to Tailscale SSH here. Choose that way to log in, or another port`))
+                ? Promise.reject(new Error(`Tailscale SSH uses port ${defaultSshPort} here. Choose Tailscale SSH as the login method, or use another port`))
                 : Promise.resolve();
             },
           }),
@@ -235,11 +235,11 @@ export function ConnectionForm(props: ConnectionFormProps) {
         fieldProps={{ name: 'way', className: 'flex flex-col gap-2' }}
         options={[
           ...(offersTailscale(chosenAddress)
-            ? [{ value: 'tailscale_ssh', label: 'Through Tailscale SSH, without a password or a key' }]
+            ? [{ value: 'tailscale_ssh', label: 'With Tailscale SSH, without a password or key' }]
             : []),
           { value: 'password', label: 'With a password' },
-          { value: 'fleet_key', label: "With Fleet's key, which the machine already has or I add at the provider" },
-          { value: 'copied_key', label: 'With my own SSH key. I can log in from my computer' },
+          { value: 'fleet_key', label: "With Fleet's key. The machine already has it, or I will add it at the provider" },
+          { value: 'copied_key', label: 'With my own SSH key, from my computer' },
         ]}
       />
       <ProFormDependency name={['way', 'keyType', 'username', 'addressId', 'port']}>
@@ -252,7 +252,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
                 <ProFormText.Password
                   name="password"
                   label="Password"
-                  extra="Sent after you have seen the fingerprint, to test the login and for the setup. Fleet erases it after each."
+                  extra="Sent only after you have seen the fingerprint, to test the login and to run the setup. Fleet erases it after each use."
                   fieldProps={{ autoComplete: 'new-password' }}
                   rules={[passwordRule]}
                 />
@@ -265,12 +265,12 @@ export function ConnectionForm(props: ConnectionFormProps) {
               {way === 'copied_key' && (
                 <>
                   <p className="mb-2">
-                    Download the key, then run this once in the folder where you saved it. Fleet never sees your own key.
+                    Download the key, then run this command once in the folder where you saved it. Fleet never sees your own key.
                   </p>
                   {connection.success && host ? (
                     <Command where="On your computer" text={copyKeyCommand({ ...connection.data, host }, keyType)} />
                   ) : (
-                    <p>The command appears when the address, the port and the user are filled in.</p>
+                    <p>The command appears once the address, port and user are filled in.</p>
                   )}
                 </>
               )}
@@ -280,8 +280,8 @@ export function ConnectionForm(props: ConnectionFormProps) {
                   label="Password for sudo"
                   extra={
                     way === 'password'
-                      ? 'Only when it is not the same as the password above.'
-                      : 'Only when sudo asks for one. Fleet erases it after the test and after the setup.'
+                      ? 'Only if it differs from the password above.'
+                      : 'Only if sudo asks for one. Fleet erases it after the test and after the setup.'
                   }
                   fieldProps={{ autoComplete: 'new-password' }}
                   rules={[sudoPasswordRule]}

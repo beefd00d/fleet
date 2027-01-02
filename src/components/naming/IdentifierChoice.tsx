@@ -31,7 +31,7 @@ export function IdentifierChoice({
           >
             <div className="flex flex-wrap items-center">
               <Radio value disabled={!identifier}>
-                Take the new one:
+                Use the new one:
               </Radio>
               {suggested && identifier ? (
                 <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />

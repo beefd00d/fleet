@@ -55,15 +55,15 @@ export async function queryLogs(server: LogServer, readToken: string, question: 
     });
     // Never the text of a refusal, because it repeats the question.
     if (unauthorizedStatuses.includes(response.status)) {
-      throw new VictoriaLogsError('The log server does not accept the token of Fleet');
+      throw new VictoriaLogsError("The log server does not accept Fleet's token");
     }
-    if (!response.ok) throw new VictoriaLogsError(`The log server answered with HTTP ${response.status}`);
+    if (!response.ok) throw new VictoriaLogsError(`The log server responded with HTTP ${response.status}`);
     return await readRows(response, question);
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof VictoriaLogsError) throw error;
     // Without the cause, because it can have a part of the answer.
-    throw new VictoriaLogsError('The log server cannot be reached, or stopped in the middle of its answer');
+    throw new VictoriaLogsError('The log server cannot be reached, or its response was cut off');
   } finally {
     // VictoriaLogs goes on searching until the connection ends.
     stopping.abort();
@@ -113,7 +113,7 @@ function parseRow(line: string): LogRow {
     row = null;
   }
   if (typeof row !== 'object' || row === null || Array.isArray(row)) {
-    throw new VictoriaLogsError('The log server gave an answer that Fleet does not know');
+    throw new VictoriaLogsError('The log server sent a response that Fleet does not recognize');
   }
   const entries = Object.entries(row).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   return Object.fromEntries(entries);
@@ -143,6 +143,6 @@ export async function queryFirstLogs(
   }
   const [first] = problems;
   throw new VictoriaLogsError(
-    first ? `No log server answered. The first: ${first.problem}` : 'There are no log servers',
+    first ? `No log server responded. The first: ${first.problem}` : 'There are no log servers',
   );
 }

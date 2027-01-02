@@ -85,14 +85,11 @@ async function workOnNext(
   await work(dataDirectory, steps, environment);
 }
 
-test('the keys of Dokploy are entered in the setup, tested, and replaced', async ({
-  page,
-  startOwnFleet,
-}, testInfo) => {
+test('the keys of Dokploy are entered, tested, and replaced', async ({ page, startOwnFleet }, testInfo) => {
   const environment = prepareEnvironment(testInfo.outputPath('host'));
   const { address, dataDirectory } = await startOwnFleet({ installer: true, environment });
   const playWorker = () => workOnNext(dataDirectory, { test_dokploy_keys: testDokployKeys }, environment);
-  await openPage(page, `${address}/settings/setup`);
+  await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('dokploy');
   await expect(card.getByRole('link', { name: /Dokploy panel/ })).toHaveAttribute(
     'href',
@@ -103,12 +100,16 @@ test('the keys of Dokploy are entered in the setup, tested, and replaced', async
   await card.getByRole('button', { name: 'Test and save' }).click();
   await playWorker();
   await expect(card.getByText('The read-only key can change things in Dokploy')).toBeVisible(jobTime);
-  await expect(card.getByText('Done', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('dokploy-state')).toHaveText('Not set');
   await card.getByLabel('Read-only key').fill(readOnlyKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
   await playWorker();
-  await expect(card.getByText('Done', { exact: true })).toBeVisible(jobTime);
+  await expect(page.getByTestId('dokploy-state')).toHaveText('Working', jobTime);
 
+  await openPage(page, address);
+  const panel = page.getByTestId('getting-started');
+  await expect(panel.getByRole('link', { name: 'Log servers' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Dokploy' })).toHaveCount(0);
   await openPage(page, `${address}/settings/integrations`);
   await expect(page.getByTestId('dokploy-state')).toHaveText('Working');
   await expect(page.getByLabel('Key for setups')).toHaveValue('');
@@ -160,7 +161,7 @@ test('a machine is prepared for Dokploy from its page, and again after it got an
   });
   database.$client.close();
   await openPage(page, `${address}/machines/${copper}`);
-  await expect(section.getByText('Dokploy still has an earlier address of this machine')).toBeVisible();
+  await expect(section.getByText('Dokploy still has an earlier address for this machine')).toBeVisible();
   await expect(section.getByText('100.64.0.20')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Prepare it again' })).toBeVisible();
   await expectNoSidewaysScrolling(page);
@@ -241,7 +242,7 @@ test('records and monitors are suggested for the domains in Dokploy, and nothing
     },
   });
   await openPage(page, `${address}/domains`);
-  await expect(page.getByText('3 names in Dokploy do not lead to the machine of the service')).toBeVisible();
+  await expect(page.getByText("3 names in Dokploy do not point at the service's machine")).toBeVisible();
   await expect(page.getByText('blog.example.com points at silver, but site runs on copper')).toBeVisible();
   await expect(page.getByText('It is an alias')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Point www.example.com at copper' })).toHaveCount(0);

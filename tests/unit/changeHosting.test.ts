@@ -159,7 +159,7 @@ describe('correcting whether a machine is rented or at home', () => {
 
   it('refuses the place that it has, and a page that is old', () => {
     const id = add({ kind: 'dedicated' });
-    expect(change(id, { hosting: 'provider' })).toEqual(refusal('is rented already'));
+    expect(change(id, { hosting: 'provider' })).toEqual(refusal('already rented'));
     expect(change(id, { seenUpdatedAt: 1 })).toEqual(refusal('changed after you opened the page'));
   });
 
@@ -181,9 +181,9 @@ describe('correcting whether a machine is rented or at home', () => {
             .values({ ...record, owner: 'fleet', addressMode: 'primary', purpose: 'machine_name' })
             .run();
         },
-        'already made names in DNS',
+        'already created DNS names',
       ],
-      ['an address on the tailnet', (machineId) => addTyped(machineId, '100.64.0.9'), 'on your tailnet already'],
+      ['an address on the tailnet', (machineId) => addTyped(machineId, '100.64.0.9'), 'already on your tailnet'],
       [
         'a failed setup',
         (id) => database.update(machine).set({ lifecycle: 'failed' }).where(eq(machine.id, id)).run(),
@@ -192,7 +192,7 @@ describe('correcting whether a machine is rented or at home', () => {
       [
         'Fleet on it',
         (id) => database.update(machine).set({ isCentral: true }).where(eq(machine.id, id)).run(),
-        'Fleet runs on',
+        'This is the Fleet host',
       ],
     ];
     it.each(cases)('refuses it after %s, and says what to do', (_, prepare, problem) => {
@@ -205,7 +205,7 @@ describe('correcting whether a machine is rented or at home', () => {
 
     it('refuses an order', () => {
       const id = add({ address: null });
-      expect(change(id)).toEqual(refusal('Cancel it, and then add the machine at home'));
+      expect(change(id)).toEqual(refusal('Cancel it, then add the machine at home'));
     });
   });
 });

@@ -82,7 +82,7 @@ export function describeWaiting(waiting: WaitingUpdates | null): string {
   const { security = null, other = null, areListsOld = false } = waiting ?? {};
   if (security === null && other === null) return unknownText;
   const parts = [...(security ? [`${security} security`] : []), ...(other ? [`${other} other`] : [])];
-  if (areListsOld) return parts.length === 0 ? unknownText : `${parts.join(', ')} (old lists)`;
+  if (areListsOld) return parts.length === 0 ? unknownText : `${parts.join(', ')} (outdated lists)`;
   return parts.join(', ') || 'None';
 }
 
@@ -93,6 +93,6 @@ export function logErrorsText({ kind, logErrors }: Pick<MachineSummary, 'kind' |
   if (!isServer(kind) || logErrors === 'not_collected') return notApplicableText;
   if (logErrors === null) return unknownText;
   const count = logErrors.count.toLocaleString('en-US');
-  if (logErrors.isOld) return `${count} (old)`;
+  if (logErrors.isOld) return `${count} (outdated)`;
   return logErrors.isPartial ? `${count} (part of the day)` : count;
 }

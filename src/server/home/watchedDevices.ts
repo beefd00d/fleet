@@ -11,7 +11,7 @@ export interface WatchedDevice {
 }
 
 export const outsideHomeProblem =
-  'Its address is a private one, and it is not at home. Fleet reaches a device elsewhere only at a public address';
+  'It has a private address, but is not at home. Fleet can reach a device elsewhere only at a public address';
 
 /**
  * What Fleet asks over the network: every network device, and every machine at home without Tailscale, which nothing else watches.

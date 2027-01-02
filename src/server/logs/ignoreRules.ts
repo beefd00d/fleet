@@ -72,7 +72,7 @@ export function showError(database: Database, { ruleId }: { ruleId: string }, ac
   return database.transaction(
     (transaction): ChangeResult => {
       const rule = transaction.delete(logIgnoreRule).where(eq(logIgnoreRule.id, ruleId)).returning().get();
-      if (!rule) return { ok: false, problem: 'This message is not hidden any more' };
+      if (!rule) return { ok: false, problem: 'This message is no longer hidden' };
       recordEvent(transaction, {
         machineId: rule.machineId,
         type: 'log_rules_changed',

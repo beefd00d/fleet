@@ -41,17 +41,17 @@ export function FallbackDatabaseForm() {
           extra={
             canChooseGeoLite
               ? 'Fleet downloads only the database that you choose.'
-              : 'To choose GeoLite2, first save a working account ID and licence key of MaxMind below.'
+              : 'To choose GeoLite2, first save a working MaxMind account ID and license key below.'
           }
         >
           <Radio.Group
             className="flex flex-col gap-1"
             options={[
-              { value: 'db-ip', label: 'DB-IP City Lite, which needs no key' },
+              { value: 'db-ip', label: 'DB-IP City Lite, which does not need a key' },
               {
                 value: 'geolite2',
                 // The colour of a disabled one is too faint to read.
-                label: <span className="text-text">MaxMind GeoLite2, which also knows the network</span>,
+                label: <span className="text-text">MaxMind GeoLite2, which also identifies the network</span>,
                 disabled: !canChooseGeoLite,
               },
             ]}
@@ -71,9 +71,10 @@ function FallbackState({ access }: { access: MaxmindAccess }) {
     return (
       <>
         <p className="m-0">
-          {isDbIpReady ? 'DB-IP City Lite is in use' : 'Fleet does not have DB-IP City Lite yet, and downloads it'} (
+          {isDbIpReady ? 'DB-IP City Lite is in use' : 'Fleet does not have DB-IP City Lite yet, and will download it'}{' '}
+          (
           <LookupSourceLink source="db-ip" />
-          ). It knows the city of an address.
+          ). It gives the city of an address.
         </p>
         {!isDbIpReady && downloadProblem !== null && (
           <Alert
@@ -89,11 +90,13 @@ function FallbackState({ access }: { access: MaxmindAccess }) {
   const problem = findGeoLiteProblem(access);
   const substitute = isDbIpReady
     ? 'Fleet uses DB-IP City Lite until GeoLite2 works'
-    : 'Fleet also has no DB-IP City Lite yet, so only iplocate.io can find a location';
+    : 'Fleet does not have DB-IP City Lite yet either, so only iplocate.io can find a location';
   return (
     <>
       <p className="m-0">
-        {geoLiteFrom === null ? `GeoLite2 is not here yet. ${substitute}.` : `GeoLite2 of ${geoLiteFrom} is in use.`}{' '}
+        {geoLiteFrom === null
+          ? `Fleet does not have GeoLite2 yet. ${substitute}.`
+          : `GeoLite2 of ${geoLiteFrom} is in use.`}{' '}
         This product includes GeoLite Data created by MaxMind, available from{' '}
         <a href="https://www.maxmind.com" target="_blank" rel="noreferrer">
           https://www.maxmind.com
@@ -108,7 +111,7 @@ function FallbackState({ access }: { access: MaxmindAccess }) {
           description={
             geoLiteFrom === null
               ? `${substitute}.`
-              : 'Fleet still uses the version that it has. Its licence allows that until it is 30 days old. After that, Fleet uses DB-IP City Lite.'
+              : 'Fleet still uses the version that it has. The license allows that until the version is 30 days old. After that, Fleet uses DB-IP City Lite.'
           }
         />
       )}

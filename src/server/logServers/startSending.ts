@@ -18,7 +18,7 @@ export function startSendingFromAll(
   const started = results.length - refused.length;
   if (started === 0) {
     const [first] = refused;
-    return { ok: false, problem: first ? `${first.name}: ${first.problem}` : 'Fleet has set up no machine yet' };
+    return { ok: false, problem: first ? `${first.name}: ${first.problem}` : 'Fleet has not set up a machine yet' };
   }
   return { ok: true, started, refused };
 }

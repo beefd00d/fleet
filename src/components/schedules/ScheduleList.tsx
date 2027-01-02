@@ -94,7 +94,7 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
               )}
             </Part>
             <Part label="Next runs">
-              {isWaiting && <div>As soon as possible, because it was asked for</div>}
+              {isWaiting && <div>As soon as possible, because a run was requested</div>}
               {enabled ? <RunList runs={nextRuns} /> : !isWaiting && 'None, because it is off'}
             </Part>
           </>
@@ -108,7 +108,7 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
           <Button
             size="small"
             disabled={isWaiting}
-            onClick={() => void change(() => startTaskNow({ data }), 'It starts as soon as it can')}
+            onClick={() => void change(() => startTaskNow({ data }), 'It starts as soon as possible')}
           >
             Run now
           </Button>
@@ -116,9 +116,9 @@ function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChang
         {usual !== null && (
           <Popconfirm
             title="Reset to default?"
-            description={`The schedule is then: ${usual}`}
+            description={`The schedule will be: ${usual}`}
             okText="Reset"
-            onConfirm={() => void change(() => resetTaskSchedule({ data }), 'The default is back')}
+            onConfirm={() => void change(() => resetTaskSchedule({ data }), 'Schedule reset to default')}
           >
             <Button size="small">Reset to default</Button>
           </Popconfirm>

@@ -16,7 +16,7 @@ import {
   suggestLocationSchema,
 } from '../shared';
 
-/** Only a suggestion: the owner must confirm it. Shown together with a link to its `source`, as the licences of the databases ask. */
+/** Only a suggestion: the owner must confirm it. Shown together with a link to its `source`, as the licenses of the databases ask. */
 export const suggestLocationForAddress = createServerFn({ method: 'GET' })
   .validator(suggestLocationSchema)
   .handler(async ({ data }) =>

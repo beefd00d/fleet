@@ -34,7 +34,7 @@ export const iplocateKeySchema = z.strictObject({
 });
 export type IplocateKey = z.infer<typeof iplocateKeySchema>;
 
-/** The account ID and a licence key of MaxMind, which its downloads ask for. */
+/** The account ID and a license key of MaxMind, which its downloads ask for. */
 export const maxmindKeysSchema = z.strictObject({
   accountId: z
     .string()
@@ -105,7 +105,7 @@ const serviceAddressSchema = z
   .refine((address) => {
     const { pathname, search, hash, username } = new URL(address);
     return pathname === '/' && !search && !hash && !username;
-  }, 'Enter only the start of the address, without what comes after the name and the port')
+  }, 'Enter only the base address, without anything after the name and port')
   .transform((address) => new URL(address).origin);
 const pulseTokenSchema = z
   .string()

@@ -41,7 +41,7 @@ function save(database: Database, name: string, audit: Audit | { problem: string
   );
 }
 
-/** `app01` was set up by Fleet and has a new user, `app02` was there before and does not answer any more. */
+/** `app01` was set up by Fleet and has a new user, `app02` was there before and no longer responds. */
 function prepare(database: Database) {
   const primaryRoleId = database.select().from(role).where(eq(role.code, 'app')).get()?.id;
   const locationId = database.select().from(location).where(eq(location.unlocode, 'US NYC')).get()?.id;
@@ -68,7 +68,7 @@ function prepare(database: Database) {
   save(database, 'atlas', readRecording([]), { isSetUp: true });
   save(database, 'atlas', readRecording(['mallory', 'a-user-with-a-name-that-is-longer-than-usual']));
   save(database, 'cobalt', readRecording([]));
-  save(database, 'cobalt', { problem: 'no answer in time' });
+  save(database, 'cobalt', { problem: 'no response in time' });
 }
 
 test('findings are shown worst first, and accepting one ends only that one', async ({ page, startOwnFleet }) => {
@@ -84,12 +84,12 @@ test('findings are shown worst first, and accepting one ends only that one', asy
   await takeScreenshot(page, 'checks');
 
   const finding = list.getByRole('listitem').filter({ hasText: 'mallory' }).last();
-  await expect(finding).toContainText('Somebody may have broken in');
+  await expect(finding).toContainText('Someone may have broken in');
   await finding.getByRole('button', { name: 'This is expected' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('mallory, number 1001, with a password');
   await dialog.getByRole('button', { name: 'This is expected' }).click();
-  await expect(dialog.getByText('Say why this is expected')).toBeVisible();
+  await expect(dialog.getByText('Enter why this is expected')).toBeVisible();
   await dialog.getByLabel('Why is it expected?').fill('I added mallory for the backup');
   await takeScreenshot(page, 'checks-accept');
   await dialog.getByRole('button', { name: 'This is expected' }).click();
@@ -109,7 +109,7 @@ test('the tab of a machine shows its checks and asks for a new one', async ({ pa
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'checks-machine');
   await page.getByRole('button', { name: 'Check now' }).click();
-  await expect(page.getByText('Fleet checks now')).toBeVisible();
+  await expect(page.getByText('The check has started')).toBeVisible();
 });
 
 test('the open ports of a home are shown on a gateway that is not set up, without a button to check it', async ({
@@ -125,7 +125,7 @@ test('the open ports of a home are shown on a gateway that is not set up, withou
       const openPorts = [{ port: 3389, firstSeenAt: now.toISOString(), isFromFirstLook: false }];
       const subject = readSubject(database, settings, {
         machine: changed,
-        audit: { problem: 'Only the home was looked at' },
+        audit: { problem: 'Only the home address was checked' },
         outside: { answers: [], problems: [], notChecked: [] },
         homeLook: { openPorts, problem: null, notChecked: null },
         now,
@@ -165,8 +165,8 @@ test('the machine that looks from outside is chosen in the settings', async ({ p
   await page.getByRole('combobox', { name: 'Machine' }).click();
   await pick(page, 'atlas');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved. The next check uses it')).toBeVisible();
-  await expect(page.getByText('It cannot look now: Fleet has no login that works there')).toBeVisible();
+  await expect(page.getByText('Saved. The next check uses this machine')).toBeVisible();
+  await expect(page.getByText('It cannot check right now: Fleet has no working login there')).toBeVisible();
   await page.reload();
   await expect(page.getByTitle('atlas').first()).toBeVisible();
   await expectNoSidewaysScrolling(page);

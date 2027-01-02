@@ -97,7 +97,7 @@ async function readGroups(
     (rows) => rows.map(readGroup),
   );
   const times = places.find((place) => place.server === server)?.times;
-  if (!times) throw new Error('A log server answered that was not asked');
+  if (!times) throw new Error('A log server responded that was not queried');
   const groups = value.slice(0, mostErrorGroups);
   const isNew = await findNew({ server, readToken: access.readToken, journalId, signal }, groups, from);
   return {
@@ -115,7 +115,7 @@ export const readLogErrors: Step = async ({ database, settings, job, signal, log
   const machineId = jobParametersSchema.parse(job.parameters).logErrorsOf;
   const machineIds = listCheckedMachines(database).map(({ id }) => id);
   const id = machineId && readJournalIds(database, machineIds).get(machineId);
-  if (!machineId || !id) throw new StepFailure('Fleet does not read the logs of this machine');
+  if (!machineId || !id) throw new StepFailure("Fleet does not read this machine's logs");
   if ('problem' in id) throw new StepFailure(id.problem);
   const access = openLogServers(database, settings);
   if ('skipped' in access) throw new StepFailure(access.skipped);
@@ -135,6 +135,6 @@ export const readLogErrors: Step = async ({ database, settings, job, signal, log
     },
     { behavior: 'immediate' },
   );
-  log(`Found ${found.groups.length} different errors. They are on the page of the machine`);
+  log(`Found ${found.groups.length} different errors. They are on the machine's Errors tab`);
   return succeeded;
 };

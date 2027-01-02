@@ -9,7 +9,7 @@ import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
 import { readSoon } from './integrationHealth';
 
 export const unreadablePulseProblem =
-  'The access to Pulse cannot be opened. Enter it again in Settings > Integrations, or run install.sh again';
+  'The Pulse access cannot be decrypted. Enter it again in Settings > Integrations, or run install.sh again';
 
 export type PulseSettings = Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY' | 'FLEET_SECRET_KEY' | 'FLEET_HOST_DIRECTORY'>;
 
@@ -47,7 +47,7 @@ export function readPulseAccess(settings: PulseSettings): SavedAccess {
     };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The access to Pulse cannot be opened', {
+    writeLog('error', 'The Pulse access cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -72,7 +72,7 @@ export function savePulseAccess(
   if (!settings.FLEET_SECRET_KEY) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   writeSealedFile(enteredFileIn(settings), JSON.stringify(access), settings.FLEET_SECRET_KEY, () =>
@@ -80,7 +80,7 @@ export function savePulseAccess(
       recordEvent(transaction, {
         machineId: null,
         type: 'integration_changed',
-        message: 'Saved the access to Pulse',
+        message: 'Saved the Pulse access',
         actor,
       });
       readSoon(transaction, 'pulse', actor);
@@ -94,7 +94,7 @@ export function removePulseAccess(database: Database, settings: PulseSettings, a
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: 'Removed the access to Pulse that was entered',
+    message: 'Removed the Pulse access that was entered',
     actor,
   });
   // Last, because it also works on a full disk, where the event does not.

@@ -11,7 +11,7 @@ import { fieldRule, useIsEntered } from '../integrations/savedKeys';
 import { LookupPart } from './LookupPart';
 import { describeMaxmindKeys } from './lookupStatus';
 
-/** Enters, tests and removes the keys with which Fleet downloads GeoLite2. Optional. A saved licence key is never shown. */
+/** Enters, tests and removes the keys with which Fleet downloads GeoLite2. Optional. A saved license key is never shown. */
 export function MaxmindForm() {
   const { data: access } = useSuspenseQuery(maxmindQuery());
   const { state, accountId, check, fallback } = access;
@@ -21,24 +21,24 @@ export function MaxmindForm() {
   const change = useChange();
   const save = async (keys: MaxmindKeys) => {
     setBusyWith('save');
-    if (await change(() => saveKeysOfMaxmind({ data: keys }), 'MaxMind accepts the licence key. It is saved')) {
+    if (await change(() => saveKeysOfMaxmind({ data: keys }), 'MaxMind accepted the license key. Key saved')) {
       form.resetFields();
     }
     setBusyWith(null);
   };
   const test = async () => {
     setBusyWith('test');
-    await change(() => testKeysOfMaxmind(), 'MaxMind accepts the licence key');
+    await change(() => testKeysOfMaxmind(), 'MaxMind accepted the license key');
     setBusyWith(null);
   };
   return (
-    <LookupPart title="Keys of MaxMind" name="maxmind" status={describeMaxmindKeys(access)} testedAt={check?.checkedAt}>
+    <LookupPart title="MaxMind keys" name="maxmind" status={describeMaxmindKeys(access)} testedAt={check?.checkedAt}>
       <p className="m-0">
-        Optional, and only for GeoLite2. The account is free. Fleet sends MaxMind no addresses, and only downloads the
-        database.
+        Optional, and only for GeoLite2. The account is free. Fleet only downloads the database and never sends your
+        machines&apos; addresses to MaxMind.
       </p>
       <div>
-        <GuideLink to={guideLinks.maxmindKeys}>How to create the licence key</GuideLink>
+        <GuideLink to={guideLinks.maxmindKeys}>How to create the license key</GuideLink>
       </div>
       {accountId && (
         <div>
@@ -49,7 +49,7 @@ export function MaxmindForm() {
         <Alert
           type="error"
           showIcon
-          title="Fleet's secret key is missing or has changed. Enter the licence key again"
+          title="Fleet's secret key is missing or has changed. Enter the license key again"
         />
       )}
       {/* While GeoLite2 is chosen, the same problem is above, with what it means. */}
@@ -68,7 +68,7 @@ export function MaxmindForm() {
         </Form.Item>
         <Form.Item
           name="licenseKey"
-          label="Licence key"
+          label="License key"
           validateTrigger="onBlur"
           rules={[fieldRule(maxmindKeysSchema.shape.licenseKey)]}
         >
@@ -90,10 +90,10 @@ export function MaxmindForm() {
           )}
           {state !== 'missing' && (
             <Popconfirm
-              title="Remove the licence key from Fleet?"
-              description="Fleet then deletes its copy of GeoLite2 and uses DB-IP City Lite. Delete the licence key at MaxMind too."
+              title="Remove the license key from Fleet?"
+              description="Fleet then deletes its copy of GeoLite2 and uses DB-IP City Lite. Delete the license key at MaxMind too."
               okText="Remove"
-              onConfirm={() => void change(() => removeKeysOfMaxmind(), 'The licence key is removed')}
+              onConfirm={() => void change(() => removeKeysOfMaxmind(), 'License key removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>

@@ -15,14 +15,15 @@ import type { AccessSettings } from '../integrations/sealedAccess';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { saveNotConnected } from '../services/saveDokployServices';
 import type { WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { dokployReadAccess, dokploySetupAccess, readDokployPlace } from './dokployAccess';
 
 const checkKey = 'dokploy_check';
 
 export const noPlaceProblem =
-  'Fleet does not know where Dokploy is. Run install.sh again for the central machine, as for an update';
+  'Fleet does not know where Dokploy is. Run install.sh again for the Fleet host, as you do for an update';
 export const unreadableKeysProblem =
-  'The keys of Dokploy cannot be opened. Enter them again in Settings > Integrations';
+  'The Dokploy API keys cannot be decrypted. Enter them again in Settings > Integrations';
 
 export type DokploySettings = AccessSettings & Pick<WorkerSettings, 'FLEET_HOST_DIRECTORY'>;
 
@@ -54,9 +55,6 @@ export function describeDokploy(database: Reader, settings: DokploySettings) {
   };
 }
 
-export const isDokployReady = (database: Reader, settings: AccessSettings): boolean =>
-  describeKeys(settings) === 'set' && readCheck(database)?.problems.length === 0;
-
 /** Saves both keys with the result of their test, and the address at which they were tested. */
 export function saveTestedKeys(
   database: Database,
@@ -68,11 +66,12 @@ export function saveTestedKeys(
   return dokploySetupAccess.save(settings, { address, key: keys.setupKey }, () =>
     database.transaction((transaction) => {
       saveCheck(transaction, []);
+      bringItemBack(transaction, 'dokploy');
       if (!isNew) return;
       recordEvent(transaction, {
         machineId: null,
         type: 'integration_changed',
-        message: 'Saved the keys of Dokploy',
+        message: 'Saved the Dokploy API keys',
         actor: 'fleet',
       });
     }),
@@ -96,13 +95,13 @@ export function removeKeys(database: Database, settings: AccessSettings, actor: 
   if (isTestingKeys(database)) {
     return {
       ok: false,
-      problem: 'Fleet tests keys of Dokploy at the moment. Try again when that has ended, or cancel that job first',
+      problem: 'Fleet is already testing Dokploy API keys. Try again when that is finished, or cancel that job first',
     };
   }
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: 'Removed the keys of Dokploy',
+    message: 'Removed the Dokploy API keys',
     actor,
   });
   // Last, because it also works on a full disk, where the event does not.

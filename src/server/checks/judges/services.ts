@@ -56,13 +56,13 @@ const describeUnit = (
 export const judgeFail2ban = judgeUnit(
   'services_fail2ban',
   'services.fail2ban',
-  'It shuts out those who guess logins again and again.',
+  'It blocks addresses that keep guessing logins.',
 );
-export const judgeDocker = judgeUnit('services_docker', 'services.docker', 'All containers of this machine need it.');
+export const judgeDocker = judgeUnit('services_docker', 'services.docker', 'All containers on this machine need it.');
 export const judgePulseAgent = judgeUnit(
   'services_pulse_agent',
   'services.pulse_agent',
-  'Without it Fleet does not see how busy the machine is.',
+  'Without it, Fleet cannot see how busy the machine is.',
 );
 
 /** What was lost does not come back, so a finding about it ends by itself. */
@@ -97,14 +97,14 @@ const readLogLosses: ItemsReader = (evidence) => {
   const items: ObservedItem[] = [];
   if (sameMachineId.length > 0) {
     const meaning =
-      'The logs of both cannot be told apart. It happens when a virtual machine is copied. "Two machines with one ID" in the guide about log servers says how to give one of them a new one.';
+      'Fleet cannot tell the logs of the two machines apart. This happens when a virtual machine is copied. "Two machines with one ID" in the guide about log servers explains how to give one of them a new ID.';
     const value = `The same /etc/machine-id as ${showText(sameMachineId.join(', '))}`;
     items.push(problemOf(makeId('machine-id'), value, 'One of its own', meaning));
   }
   // vlagent is there, or nobody would ask.
   if (answer === 'absent' || (delivery && isOlderThan(longestTimeWithoutLook, delivery.answered_at, seenAt))) {
     const meaning =
-      'Lines could be lost without a word. On the machine, "systemctl status fleet-log-sign.timer fleet-log-sign.service vlagent" says why.';
+      'Lines could be lost without Fleet noticing. On the machine, "systemctl status fleet-log-sign.timer fleet-log-sign.service vlagent" shows why.';
     const value = delivery?.answered_at
       ? `Nothing known since ${showMoment(delivery.answered_at)}`
       : 'Nothing is known about it';
@@ -115,7 +115,8 @@ const readLogLosses: ItemsReader = (evidence) => {
     const expected = logServers.map(({ address, port }) => `http://${address}:${port}`).sort();
     const actual = delivery.servers.map(({ address }) => address).sort();
     if (actual.join() !== expected.join()) {
-      const meaning = 'Use "Send from all machines" in Settings > Integrations. What waits on the machine is kept.';
+      const meaning =
+        'Use "Send from all machines" in Settings > Integrations. Lines that wait on the machine are kept.';
       const value = `Sends to ${showText(actual.join(' and ') || 'no server')}`;
       items.push(problemOf(makeId('servers'), value, expected.join(' and ') || 'No log server', meaning));
     }
@@ -123,13 +124,13 @@ const readLogLosses: ItemsReader = (evidence) => {
   for (const server of delivery.servers) {
     const { address, overflow_bytes: bytes, overflow_at: fullAt, refused_at: refusedAt, waiting_since: since } = server;
     if (since !== null && isOlderThan(longestWait, since, seenAt)) {
-      const meaning = `The machine keeps them and sends them later. When more than ${formatBytes(delivery.buffer_bytes ?? 0)} wait, the oldest are thrown away.`;
+      const meaning = `The machine keeps them and sends them later. When more than ${formatBytes(delivery.buffer_bytes ?? 0)} wait, the oldest are deleted.`;
       const value = `Logs for ${showText(address)} wait since ${showMoment(since)}`;
       items.push({ ...problemOf(makeId('waiting', address), value, 'Every line arrives', meaning), state: 'waiting' });
     }
     if (isRecent(fullAt, now)) {
       const meaning =
-        'The server was away for so long that the buffer on the machine was full. The oldest lines were thrown away.';
+        'The server was down for so long that the buffer on the machine was full. The oldest lines were deleted.';
       const value = `${formatBytes(bytes)} of logs never got to ${showText(address)}, last on ${showMoment(fullAt)}`;
       items.push({
         ...problemOf(makeId('overflow', address), value, 'Every line arrives', meaning),
@@ -137,7 +138,7 @@ const readLogLosses: ItemsReader = (evidence) => {
       });
     }
     if (isRecent(refusedAt, now)) {
-      const meaning = 'Something else answered there than the log server of Fleet, so the lines were thrown away.';
+      const meaning = "Something other than Fleet's log server responded at that address, so the lines were discarded.";
       const value = `${showText(address)} refused logs for good, last on ${showMoment(refusedAt)}`;
       items.push({
         ...problemOf(makeId('refused', address), value, 'Every line arrives', meaning),
@@ -157,21 +158,21 @@ const readJournalLosses: ItemsReader = (evidence) => {
   const items: ObservedItem[] = [];
   if (isRecent(gapAt, now)) {
     const meaning =
-      'The journal deleted lines that were not sent yet, because nothing took them for too long and it keeps at most 1 GB, or it could not store them, because the disk was full.';
+      'The journal lost lines that were not sent yet. Either nothing accepted them for too long and the journal keeps at most 1 GB, or the disk was full and the journal could not store them.';
     const value = `Lines were lost before they were sent, last seen on ${showMoment(gapAt)}`;
     items.push({ ...problemOf(makeId('gap'), value, 'None', meaning), state: dayOf(gapAt) });
   }
   if (isRecent(clockWrongAt, now) && aheadSeconds !== null) {
     const hours = Math.round(Math.abs(aheadSeconds) / 3600);
     const meaning =
-      'Log servers throw away lines that are more than 2 days ahead or older than 30 days, and they keep the others at the wrong time. Lines from before the clock was right again stay so.';
+      'Log servers discard lines that are more than 2 days ahead or older than 30 days, and they keep the others with the wrong time. Lines that arrived before the clock was corrected keep the wrong time.';
     const value = `The clock was ${hours} ${hours === 1 ? 'hour' : 'hours'} ${aheadSeconds > 0 ? 'ahead of' : 'behind'} the log servers, last seen on ${showMoment(clockWrongAt)}`;
     items.push({ ...problemOf(makeId('clock'), value, 'The same time', meaning), state: dayOf(clockWrongAt) });
   }
   if (isRecent(suppressedAt, now)) {
     const source = showText(delivery.suppressed_from ?? 'a service');
     const meaning =
-      'It wrote so much in a short time that the journal refused the rest. Look at why it writes that much.';
+      'It wrote so much in a short time that the journal refused the rest. Find out why it writes that much.';
     const value = `${lines} lines refused so far, last from ${source} on ${showMoment(suppressedAt)}`;
     items.push({ ...problemOf(makeId('suppressed'), value, 'None', meaning), severity: 'notice', state: 'lost' });
   }
@@ -181,20 +182,20 @@ const readJournalLosses: ItemsReader = (evidence) => {
 export const judgeVlagent = judgeUnit(
   'services_vlagent',
   'services.vlagent',
-  'Without it no log of this machine gets to the log servers.',
+  'Without it, no logs from this machine reach the log servers.',
   readLogLosses,
 );
 export const judgeJournalUpload = judgeUnit(
   'services_journal_upload',
   'services.journal_upload',
-  'Without it the lines stay on this machine, and the oldest are deleted when the journal is full.',
+  'Without it, the lines stay on this machine, and the oldest are deleted when the journal is full.',
   readJournalLosses,
 );
 
 export const judgeJournal: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const storage = evidence.read('services.journal_storage');
-  const meaning = 'After a crash or restart nothing is left that says what happened before.';
+  const meaning = 'After a crash or restart, there is no record of what happened before.';
   return evidence.found(
     storage && !storage.persistent ? [problemOf(makeId('journal'), 'Only in memory', 'On the disk', meaning)] : [],
   );
@@ -204,7 +205,7 @@ export const judgeClock: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const clock = evidence.read('services.clock');
   const program = evidence.readIfPresent('services.time_sync');
-  const meaning = 'With a wrong clock certificates and logins fail, and the times in logs are wrong.';
+  const meaning = 'If the clock is wrong, certificates and logins fail, and the times in logs are wrong.';
   const items: ObservedItem[] = [];
   if (clock && !clock.synchronized) {
     items.push(problemOf(makeId('clock', 'right'), 'Not compared with other clocks', 'Synchronized', meaning));
@@ -222,8 +223,7 @@ export const judgeHostname: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const hostname = evidence.read('system.hostname');
   const isRight = (found: string) => found.split('.')[0]?.toLowerCase() === name;
-  const meaning =
-    'Logs and other machines show another name than Fleet, so it is easy to take one machine for another.';
+  const meaning = 'Logs and other machines show a different name than Fleet, so it is easy to confuse machines.';
   const items: ObservedItem[] = [];
   if (hostname && !isRight(hostname.running)) {
     items.push(problemOf(makeId('hostname', 'running'), showText(hostname.running), name, meaning));
@@ -248,12 +248,7 @@ export const judgeRestoreProgram: Judge = (subject) => {
   const add = (id: string, value: string, expected: string, meaning: string) =>
     items.push({ ...problemOf(makeId('program', id), value, expected, meaning), severity: 'notice' });
   if (program && !program.present) {
-    add(
-      'there',
-      'Not there',
-      'There',
-      'It is the way back in from the console when SSH is closed and Tailscale fails.',
-    );
+    add('there', 'Not there', 'There', 'It lets you back in from the console when SSH is closed and Tailscale fails.');
   } else if (program) {
     const { sha256, owner } = program;
     if (subject.restoreProgramHash && sha256 !== subject.restoreProgramHash) {
@@ -261,7 +256,7 @@ export const judgeRestoreProgram: Judge = (subject) => {
         'content',
         `Another content: ${showText(sha256?.slice(0, 16) ?? 'unknown')}`,
         `As in this version of Fleet: ${subject.restoreProgramHash.slice(0, 16)}`,
-        'It is from another version of Fleet, or somebody changed it. It runs as root when you need it most.',
+        'It is from another version of Fleet, or someone changed it. It runs as root when you need it most.',
       );
     }
     if (owner !== undefined && owner !== 'root') {
@@ -296,7 +291,7 @@ export const judgeTailscaleSsh: Judge = (subject) => {
   if (!isExpectedOnTailnet(subject) || isProxmoxNode(subject.roleCode)) return null;
   const evidence = new Evidence(subject);
   const ssh = evidence.read('tailscale.ssh');
-  const meaning = 'It is the way in for you when the SSH server of the machine does not work.';
+  const meaning = "It is your way in when the machine's SSH server does not work.";
   return evidence.found(ssh && !ssh.on ? [problemOf(makeId('ssh'), 'Off', 'On', meaning)] : []);
 };
 
@@ -305,7 +300,7 @@ export const judgeTailscaleTag: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const connection = evidence.read('tailscale.connection');
   const tag = subject.machine.isCentral ? centralTag : serverTag;
-  const meaning = 'The rules of your tailnet go by the tag. Without it Fleet may be shut out, or others let in.';
+  const meaning = "Your tailnet's rules depend on the tag. Without it, Fleet may be locked out, or others let in.";
   const found = connection && showText(connection.tags.join(', ') || 'No tag');
   return evidence.found(
     connection && !connection.tags.includes(tag) ? [problemOf(makeId('tag'), found ?? '', tag, meaning)] : [],
@@ -328,6 +323,6 @@ export const judgeTailscaleKey: Judge = (subject) => {
   const isSoon = expiresAt.getTime() - subject.now.getTime() < keyWarningDays * millisecondsPerDay;
   const day = expiresAt.toISOString().slice(0, 10);
   const value = `${expiresAt <= subject.now ? 'Expired' : 'Expires'} on ${day}`;
-  const meaning = 'The machine leaves the tailnet then. Turn off the expiry of its key in the Tailscale admin console.';
+  const meaning = 'The machine then leaves the tailnet. Turn off key expiry for it in the Tailscale admin console.';
   return evidence.found(isSoon ? [problemOf(makeId('key'), value, 'Does not expire', meaning)] : []);
 };

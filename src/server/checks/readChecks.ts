@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   checkDefinitions,
-  homePortsCheckKey,
   isCheckKey,
   longestUnknownMilliseconds,
   sftpTaskKeys,
@@ -9,7 +8,6 @@ import {
   taskDefinitions,
   titleOfFinding,
   type ChangeResult,
-  type CheckDifference,
   type CheckHistoryEntry,
   type ChecksPage,
   type CheckSeverity,
@@ -32,11 +30,10 @@ import { isReadingTrueNas } from '../trueNas/describeTrueNas';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
+import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
 import { compareSeverity, readActual, type Actual } from './compare';
-import { overriddenGuardId } from './judges/firewall';
-import { listGatewaysWithHomePorts, listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
+import { listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
-import { isFirewallSkipped } from './saveResults';
 
 const historyShown = 100;
 const historyTypes = ['check_changed', 'check_accepted'] satisfies EventType[];
@@ -44,11 +41,10 @@ const nameOf = (name: string | null, label: string | null) => name ?? label ?? '
 
 type ResultRow = typeof checkResult.$inferSelect;
 
-function stateOf(row: ResultRow, { isReviewed, items }: Actual): ShownCheckState {
+function stateOf(row: ResultRow, actual: Actual): ShownCheckState {
   if (row.status !== 'unknown') return row.status;
   if (row.unknownSince) return 'unknown';
-  // With nothing to look at there is nothing to review.
-  return isReviewed || items.length === 0 ? 'not_checked' : 'not_reviewed';
+  return needsReview(actual) ? 'not_reviewed' : 'not_checked';
 }
 
 const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
@@ -56,42 +52,35 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
 
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing, except about the open ports of a home. */
 function listResults(database: Reader, isAsked: (machineId: string) => boolean) {
-  const judged = new Set(listJudgedMachines(database).map(({ id }) => id));
-  const checked = [...new Set([...judged, ...listGatewaysWithHomePorts(database).map(({ id }) => id)])];
-  const withLogin = new Set(listCheckedMachines(database).map(({ id }) => id));
+  const actions = readCheckActions(database);
   return database
     .select({ row: checkResult, name: machine.name, label: machine.providerLabel })
     .from(checkResult)
     .innerJoin(machine, eq(checkResult.machineId, machine.id))
-    .where(inArray(checkResult.machineId, checked.filter(isAsked)))
+    .where(inArray(checkResult.machineId, actions.machineIds.filter(isAsked)))
     .all()
     .flatMap(({ row, name, label }) => {
       const { checkKey: key, machineId } = row;
-      if (!isCheckKey(key) || (!judged.has(machineId) && key !== homePortsCheckKey)) return [];
+      if (!isCheckKey(key) || !actions.isShown(machineId, key)) return [];
       return [
         {
           row,
           key,
           machineName: nameOf(name, label),
           title: row.differences?.length ? titleOfFinding(key) : checkDefinitions[key].title,
-          canFix: checkDefinitions[key].fix !== null && withLogin.has(machineId),
+          differences: (row.differences ?? []).map((difference) => ({
+            difference,
+            canFix: actions.canFix(machineId, key, difference),
+          })),
         },
       ];
     });
 }
 
-/** Fleet can undo what somebody set over the package guard only together with the package, so it leaves that alone. */
-const isFixable = ({ id }: CheckDifference) => id !== overriddenGuardId;
-
 /** What is open now on these machines, with the moment as it is saved. */
 export const listOpenDifferences = (database: Reader, machineIds: ReadonlySet<string>) =>
-  listResults(database, (id) => machineIds.has(id)).flatMap(({ row, ...check }) =>
-    (row.differences ?? []).map((difference) => ({
-      ...check,
-      canFix: check.canFix && isFixable(difference),
-      machineId: row.machineId,
-      difference,
-    })),
+  listResults(database, (id) => machineIds.has(id)).flatMap(({ row, differences, ...check }) =>
+    differences.map((found) => ({ ...check, ...found, machineId: row.machineId })),
   );
 
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
@@ -105,7 +94,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
       .map((row) => [`${row.machineId} ${row.checkKey}`, row]),
   );
   return results
-    .map(({ row, key, machineName, title, canFix }): ShownCheck => {
+    .map(({ row, key, machineName, title, differences }): ShownCheck => {
       const actual = readActual(row);
       const expectation = accepted.get(`${row.machineId} ${key}`);
       return {
@@ -116,23 +105,21 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
         area: checkDefinitions[key].area,
         state: stateOf(row, actual),
         severity: row.severity,
-        differences: (row.differences ?? []).map((difference) => ({
+        differences: differences.map(({ difference, canFix }) => ({
           ...difference,
           firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
           mark: markOfDifference(difference),
-          canFix: isFixable(difference),
+          canFix,
         })),
         note: [actual.problem, actual.notChecked].filter(Boolean).join('. ') || null,
         unknownSince: row.unknownSince && formatMoment(row.unknownSince),
         isUnknownTooLong: isTooLong(row, now),
-        review:
-          actual.isReviewed || actual.items.length === 0
-            ? null
-            : { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) },
+        review: needsReview(actual)
+          ? { lines: actual.items.map(({ value }) => value), mark: markOfList(actual) }
+          : null,
         accepted: expectation
           ? { by: expectation.setBy, reason: expectation.reason, at: formatMoment(expectation.updatedAt) }
           : null,
-        canFix,
         checkedAt: formatMoment(row.checkedAt),
       };
     })
@@ -222,7 +209,7 @@ export function checkNow(
       if (stopped?.stop) return { ok: false, problem: stopped.stop };
       return {
         ok: false,
-        problem: machineId === null ? 'There is no machine that Fleet checks yet' : 'Fleet does not check this machine',
+        problem: machineId === null ? 'Fleet does not check any machines yet' : 'Fleet does not check this machine',
       };
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
@@ -248,7 +235,7 @@ export function checkNow(
   });
 }
 
-const checksNow = 'Fleet checks now. This can take 3 minutes';
+const checksNow = 'The check has started. It can take up to 3 minutes';
 
 /** Fleet does not run a program on its own machine, which looks at itself once an hour. */
 function describeCentralCheck(auditDirectory: string | undefined, machines: number, now = new Date()): string {
@@ -256,7 +243,7 @@ function describeCentralCheck(auditDirectory: string | undefined, machines: numb
   const next = seenAt && new Date(seenAt.getTime() + centralAuditSeconds * 1000);
   const last = seenAt ? `, last at ${formatMoment(seenAt)}` : '';
   const when = next && next > now ? ` and next at about ${formatMoment(next)}` : '';
-  return `${machines > 1 ? `${checksNow}. ` : ''}The machine that Fleet runs on looks at itself once an hour${last}${when}. Fleet reads that answer now. For a new one, ${newAuditAdvice} again`;
+  return `${machines > 1 ? `${checksNow}. ` : ''}The Fleet host checks itself once an hour${last}${when}. Fleet is reading the latest result. For a new one, ${newAuditAdvice} again`;
 }
 
 /** All that is not right, worst first. */
@@ -276,15 +263,13 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
 }
 
 export function readMachineChecks(database: Reader, machineId: string, now = new Date()): MachineChecks {
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const isChecked = listCheckedMachines(database).some(({ id }) => id === machineId);
   const isStorage = listSftpStorage(database).some(({ id }) => id === machineId);
   const trueNas = listWatchedTrueNas(database).find(({ id }) => id === machineId);
-  const expectations = database.select().from(expectedState).where(eq(expectedState.machineId, machineId)).all();
   return {
     isChecked: isChecked || isStorage || trueNas !== undefined,
     checks: listChecks(database, machineId, now),
-    isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
+    isFirewallSkipped: isFirewallLeftOut(database, machineId),
     isChecking: isChecking(database, machineId) || (trueNas?.hasKey === true && isReadingTrueNas(database)),
   };
 }
@@ -308,7 +293,7 @@ export function listFindings(database: Reader, now = new Date()): Finding[] {
       machineName,
       title,
       severity,
-      text: actual ?? `Not there any more: ${expected ?? 'unknown'}`,
+      text: actual ?? `No longer there: ${expected ?? 'unknown'}`,
       mark,
     })),
   );
@@ -318,9 +303,9 @@ export function listFindings(database: Reader, now = new Date()): Finding[] {
     silent.set(`${machineId} ${note}`, {
       machineId,
       machineName,
-      title: 'Checks that could not run for a day',
+      title: 'Checks that have not been able to run for a day',
       severity: 'warning',
-      text: note ?? 'No reason is known',
+      text: note ?? 'No known reason',
       mark: `unknown ${note}`,
     });
   }

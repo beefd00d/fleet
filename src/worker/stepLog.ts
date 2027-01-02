@@ -7,7 +7,7 @@ import { hideSecrets } from '../server/secrets/hideSecrets';
 const saveMilliseconds = 300;
 const longestLine = 2000;
 const mostCharacters = 1_000_000;
-const cutNote = 'The rest of this output is not kept, because there is too much of it';
+const cutNote = 'The rest of this output was not saved, because it is too long';
 
 /** The output of one step. Collects lines for a moment, so that a busy step does not write to the disk for each one. */
 export class StepLog {

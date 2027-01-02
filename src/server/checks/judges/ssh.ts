@@ -65,7 +65,7 @@ export const judgePublicSsh: Judge = (subject) => {
   const open = 'Open to the internet';
   for (const answer of outside.answers) {
     if (answer.answer === 'open' && (answer.isSsh || isTried(answer.port))) {
-      add(answer.family, answer.port, open, `It answers from outside at ${answer.address}.`, placeOf(answer));
+      add(answer.family, answer.port, open, `It responds from outside at ${answer.address}.`, placeOf(answer));
     }
   }
   const openings = subject.isOnlyFromOutside ? [] : (evidence.read('firewall.ssh_openings') ?? []);
@@ -87,7 +87,7 @@ export const judgePublicSsh: Judge = (subject) => {
     ...evidence.found(
       [...items.values()].map(({ item, texts }) => ({
         ...item,
-        meaning: `Everybody on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+        meaning: `Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
       })),
       outside.notChecked.join('. ') || null,
     ),
@@ -114,7 +114,7 @@ export const judgeSshListening: Judge = (subject) => {
       ...common,
       id: portId('tcp', port),
       value: `SSH listens on port ${port}`,
-      meaning: `An SSH server that Fleet did not set up is a second way in, with settings of its own. Program: ${describePrograms(processes)}.`,
+      meaning: `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(processes)}.`,
     })),
     ...later.map(({ port, unit }) => ({
       ...common,
@@ -133,12 +133,12 @@ const loginOptions = {
   permitrootlogin: {
     id: 'root',
     text: 'Login as root',
-    meaning: 'Whoever has a key of root owns the machine at once.',
+    meaning: 'Anyone with a key for root has full control of the machine immediately.',
   },
   passwordauthentication: {
     id: 'password',
     text: 'Login with a password',
-    meaning: 'Passwords can be guessed, and bots try that all day.',
+    meaning: 'Passwords can be guessed, and bots try this constantly.',
   },
   kbdinteractiveauthentication: {
     id: 'keyboard',
@@ -148,7 +148,7 @@ const loginOptions = {
   permitemptypasswords: {
     id: 'empty',
     text: 'Login with an empty password',
-    meaning: 'A user without a password can then log in without anything.',
+    meaning: 'A user without a password can then log in without any credentials.',
   },
 } as const;
 type LoginOption = keyof typeof loginOptions;
@@ -186,7 +186,7 @@ export const judgeSshLogins: Judge = (subject) => {
         value: `${loginOptions[option].text}: ${showText(text)}, for ${showText(condition)}`,
         expected: 'no',
         severity: 'critical',
-        meaning: `${showText(file)} makes an exception from the settings of the machine. ${loginOptions[option].meaning}`,
+        meaning: `${showText(file)} makes an exception to the machine's settings. ${loginOptions[option].meaning}`,
       });
     }
   }
@@ -199,7 +199,8 @@ export const judgeSshLogins: Judge = (subject) => {
       value: `sshd starts with ${showText(options)}`,
       expected: 'no options',
       severity: 'critical',
-      meaning: 'Options at the start win over the settings files, so they can turn passwords or root on again.',
+      meaning:
+        'Options given at startup override the settings files, so they can turn password or root logins on again.',
     });
   }
   return {
@@ -216,7 +217,7 @@ export const judgeSshKeys: Judge = (subject) => {
   const { adminUser, adminFingerprints, fleetFingerprints } = subject;
   const files = evidence.read('ssh.authorized_keys') ?? [];
   const meaning =
-    'Whoever has this key can log in. Somebody may have broken in, so look at the machine before you change anything.';
+    'Anyone with this key can log in. Someone may have broken in, so check the machine before you change anything.';
   const items = files.flatMap(({ user, path, keys, invalid_lines: invalidLines }): ObservedItem[] => {
     const who = user === null ? allUsers : showText(user);
     const isOfAdmin = user !== null && user === adminUser;
@@ -263,7 +264,7 @@ export const judgeSshKeys: Judge = (subject) => {
       value: `${allUsers}: ${text} ${showText(setting)}`,
       expected: null,
       severity: 'critical',
-      meaning: `Fleet does not see which keys these are. ${meaning}`,
+      meaning: `Fleet cannot see which keys these are. ${meaning}`,
     });
   }
   return evidence.found(items);
@@ -290,8 +291,8 @@ export const judgeSetupKey: Judge = (subject) => {
           expected: 'Removed',
           severity: 'critical' as const,
           meaning:
-            `It is in ${showText(path)}. The first login of a setup leaves it behind when the setup could not take it away. If no setup began with ${who}, ` +
-            `somebody else put it there. Fleet logs in as ${adminUser ?? 'your user'} and does not need it there.`,
+            `It is in ${showText(path)}. It stays there after the first login of a setup if the setup could not remove it. If no setup started with ${who}, ` +
+            `someone else put it there. Fleet logs in as ${adminUser ?? 'your user'} and does not need it there.`,
         };
       }),
   );

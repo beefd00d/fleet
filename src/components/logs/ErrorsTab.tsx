@@ -38,11 +38,11 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
           type="warning"
           showIcon
           title="New lines have stopped arriving"
-          description={`The last one is from ${counts.lastLineAt}. Errors after that are missing here.`}
+          description={`The last one is from ${counts.lastLineAt}. Later errors are missing here.`}
         />
       )}
       {counts && <CountList counts={counts} isCounting={isCounting} />}
-      {!counts && !problem && <p className="m-0">Fleet has not counted the errors of this machine yet.</p>}
+      {!counts && !problem && <p className="m-0">Fleet has not counted this machine&apos;s errors yet.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="primary"
@@ -58,8 +58,8 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
         )}
       </div>
       <p className="m-0 text-text-secondary">
-        Lines of logs can hold passwords and other secrets. Fleet reads them only when you ask, and forgets them after{' '}
-        {readingMinutes} minutes.
+        Log lines can contain passwords and other secrets. Fleet reads them only when you press the button, and deletes
+        them after {readingMinutes} minutes.
       </p>
       {readProblem && !isReading && (
         <Alert
@@ -77,7 +77,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
           description={[
             reading.linesSince && `It has lines only since ${reading.linesSince}.`,
             reading.noLinesAfter && `Nothing has arrived there after ${reading.noLinesAfter}.`,
-            'Errors can be missing in this list.',
+            'Errors can be missing from this list.',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -93,7 +93,7 @@ function CountList({ counts, isCounting }: { counts: Counts; isCounting: boolean
   const rows = [
     ['Errors', counts.errors],
     ['Hidden by you', counts.hidden],
-    ['Lines of containers without a level', counts.unclassified],
+    ['Container lines without a level', counts.unclassified],
   ] as const;
   return (
     <section aria-label={`Last ${errorCountHours} hours`}>
@@ -108,9 +108,9 @@ function CountList({ counts, isCounting }: { counts: Counts; isCounting: boolean
       </dl>
       <p className="m-0 text-text-secondary">
         Counted {counts.countedAt} on {counts.serverName}
-        {counts.isOld && ', which is old'}.{counts.linesSince && ` It has lines only since ${counts.linesSince}.`} The
-        last line of any kind is from {counts.lastLineAt}. Fleet cannot tell whether a line without a level is an error,
-        so it never counts as one.{isCounting && ' Fleet is counting again now.'}
+        {counts.isOld && ', which is outdated'}.{counts.linesSince && ` It has lines only since ${counts.linesSince}.`}{' '}
+        The last line of any kind is from {counts.lastLineAt}. Fleet cannot tell whether a line without a level is an
+        error, so it never counts one as an error.{isCounting && ' Fleet is now counting again.'}
       </p>
     </section>
   );
@@ -128,7 +128,7 @@ function GroupList({ reading: { groups, isMore }, machineId }: { reading: Readin
       )}
       {groups.some(({ isNew }) => isNew) && (
         <p className="mt-0 mb-2 text-text-secondary">
-          New: it was not there in the {knownGroupDays} days before the last {errorCountHours} hours.
+          New: it did not occur in the {knownGroupDays} days before the last {errorCountHours} hours.
         </p>
       )}
       <ul className="m-0 list-none p-0">

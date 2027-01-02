@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.130.0 |
+| Version | 0.131.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:30 CST |
+| Last modified | 2027-01-01 18:49 CST |
 
 ## The web app
 
@@ -188,12 +188,14 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, and filters that survive a reload |
+| `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
+| `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
 | `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
 | `tests/unit/iplocate.test.ts` | The key of iplocate.io, what is sent and what never is, the fallback after each failure, and that no lookup changes a provider |
-| `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its licence: age, deleting, and what is kept of it |
+| `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its license: age, deleting, and what is kept of it |
 | `tests/end-to-end/iplocate.spec.ts`, `maxmind.spec.ts` | The card Location lookup, the suggested provider, and the source beside each value |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also in the hourly look of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
@@ -221,7 +223,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/silentDns.test.ts` | Another job starts at once beside 12 that wait for a DNS server without an answer. With real time and a silent server of the test |
 | `tests/unit/askDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |
 | `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays. The only test that measures the contrast of records, findings and History, in light and dark: a new text beside a record belongs there |
-| `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
+| `tests/end-to-end/integrations.spec.ts` | The keys in Settings > Integrations |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
 | `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
@@ -369,7 +371,7 @@ It prints each line that is not as wanted. When all are, it writes `tests/record
 ## Location lookups in tests
 
 `tests/fakeIplocate.ts` plays iplocate.io with the answers in `tests/recorded/iplocate.json`, and `tests/fakeMaxmind.ts` the downloads of MaxMind with the storage behind them. `FLEET_IPLOCATE_ADDRESS` and `FLEET_MAXMIND_ADDRESS` point Fleet to them.
-**Never put a part of a real GeoLite2 file here**: its licence does not allow that.
+**Never put a part of a real GeoLite2 file here**: its license does not allow that.
 
 `tests/locationDatabase.ts` builds a small file in the format of DB-IP and MaxMind, from records in `tests/recorded/`, so that example
 addresses have a place. The real file is never downloaded in a test. After a change to the matching, also try it by hand
@@ -382,7 +384,7 @@ A test must only ever connect to machines it created itself, and must check that
 
 ### The keys of Tailscale and Porkbun in a test
 
-Enter them as the owner does, in **Settings > Integrations** or **Settings > Setup** of the test Fleet, by hand or with a Playwright script on `https://<name>.<tailnet>.ts.net:8443`. The browser must be on a computer in the tailnet that is signed in as the owner, because a tagged machine gets 401.
+Enter them as the owner does, in **Settings > Integrations** of the test Fleet, by hand or with a Playwright script on `https://<name>.<tailnet>.ts.net:8443`. The browser must be on a computer in the tailnet that is signed in as the owner, because a tagged machine gets 401.
 
 - **Tailscale:** an OAuth client with **Auth Keys: Write** for the tag `tag:server` and **Devices, Core: Read**. Instead of the page, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` in `/etc/fleet/bootstrap.yml` work too, before a run of the installer.
 - **Porkbun:** a key with the DNS permission, for a domain that is only for tests. There is no setting for it in the installer. A limit to an address at Porkbun has to allow the test machine; the page shows its address.

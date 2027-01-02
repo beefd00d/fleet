@@ -78,7 +78,7 @@ function addSampleMonitors(transaction: Transaction, machineId: string, now: Dat
   const row = { monitorId, checkedAt: now };
   const up = { ...row, addressFamily: 'ipv4' as const };
   const down = { ...row, addressFamily: 'ipv6' as const };
-  const problem = 'It answered with 502';
+  const problem = 'It responded with status 502';
   const certificateExpiresAt = new Date(now.getTime() + 60 * 24 * hour);
   transaction
     .insert(monitorState)
@@ -174,7 +174,7 @@ function addSampleChecks(transaction: Transaction, machineId: string, now: Date)
               actual: user.value,
               firstSeenAt: now.toISOString(),
               meaning:
-                'This user can log in, and gets /bin/bash. Somebody may have broken in, so look at the machine before you change anything.',
+                'This user can log in, and gets /bin/bash. Someone may have broken in, so check the machine before you change anything.',
             },
           ],
         },
@@ -331,7 +331,7 @@ export function addSampleData(database: Database) {
       .values({
         machineId: central.id,
         type: 'machine_added',
-        message: 'Registered as atlas (mgt01.nyc), the machine that Fleet runs on',
+        message: 'Registered as atlas (mgt01.nyc), the Fleet host',
         actor: 'owner@example.dev',
       })
       .run();

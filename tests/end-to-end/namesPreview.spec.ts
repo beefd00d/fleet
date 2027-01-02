@@ -28,7 +28,7 @@ const actor = 'owner@example.dev';
 const secretKey = 'a1'.repeat(32);
 // The page asks for the job once a second, and other work on this computer can slow the answer.
 const jobTime = { timeout: 15_000 };
-const names = (page: Page) => page.getByRole('region', { name: 'Names in DNS' });
+const names = (page: Page) => page.getByRole('region', { name: 'DNS names' });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).locator('visible=true');
 
 /** With one address of each family, unless the test gives others. */
@@ -108,7 +108,7 @@ async function openReview(page: Page, { address, dataDirectory }: RunningFleet, 
   // Tailscale SSH needs no login.
   if (!isOnTailnet) await page.getByLabel('Password', { exact: true }).fill('correct horse');
   await button(page, 'Continue').click();
-  await expect(page.getByText(/^Looking for/)).toBeVisible();
+  await expect(page.getByText(/^Connecting to/)).toBeVisible();
   await work(dataDirectory, { read_host_key: showHostKey() });
   await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
   await button(page, 'Continue').click();
@@ -132,24 +132,24 @@ test('shows new names, one that is right already and one that is in the way', as
   await openReview(page, fleet);
   await expect(names(page).getByRole('term')).toHaveText([
     /New.*A copper\.example\.dev/,
-    /Stays.*AAAA copper\.example\.dev/,
+    /Unchanged.*AAAA copper\.example\.dev/,
     /New.*CNAME app01\.nyc\.example\.dev/,
   ]);
-  await expect(names(page)).toContainText('was not made by Fleet');
+  await expect(names(page)).toContainText('was not created by Fleet');
   await expectToFit(page);
   await takeScreenshot(page, 'names-new');
 
   addForeign('A', 'copper', '203.0.113.7');
   await button(page, 'Change the connection').click();
   await openReview(page, fleet);
-  await expect(names(page)).toContainText('A record is in the way');
+  await expect(names(page)).toContainText('An existing record conflicts');
   await expect(names(page)).toContainText('Fleet wants 192.0.2.20');
   await expect(names(page)).toContainText('The setup stops at this step');
   await expectToFit(page);
   await takeScreenshot(page, 'names-in-the-way');
   porkbun.records.pop();
-  await names(page).getByRole('button', { name: 'Look again' }).click();
-  await expect(names(page)).not.toContainText('A record is in the way');
+  await names(page).getByRole('button', { name: 'Check again' }).click();
+  await expect(names(page)).not.toContainText('An existing record conflicts');
   expect(porkbun.changes).toEqual([]);
   expect(await page.content()).not.toContain(exampleKeys.secretKey);
   expect(fleet.output()).not.toContain(exampleKeys.secretKey);
@@ -167,7 +167,7 @@ test('shows names that change, and what Fleet leaves alone', async ({ page, star
   });
   await openReview(page, fleet);
   await expect(names(page)).toContainText('192.0.2.20 → 192.0.2.21');
-  await expect(names(page).getByRole('term')).toHaveText([/Changes.*A/, /Stays.*CNAME/, /Removed.*AAAA/]);
+  await expect(names(page).getByRole('term')).toHaveText([/Changed.*A/, /Unchanged.*CNAME/, /Removed.*AAAA/]);
   await expectToFit(page);
   await takeScreenshot(page, 'names-change');
 });
@@ -177,14 +177,14 @@ test('lets the setup start while Porkbun is silent', async ({ page, startOwnFlee
   await saveKeys(fleet);
   porkbun.delayMilliseconds = 60_000;
   await openReview(page, fleet);
-  await expect(names(page)).toContainText('Looking at what is in DNS now');
+  await expect(names(page)).toContainText('Checking the current DNS records');
   await expect(button(page, 'Set up copper')).toBeEnabled();
   await takeScreenshot(page, 'names-loading');
-  await expect(names(page)).toContainText('Porkbun does not answer', jobTime);
-  await expect(names(page)).toContainText('You can go on');
+  await expect(names(page)).toContainText('Porkbun does not respond', jobTime);
+  await expect(names(page)).toContainText('You can continue');
   await expectToFit(page);
   await takeScreenshot(page, 'names-no-answer');
-  await names(page).getByRole('button', { name: 'Look again' }).click();
+  await names(page).getByRole('button', { name: 'Check again' }).click();
   await button(page, 'Set up copper').click();
   // Sooner than Porkbun could answer.
   await expect(page).toHaveURL(/\/jobs\//, { timeout: 5000 });
@@ -202,13 +202,13 @@ test('says why there will be no names', async ({ page, startOwnFleet }) => {
   });
   const steps = page.getByRole('list', { name: 'Steps' }).getByRole('listitem');
   await openReview(page, fleet, true);
-  await expect(steps.filter({ hasText: 'Create the names in DNS' })).toContainText('Porkbun is not set up');
+  await expect(steps.filter({ hasText: 'Create the DNS names' })).toContainText('Porkbun is not set up');
   await expect(names(page)).toHaveCount(0);
   await takeScreenshot(page, 'names-no-key');
 
   await saveKeys(fleet);
   await openReview(page, fleet, true);
-  await expect(names(page)).toContainText('Fleet knows no public address of this machine, only private ones');
+  await expect(names(page)).toContainText('Fleet does not know a public address of this machine, only private ones');
   await expectToFit(page);
   await takeScreenshot(page, 'names-private-address');
 });
@@ -241,7 +241,7 @@ test('shows the names that follow a new identifier, and changes them after savin
     await form.getByRole('button', { name: 'Review changes' }).click();
   };
   await review();
-  await expect(names(page)).toContainText('Fleet has made no names in DNS for this machine');
+  await expect(names(page)).toContainText('Fleet has not created any DNS names for this machine');
   await question.getByRole('button', { name: 'Cancel' }).click();
   await form.getByRole('button', { name: 'Close' }).click();
 
@@ -250,8 +250,8 @@ test('shows the names that follow a new identifier, and changes them after savin
   );
   await review();
   await expect(names(page).getByRole('term')).toHaveText([
-    /Stays.*A copper/,
-    /Stays.*AAAA copper/,
+    /Unchanged.*A copper/,
+    /Unchanged.*AAAA copper/,
     /New.*CNAME sto01\.nyc\.example\.dev/,
     /Removed.*CNAME app01\.nyc\.example\.dev/,
   ]);

@@ -101,15 +101,15 @@ function findExcuse(transaction: Transaction, machineId: string, { ids, now }: R
   const { isDown, status } = readMonitoring(transaction, { machineId, now }).get(machineId) ?? {};
   if (isDown || status === 'offline') {
     saveAbsence(transaction, machineId, now);
-    return 'The machine is away, so it sends nothing';
+    return 'The machine is offline, so it sends nothing';
   }
   // It sends first what waited, so the newest lines come last.
   const awayAt = readLastAbsence(transaction, machineId);
   if (awayAt && now.getTime() - Date.parse(awayAt) <= findLongestPause(transaction)) {
-    return 'The machine was away a short time ago';
+    return 'The machine was offline a short time ago';
   }
   const since = new Date(now.getTime() - silentMilliseconds);
-  return hasJobWorkedSince(transaction, machineId, since) ? 'A job worked on the machine just now' : null;
+  return hasJobWorkedSince(transaction, machineId, since) ? 'A job has just worked on the machine' : null;
 }
 
 /** Null when the machine neither sends logs nor is a log server. */
@@ -126,9 +126,9 @@ function lookAt(transaction: Transaction, machineId: string, round: Round): LogL
       lastLineAt: ('lines' in look && journalId && look.lines.get(journalId)?.last) || null,
       notChecked:
         'problem' in look
-          ? `The log server ${name} does not answer`
+          ? `The log server ${name} does not respond`
           : isBack
-            ? `The log server ${name} has answered for less than ${silentMinutes} minutes`
+            ? `The log server ${name} has responded for less than ${silentMinutes} minutes`
             : null,
     };
   });

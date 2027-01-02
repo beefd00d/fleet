@@ -37,7 +37,7 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
             <p className="mt-0 mb-2 text-text-secondary">{machine.reasons.join('. ')}</p>
             {machine.purpose && <p className="mt-0 mb-2">{machine.purpose}</p>}
             <div className="mb-2 flex flex-wrap gap-1">
-              {machine.isCentral && <Tag>Central</Tag>}
+              {machine.isCentral && <Tag>Fleet host</Tag>}
               {machine.roles.map(({ name, color }) => (
                 <Tag key={name} color={color}>
                   {name}

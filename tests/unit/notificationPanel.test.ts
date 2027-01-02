@@ -1,13 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptCheck } from '../../src/server/checks/accept';
+import { acceptCheck, markOfDifference } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
 import { endChecks } from '../../src/server/checks/endChecks';
 import { listOpenDifferences, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
-import { checkResult, machine, notification } from '../../src/server/database/schema';
+import { checkResult, machine, notification, role } from '../../src/server/database/schema';
+import { findFixProblem } from '../../src/server/fixes/findFixProblem';
+import { startFix } from '../../src/server/fixes/startFixes';
 import { notify } from '../../src/server/notifications/notify';
 import { listMessages, takeMessage } from '../../src/server/notifications/outbox';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
@@ -21,7 +23,7 @@ import {
   selectUnreadCount,
 } from '../../src/server/notifications/panel';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { parseAudit, type CheckKey } from '../../src/shared';
+import { parseAudit, trueNasRoleCode, type CheckKey } from '../../src/shared';
 import { expectReadableEntries } from '../readableEntries';
 import { createFullAudit, valueOf } from '../systemAudit';
 import { createDatabase, prepareMachines } from '../testDatabase';
@@ -132,12 +134,24 @@ describe('an entry about findings', () => {
     }
   });
 
-  it('has no Fix it for a finding that Fleet cannot repair', () => {
-    check({ isGuardOverridden: true });
-    const guard = listOpenDifferences(database, new Set([machineId])).filter(
-      ({ key }) => key === 'firewall_package_guard',
-    );
-    expect(guard.map(({ canFix }) => canFix)).toEqual([false]);
+  it('has no Fix it where the server refuses the fix, and only there', () => {
+    const readOpen = () =>
+      listOpenDifferences(database, new Set([machineId])).map(({ key, difference, canFix }) => {
+        const finding = { machineId, checkKey: key, mark: markOfDifference(difference) };
+        const start = startFix(database, finding, { actor: 'owner@example.dev', settings });
+        const isRefused = !start.ok && start.problem.startsWith('Fleet cannot fix this finding');
+        expect(isRefused, key).toBe(!canFix);
+        expect(findFixProblem(database, finding) === null, key).toBe(canFix);
+        return [key, canFix] as const;
+      });
+    check({ isFirewallOff: true, isGuardOverridden: true });
+    expect(readOpen()).toContainEqual(['firewall_on', true]);
+    expect(readOpen()).toContainEqual(['firewall_package_guard', false]);
+    // Fleet has no login on a TrueNAS system.
+    const trueNas = database.select().from(role).where(eq(role.code, trueNasRoleCode)).get();
+    database.update(machine).set({ primaryRoleId: trueNas?.id }).run();
+    expect(readOpen()).toContainEqual(['firewall_on', false]);
+    expect(readOpen().every(([, canFix]) => !canFix)).toBe(true);
   });
 
   it('cannot be dismissed while one of them is open, and can when the last one is repaired or accepted', () => {

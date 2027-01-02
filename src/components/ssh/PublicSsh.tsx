@@ -14,13 +14,13 @@ import { ClosePublicSsh } from './ClosePublicSsh';
 
 const stateTexts: Record<PublicSshState['state'], string> = {
   closed: 'SSH is closed to the internet',
-  closed_unseen: 'The machine has closed SSH, but Fleet has not seen all of that from outside',
+  closed_unseen: 'The machine has closed SSH, but Fleet has not been able to confirm all of it from outside',
   open: 'SSH is open to the internet',
   unknown: 'Fleet does not know whether SSH is open to the internet.',
 };
 
 const openAtHomeText =
-  'SSH is open on ports 22 and 5822. At home the router usually blocks the internet, and SSH there is a way back in.';
+  'SSH is open on ports 22 and 5822. At home, the router usually blocks access from the internet, and SSH there is a way back in.';
 
 /** Whether the internet reaches SSH on this machine, and the ways to change that. */
 export function PublicSsh({ machine }: { machine: MachinePage }) {
@@ -44,8 +44,8 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
       )}
       {state === 'unknown' && !finding && !problem && (
         <p className="mb-2">
-          Close it to find out. That changes nothing that is right already. If a job tried it before, that job says what
-          it found.
+          Close it to find out. Settings that are already correct are not changed. If a job has tried this before, that
+          job says what it found.
         </p>
       )}
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
@@ -75,23 +75,24 @@ function CentralCommand({ command, problem }: { command: string; problem: string
     <>
       <p className="mb-2">
         {problem && <LinkedText text={problem} />}. First close SSH on another machine from here, to see that it works.
-        Then run this on the workstation that installed Fleet, in the same folder:
+        Then run this command on the workstation that installed Fleet, in the same folder:
       </p>
       <p className="mb-2">
         <CopyableText text={command} />
       </p>
       <p className="mb-2">
-        If you installed Fleet with <code>--ssh-identity</code> or <code>--ssh-option</code>, give the same again.
+        If you installed Fleet with <code>--ssh-identity</code> or <code>--ssh-option</code>, add the same options
+        again.
       </p>
       <p className="mb-2">
         If this machine is at home, first set <code>fleet_hosting: home</code> and <code>fleet_home_network</code> in{' '}
         <code>/etc/fleet/bootstrap.yml</code> on it. Without them, SSH from your home network is closed too.
       </p>
       <p className="mb-2 text-text-secondary">
-        It proves a login over Tailscale before and after, and the machine undoes everything if that fails. The machine
-        restarts once, so Fleet is away for a few minutes. This page shows the result a few minutes later.
+        It tests a login over Tailscale before and after, and the machine undoes everything if that fails. The machine
+        restarts once, so Fleet is unavailable for a few minutes. This page shows the result a few minutes later.
       </p>
-      <GuideLink to={guideLinks.closeCentralSsh}>Guide for the central machine</GuideLink>
+      <GuideLink to={guideLinks.closeCentralSsh}>Guide to closing SSH on the Fleet host</GuideLink>
     </>
   );
 }
@@ -128,7 +129,7 @@ function FirstLogin({ machineId, login: { username, problem, commands }, adminUs
       <p className="mb-2">
         The setup started with the user <strong>{username}</strong>. It can still log in with its key and use sudo. Once
         you have logged in as {adminUser} yourself, turn it off here, or with these commands on the machine. The second
-        one ends its sessions and its own services:
+        command ends its sessions and its own services:
       </p>
       <p className="mb-2">
         <CopyableText text={commands.turnOff} />
@@ -137,16 +138,16 @@ function FirstLogin({ machineId, login: { username, problem, commands }, adminUs
         <CopyableText text={commands.stopPrograms} />
       </p>
       <p className="mb-2 text-text-secondary">
-        SFTP and port forwarding through Tailscale SSH stay possible for people whom your Tailscale policy lets log in
-        as {username}. Only deleting the user ends that. To turn it on again: <code>{commands.turnOn}</code>. If its own
-        services ran without a login before, also: <code>{commands.turnLingeringOn}</code>
+        SFTP and port forwarding through Tailscale SSH remain possible for anyone your Tailscale policy lets log in as{' '}
+        {username}. Only deleting the user ends that. To turn it back on: <code>{commands.turnOn}</code>. If its own
+        services used to run without a login, also run: <code>{commands.turnLingeringOn}</code>
       </p>
       <p className="mb-2">
-        <GuideLink to={guideLinks.firstLogin}>Guide for turning off this user</GuideLink>
+        <GuideLink to={guideLinks.firstLogin}>Guide to turning off this user</GuideLink>
       </p>
       <Popconfirm
         title={`Turn off ${username}?`}
-        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay. Its sessions, its programs and its scheduled commands stop, but not a service of the machine that has programs running as ${username}.`}
+        description={`Fleet first verifies that it can log in as ${adminUser}. The files of ${username} stay. Its sessions, programs and scheduled commands stop, but system services that run programs as ${username} keep running.`}
         okText={`Turn off ${username}`}
         cancelText="Keep it"
         onConfirm={() => void turnOff()}

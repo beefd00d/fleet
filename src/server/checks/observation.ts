@@ -313,7 +313,7 @@ function limitItems(items: ObservedItem[]): ObservedItem[] {
       value: `${rest.length} more, which do not fit here (${hashOf(JSON.stringify(rest)).slice(0, 16)})`,
       expected: null,
       severity: first.severity,
-      meaning: 'There are far more entries than on any usual machine. Look at the machine itself.',
+      meaning: 'There are far more entries than on a typical machine. Check the machine itself.',
     },
   ];
 }

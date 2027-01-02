@@ -22,25 +22,25 @@ export function IplocateForm() {
   const problem = check?.problems[0];
   const save = async (key: IplocateKey) => {
     setBusyWith('save');
-    if (await change(() => saveKeyOfIplocate({ data: key }), 'iplocate.io accepts the key. It is saved')) {
+    if (await change(() => saveKeyOfIplocate({ data: key }), 'iplocate.io accepted the key. Key saved')) {
       form.resetFields();
     }
     setBusyWith(null);
   };
   const test = async () => {
     setBusyWith('test');
-    await change(() => testKeyOfIplocate(), 'iplocate.io accepts the key');
+    await change(() => testKeyOfIplocate(), 'iplocate.io accepted the key');
     setBusyWith(null);
   };
   return (
     <LookupPart title="1. iplocate.io" name="iplocate" status={describeIplocate(access)} testedAt={check?.checkedAt}>
       <p className="m-0">
-        Optional. With an API key, Fleet asks{' '}
+        Optional. With an API key, Fleet looks up at{' '}
         <a href="https://iplocate.io" target="_blank" rel="noreferrer">
           iplocate.io
         </a>{' '}
-        where each public address is, which network it belongs to and which provider hosts it. It sends an address when
-        you add it and then once a day, and never one of a machine at home.
+        where each public address is, which network it belongs to and which provider hosts it. Fleet sends an address
+        when you add it and then once a day, but never the address of a machine at home.
       </p>
       <div>
         <GuideLink to={guideLinks.iplocateKey}>How to create the key</GuideLink>
@@ -53,13 +53,13 @@ export function IplocateForm() {
           type="warning"
           showIcon
           title={<LinkedText text={problem} />}
-          description="Until this works again, Fleet asks the fallback database."
+          description="Until this works again, Fleet uses the fallback database."
         />
       )}
       <Form form={form} name="iplocate-key" layout="vertical" onFinish={(key) => void save(key)}>
         <Form.Item
           name="key"
-          label="API key of iplocate.io"
+          label="iplocate.io API key"
           validateTrigger="onBlur"
           rules={[fieldRule(iplocateKeySchema.shape.key)]}
         >
@@ -82,9 +82,9 @@ export function IplocateForm() {
           {state !== 'missing' && (
             <Popconfirm
               title="Remove the key from Fleet?"
-              description="Fleet also forgets what iplocate.io said about your addresses. Delete the key at iplocate.io too."
+              description="Fleet also deletes what iplocate.io returned for your addresses. Delete the key at iplocate.io too."
               okText="Remove"
-              onConfirm={() => void change(() => removeKeyOfIplocate(), 'The key is removed')}
+              onConfirm={() => void change(() => removeKeyOfIplocate(), 'Key removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>

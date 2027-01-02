@@ -17,4 +17,4 @@ export type FleetTask = (
 export type MachineTask = (reading: MachineReading) => Promise<TaskOutcome>;
 
 /** For a task with `isKeptByMachine`, which nothing here starts. */
-export const keptByMachine = () => Promise.reject(new Error('The machine starts this by itself'));
+export const keptByMachine = () => Promise.reject(new Error('The machine starts this itself'));

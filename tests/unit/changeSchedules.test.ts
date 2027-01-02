@@ -122,7 +122,7 @@ describe('a change of a schedule', () => {
   });
 
   it.each([
-    ['full_check', every(60), 'every 5 minutes. A check logs in'],
+    ['full_check', every(60), 'every 5 minutes. Each check logs in'],
     ['full_check', cron('*/4 * * * *'), 'every 5 minutes'],
     ['full_check', cron('0,1 3 1 1 *'), 'every 5 minutes'],
     ['daily_summary', cron('0 8,20 * * *'), 'daily. Once a day is enough'],
@@ -130,9 +130,9 @@ describe('a change of a schedule', () => {
     ['daily_summary', cron('0 0 8 * * *'), 'five fields'],
     ['daily_summary', cron('@daily'), 'five fields'],
     ['daily_summary', cron('0 8 30 2 *'), 'five fields'],
-    ['full_check', cron('0 3 * * *', [180, 180]), 'another time than it starts'],
-    ['restart_window', every(60), 'when the window begins and ends'],
-    ['restart_window', cron('0 3 * * 0'), 'when the window begins and ends'],
+    ['full_check', cron('0 3 * * *', [180, 180]), 'must not end at the time it starts'],
+    ['restart_window', every(60), 'when the window starts and ends'],
+    ['restart_window', cron('0 3 * * 0'), 'when the window starts and ends'],
     ['restart_window', cron('0 */6 * * *', [180, 300]), 'daily'],
   ] as const)('is refused for %s: %j', (taskKey, timing, problem) => {
     expect(save(taskKey, timing)).toMatchObject({ ok: false, problem: expect.stringContaining(problem) as string });
@@ -316,7 +316,7 @@ describe('a schedule that is changed soon after a run', () => {
 });
 
 it('refuses a pause that a task cannot work with, and turns one off whatever its fields hold', () => {
-  const longest = 'At least every 15 minutes. A message that failed is tried again in this time';
+  const longest = 'At least every 15 minutes. Failed messages are retried only when this task runs';
   expect(save('notifications_send', every(86_400))).toEqual({ ok: false, problem: longest });
   expect(save('notifications_send', cron('0 8 * * *'))).toEqual({ ok: false, problem: longest });
   expect(save('notifications_send', cron('*/15 * * * *'))).toEqual({ ok: true });

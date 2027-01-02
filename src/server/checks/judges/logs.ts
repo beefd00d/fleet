@@ -18,7 +18,7 @@ function findSilent({ servers, notChecked }: LogLook, now: Date): ObservedItem[]
       value: `Nothing arrives on the log server ${showText(name)}`,
       expected: null,
       severity: 'warning',
-      meaning: `For more than ${silentMinutes} minutes no line of this machine has arrived there. Look at the services vlagent and systemd-journal-upload on this machine. What the machine writes meanwhile waits on its disk, until the space for it is used up.`,
+      meaning: `No line from this machine has arrived there for more than ${silentMinutes} minutes. Check the services vlagent and systemd-journal-upload on this machine. New lines wait on the machine's disk until the space for them is used up.`,
     }));
 }
 
@@ -41,7 +41,7 @@ export const judgeLogSilence: Judge = ({ logs, now }) => {
               value: 'The log server on this machine does not answer Fleet',
               expected: null,
               severity: 'warning' as const,
-              meaning: `It last answered ${formatMoment(new Date(ownServer.silentSince))}. Fleet reads errors from the other log server, if there is one. What the machines send waits on their disks. On this machine, "systemctl status fleet-log-store fleet-log-gateway" says why.`,
+              meaning: `It last responded ${formatMoment(new Date(ownServer.silentSince))}. Fleet reads errors from the other log server, if there is one. The machines keep unsent lines on their disks. On this machine, "systemctl status fleet-log-store fleet-log-gateway" shows why.`,
             },
           ]
         : []),

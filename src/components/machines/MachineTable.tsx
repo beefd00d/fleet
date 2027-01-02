@@ -63,7 +63,7 @@ const columns: MachineColumn[] = [
         <Link to="/machines/$machineId" params={{ machineId: machine.id }}>
           {machineTitle(machine)}
         </Link>{' '}
-        {machine.isCentral && <Tag>Central</Tag>}
+        {machine.isCentral && <Tag>Fleet host</Tag>}
       </>
     ),
   },
@@ -222,7 +222,7 @@ export function MachineTable({ machines, search, onSearch }: MachineTableProps) 
   };
   const isFiltered = Boolean(text) || machineFilters.some(({ key }) => search[key]?.length);
   const nothingFound = (
-    <Empty description={machines.length === 0 ? 'No machines yet' : 'No machine fits this search'}>
+    <Empty description={machines.length === 0 ? 'No machines yet' : 'No machines match this search'}>
       {machines.length === 0 ? (
         <Link to="/machines/new">Add a machine</Link>
       ) : (

@@ -8,7 +8,7 @@ export function describeLogDelivery(database: Reader, settings: AccessSettings):
   if (!servers) throw new Error('This version of Fleet cannot read its list of log servers');
   if (servers.length === 0) throw new Error('There is no log server yet');
   const saved = logServerAccess.read(settings);
-  if (saved.state !== 'set') throw new Error('The tokens of the log servers cannot be opened');
+  if (saved.state !== 'set') throw new Error('The log server tokens cannot be decrypted');
   return [
     ...servers.map(({ address, port }) => `server http://${address}:${port}`),
     `token ${saved.access.writeToken}`,

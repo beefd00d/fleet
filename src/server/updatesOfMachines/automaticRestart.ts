@@ -23,8 +23,8 @@ export function findRestartRefusal(database: Reader, machineId: string, settings
   if (problem) return problem;
   if (!readSchedule(database, 'restart_window', machineId).enabled) return 'The restart window was turned off';
   const state = database.select().from(updateState).where(eq(updateState.machineId, machineId)).get();
-  if (!state || state.restartNeeded === null) return 'The machine does not say whether it needs a restart';
-  if (!state.restartNeeded) return 'It needs no restart';
+  if (!state || state.restartNeeded === null) return 'The machine does not report whether it needs a restart';
+  if (!state.restartNeeded) return 'It does not need a restart';
   const lastCheck = database
     .select({ result: scheduleRun.result })
     .from(scheduleRun)
@@ -33,7 +33,7 @@ export function findRestartRefusal(database: Reader, machineId: string, settings
     .limit(1)
     .get();
   if (lastCheck?.result === 'failed')
-    return 'The last full check did not work, so nobody knows whether it would come back';
+    return 'The last full check failed, so it is unknown whether the machine would come back';
   const risks = listOpenFindings(database, machineId).filter(
     ({ key, severity }) =>
       alwaysNeeded.includes(key) || (severity === 'critical' && areasOfTheWayIn.includes(checkDefinitions[key].area)),
@@ -69,21 +69,21 @@ export function findRestartWait(database: Reader, machineId: string, now: Date):
   if (isCheckAhead(database, machineId)) return 'Waiting for a full check of this machine';
   const atWork = findSiblingAtWork(database, machineId);
   if (atWork)
-    return `Waiting for ${nameOf(atWork.name)}, which has the same main role and has a job that can take it away`;
+    return `Waiting for ${nameOf(atWork.name)}, which has the same main role and a job that can make it unavailable`;
   const away = findSiblingAway(database, machineId, now, ['failed', 'cancelled', 'succeeded']);
-  if (away)
-    return `Waiting until a full check has seen ${nameOf(away.name)} after its restart. It has the same main role`;
+  if (away) return `Waiting for a full check of ${nameOf(away.name)} after its restart. It has the same main role`;
   const isSibling = findSiblings(database, machineId);
   const siblings = isSibling
     ? database.select({ id: machine.id, name: machine.name }).from(machine).where(isSibling).all()
     : [];
   const updated = findMachineOfRun(database);
-  if (updated === machineId) return 'Waiting until Fleet has updated and watched this machine';
+  if (updated === machineId) return 'Waiting until Fleet has finished updating and monitoring this machine';
   const updatedSibling = siblings.find(({ id }) => id === updated);
   if (updatedSibling)
-    return `Waiting until Fleet has updated and watched ${nameOf(updatedSibling.name)}, which has the same main role`;
+    return `Waiting until Fleet has finished updating and monitoring ${nameOf(updatedSibling.name)}, which has the same main role`;
   const behind = updated && isHomeGatewayOf(database, machineId, updated);
-  if (behind) return 'Waiting until Fleet has updated and watched a machine that it reaches through this one';
+  if (behind)
+    return 'Waiting until Fleet has finished updating and monitoring a machine that it reaches through this one';
   const down = siblings.find(({ id }) => readMonitoring(database, { machineId: id }).get(id)?.isDown);
   return down ? `Waiting for ${nameOf(down.name)}, which has the same main role and is down` : null;
 }

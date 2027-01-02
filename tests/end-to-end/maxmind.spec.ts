@@ -30,7 +30,7 @@ const environment = () => ({ FLEET_MAXMIND_ADDRESS: maxmind.address, FLEET_SECRE
 async function enterKeys(page: Page, licenseKey: string = exampleMaxmindKeys.licenseKey) {
   const keys = page.getByTestId('maxmind');
   await keys.getByLabel('Account ID').fill(exampleMaxmindKeys.accountId);
-  await keys.getByLabel('Licence key').fill(licenseKey);
+  await keys.getByLabel('License key').fill(licenseKey);
   await keys.getByRole('button', { name: 'Test and save' }).click();
 }
 
@@ -44,10 +44,10 @@ test('GeoLite2 can be chosen after its keys work, and goes away with them', asyn
   await expect(dbIp).toBeChecked();
   await expect(page.getByTestId('location-lookup-state')).toHaveText('Working');
   await expect(geoLite).toBeDisabled();
-  await expect(fallback.getByText('first save a working account ID and licence key')).toBeVisible();
+  await expect(fallback.getByText('first save a working MaxMind account ID and license key')).toBeVisible();
 
   await enterKeys(page, 'another_license_key_0123456789');
-  await expect(page.getByText('MaxMind does not accept this account ID and licence key')).toBeVisible();
+  await expect(page.getByText('MaxMind does not accept this account ID and license key')).toBeVisible();
   await expect(geoLite).toBeDisabled();
   await enterKeys(page);
   await expect(page.getByTestId('maxmind-state')).toHaveText('Working');
@@ -70,7 +70,7 @@ test('GeoLite2 can be chosen after its keys work, and goes away with them', asyn
   const keys = page.getByTestId('maxmind');
   await keys.getByRole('button', { name: 'Test the saved key' }).click();
   await expect(page.getByTestId('fallback-database-state')).toHaveText('Not working');
-  await expect(fallback.getByText('The download limit of this MaxMind account is reached')).toBeVisible();
+  await expect(fallback.getByText('This MaxMind account has reached its download limit')).toBeVisible();
   await expect(page.getByTestId('location-lookup-state')).toHaveText('Not working');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);

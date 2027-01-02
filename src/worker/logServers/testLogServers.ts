@@ -62,8 +62,9 @@ export const testLogServers: Step = async (context) => {
   if (!tested || !other) throw new StepFailure('Two log servers are needed for this test');
   const { readToken, writeToken } = readLogTokens(context);
   const answers = (server: typeof tested) => takesLogs(server, writeToken, signal);
-  if (!(await answers(other))) throw new StepFailure('The other log server does not answer, so this one must not stop');
-  if (!(await answers(tested))) throw new StepFailure('This log server does not answer already before the test');
+  if (!(await answers(other)))
+    throw new StepFailure('The other log server does not respond, so this one must not stop');
+  if (!(await answers(tested))) throw new StepFailure('This log server already did not respond before the test');
 
   const wayIn = openWayIn(context);
   const mark = `Fleet tests its log servers (${randomUUID()})`;
@@ -80,12 +81,12 @@ export const testLogServers: Step = async (context) => {
     log(`Stopped the log server for ${outageSeconds / 60} minutes`);
     await runOrFail(context, wayIn, writeScript(mark, linesBefore + 1, count));
     if (!(await waitUntil(context, otherLooks, () => hasAll(other)))) {
-      throw new StepFailure('The other log server did not get all lines while this one was away');
+      throw new StepFailure('The other log server did not receive all lines while this one was down');
     }
-    log(`The other one got all ${count} lines meanwhile`);
+    log(`The other log server received all ${count} lines meanwhile`);
     if (!(await waitUntil(context, returnLooks, () => answers(tested)))) {
       throw new StepFailure(
-        `The log server did not start again. Look on the machine with: journalctl -u ${storeUnit} -u ${gatewayUnit}`,
+        `The log server did not start again. On the machine, run: journalctl -u ${storeUnit} -u ${gatewayUnit}`,
       );
     }
     log('The log server runs again');
@@ -93,12 +94,12 @@ export const testLogServers: Step = async (context) => {
     // The job may be cancelled, and this has to get there nevertheless.
     const cleanUp = { ...context, signal: AbortSignal.timeout(cleanUpMilliseconds) };
     await runAsRoot(cleanUp, wayIn, { script: startScript }).catch(() =>
-      log(`The machine starts the log server again by itself within ${outageSeconds / 60} minutes`),
+      log(`The machine starts the log server again automatically within ${outageSeconds / 60} minutes`),
     );
     throw error;
   }
   if (!(await waitUntil(context, catchUpLooks, () => hasAll(tested)))) {
-    throw new StepFailure('The log server did not get all lines that were written while it was away');
+    throw new StepFailure('The log server did not receive all lines that were written while it was down');
   }
   return succeededWith(`No line was lost: both log servers have all ${count} lines`);
 };

@@ -47,19 +47,19 @@ interface Look {
 
 function openLogin({ settings }: MachineReading, endpoint: SftpEndpoint): SftpLogin {
   const { machineId, host, port, username, hostKey, authMethod, keyType } = endpoint;
-  if (!hostKey) throw new SftpFailure('unreachable', 'The fingerprint is not known. Read it first');
+  if (!hostKey) throw new SftpFailure('unreachable', 'The fingerprint is unknown. Read it first');
   const place = { machineId, host, port, username, hostKey };
   if (authMethod === 'password') {
     const password = readSftpPassword(settings, machineId, endpoint);
     if (password !== null) return { ...place, proof: { password } };
-    throw new SftpFailure('unreachable', 'The saved password cannot be opened. Enter it again');
+    throw new SftpFailure('unreachable', 'The saved password cannot be decrypted. Enter it again');
   }
   try {
     return { ...place, proof: { privateKey: openFleetKeys(settings)[keyType ?? 'ed25519'] } };
   } catch {
     throw new SftpFailure(
       'unreachable',
-      "Fleet's own SSH key cannot be opened. FLEET_SECRET_KEY is missing or has changed",
+      "Fleet's own SSH key cannot be decrypted. FLEET_SECRET_KEY is missing or has changed",
     );
   }
 }
@@ -70,7 +70,7 @@ const isStopped = (status: SftpEndpoint['status']): status is 'refused' | 'host_
 /** A test that did not get as far as the login does not lift the stop: the login that was refused is still the same. */
 function describeLoginProblem(problem: SftpProblem | null, status: SftpEndpoint['status']): SftpProblem | null {
   if (problem?.kind !== 'unreachable' || !isStopped(status)) return problem;
-  return { ...problem, kind: status, text: `The last test said nothing about the login: ${problem.text}` };
+  return { ...problem, kind: status, text: `The last test gave no result for the login: ${problem.text}` };
 }
 
 const statusOf = { refused: 'refused', host_key_changed: 'host_key_changed', unreachable: 'unreachable' } as const;
@@ -143,7 +143,7 @@ export async function lookAtStorage(
     const subject = {
       ...readSubject(transaction, settings, {
         machine: target,
-        audit: { problem: 'This is only a login, so Fleet reads nothing else there' },
+        audit: { problem: 'SFTP storage is only a login, so Fleet reads nothing else there' },
         outside: { answers: [], problems: [], notChecked: [] },
         now: new Date(),
       }),
@@ -163,7 +163,7 @@ export async function lookAtStorage(
     return true;
   };
   const isSaved = await saveWhenPossible(() => database.transaction(save, { behavior: 'immediate' }), signal);
-  return isSaved === false ? { skipped: 'Its login was changed or refused meanwhile' } : { problem };
+  return isSaved === false ? { skipped: 'Its login was changed or refused in the meantime' } : { problem };
 }
 
 /** For a scheduled task, which did its work when it learned that the storage does not answer. */

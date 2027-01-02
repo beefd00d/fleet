@@ -24,7 +24,7 @@ export function RecordSuggestions({ isShown, chosen }: RecordSuggestionsProps) {
     <Alert
       type="info"
       showIcon
-      title={`${suggestions.length} ${suggestions.length === 1 ? 'name' : 'names'} in Dokploy ${suggestions.length === 1 ? 'does' : 'do'} not lead to the machine of the service`}
+      title={`${suggestions.length} ${suggestions.length === 1 ? 'name' : 'names'} in Dokploy ${suggestions.length === 1 ? 'does' : 'do'} not point at the service's machine`}
       description={
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {suggestions.map((suggestion) => {
@@ -36,7 +36,7 @@ export function RecordSuggestions({ isShown, chosen }: RecordSuggestionsProps) {
               <li key={host} className="wrap-anywhere">
                 <strong>{host}</strong> {describe(suggestion)}.{' '}
                 {present?.isAlias ? (
-                  'It is an alias. Change its target below, or the record of that name.'
+                  'It is an alias. Change its target below, or the record with that name.'
                 ) : (
                   <Link to="/domains/point" search={search} aria-label={`Point ${host} at ${suggestion.machineName}`}>
                     {present ? 'Move it' : 'Add a record'}

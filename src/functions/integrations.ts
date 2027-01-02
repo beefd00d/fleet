@@ -146,7 +146,7 @@ export const removeKeyOfIplocate = createServerFn({ method: 'POST' })
   .validator(noInputSchema)
   .handler(({ context }) => removeIplocateKey(getDatabase(), getWebSettings(), actorOf(context)));
 
-/** Which database answers when iplocate.io does not, and how MaxMind is reached. Never has the licence key. */
+/** Which database answers when iplocate.io does not, and how MaxMind is reached. Never has the license key. */
 export const fetchMaxmindAccess = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => {

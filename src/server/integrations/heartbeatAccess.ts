@@ -18,6 +18,7 @@ import { readSchedule } from '../schedules/schedules';
 import type { SecretSettings } from '../secrets/queuedLogins';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { sendSignal } from './heartbeat';
 import { readOffsetMinutes } from '../timezone';
 
@@ -38,7 +39,7 @@ export function readHeartbeatAddress(settings: SecretSettings): SavedAddress {
     return { state: 'set', address: heartbeatAddressSchema.parse(readSealedFile(file, settings.FLEET_SECRET_KEY)) };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The address for the heartbeat cannot be opened', {
+    writeLog('error', 'The heartbeat ping URL cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -51,18 +52,13 @@ const describeCheck = (problem: string | null): HeartbeatCheck => ({
   problems: problem === null ? [] : [problem],
 });
 
-/** Whether there is an address and the last test signal arrived. */
-export const isHeartbeatReady = (database: Reader, settings: SecretSettings): boolean =>
-  readHeartbeatAddress(settings).state === 'set' && readCheck(database)?.problems.length === 0;
-
 export interface HeartbeatAccess {
   state: SavedKeysState;
+  /** The last test, with what the newer signals of the schedule have said since. */
   check: HeartbeatCheck | null;
   /** How often Fleet sends a signal, in words. Null while the schedule is off. */
   interval: string | null;
   lastSentAt: Date | null;
-  /** Why the last signal of the schedule did not arrive, or null. */
-  problem: string | null;
 }
 
 /** For the page: everything but the address. */
@@ -71,12 +67,14 @@ export function readHeartbeatAccess(database: Reader, settings: SecretSettings):
   const schedule = readSchedule(database, 'heartbeat_send');
   const poll = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
   const isSet = state === 'set';
+  const check = isSet ? readCheck(database) : null;
+  const hasArrivedSince = Boolean(check && poll?.lastSuccessAt && poll.lastSuccessAt > new Date(check.checkedAt));
+  const problems = poll?.problem ? [poll.problem] : hasArrivedSince ? [] : (check?.problems ?? []);
   return {
     state,
-    check: isSet ? readCheck(database) : null,
+    check: check && { ...check, problems },
     interval: schedule.enabled ? describeShown(schedule, readOffsetMinutes()).toLowerCase() : null,
     lastSentAt: (isSet && poll?.lastSuccessAt) || null,
-    problem: (isSet && poll?.problem) || null,
   };
 }
 
@@ -91,7 +89,7 @@ export async function saveHeartbeat(
   if (!secretKey) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   const problem = await sendSignal(address);
@@ -99,6 +97,7 @@ export async function saveHeartbeat(
   writeSealedFile(addressFileIn(settings), address, secretKey, () =>
     database.transaction((transaction) => {
       writeSavedSetting(transaction, checkKey, describeCheck(null));
+      bringItemBack(transaction, 'heartbeat');
       // It was about the address of before.
       transaction
         .update(integrationState)
@@ -114,7 +113,7 @@ export async function saveHeartbeat(
 /** Sends a signal to the address that is in use. */
 export async function testHeartbeat(database: Database, settings: SecretSettings): Promise<ChangeResult> {
   const saved = readHeartbeatAddress(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the address first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the ping URL first' };
   const problem = await sendSignal(saved.address);
   writeSavedSetting(database, checkKey, describeCheck(problem));
   return problem === null ? { ok: true } : { ok: false, problem };
@@ -131,6 +130,6 @@ const recordHeartbeatEvent = (database: Pick<Database, 'insert'>, action: 'Saved
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: `${action} the address for the heartbeat`,
+    message: `${action} the heartbeat ping URL`,
     actor,
   });

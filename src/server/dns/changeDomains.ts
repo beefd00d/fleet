@@ -21,7 +21,7 @@ import { forgetForeignRecords } from './readDomains';
 import { findTakeOverProblem } from './takeOver';
 import { columnsOf, noLink, savedRecordOf, type SavedRecord } from './savedRecord';
 
-const goneProblem = 'This record is not there any more. Load the page again';
+const goneProblem = 'This record no longer exists. Reload the page';
 export const emailProblem = 'A mistake in this record stops email. Confirm that you want to change it';
 
 export const requestDomainReading = (database: Database): ChangeResult<{ jobId: string }> =>
@@ -44,8 +44,8 @@ export function setDomainManaged(
         .where(eq(domain.id, domainId))
         .returning()
         .all();
-      if (!row) return { ok: false, problem: 'This domain is not on the list any more' };
-      const message = managed ? `Fleet manages ${row.name} now` : `Fleet does not manage ${row.name} any more`;
+      if (!row) return { ok: false, problem: 'This domain is no longer on the list' };
+      const message = managed ? `Fleet now manages ${row.name}` : `Fleet no longer manages ${row.name}`;
       recordEvent(transaction, { machineId: null, type: 'dns_changed', message, actor });
       if (managed) return { ok: true, jobId: queueDomainReading(transaction) };
       forgetForeignRecords(transaction, domainId);
@@ -86,13 +86,13 @@ export function takeOverRecords(database: Database, recordIds: readonly string[]
       if (!found) return { ok: false, problem: goneProblem };
       const { records, domain: row } = found;
       const [first] = records;
-      if (records.some(({ owner }) => owner === 'fleet')) return { ok: false, problem: 'Fleet manages it already' };
+      if (records.some(({ owner }) => owner === 'fleet')) return { ok: false, problem: 'Fleet already manages it' };
       if (records.some(({ type }) => readOnlyTypes.includes(type))) {
         return { ok: false, problem: 'Fleet never changes the nameservers of a domain' };
       }
       const arePointing = records.every(({ type }) => isAddressType(type));
       if (records.length > 1 && (!arePointing || records.some(({ name }) => name !== first?.name))) {
-        return { ok: false, problem: 'Only the A and AAAA records of one name belong together' };
+        return { ok: false, problem: 'Only A and AAAA records of the same name belong together' };
       }
       const ofName = arePointing && first ? listPointing(transaction, first) : [];
       const problem = findTakeOverProblem(ofName);
@@ -107,7 +107,7 @@ export function takeOverRecords(database: Database, recordIds: readonly string[]
           .set({ ...link, owner: 'fleet' })
           .where(eq(dnsRecord.id, record.id))
           .run();
-        const message = `Fleet manages ${describeRecord(row.name, record)} now`;
+        const message = `Fleet now manages ${describeRecord(row.name, record)}`;
         recordForMachines(transaction, [link.machineId], message, actor);
       });
       return { ok: true };
@@ -130,7 +130,7 @@ export function settleOutsideChange(
       const { outside } = record;
       const present = outside?.state === 'changed' ? outside : null;
       const isAsSeen = outside && isDeepStrictEqual(present && seenValuesOf(found.domain.name, present), seenByOwner);
-      if (!isAsSeen) return { ok: false, problem: 'It has changed again since you looked. Load the page again' };
+      if (!isAsSeen) return { ok: false, problem: 'It has changed again since you loaded the page. Reload the page' };
       if (choice === 'keep') {
         keepOutside(transaction, record, { domainName: found.domain.name, actor });
         return { ok: true, jobId: null };
@@ -141,7 +141,7 @@ export function settleOutsideChange(
       const seen: SavedRecord | null = present && { ...valuesOf(present), link: after.link };
       const jobId = queueRecordsSave(transaction, {
         saveId: randomUUID(),
-        reason: 'Put back after a change outside Fleet',
+        reason: 'Restored after a change outside Fleet',
         actor,
         // The TTL is not what the owner chose here.
         changes: [

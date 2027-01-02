@@ -8,7 +8,7 @@ export async function readLimitedText(response: Response, mostBytes: number): Pr
   let bytes = 0;
   for await (const chunk of response.body ?? []) {
     bytes += chunk.byteLength;
-    if (bytes > mostBytes) throw new TooLongError('The answer is too long');
+    if (bytes > mostBytes) throw new TooLongError('The response is too long');
     text += decoder.decode(chunk, { stream: true });
   }
   return text + decoder.decode();

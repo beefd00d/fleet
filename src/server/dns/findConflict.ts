@@ -29,10 +29,11 @@ export function findConflict(
     return `${name} already has a ${record.type} record with the value ${record.content}`;
   }
   const alias = beside.find(({ type }) => type === 'CNAME');
-  if (alias) return `${name} already has a CNAME record to ${alias.content}, and nothing else can be beside one`;
+  if (alias)
+    return `${name} already has a CNAME record to ${alias.content}, and a name with a CNAME cannot have other records`;
   const [other] = beside;
   if (record.type === 'CNAME' && other) {
-    return `${name} already has a record of type ${other.type}, and a CNAME cannot be beside another one`;
+    return `${name} already has a record of type ${other.type}, and a CNAME cannot exist next to another record`;
   }
   const isPointing = pointingTypes.includes(record.type);
   const rival = beside.find(
@@ -77,9 +78,9 @@ export function findAliasLoop(
     if (answering !== undefined && answering !== current) unknown.push(current);
     if (answering === name) {
       const path = [name, ...passed, ...(current === name ? [] : [name])];
-      const loop = `${name} would lead back to itself: ${path.join(' → ')}`;
+      const loop = `${name} would point back to itself: ${path.join(' → ')}`;
       if (unknown.length === 0) return loop;
-      return `${loop}. Fleet knows no record of ${unknown.join(' and ')}, so the wildcard answers. If there is one, choose "Read now" first`;
+      return `${loop}. Fleet does not know of a record for ${unknown.join(' and ')}, so the wildcard applies. If there is a record, choose "Read now" first`;
     }
     const next = answering === undefined ? null : targets.get(answering);
     if (!next || passed.includes(next)) return null;

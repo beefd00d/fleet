@@ -20,6 +20,7 @@ import { writeLog } from '../log';
 import { readSavedSetting, saveFormChange, writeSavedSetting } from '../savedSettings';
 import { requestTask } from '../schedules/schedules';
 import type { WorkerSettings } from '../settings';
+import { bringItemBack } from '../setup/skippedItems';
 import { isLocationDatabaseUsable, locationDatabaseFileIn } from './dbIpCityLite';
 import { findNewestGeoLite, MaxmindError, readGeoLiteState, type GeoLiteState } from './geoLite';
 import { defineSealedAccess, type AccessSettings } from './sealedAccess';
@@ -30,12 +31,12 @@ export type MaxmindSettings = AccessSettings & Pick<WorkerSettings, 'FLEET_MAXMI
 
 const maxmindKeys = defineSealedAccess({
   fileName: 'maxmind',
-  label: 'The licence key of MaxMind',
+  label: 'The MaxMind license key',
   schema: maxmindKeysSchema,
 });
 export const readMaxmindKeys = maxmindKeys.read;
 
-const readCheck = (database: Reader) => readSavedSetting(database, checkKey, lookupCheckSchema);
+export const readMaxmindCheck = (database: Reader) => readSavedSetting(database, checkKey, lookupCheckSchema);
 const saveCheck = (database: Pick<Database, 'insert'>, problem: string | null) => {
   const check: LookupCheck = { checkedAt: new Date().toISOString(), problems: problem === null ? [] : [problem] };
   writeSavedSetting(database, checkKey, check);
@@ -50,7 +51,7 @@ export interface FallbackState {
   downloadProblem: string | null;
 }
 
-/** For the page: everything but the licence key. */
+/** For the page: everything but the license key. */
 export function readMaxmindAccess(
   database: Reader,
   settings: MaxmindSettings,
@@ -61,7 +62,7 @@ export function readMaxmindAccess(
   return {
     state: saved.state,
     accountId: saved.state === 'set' ? saved.access.accountId : null,
-    check: saved.state === 'set' ? readCheck(database) : null,
+    check: saved.state === 'set' ? readMaxmindCheck(database) : null,
     fallback: {
       chosen,
       isDbIpReady: isLocationDatabaseUsable(locationDatabaseFileIn(directory)),
@@ -78,7 +79,7 @@ async function tryKeys(keys: MaxmindKeys, settings: MaxmindSettings): Promise<st
     return null;
   } catch (error) {
     if (!(error instanceof MaxmindError)) throw error;
-    writeLog('warning', 'MaxMind could not be asked', { error: error.message });
+    writeLog('warning', 'MaxMind could not be contacted', { error: error.message });
     return error.message;
   }
 }
@@ -97,7 +98,8 @@ export async function saveMaxmindKeys(
   return maxmindKeys.save(settings, keys, () =>
     database.transaction((transaction) => {
       saveCheck(transaction, null);
-      recordChange(transaction, 'Saved the licence key of MaxMind', actor);
+      bringItemBack(transaction, 'location_lookup');
+      recordChange(transaction, 'Saved the MaxMind license key', actor);
       requestWhenChosen(transaction, actor);
     }),
   );
@@ -110,7 +112,7 @@ export async function testMaxmindKeys(
   actor: string,
 ): Promise<ChangeResult> {
   const saved = readMaxmindKeys(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the account ID and licence key of MaxMind first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the MaxMind account ID and license key first' };
   const problem = await tryKeys(saved.access, settings);
   if (isStillInUse(settings, saved.access)) {
     saveCheck(database, problem);
@@ -125,12 +127,12 @@ const requestWhenChosen = (database: Database | Transaction, actor: string) => {
   }
 };
 
-/** Removes the keys. Without them Fleet cannot renew GeoLite2 as its licence asks, so DB-IP is chosen again. */
+/** Removes the keys. Without them Fleet cannot renew GeoLite2 as its license asks, so DB-IP is chosen again. */
 export function removeMaxmindKeys(database: Database, settings: MaxmindSettings, actor: string): ChangeResult {
   const wasChosen = readFallbackDatabase(database) === 'geolite2';
   database.transaction((transaction) => {
     if (wasChosen) chooseDbIp(transaction, actor);
-    recordChange(transaction, 'Removed the licence key of MaxMind', actor);
+    recordChange(transaction, 'Removed the MaxMind license key', actor);
   });
   forgetGeoLite(database, settings);
   // Last, as with the other keys.
@@ -162,6 +164,7 @@ export const chooseFallbackDatabase = (
     if (problem !== null) return { ok: false, problem };
     database.transaction((transaction) => {
       saveFallbackDatabase(transaction, 'geolite2');
+      bringItemBack(transaction, 'location_lookup');
       recordChange(transaction, 'Chose MaxMind GeoLite2 as the fallback database for locations', actor);
       requestTask(transaction, { taskKey: 'geolite_refresh', machineId: null, actor });
     });
@@ -171,10 +174,10 @@ export const chooseFallbackDatabase = (
 /** Why GeoLite2 cannot be chosen now. */
 function findKeysProblem(database: Reader, settings: MaxmindSettings): string | null {
   const { state } = readMaxmindKeys(settings);
-  if (state === 'missing') return 'GeoLite2 needs an account ID and a licence key of MaxMind. Save them first';
-  if (state === 'unreadable') return 'The licence key of MaxMind cannot be opened. Enter it again first';
-  const check = readCheck(database);
-  if (!check) return 'The keys of MaxMind were not tested yet. Test them first';
+  if (state === 'missing') return 'GeoLite2 needs a MaxMind account ID and license key. Save them first';
+  if (state === 'unreadable') return 'The MaxMind license key cannot be decrypted. Enter it again first';
+  const check = readMaxmindCheck(database);
+  if (!check) return 'The MaxMind keys have not been tested yet. Test them first';
   const [problem] = check.problems;
   return problem === undefined ? null : `The last test of the MaxMind keys failed: ${problem}. Test them again first`;
 }

@@ -127,14 +127,14 @@ describe('two log servers', () => {
     expect(await queryFirstLogs([broken, second], readToken, question)).toMatchObject({
       rows: [{ _msg: 'second' }],
       server: second,
-      problems: [{ server: broken, problem: 'The log server answered with HTTP 502' }],
+      problems: [{ server: broken, problem: 'The log server responded with HTTP 502' }],
     });
   });
 
   it('that both fail are an error, and not an empty answer', async () => {
     const refusing = await startServer((response) => response.writeHead(401).end());
     await expect(queryFirstLogs([refusing, refusing], readToken, question)).rejects.toThrow(
-      'No log server answered. The first: The log server does not accept the token of Fleet',
+      "No log server responded. The first: The log server does not accept Fleet's token",
     );
     await expect(queryFirstLogs([], readToken, question)).rejects.toThrow('There are no log servers');
   });

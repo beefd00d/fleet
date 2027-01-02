@@ -10,19 +10,19 @@ import { RuleForm } from './RuleForm';
 
 const typeNames: Record<FirewallPage['type'], string> = {
   ufw: 'UFW',
-  proxmox: 'The firewall of Proxmox',
+  proxmox: 'Proxmox firewall',
   none: 'No firewall',
 };
-const unknown = 'Not known';
+const unknown = 'Unknown';
 const describeFlag = (value: boolean | null, yes: string, no: string) => (value === null ? unknown : value ? yes : no);
 
 /** Those of UFW and of Proxmox. */
 const policies: Readonly<Record<string, string>> = {
-  allow: 'Let through',
-  accept: 'Let through',
+  allow: 'Allowed',
+  accept: 'Allowed',
   deny: 'Dropped',
   drop: 'Dropped',
-  reject: 'Refused',
+  reject: 'Rejected',
 };
 const describePolicy = (policy: string | null) =>
   policy === null ? unknown : (policies[policy.toLowerCase()] ?? policy);
@@ -30,7 +30,7 @@ const describePolicy = (policy: string | null) =>
 /** What the firewall of a machine lets in, beside what listens there, with the rules of the owner to change. */
 export function FirewallTab({ machineId }: { machineId: string }) {
   const { data: firewall } = useSuspenseQuery(firewallQuery(machineId));
-  if (!firewall) return <Empty description="Fleet has not looked at the firewall of this machine yet" />;
+  if (!firewall) return <Empty description="Fleet has not read the firewall of this machine yet" />;
   const { type, isActive, rules, ports, problem, hasCommands, checkedAt } = firewall;
   return (
     <>
@@ -40,11 +40,11 @@ export function FirewallTab({ machineId }: { machineId: string }) {
           type="error"
           showIcon
           title={type === 'none' ? 'This machine has no firewall' : 'The firewall is off'}
-          description="Every program on this machine that listens is open to whoever reaches the machine."
+          description="Every listening program on this machine is open to anyone who can reach the machine."
         />
       )}
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} className="mb-4" items={listSettings(firewall)} />
-      <p className="mb-4 text-text-secondary">Looked at {checkedAt}.</p>
+      <p className="mb-4 text-text-secondary">Last read {checkedAt}.</p>
       <div className="grid gap-6 xl:grid-cols-2">
         <Rules
           machineId={machineId}
@@ -63,19 +63,18 @@ function listSettings(firewall: FirewallPage): { key: string; label: string; chi
   const { type, isActive, startsAtBoot, defaultIn, defaultOut, logging, coversIpv6, hasDockerRules } = firewall;
   const shown = [
     { key: 'type', label: 'Firewall', children: `${typeNames[type]}, ${describeFlag(isActive, 'on', 'off')}` },
-    { key: 'boot', label: 'Starts with the machine', children: describeFlag(startsAtBoot, 'Yes', 'No') },
-    { key: 'in', label: 'Coming in without a rule', children: describePolicy(defaultIn) },
-    { key: 'out', label: 'Going out without a rule', children: describePolicy(defaultOut) },
+    { key: 'boot', label: 'Starts at boot', children: describeFlag(startsAtBoot, 'Yes', 'No') },
+    { key: 'in', label: 'Incoming, no matching rule', children: describePolicy(defaultIn) },
+    { key: 'out', label: 'Outgoing, no matching rule', children: describePolicy(defaultOut) },
   ];
   if (type !== 'ufw') return shown;
   return [
     ...shown,
-    { key: 'ipv6', label: 'IPv6', children: describeFlag(coversIpv6, 'Covered', 'Left out') },
+    { key: 'ipv6', label: 'IPv6', children: describeFlag(coversIpv6, 'Covered', 'Not covered') },
     {
       key: 'docker',
       label: 'Rules for Docker',
-      children:
-        hasDockerRules === null ? 'Not needed or not known' : hasDockerRules ? 'In place' : 'Missing or changed',
+      children: hasDockerRules === null ? 'Not needed or unknown' : hasDockerRules ? 'In place' : 'Missing or changed',
     },
     { key: 'logging', label: 'Logging', children: logging ?? unknown },
   ];
@@ -130,7 +129,7 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
             <div className="wrap-anywhere">{text}</div>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <Tag color={makers[madeBy].color}>{makers[madeBy].text}</Tag>
-              {isUnused && <Tag color="warning">No program uses it</Tag>}
+              {isUnused && <Tag color="warning">Not used by any program</Tag>}
               {comment && madeBy === 'other' && (
                 <span className="wrap-anywhere text-text-secondary">Comment: {comment}</span>
               )}
@@ -173,8 +172,8 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
 }
 
 const answers: Record<ShownPort['answered'], string> = {
-  yes: 'Answered from outside',
-  no: 'No answer from outside',
+  yes: 'Responded from outside',
+  no: 'No response from outside',
   not_checked: 'Not tried from outside',
 };
 
@@ -182,7 +181,7 @@ function Ports({ ports }: { ports: ShownPort[] | null }) {
   return (
     <section aria-label="Listening ports">
       <h3 className="mt-0 mb-2 text-base font-semibold">Listening ports</h3>
-      {ports === null && <Empty description="The machine did not say what listens" />}
+      {ports === null && <Empty description="The machine did not report its listening ports" />}
       <ul className="m-0 list-none p-0">
         {(ports ?? []).map((entry) => (
           <li key={entry.key} className="border-0 border-t border-solid border-border py-2 first:border-t-0">

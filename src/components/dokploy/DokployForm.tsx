@@ -15,12 +15,12 @@ const fields = [
   {
     name: 'readKey',
     label: 'Read-only key',
-    help: 'Fleet looks with it at any time. It must not be able to change anything.',
+    help: 'Fleet reads Dokploy with it at any time. It must not be able to change anything.',
   },
   {
     name: 'setupKey',
     label: 'Key for setups',
-    help: 'With full access. Fleet uses it only in jobs that you start.',
+    help: 'Has full access. Fleet uses it only in jobs that you start.',
   },
 ] as const;
 
@@ -38,7 +38,7 @@ function useKeyTest() {
     follow: setJobId,
     isTesting: jobId !== null && !hasEnded,
     isWorking,
-    problem: hasEnded && !isWorking ? (job.steps[0]?.note ?? 'The test did not end') : null,
+    problem: hasEnded && !isWorking ? (job.steps[0]?.note ?? 'The test did not finish') : null,
   };
 }
 
@@ -60,8 +60,8 @@ export function DokployForm() {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        Dokploy runs your apps. With its keys a setup also prepares the machine for Dokploy, and Fleet knows which
-        domains it serves. Create two API keys in{' '}
+        Dokploy runs your apps. With its API keys, a setup also prepares the machine for Dokploy, and Fleet knows which
+        domains Dokploy serves. Create two API keys in{' '}
         {panelAddress ? (
           <a href={panelAddress} target="_blank" rel="noreferrer">
             your Dokploy panel
@@ -69,7 +69,7 @@ export function DokployForm() {
         ) : (
           'your Dokploy panel'
         )}
-        , in your profile there.
+        , under your profile.
       </p>
       <div>
         <GuideLink to={guideLinks.dokployKeys}>How to create the keys</GuideLink>
@@ -79,7 +79,7 @@ export function DokployForm() {
           type="warning"
           showIcon
           title="Fleet does not know where Dokploy is"
-          description="Run install.sh again for the central machine, as for an update. It tells Fleet the address."
+          description="Run install.sh again for the Fleet host, as you do for an update. It gives Fleet the address."
         />
       )}
       {state === 'unreadable' && (
@@ -88,7 +88,7 @@ export function DokployForm() {
       {!problem &&
         check?.problems.map((text) => <Alert key={text} type="warning" showIcon title={<LinkedText text={text} />} />)}
       {problem && <Alert type="error" showIcon title={<LinkedText text={problem} />} />}
-      {isWorking && <Alert type="success" showIcon title="Dokploy accepts both keys. They are saved" />}
+      {isWorking && <Alert type="success" showIcon title="Dokploy accepted both keys. Keys saved" />}
       <Form
         form={form}
         name="dokploy-keys"
@@ -119,9 +119,9 @@ export function DokployForm() {
           {state !== 'missing' && (
             <Popconfirm
               title="Remove the keys from Fleet?"
-              description="Machines in Dokploy stay there. Delete the keys in Dokploy too."
+              description="Machines that Dokploy already has stay there. Delete the keys in Dokploy too."
               okText="Remove"
-              onConfirm={() => void change(() => removeKeysOfDokploy(), 'The keys are removed')}
+              onConfirm={() => void change(() => removeKeysOfDokploy(), 'Keys removed')}
             >
               <Button danger disabled={isTesting}>
                 Remove

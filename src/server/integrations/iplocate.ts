@@ -71,7 +71,9 @@ export async function askIplocate({ service, key, address, signal }: Question): 
   } catch (error) {
     signal?.throwIfAborted();
     throw new IplocateError(
-      limit.aborted ? 'iplocate.io gave no answer in time' : 'iplocate.io cannot be reached, or its answer broke off',
+      limit.aborted
+        ? 'iplocate.io did not respond in time'
+        : 'iplocate.io cannot be reached, or its response was cut off',
       { cause: error },
     );
   }
@@ -82,18 +84,18 @@ export async function askIplocate({ service, key, address, signal }: Question): 
     return describeAnswer(JSON.parse(text));
   } catch {
     // Without the cause, because it can repeat the answer.
-    throw new IplocateError('iplocate.io gave an answer that Fleet does not understand');
+    throw new IplocateError('iplocate.io sent a response that Fleet does not understand');
   }
 }
 
 function describeRefusal(status: number): string | null {
   if (refusedKeyStatuses.includes(status)) {
-    return 'iplocate.io does not accept this API key. Copy it again, and use one that is not restricted to a website';
+    return 'iplocate.io does not accept this API key. Copy it again, and use a key that is not restricted to a website';
   }
   if (status === tooManyRequests) {
-    return 'The request limit of this API key is reached. The free plan of iplocate.io has 1,000 requests a day';
+    return 'This API key has reached its request limit. The free plan of iplocate.io allows 1,000 requests a day';
   }
-  return status === success ? null : `iplocate.io answered with HTTP ${status}`;
+  return status === success ? null : `iplocate.io responded with HTTP ${status}`;
 }
 
 function describeAnswer(answer: unknown): AddressFacts {

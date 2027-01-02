@@ -94,7 +94,7 @@ export function readTiming(draft: ScheduleDraft): Timing | null {
 /** Why what is entered cannot be saved, or null. */
 export const findDayProblem = (draft: ScheduleDraft): string | null =>
   draft.enabled && readEntered(draft) && !readTiming(draft)
-    ? 'Fleet keeps schedules in UTC, where this is already another day, and one that not every month has. Choose another day or another time'
+    ? 'Fleet keeps schedules in UTC, where this falls on a different day that not every month has. Choose another day or time'
     : null;
 
 interface SeenSchedule extends SavedSchedule {

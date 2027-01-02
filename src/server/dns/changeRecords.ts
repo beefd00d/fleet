@@ -96,7 +96,7 @@ const beginChange = (
       // Looked at here, because the owner can turn Managed off while the provider is asked for the records.
       const target = transaction.select().from(domain).where(eq(domain.id, domainId)).get();
       if (!target?.managed) {
-        throw new RecordsChanged(`${target?.name ?? 'This domain'} is not managed by Fleet any more, so Fleet stopped`);
+        throw new RecordsChanged(`${target?.name ?? 'This domain'} is no longer managed by Fleet, so Fleet stopped`);
       }
       requireCurrent?.(transaction);
       const record = change.action === 'create' ? insertRecord(transaction, domainId, change) : change.record;
@@ -319,7 +319,7 @@ export async function checkBeforeFirstChange({
   const { areNameserversOk, problems } = check;
   database.update(domain).set({ nameserversOk: areNameserversOk }).where(eq(domain.id, domainId)).run();
   if (areNameserversOk === false) {
-    say(`${domainName} does not use the nameservers of Porkbun, so these names have no effect yet`);
+    say(`${domainName} does not use Porkbun's nameservers, so these names have no effect yet`);
   }
   problems.forEach((problem) => say(`Porkbun reports a problem with ${domainName}: ${problem}`));
 }

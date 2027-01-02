@@ -56,7 +56,7 @@ interface SaveOptions {
 
 const unreadableProblem = new TrueNasError(
   'key',
-  "The saved API key cannot be opened. Fleet's secret key is missing or has changed. Enter the API key again",
+  "The saved API key cannot be decrypted. Fleet's secret key is missing or has changed. Enter the API key again",
 );
 
 /**
@@ -87,7 +87,7 @@ export const readTrueNas: FleetTask = async (database, settings, signal) => {
             error: error instanceof Error ? error.name : 'unknown',
           });
           outcome = {
-            error: new TrueNasError('answer', 'Fleet could not read TrueNAS, and the log of the worker has more'),
+            error: new TrueNasError('answer', 'Fleet could not read TrueNAS. Details are in the worker log'),
           };
         }
       }

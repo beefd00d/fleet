@@ -39,7 +39,10 @@ done
 const sudoProblems: Readonly<Partial<Record<string, [problem: string, reason: FailureReason]>>> = {
   missing: ['is not root, and this machine has no sudo. Log in as root', 'sudo_missing'],
   password: ['needs a password for sudo. Enter the sudo password too', 'sudo_password_needed'],
-  refused: ['cannot use sudo with this password. Check it, and that the user may use sudo', 'sudo_password_refused'],
+  refused: [
+    'cannot use sudo with this password. Check the password, and that the user is allowed to use sudo',
+    'sudo_password_refused',
+  ],
 };
 
 /** Runs a script that prints `name=value` lines, the first of them `sudo=works`. Throws when Fleet cannot become root. */
@@ -58,7 +61,7 @@ export async function askMachine(
   const sudo = read('sudo');
   const [sudoProblem, reason] = sudoProblems[sudo ?? ''] ?? [];
   if (sudoProblem) throw new StepFailure(`${wayIn.access.username} ${sudoProblem}`, reason);
-  if (sudo !== 'works') throw new StepFailure(`The machine did not answer the first questions. ${problems}`);
+  if (sudo !== 'works') throw new StepFailure(`The machine did not respond to the first checks. ${problems}`);
   return { found, read };
 }
 

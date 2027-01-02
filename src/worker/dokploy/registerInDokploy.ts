@@ -54,7 +54,7 @@ function findServer({ database, job }: JobContext, servers: readonly DokployServ
   const found = servers.filter((server) => isHere(server) || isSaved(server));
   if (found.length > 1) {
     throw new StepFailure(
-      `Dokploy has more than one server for this machine: ${nameServers(found)}. Remove the one that has no apps in Dokploy, then run this again`,
+      `Dokploy has more than one server for this machine: ${nameServers(found)}. In Dokploy, remove the one that has no apps, then run this again`,
     );
   }
   const [server] = found;
@@ -85,7 +85,7 @@ function findFleetKey(dokploy: Dokploy, log: JobContext['log']): Promise<Dokploy
   const search = async () => {
     const present = (await dokploy.listSshKeys()).find(({ name }) => name === keyName);
     if (present) return present;
-    log(`Dokploy makes an SSH key called ${keyName}`);
+    log(`Dokploy creates an SSH key named ${keyName}`);
     return dokploy.createSshKey(keyName);
   };
   const running = lastKeySearch.then(search);
@@ -100,7 +100,7 @@ async function chooseKey(dokploy: Dokploy, server: DokployServer | undefined, lo
     : undefined;
   const key = own ?? (await findFleetKey(dokploy, log));
   if (!publicKeyPattern.test(key.publicKey))
-    throw new StepFailure(`The SSH key ${key.name} in Dokploy is not one that Fleet knows`);
+    throw new StepFailure(`The SSH key ${key.name} in Dokploy is a key that Fleet does not recognize`);
   return key;
 }
 
@@ -142,7 +142,7 @@ async function setUp({ log, signal }: JobContext, dokploy: Dokploy, { serverId, 
   }
   if (missing.length > 0) {
     throw new StepFailure(
-      `Dokploy did not finish the setup of the machine. Missing: ${missing.join(', ')}. Its own log is in Dokploy, under Remote Servers`,
+      `Dokploy did not finish the setup of the machine. Missing: ${missing.join(', ')}. Dokploy's own log is in Dokploy, under Remote Servers`,
     );
   }
 }
@@ -167,7 +167,7 @@ async function register(context: JobContext, dokploy: Dokploy, address: string) 
   const servers = await dokploy.listServers();
   let server = findServer(context, servers, target);
   if (server?.sshKeyId && server.sshKeyId !== (present?.sshKeyId ?? sshKeyId)) {
-    throw new StepFailure(`The server ${server.name} got another SSH key in Dokploy meanwhile. Run this again`);
+    throw new StepFailure(`The server ${server.name} was given another SSH key in Dokploy meanwhile. Run this again`);
   }
   if (!server) {
     const named = servers.filter(({ ipAddress }) => isIP(ipAddress) === 0);
@@ -189,7 +189,7 @@ async function register(context: JobContext, dokploy: Dokploy, address: string) 
         : `Changed its address in Dokploy from ${before} to ${address}`,
     );
   } else {
-    log(`Dokploy has the machine already, as the server ${server.name}`);
+    log(`Dokploy already has the machine, as the server ${server.name}`);
   }
   // Another run of Dokploy's setup would restart its agent for nothing.
   if ((await findMissingParts(dokploy, server.serverId))?.length !== 0) await setUp(context, dokploy, server);
@@ -198,7 +198,7 @@ async function register(context: JobContext, dokploy: Dokploy, address: string) 
     address,
     loginKey: `${publicKey.split(' ')[0]} ${fingerprintOf(publicKey)}`,
   });
-  log('Dokploy has everything that it needs on the machine');
+  log('Dokploy has everything it needs on the machine');
 }
 
 /** Makes the machine a server of Dokploy. Runs again without a change, also after it was cut off anywhere. */

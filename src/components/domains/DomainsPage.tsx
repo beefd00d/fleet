@@ -24,7 +24,7 @@ interface DomainsPageProps {
   onChoose: (names: string[]) => void;
 }
 
-const lastReadingNote = 'The records that are shown are those of the last reading.';
+const lastReadingNote = 'The records shown are from the last successful read.';
 const listNames = (domains: readonly DomainRow[]) => domains.map(({ name }) => name).join(', ');
 
 /** The records of all domains, as they were at the last reading. */
@@ -40,19 +40,19 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
   const unread = managed.filter(({ readAt, problem }) => readAt === null && problem === null);
   const noDomains =
     list.domains.length > 0
-      ? 'Fleet knows none of these domains'
+      ? 'Fleet does not know any of these domains'
       : list.askedAt === null
-        ? 'Fleet has not asked Porkbun yet'
+        ? 'Fleet has not contacted Porkbun yet'
         : list.problem === null
-          ? 'The key of Porkbun sees no domain'
+          ? 'The Porkbun key has no access to any domain'
           : 'Fleet has no domains yet';
   const nothingManaged = (
     <>
-      Fleet manages none of these domains. Turn on <strong>Managed</strong> on the tab{' '}
+      Fleet manages none of these domains. Turn on <strong>Managed</strong> on the{' '}
       <Link to="/domains" search={(present) => ({ ...present, tab: 'domains' })}>
         Domains
       </Link>{' '}
-      to see their records.
+      tab to see their records.
     </>
   );
   const withRecords = (children: ReactNode) => {
@@ -77,7 +77,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
   return (
     <PageContainer
       title="Domains"
-      content={list.askedAt && <span className="text-text-secondary">Fleet last asked Porkbun on {list.askedAt}</span>}
+      content={list.askedAt && <span className="text-text-secondary">Last read from Porkbun on {list.askedAt}</span>}
       extra={
         list.keys === 'set' && (
           <Button loading={isReading} onClick={() => void read()}>
@@ -101,7 +101,7 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
           <Alert
             type="warning"
             showIcon
-            title={list.keys === 'missing' ? 'Porkbun is not set up' : 'The keys of Porkbun cannot be opened'}
+            title={list.keys === 'missing' ? 'Porkbun is not set up' : 'The Porkbun keys cannot be decrypted'}
             description={
               <>
                 Fleet needs its keys to see your domains. Enter them in{' '}
@@ -119,16 +119,15 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
           />
         )}
         {unknownNames.length > 0 && (
-          <Alert type="warning" showIcon title={`Fleet knows no such domain: ${unknownNames.join(', ')}`} />
+          <Alert type="warning" showIcon title={`Unknown domain: ${unknownNames.join(', ')}`} />
         )}
         {managed.length > 0 && managed.length < domains.length && (
           <div className="text-text-secondary">
-            Records of {managed.length} of {domains.length} domains. Fleet does not manage the others, which are on the
-            tab{' '}
+            Records of {managed.length} of {domains.length} domains. Fleet does not manage the others, which are on the{' '}
             <Link to="/domains" search={(present) => ({ ...present, tab: 'domains' })}>
               Domains
-            </Link>
-            .
+            </Link>{' '}
+            tab.
           </div>
         )}
         {unread.length > 0 && (
@@ -175,8 +174,8 @@ function DomainProblems({ domains }: { domains: readonly DomainRow[] }) {
         <Alert
           type="error"
           showIcon
-          title={`Not on the nameservers of Porkbun: ${listNames(elsewhere)}`}
-          description="Visitors get their answers from somewhere else, so changes here have no effect."
+          title={`Not using Porkbun's nameservers: ${listNames(elsewhere)}`}
+          description="Their DNS is served from somewhere else, so changes here have no effect."
         />
       )}
     </>

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:18 CST |
+| Last modified | 2027-01-01 18:27 CST |
 
 | Service | Client |
 |---|---|
@@ -112,7 +112,7 @@ The fallback database that needs no key. Finds the city of an IP address. Client
 | Address | `https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz`, a new one each month. No key |
 | Size | 59 MB, 125 MB unpacked, in the MaxMind DB format |
 | Kept as | `dbip-city-lite.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
-| Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
+| License | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker looks at its start and then every hour (`keepLocationDatabases`), and makes it
 when the file is missing or damaged. Damaged
@@ -149,7 +149,7 @@ documentation does not describe the first of the two requests.
 |---|---|
 | Which version is the newest | `GET https://updates.maxmind.com/geoip/updates/metadata?edition_id=GeoLite2-City`, with `md5` and `build_epoch` in the answer. Counts as no download, so it is also the test of the keys |
 | Download | `GET https://updates.maxmind.com/geoip/databases/GeoLite2-City/download?build_epoch=<number>&suffix=tar.gz` |
-| Login | Basic, with the account ID and the licence key. |
+| Login | Basic, with the account ID and the license key. |
 | Limit | 30 downloads a day. Fleet makes at most two in a run, and only when there is a newer version |
 | New versions | City on Tuesdays and Fridays, ASN on working days |
 | Size | About 60 MB and 10 MB, as a compressed archive |
@@ -158,18 +158,18 @@ documentation does not describe the first of the two requests.
 - **The download redirects** to a storage at Cloudflare. `fetch` does not send the login there, and a test holds it to that.
 - The checksum is the MD5 of the database in the archive, not of the archive. With another one, or a file that does not open, the old file stays.
 - The worker does all downloads, in the task `geolite_refresh`: once a day, and at once after GeoLite2 was chosen or its keys were saved or tested. Also at its start when the files are missing, as after a restore.
-- 401 is a wrong account ID or licence key, 403 an account that may not download it, 429 the limit.
-- A database that failed to download is no reason to stop using the old one, as long as the licence allows that.
+- 401 is a wrong account ID or license key, 403 an account that may not download it, 429 the limit.
+- A database that failed to download is no reason to stop using the old one, as long as the license allows that.
 
-**What its licence asks, and how Fleet does it.** [GeoLite End User License Agreement](https://www.maxmind.com/en/geolite2/eula):
+**What its license asks, and how Fleet does it.** [GeoLite End User License Agreement](https://www.maxmind.com/en/geolite2/eula):
 
 | Section | Asks | In Fleet |
 |---|---|---|
 | 3 | Name MaxMind as the source, for example with "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com" | This sentence in Settings > Integrations while GeoLite2 is chosen. "GeoLite Data created by MaxMind", with the link, beside each value |
 | 5 | Do not use it to find a household, a person or a street | Fleet looks up servers, never machines at home, and shows no more than a city |
 | 6.1, 6.2 | Do not give it to others, and protect it | The files can be read only by Fleet's user. No backup, release or test has a part of them |
-| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used when it was made more than 30 days ago.** The worker deletes it within an hour after that, also while the daily task is turned off. That is earlier than the licence asks, because Fleet cannot know of a new version while its downloads fail |
-| 6.3 | Destroy everything when the licence ends | Going back to DB-IP, and removing the keys, deletes the files at once. **When you end the licence at MaxMind, do one of both** |
+| 6.3 | Use a new version promptly, and destroy old ones within 30 days after a new one came out | A daily look. **A file is never used when it was made more than 30 days ago.** The worker deletes it within an hour after that, also while the daily task is turned off. That is earlier than the license asks, because Fleet cannot know of a new version while its downloads fail |
+| 6.3 | Destroy everything when the license ends | Going back to DB-IP, and removing the keys, deletes the files at once. **When you end the license at MaxMind, do one of both** |
 
 "Everything" also covers what was read from the files. So each `geolite_refresh` looks up again what Fleet keeps of them (`renewPlaces`, `renewLocalNetworks`), and going back replaces it with what DB-IP says or deletes it. A backup of Fleet's database can have such a place or network for the 14 days that it is kept.
 

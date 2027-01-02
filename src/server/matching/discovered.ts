@@ -57,12 +57,12 @@ function describeItem(
   const service = labelOf(integration);
   const hint = same
     ? item.hasForeignName
-      ? `It has the name of ${same.name}, but somebody else gave it that name`
+      ? `It has the name of ${same.name}, but someone else gave it that name`
       : isLinked(same.id)
-        ? `It has the name of ${same.name}, which is linked to another device. After a new installation it can be the old one, which you can then remove at ${service}`
-        : `It has the name of ${same.name}. Fleet links the two with the next reading, unless another device has this name too`
+        ? `It has the name of ${same.name}, which is linked to another device. After a reinstallation, this can be the old device, which you can then remove in ${service}`
+        : `It has the name of ${same.name}. Fleet links the two the next time it reads the devices, unless another device has this name too`
     : earlier
-      ? `It can be ${earlier.name} after a new installation: ${service} adds a number while an older device still has the name`
+      ? `It may be ${earlier.name} after a reinstallation: ${service} adds a number while an older device still has the name`
       : null;
   return [
     {
@@ -123,7 +123,7 @@ export function readDiscovered(database: Reader) {
 export type Discovered = ReturnType<typeof readDiscovered>;
 export type DiscoveredDevice = Discovered['found'][number];
 
-const goneProblem = { ok: false, problem: 'This is no longer on the list. Load the page again' } as const;
+const goneProblem = { ok: false, problem: 'This is no longer on the list. Reload the page' } as const;
 
 /** Asks the service again, so that a change shows its result at once and not after the next poll. */
 function readAgain(transaction: Transaction, integration: string, actor: string) {

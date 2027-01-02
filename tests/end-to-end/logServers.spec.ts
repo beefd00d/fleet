@@ -92,8 +92,8 @@ const environment = { FLEET_SECRET_KEY: secretKey };
 
 test('without a log server it says so, and what is needed', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, environment });
-  await openPage(page, `${address}/settings/setup`);
-  const card = page.getByTestId('log_servers');
+  await openPage(page, `${address}/settings/integrations`);
+  const card = page.getByTestId('log-servers');
   await expect(card.getByText('Logs are not being collected')).toBeVisible();
   await expect(card.getByText('Add one and choose that role')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Send from all machines' })).toHaveCount(0);
@@ -108,7 +108,7 @@ test('with one it says that there is only one copy, and offers the next', async 
   await expect(card.getByText('Logs have only one copy')).toBeVisible();
   await expect(card.getByRole('button', { name: `Test ${longName}` })).toBeDisabled();
   await expect(card.getByRole('button', { name: 'Install the log server on basalt' })).toBeVisible();
-  await expect(card.getByText('The tokens of the log servers cannot be opened').first()).toBeVisible();
+  await expect(card.getByText('The log server tokens cannot be decrypted').first()).toBeVisible();
 });
 
 test('with two it sends from all machines and tests one of them', async ({ page, startOwnFleet }) => {
@@ -121,7 +121,7 @@ test('with two it sends from all machines and tests one of them', async ({ page,
   await expect(card.getByText('Its disk is nearly full')).toBeVisible();
   await expect(card.getByText('Sends its logs', { exact: true })).toHaveCount(1);
   await expect(card.getByText('./bootstrap/install.sh --logs')).toBeVisible();
-  await expect(card.getByText(/can be away for about \d+ (hours|days)/)).toBeVisible();
+  await expect(card.getByText(/can be down for about \d+ (hours|days)/)).toBeVisible();
   expect(await page.content()).not.toContain('c'.repeat(64));
   await expectReadableText(page);
   await expectNoSidewaysScrolling(page);

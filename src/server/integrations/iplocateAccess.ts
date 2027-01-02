@@ -16,6 +16,7 @@ import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { requestTask } from '../schedules/schedules';
 import type { WorkerSettings } from '../settings';
 import { askIplocate, IplocateError } from './iplocate';
+import { bringItemBack } from '../setup/skippedItems';
 import { defineSealedAccess, type AccessSettings } from './sealedAccess';
 
 const checkKey = 'iplocate_check';
@@ -26,7 +27,7 @@ export type IplocateSettings = AccessSettings & Pick<WorkerSettings, 'FLEET_IPLO
 
 const iplocateKey = defineSealedAccess({
   fileName: 'iplocate',
-  label: 'The API key of iplocate.io',
+  label: 'The iplocate.io API key',
   schema: iplocateKeySchema,
 });
 export const readIplocateKey = iplocateKey.read;
@@ -51,10 +52,10 @@ export function readIplocateAccess(
 async function tryKey({ key }: IplocateKey, settings: IplocateSettings): Promise<string | null> {
   try {
     const { country } = await askIplocate({ service: settings.FLEET_IPLOCATE_ADDRESS, key, address: testedAddress });
-    return country === null ? 'iplocate.io gave an answer that Fleet does not understand' : null;
+    return country === null ? 'iplocate.io sent a response that Fleet does not understand' : null;
   } catch (error) {
     if (!(error instanceof IplocateError)) throw error;
-    writeLog('warning', 'iplocate.io could not be asked', { error: error.message });
+    writeLog('warning', 'iplocate.io could not be contacted', { error: error.message });
     return error.message;
   }
 }
@@ -73,6 +74,7 @@ export async function saveIplocateKey(
   return iplocateKey.save(settings, access, () =>
     database.transaction((transaction) => {
       writeSavedSetting(transaction, checkKey, describeCheck(null));
+      bringItemBack(transaction, 'location_lookup');
       recordKeyEvent(transaction, 'Saved', actor);
       requestTask(transaction, { taskKey: 'specs_refresh', machineId: null, actor });
     }),
@@ -82,7 +84,7 @@ export async function saveIplocateKey(
 /** Tests the saved key again. */
 export async function testIplocateKey(database: Database, settings: IplocateSettings): Promise<ChangeResult> {
   const saved = readIplocateKey(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the API key of iplocate.io first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the iplocate.io API key first' };
   const problem = await tryKey(saved.access, settings);
   if (isStillInUse(settings, saved.access)) writeSavedSetting(database, checkKey, describeCheck(problem));
   return problem === null ? { ok: true } : { ok: false, problem };
@@ -131,6 +133,6 @@ const recordKeyEvent = (database: Pick<Database, 'insert'>, action: 'Saved' | 'R
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: `${action} the API key of iplocate.io`,
+    message: `${action} the iplocate.io API key`,
     actor,
   });

@@ -6,7 +6,7 @@ const secondsPerMinute = 60;
 /** How the admin console calls what Fleet needs. In the API they are `auth_keys` and `devices:core:read`. */
 const keysScope = '"Auth Keys: Write"';
 const missingDevicesScope =
-  'The client may not read devices, so Fleet cannot see which machines are online. Give it the scope "Devices, Core: Read"';
+  'The client has no permission to read devices, so Fleet cannot see which machines are online. Give it the scope "Devices, Core: Read"';
 
 const badRequestStatus = 400;
 /** For a scope that the client does not have. Tested on 2026-12-30: it answers 404, and the documentation says 403. */
@@ -64,7 +64,7 @@ export async function connectToTailscale({
       signal?.throwIfAborted();
       throw new TailscaleError('Tailscale cannot be reached', null, { cause: error });
     }
-    throw new TailscaleError(`Tailscale answered with HTTP ${response.status}`, response.status);
+    throw new TailscaleError(`Tailscale responded with HTTP ${response.status}`, response.status);
   };
 
   const { clientId, clientSecret } = client;
@@ -86,7 +86,7 @@ export async function connectToTailscale({
     }).catch(
       explain((status) => {
         if (missingScopeStatuses.includes(status)) {
-          return `The client may not create keys for new machines. Give it the scope ${keysScope}`;
+          return `The client has no permission to create keys for new machines. Give it the scope ${keysScope}`;
         }
         return status === badRequestStatus
           ? `The client may not use ${serverTag}. Add this tag to the client, and to the tag owners in the policy file`
@@ -115,7 +115,7 @@ export async function connectToTailscale({
         return null;
       } catch (error) {
         if (!(error instanceof TailscaleError)) throw error;
-        return 'Tailscale did not delete the key that Fleet made for this test. It worked for one second only';
+        return 'Tailscale did not delete the key that Fleet created for this test. The key was valid for only one second';
       }
     },
     /** Null when the client may read devices, else what is missing. */
@@ -150,6 +150,6 @@ const explain =
 
 function read<Schema extends z.ZodType>(schema: Schema, answer: unknown): z.infer<Schema> {
   const result = schema.safeParse(answer);
-  if (!result.success) throw new TailscaleError('Tailscale gave an answer that Fleet does not know');
+  if (!result.success) throw new TailscaleError('Tailscale sent a response that Fleet does not recognize');
   return result.data;
 }

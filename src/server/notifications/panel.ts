@@ -12,9 +12,8 @@ import { getTimezone } from '../timezone';
 
 export const entriesShown = 100;
 const nameless = 'A machine without a name';
-const gone = 'This notification does not exist any more';
-const stillOpen =
-  'This is still open, so it cannot be dismissed. Fix it, or say on the page of the machine that it is expected';
+const gone = 'This notification no longer exists';
+const stillOpen = "This is still open, so it cannot be dismissed. Fix it, or mark it as expected on the machine's page";
 
 const isUnread = and(isNull(notification.readAt), isNull(notification.dismissedAt));
 

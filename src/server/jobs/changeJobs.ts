@@ -14,6 +14,7 @@ import {
   type FirstLoginRemoval,
   type JobRepetition,
   type JobType,
+  type NamesFix,
   type LockdownStart,
   type Login,
   type SetupJobType,
@@ -26,6 +27,7 @@ import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { requestTask } from '../schedules/schedules';
 import { findChangeProblem } from '../fixes/findChangeProblem';
+import { findFixProblem } from '../fixes/findFixProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
@@ -114,19 +116,19 @@ const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
   );
 
 const tailscalePortProblem =
-  'For root, port 22 of a Tailscale address is only for Tailscale SSH. Choose that way to log in, or another port';
+  'For root, port 22 of a Tailscale address is only for Tailscale SSH. Choose Tailscale SSH as the login method, or use another port';
 const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
 export const busyProblem = 'Another job for this machine is waiting or running';
-const noLoginProblem = 'Fleet has no login that works on this machine';
+const noLoginProblem = 'Fleet has no working login on this machine';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
   const refused = countRefusedLogins(database, machineId);
   if (tryAnyway || refused < refusedLoginsBeforeWarning) return null;
   return (
-    `This machine refused ${refused} logins in the last ${refusedLoginMinutes} minutes. Another one could get Fleet's ` +
-    'address banned, and many servers ban after 5. Choose "Try anyway" to go on'
+    `This machine refused ${refused} logins in the last ${refusedLoginMinutes} minutes. Another failed login could get Fleet's ` +
+    'address banned, and many servers ban after 5. Choose "Try anyway" to continue'
   );
 }
 
@@ -201,7 +203,7 @@ function startWithLogin(
     const known = findKnownWay(transaction, machineId, connection);
     const hostKey = known?.access && readShownHostKey(transaction, known.access);
     if (!known?.access || !hostKey || fingerprintOf(hostKey) !== fingerprint) {
-      return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
+      return { ok: false, problem: 'The fingerprint is no longer the one you saw. Read it again' };
     }
     const loginProblem = findLoginProblem(transaction, known.access, login);
     if (loginProblem) return { ok: false, problem: loginProblem };
@@ -420,21 +422,29 @@ export const startMachineChange = (
     machineId,
     actor,
     parameters,
-    findProblem: (transaction) => findChangeProblem(transaction, machineId, settings),
+    findProblem: (transaction) =>
+      // Also for a preview that the owner confirms.
+      (parameters.finding ? findFixProblem(transaction, { machineId, ...parameters.finding }) : null) ??
+      findChangeProblem(transaction, machineId, settings),
     findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 
-/** After the owner saw what is wrong with the names of a machine. */
-export function startNamesUpdate(
+/** **Fix it** on the names of a machine. The records are in DNS, so no job looks at the machine first. */
+export function startNamesFix(
   database: Database,
-  machineId: string,
+  { machineId, mark }: NamesFix,
   { actor, settings }: { actor: string; settings: PorkbunSettings },
 ): JobStarted {
+  const finding = { checkKey: 'dns_names', mark } as const;
   return database.transaction(
     (transaction) => {
+      const problem = findFixProblem(transaction, { machineId, ...finding });
+      if (problem) return { ok: false, problem };
       if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
-      const jobId = queueNamesUpdate(transaction, machineId, { actor, settings });
-      return jobId ? { ok: true, jobId } : { ok: false, problem: 'Fleet has made no names in DNS for this machine' };
+      const jobId = queueNamesUpdate(transaction, machineId, { actor, settings, finding });
+      return jobId
+        ? { ok: true, jobId }
+        : { ok: false, problem: 'Fleet has not created any DNS names for this machine' };
     },
     { behavior: 'immediate' },
   );
@@ -444,11 +454,11 @@ export function startNamesUpdate(
 export function queueNamesUpdate(
   transaction: Transaction,
   machineId: string,
-  { actor, settings }: { actor: string; settings: PorkbunSettings },
+  { actor, settings, finding }: { actor: string; settings: PorkbunSettings; finding?: JobParameters['finding'] },
 ): string | null {
   if (!keepsNames(transaction, settings, machineId)) return null;
   recordJobEvent(transaction, 'update_names', { machineId, actor });
-  return queueJob(transaction, 'update_names', machineId, {});
+  return queueJob(transaction, 'update_names', machineId, { ...(finding && { finding }) });
 }
 
 /** Changes records in DNS. What they were and will be is in `save`, so the job can tell when somebody else changed one. */
@@ -547,7 +557,7 @@ export function cancelJob(
         .where(and(eq(job.id, jobId), inArray(job.status, ['queued', 'running'])))
         .returning()
         .all();
-      if (!target) return { ok: false, problem: 'This job has ended already' };
+      if (!target) return { ok: false, problem: 'This job has already finished' };
       cancelledRun = target;
       // A step that looks again later. One that runs now is ended by the worker.
       transaction
@@ -586,7 +596,7 @@ export function cancelWaitingUpdates(transaction: Transaction, run: Job) {
 }
 
 export const notSeenBack =
-  'Told to restart in its window, because its updates needed it. Fleet has not seen that it came back';
+  'Told to restart in its window, because its updates needed it. Fleet has not seen it come back yet';
 
 /** A restart that was sent, and whose job was cancelled while no worker had it, such as after a stop of the worker. */
 function noteCutOffRestart(transaction: Transaction, { machineId, parameters }: Job) {
@@ -640,11 +650,11 @@ export function runJobAgain(
     if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
-      return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };
+      return { ok: false, problem: 'Fleet cannot log in automatically yet. Enter the login again' };
     }
     const type = target.type as JobType;
     const problem =
-      findRepetitionProblem(transaction, type, { machineId, parameters: parameters.data, settings }) ??
+      findRepetitionProblem(transaction, target, { machineId, parameters: parameters.data, settings }) ??
       (jobsWithoutLogin.includes(type) ? null : findRefusalProblem(transaction, machineId, tryAnyway));
     if (problem) return { ok: false, problem };
     const access = login && parameters.data.accessId && readAccess(transaction, parameters.data.accessId);
@@ -698,7 +708,7 @@ function runDomainJobAgain(
     return { ok: false, problem: 'This job is waiting or running' };
   }
   if (parameters.save && isSaveUndone(transaction, parameters.save.saveId)) {
-    return { ok: false, problem: 'You undid these changes. Make them again on the page Domains' };
+    return { ok: false, problem: 'You undid these changes. Make them again on the Domains page' };
   }
   const type = target.type as JobType;
   const { notBefore: _, timesContinued: _times, silentLooks: _looks, rightSince: _since, ...kept } = parameters;
@@ -711,15 +721,19 @@ function runDomainJobAgain(
 /** What has changed since the job was started can make it unsafe. */
 function findRepetitionProblem(
   database: Reader,
-  type: JobType,
+  target: Job,
   {
     machineId,
     parameters,
     settings,
   }: { machineId: string; parameters: JobParameters; settings: AccessSettings & PulseSettings },
 ): string | null {
-  if (isTrueNasJob(type))
-    return 'Start it again on the tab TrueNAS of the machine, with a new look and the temporary key';
+  const type = target.type as JobType;
+  const { finding } = parameters;
+  const isUnfinished = type !== 'preview_change' && target.status !== 'succeeded';
+  const fixProblem = finding ? findFixProblem(database, { machineId, ...finding }, { isUnfinished }) : null;
+  if (fixProblem) return fixProblem;
+  if (isTrueNasJob(type)) return "Start again on the machine's TrueNAS tab, with a new check and the temporary key";
   if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
   if (type === 'update_names') return null;
   if (type === 'lock_down_machine') {
@@ -731,7 +745,7 @@ function findRepetitionProblem(
   if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
   if (isLogJob(type)) return logProblemFinders[type](database, machineId, settings);
   if (type === 'register_in_dokploy') return findRegistrationProblem(database, machineId, settings);
-  if (type === 'run_benchmark') return 'Start a new one with "Benchmark now" on the tab Benchmarks of the machine';
+  if (type === 'run_benchmark') return `Start a new one with "Benchmark now" on the machine's Benchmarks tab`;
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
@@ -740,7 +754,7 @@ function findRepetitionProblem(
   const systemProblem = findSystemProblemOf(database, machineId);
   if (systemProblem) return systemProblem;
   return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))
-    ? 'The main role of this machine is another one since then, so this setup does not fit any more. Start a new one with "Set up"'
+    ? 'The main role of this machine has changed since then, so this setup no longer applies. Start a new one with "Set up"'
     : null;
 }
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2027-01-01 16:08 CST |
+| Last modified | 2027-01-01 18:27 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -21,7 +21,7 @@ has dealt with it. Decisions already made are in `DECISIONS.md`.
 | 12 | 2026-12-31 | In Tailscale under Access controls, add this to `grants`: `{"src": ["tag:server"], "dst": ["tag:fleet"], "ip": ["tcp:8445"]}`, and give the central machine `tag:fleet`. Nobody has tried it yet. The way with a Service, which survives a move of Pulse, is under "What the Tailscale policy needs" in `docs/security.md` | Fleet never changes the policy. Until then the agents on other machines cannot report to Pulse, and the first "Done when" item of Phase 3 holds only for the central machine |
 | 14 | 2027-01-01 | If your Tailscale policy does not let machines reach each other, add the rules for logs to `grants` before you set up log servers. The text is under "The log servers" in `docs/security.md`. Nobody has tried it: the policy of the test machines already allows it | Without them no machine can send its logs, and Fleet cannot read them |
 | 24 | 2027-01-01 | If you want the network and the hosting provider of each machine: make a free API key at [iplocate.io](https://iplocate.io/signup), without a limit to a website, and enter it in Settings > Integrations under **Location lookup** | The build had no account, so it was never tested with a real key. Fleet then sends the public addresses of your rented machines there |
-| 25 | 2027-01-01 | If you want GeoLite2 as the fallback database: make a free account and a licence key at [MaxMind](https://www.maxmind.com/en/create-account), enter both in Settings > Integrations, and choose **MaxMind GeoLite2** | Only you can accept its licence. The build had no account, so the real download was never tested |
+| 25 | 2027-01-01 | If you want GeoLite2 as the fallback database: make a free account and a license key at [MaxMind](https://www.maxmind.com/en/create-account), enter both in Settings > Integrations, and choose **MaxMind GeoLite2** | Only you can accept its license. The build had no account, so the real download was never tested |
 
 ## Decisions needed
 

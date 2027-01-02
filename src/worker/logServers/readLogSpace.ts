@@ -50,13 +50,13 @@ export const readLogSpace: FleetTask = async (database, settings, signal) => {
   if (!servers) throw new Error('This version of Fleet cannot read its list of log servers');
   if (servers.length === 0) return { skipped: 'There is no log server yet' };
   const saved = logServerAccess.read(settings);
-  if (saved.state !== 'set') throw new Error('The tokens of the log servers cannot be opened');
+  if (saved.state !== 'set') throw new Error('The log server tokens cannot be decrypted');
   const answers = await Promise.all(servers.map((server) => askServer(server, saved.access.readToken, signal)));
   const found = answers.filter((answer) => answer !== null);
   database.transaction((transaction) => saveLogSpace(transaction, found), { behavior: 'immediate' });
   if (found.length < servers.length) {
     const silent = servers.filter((_, index) => answers[index] === null).map(({ address }) => address);
-    throw new Error(`${silent.join(' and ')} did not say how much space the logs use`);
+    throw new Error(`${silent.join(' and ')} did not report how much space the logs use`);
   }
   return undefined;
 };

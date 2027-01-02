@@ -29,7 +29,7 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
   const watch = async (entered: Omit<FolderToWatch, 'machineId'>) => {
     const isSaved = await change(
       () => watchFolderOfSftp({ data: { machineId, ...entered } }),
-      'Saved. Fleet looks at the folder now',
+      'Saved. Fleet is checking the folder',
     );
     if (isSaved) form.resetFields();
   };
@@ -38,10 +38,10 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
     <section aria-label="Watched folders">
       <h3 className="mt-0 mb-2 text-base font-semibold">Watched folders</h3>
       <p className="mt-0 mb-3">
-        Fleet tells you when no new file came for one and a half times as long as you expect. A new file only shows that
-        something was saved. Whether a backup can be restored, only a restore shows.
+        Fleet tells you when no new file has arrived for one and a half times the expected interval. A new file only
+        shows that something was saved. Only a test restore shows whether a backup can be restored.
       </p>
-      {folders.length === 0 && <p className="mt-0 mb-4 text-text-secondary">No folder is watched yet.</p>}
+      {folders.length === 0 && <p className="mt-0 mb-4 text-text-secondary">No watched folders yet.</p>}
       <ul className="m-0 mb-4 list-none p-0">
         {folders.map((folder) => (
           <li
@@ -73,7 +73,7 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
         ))}
       </ul>
       {foldersReadAt && folders.length > 0 && (
-        <p className="mt-0 mb-4 text-text-secondary">Last looked at {foldersReadAt}</p>
+        <p className="mt-0 mb-4 text-text-secondary">Last checked {foldersReadAt}</p>
       )}
       <Form
         form={form}
@@ -86,7 +86,7 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
           <Form.Item
             name="path"
             label="Folder"
-            extra="Inside the folder of the login, or the whole path from the slash at the start."
+            extra="Relative to the login folder, or an absolute path that starts with a slash."
             validateTrigger="onBlur"
             rules={[fieldRule(shape.path)]}
           >
@@ -96,9 +96,9 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
             />
           </Form.Item>
           <Form.Item name="label" label="What is in it?" validateTrigger="onBlur" rules={[fieldRule(shape.label)]}>
-            <Input placeholder="Such as: database of the shop" />
+            <Input placeholder="For example: shop database" />
           </Form.Item>
-          <Form.Item name="expectedEverySeconds" label="New files come">
+          <Form.Item name="expectedEverySeconds" label="New files expected">
             <Select options={expectationChoices.map(({ label, seconds }) => ({ label, value: seconds }))} />
           </Form.Item>
         </div>
@@ -109,7 +109,7 @@ export function WatchedFolders({ machineId, storage }: WatchedFoldersProps) {
 }
 
 function FolderState({ folder, isCurrent }: { folder: Folder; isCurrent: boolean }) {
-  if (!isCurrent) return <Tag>Not known now</Tag>;
+  if (!isCurrent) return <Tag>Currently unknown</Tag>;
   if (folder.problem) return <Tag color="warning">This folder {folder.problem}</Tag>;
   return folder.isLate ? <Tag color="warning">No new files</Tag> : <Tag color="success">New files arrive</Tag>;
 }

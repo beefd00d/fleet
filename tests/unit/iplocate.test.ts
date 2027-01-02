@@ -34,6 +34,7 @@ import { iplocateKeySchema, locationSuggestionSchema } from '../../src/shared';
 import { askedAddresses, exampleIplocateKey, startFakeIplocate, type FakeIplocate } from '../fakeIplocate';
 import { buildLocationDatabase, recordedPlaces } from '../locationDatabase';
 import recorded from '../recorded/iplocate.json' with { type: 'json' };
+import { changeSkipped, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -111,7 +112,7 @@ describe('the key of iplocate.io', () => {
       readFileSync(join(directory, 'iplocate'), 'latin1'),
       log.mock.calls,
     ]);
-    expect(stored).toContain('Saved the API key of iplocate.io');
+    expect(stored).toContain('Saved the iplocate.io API key');
     expect(stored).not.toContain(exampleIplocateKey);
   });
 
@@ -127,15 +128,33 @@ describe('the key of iplocate.io', () => {
     expect(readIplocateKey(settings)).toEqual({ state: 'missing' });
   });
 
+  it('is an optional item of "Getting started" until it works, and comes back after a skip when it fails', async () => {
+    const readItem = () =>
+      readGettingStarted(database, {
+        ...settings,
+        FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
+        FLEET_PORKBUN_ADDRESS: 'http://127.0.0.1:1',
+      }).filter(({ key }) => key === 'location_lookup');
+    expect(readItem()).toMatchObject([{ state: 'missing', isOptional: true, isSkipped: false }]);
+    changeSkipped(database, 'location_lookup', true);
+    await save();
+    expect(readItem()).toEqual([]);
+    iplocate.failure = 'key';
+    await testIplocateKey(database, settings);
+    expect(readItem()).toMatchObject([
+      { state: 'failing', problem: expect.stringContaining('does not accept') as string, isSkipped: false },
+    ]);
+  });
+
   it('can be tested again, and the result is shown', async () => {
     expect(await testIplocateKey(database, settings)).toMatchObject({ ok: false });
     await save();
     iplocate.failure = 'error';
     expect(await testIplocateKey(database, settings)).toEqual({
       ok: false,
-      problem: 'iplocate.io answered with HTTP 500',
+      problem: 'iplocate.io responded with HTTP 500',
     });
-    expect(problems()).toEqual(['iplocate.io answered with HTTP 500']);
+    expect(problems()).toEqual(['iplocate.io responded with HTTP 500']);
     iplocate.failure = null;
     expect(await testIplocateKey(database, settings)).toEqual({ ok: true });
     expect(problems()).toEqual([]);
@@ -215,12 +234,12 @@ describe('a lookup', () => {
 
   it.each([
     ['key', /does not accept this API key/],
-    ['limit', /request limit of this API key is reached/],
-    ['error', /answered with HTTP 500/],
-    ['silent', /no answer in time/],
-    ['cut', /broke off/],
+    ['limit', /API key has reached its request limit/],
+    ['error', /responded with HTTP 500/],
+    ['silent', /did not respond in time/],
+    ['cut', /was cut off/],
     ['nonsense', /does not understand/],
-    ['redirect', /answered with HTTP 302/],
+    ['redirect', /responded with HTTP 302/],
   ] as const)('falls back to DB-IP after the failure "%s", shows it, and then pauses', async (failure, problem) => {
     await saveQuietly();
     iplocate.failure = failure;

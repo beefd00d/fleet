@@ -56,20 +56,20 @@ export async function findGatewayProblem(
   const ask = (path: string, token: string | null) =>
     askGateway(server, { path, token, signal, ...(path === readPath && { body: nothing() }) });
   const sent = await ask(sendPath, writeToken);
-  if (sent === null) return `Nothing answers at ${server.address} on port ${server.port}`;
+  if (sent === null) return `Nothing responds at ${server.address} on port ${server.port}`;
   if (sent !== 200) return `The log server does not accept logs (HTTP ${sent})`;
   const read = await ask(readPath, readToken);
-  if (read !== 200) return `The log server does not answer questions (HTTP ${read ?? 'nothing'})`;
+  if (read !== 200) return `The log server does not respond to queries (HTTP ${read ?? 'nothing'})`;
   const wrong: [string, string | null, string][] = [
-    [sendPath, readToken, 'takes logs with the token that may only read'],
-    [readPath, writeToken, 'answers questions with the token that may only send'],
-    [sendPath, null, 'takes logs without a token'],
-    [readPath, null, 'answers questions without a token'],
-    ...ownPaths.map((path): [string, null, string] => [path, null, `answers ${path} without a token`]),
+    [sendPath, readToken, 'accepts logs with the token that may only read'],
+    [readPath, writeToken, 'responds to queries with the token that may only send'],
+    [sendPath, null, 'accepts logs without a token'],
+    [readPath, null, 'responds to queries without a token'],
+    ...ownPaths.map((path): [string, null, string] => [path, null, `responds at ${path} without a token`]),
   ];
   for (const [path, token, problem] of wrong) {
     const status = await ask(path, token);
-    if (status === null) return `The log server stopped answering while Fleet tested it`;
+    if (status === null) return `The log server stopped responding while Fleet tested it`;
     if (status < 400) return `The log server ${problem}`;
   }
   return null;

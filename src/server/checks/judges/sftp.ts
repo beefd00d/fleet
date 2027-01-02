@@ -27,7 +27,7 @@ const isProblem = ({ loginProblem }: SftpLook, kind: SftpProblem['kind']) => log
 /** Why nothing could be read after the login, or null. */
 const findBlock = (look: SftpLook): string | null =>
   isProblem(look, 'refused') || isProblem(look, 'host_key_changed')
-    ? 'Fleet does not log in to the storage until you choose "Test again" on its tab Storage'
+    ? 'Fleet does not log in to the storage until you choose "Test again" on its Storage tab'
     : look.problem;
 
 const finding = (id: string, value: string, severity: ObservedItem['severity'], meaning: string) => ({
@@ -43,20 +43,20 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
       'sftp_host_key',
       'The storage shows another fingerprint than the one that you confirmed',
       'critical',
-      'Fleet stopped before the login and sent neither the password nor the key. Ask the provider whether the server was replaced. If not, somebody may be between Fleet and the storage. Your backups may not arrive there either.',
+      'Fleet stopped before the login and sent neither the password nor the key. Ask the provider whether the server was replaced. If not, someone may be intercepting the connection between Fleet and the storage. Your backups may not arrive there either.',
     );
   }),
   sftp_login: ofStorage((look) => {
     if (isProblem(look, 'unreachable')) return unknown(look.loginProblem?.text ?? '');
     if (isProblem(look, 'host_key_changed')) {
-      return unknown('Fleet did not log in, because the fingerprint is another one');
+      return unknown('Fleet did not log in, because the fingerprint is different');
     }
     if (isProblem(look, 'refused')) {
       return finding(
         'sftp_login',
         'The storage refused the login',
         'critical',
-        `${look.loginProblem?.text}. Fleet does not try again by itself, because a provider can lock an account after too many refused logins. Check the login at the provider, and choose "Test again" on the tab Storage.`,
+        `${look.loginProblem?.text}. Fleet does not try again automatically, because a provider can lock an account after too many refused logins. Check the login at the provider, and choose "Test again" on the Storage tab.`,
       );
     }
     if (isProblem(look, 'folder')) {
@@ -74,7 +74,7 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
     if (block) return unknown(block);
     const { space, capacityGb, fullPercent } = look;
     if (capacityGb === null) {
-      return notChecked('The server does not say how large the storage is. Enter its size on the tab Storage');
+      return notChecked('The server does not report how large the storage is. Enter its size on the Storage tab');
     }
     if (!space) return notChecked('Fleet has not added up the files yet');
     const { percent, freeBytes } = describeSftpSpace(space, capacityGb);
@@ -88,13 +88,13 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
     }
     return space.isComplete
       ? nothing
-      : notChecked('Fleet could not add up all files, so more may be used than it knows');
+      : notChecked('Fleet could not add up all files, so more space may be used than it knows');
   }),
   sftp_folders: ofStorage((look, now) => {
     const block = findBlock(look);
     if (block) return unknown(block);
     if (look.folders.length === 0) {
-      return { ...nothing, notChecked: 'No folder is watched. Choose the folders on the tab Storage' };
+      return { ...nothing, notChecked: 'No watched folders. Choose them on the Storage tab' };
     }
     const problems = look.folders.flatMap((folder) => {
       const problem = findFolderProblem(look.folderProblems, folder.path);
@@ -115,9 +115,9 @@ export const sftpJudges: Readonly<Record<(typeof sftpCheckKeys)[number], Judge>>
             : 'There is none, or the folder is gone'
         }.${
           look.foldersWithClosedParts.includes(folder.path)
-            ? ' Fleet may not open every folder inside, so a new file there does not count.'
+            ? ' Fleet could not open some folders inside, so new files there are not counted.'
             : ''
-        } Look at the program that makes the backup.`,
+        } Check the program that creates the backup.`,
       })),
       problem: problems.length > 0 ? problems.join('. ') : null,
       notChecked: null,

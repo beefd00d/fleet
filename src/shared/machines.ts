@@ -46,7 +46,7 @@ const optionalText = (length: number) =>
 
 const wholeNumber = (smallest: number, largest: number, message: string) =>
   z.number(message).int(message).min(smallest, message).max(largest, message).nullable();
-const positiveNumberText = 'Enter a number above 0';
+const positiveNumberText = 'Enter a number greater than 0';
 const positiveNumber = z.number(positiveNumberText).positive(positiveNumberText).nullable();
 
 /** The fields that the owner enters. Detected ones are not here, because they are read-only. */
@@ -68,7 +68,7 @@ export const machineDetailFields = z.strictObject({
   // Shown as a link, so it must never be another kind of address, such as `javascript:`.
   consoleUrl: z.url({ protocol: /^https?$/, error: 'Use an address that starts with https://' }).nullable(),
   priceCents: wholeNumber(0, largestPriceCents, 'Enter a price from $0 to $1,000,000'),
-  termMonths: wholeNumber(1, longestTermMonths, `Enter whole months, from 1 to ${longestTermMonths}`),
+  termMonths: wholeNumber(1, longestTermMonths, `Enter a whole number of months, from 1 to ${longestTermMonths}`),
   renewalDate: calendarDateSchema.nullable(),
   networkGbps: positiveNumber,
   trafficUnmetered: z.boolean(),

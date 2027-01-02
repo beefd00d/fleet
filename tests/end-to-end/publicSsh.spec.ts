@@ -155,13 +155,13 @@ test('turns off the first login after a question', async ({ page, startOwnFleet 
   await user.getByRole('button', { name: 'Turn off ubuntu' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Turn off ubuntu' }).click();
   await expect(page).toHaveURL(/\/jobs\//);
-  await expect(page.locator('.ant-page-header').getByText('Turn off the first login')).toBeVisible();
+  await expect(page.locator('.ant-page-header').getByText('Turn off the initial user')).toBeVisible();
 });
 
-test('gives the command for the machine that Fleet runs on', async ({ page, startOwnFleet }) => {
+test('gives the command for the Fleet host', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
   await openPage(page, address);
-  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('link', { name: 'Fleet host' }).click();
   await page.getByTestId('central_machine').getByRole('button', { name: 'Register' }).click();
   await expect(page.getByText('Registered as atlas')).toBeVisible();
   await openPage(page, address);

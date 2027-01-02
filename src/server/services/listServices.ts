@@ -292,12 +292,12 @@ function describeDokploy({
     const when = formatMoment(lastSuccessAt);
     notes.push(
       isOff || !hasKey
-        ? `Fleet does not read Dokploy now. What Dokploy says here is from ${when}`
-        : `Fleet has not been able to read Dokploy since ${when}${problem ? `: ${problem}` : ''}. What it said then is still shown`,
+        ? `Fleet does not read Dokploy now. The Dokploy data here is from ${when}`
+        : `Fleet has not been able to read Dokploy since ${when}${problem ? `: ${problem}` : ''}. The data from then is still shown`,
     );
   }
   if (reading.unreadable > 0) {
-    notes.push(`Fleet cannot read ${plural(reading.unreadable, 'entry', 'entries')} of the list of Dokploy`);
+    notes.push(`Fleet cannot read ${plural(reading.unreadable, 'entry', 'entries')} in Dokploy's list`);
   }
   if (reading.waiting > 0) {
     notes.push(`Fleet does not know yet where ${plural(reading.waiting, 'service runs', 'services run')}`);
@@ -305,7 +305,9 @@ function describeDokploy({
   const ofDokployItself = hidden.filter(({ serverId }) => serverId === null).length;
   if (ofDokployItself > 0) {
     const count = plural(ofDokployItself, 'service', 'services');
-    notes.push(`${count} beside Dokploy itself: not listed until the central machine is set up in Settings > Setup`);
+    notes.push(
+      `${count} next to Dokploy itself: not listed until you register the Fleet host on the Register the Fleet host page`,
+    );
   }
   const ofOthers = hidden.filter(({ serverId }) => serverId !== null);
   if (ofOthers.length > 0) {
@@ -314,7 +316,7 @@ function describeDokploy({
     );
     const count = plural(ofOthers.length, 'service is', 'services are');
     notes.push(
-      `${count} not listed, because Fleet does not know the machine: ${[...names].join(', ')}. Link it on the page Discovered`,
+      `${count} not listed, because Fleet does not know the machine: ${[...names].join(', ')}. Link it on the Discovered page`,
     );
   }
   return notes;

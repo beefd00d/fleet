@@ -62,7 +62,7 @@ async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promi
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof PulseError)) throw error;
-    writeLog('error', 'Pulse did not say how the TrueNAS systems are', { error: describeError(error) });
+    writeLog('error', 'Pulse did not report the state of the TrueNAS systems', { error: describeError(error) });
     return new Map();
   }
 }
@@ -84,7 +84,7 @@ async function readContainers(access: PulseAccess, signal: AbortSignal): Promise
     if (!(error instanceof PulseError) && !limit.aborted) throw error;
     const problem = limit.aborted ? 'The list took too long' : describeError(error);
     if (problem !== lastContainersProblem)
-      writeLog('error', 'Pulse did not say which containers run', { error: problem });
+      writeLog('error', 'Pulse did not report which containers run', { error: problem });
     lastContainersProblem = problem;
     return new Map();
   }
@@ -92,7 +92,7 @@ async function readContainers(access: PulseAccess, signal: AbortSignal): Promise
 
 const readMachines: FleetTask = async (database, settings, signal) => {
   const saved = readPulseAccess(settings);
-  if (saved.state === 'missing') return { skipped: 'Pulse is not set up. See Settings > Integrations' };
+  if (saved.state === 'missing') return { skipped: 'Pulse is not set up. Connect it in Settings > Integrations' };
   if (saved.state === 'unreadable') throw new Error(unreadablePulseProblem);
 
   const pulse = createPulseIntegration(saved.access);

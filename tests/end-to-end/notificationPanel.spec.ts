@@ -98,7 +98,7 @@ test('fixes a finding from the panel with the same preview as on the page of the
   await expect(entry.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
   await entry.getByRole('button', { name: 'Fix it' }).click();
   const preview = page.getByRole('dialog', { name: 'fix it on atlas' });
-  await expect(preview).toContainText('Nothing is changed yet');
+  await expect(preview).toContainText('Nothing has been changed yet');
   await expect(preview.getByRole('button', { name: 'Make this change' })).toBeDisabled();
   // Only the preview goes, and not the panel behind it.
   await page.keyboard.press('Escape');
@@ -107,7 +107,7 @@ test('fixes a finding from the panel with the same preview as on the page of the
   await work(dataDirectory, { preview_change: showChanges(['Locks the user mallory'], []) });
 
   await entry.getByRole('button', { name: 'Fix it' }).click();
-  await expect(preview).toContainText('Nothing is changed yet');
+  await expect(preview).toContainText('Nothing has been changed yet');
   await work(dataDirectory, { preview_change: showChanges(['Locks the user mallory'], ['The machine undoes it']) });
   await expect(preview).toContainText('Locks the user mallory');
   await expectNoSidewaysScrolling(page);
@@ -143,7 +143,7 @@ test('leads to the finding on the machine, and lets go of the entry once it was 
 
   await bell(page, unread).click();
   await expect(panelOf(page).getByRole('list', { name: 'This session' })).toContainText('Saved as expected');
-  await expect(entry).toContainText('None of this is open any more');
+  await expect(entry).toContainText('None of this is open any longer');
   // The page below is the one that the link opens.
   await entry.getByRole('link', { name: 'Open the machine' }).click();
   await expect(panelOf(page)).toBeHidden();
@@ -163,7 +163,7 @@ test('keeps an error on the screen for 10 seconds, and then in the panel until a
   await expect(savedEntry(page, recoveryTitle)).toBeVisible();
   change(dataDirectory, (database) => database.delete(notification).where(eq(notification.title, recoveryTitle)).run());
   await savedEntry(page, recoveryTitle).getByRole('button', { name: 'Dismiss' }).click();
-  const problem = 'This notification does not exist any more';
+  const problem = 'This notification no longer exists';
   const toast = page.locator('.ant-message').getByText(problem);
   await expect(toast).toBeVisible();
   const shownAt = Date.now();

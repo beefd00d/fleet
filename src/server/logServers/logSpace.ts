@@ -44,10 +44,10 @@ export const suggestBytes = (usage: LogUsage) => Math.ceil(bytesPerDay(usage) * 
 
 export function describeSpace(usage: LogUsage): string {
   const wanted = suggestBytes(usage);
-  const start = `One day of logs uses about ${formatBytes(bytesPerDay(usage))}, so ${wantedDays} days with some reserve need ${formatBytes(wanted)}`;
+  const start = `One day of logs uses about ${formatBytes(bytesPerDay(usage))}, so ${wantedDays} days plus a reserve need ${formatBytes(wanted)}`;
   return wanted <= usage.limitBytes
     ? `${start}. The limit of ${formatBytes(usage.limitBytes)} is enough`
-    : `${start}. The limit is ${formatBytes(usage.limitBytes)}, so the oldest days are deleted earlier. Give the log machines larger disks, and install the log server again`;
+    : `${start}. The limit is ${formatBytes(usage.limitBytes)}, so the oldest days are deleted earlier. Give the log servers larger disks, and install the log server on each again`;
 }
 
 /** Those that did not answer keep what was known. Tells the owner once, a week after the second server was added. */

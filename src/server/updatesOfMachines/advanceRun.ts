@@ -84,19 +84,19 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
     const sibling = findSiblingAtWork(transaction, machineId);
     const away = findSiblingAway(transaction, machineId, look.now, ['failed', 'cancelled']);
     const busy = sibling
-      ? `Waits for ${nameOf(sibling.name)}, which has the same main role and has a job that can take it away`
+      ? `Waiting for ${nameOf(sibling.name)}, which has the same main role and a job that can make it unavailable`
       : away
-        ? `Waits until a full check has seen ${nameOf(away.name)} after its restart. It has the same main role`
+        ? `Waiting for a full check of ${nameOf(away.name)} after its restart. It has the same main role`
         : hasJobAhead(transaction, machineId)
-          ? 'Waits for another job of this machine'
+          ? 'Waiting for another job on this machine'
           : null;
     if (busy) {
       if (age > longestTurnMilliseconds) return fail(`${busy}, for over an hour. Nothing was installed`);
       return wait(busy, { since: entry?.since ?? look.now.getTime() });
     }
     if (isSilent(transaction, machineId)) {
-      if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring. Nothing was installed');
-      return wait('Waits until the monitoring sees it', { since: entry?.since ?? look.now.getTime() });
+      if (age > longestSilenceMilliseconds) return fail('Monitoring gets no response from it. Nothing was installed');
+      return wait('Waiting for a response to monitoring', { since: entry?.since ?? look.now.getTime() });
     }
     const before = { ...(entry as Entry), findings: listProblems(transaction, machineId) };
     const started = queueUpdates(
@@ -115,7 +115,7 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
   function followJob(): RunLook {
     const { jobId } = entry as Entry;
     const child = jobId ? transaction.select().from(job).where(eq(job.id, jobId)).get() : undefined;
-    if (!child) return fail('Its job is gone');
+    if (!child) return fail('Its job no longer exists');
     if (child.status === 'queued' || child.status === 'running') return wait('Installing', { note: null });
     if (child.status === 'cancelled') return fail('Its job was cancelled');
     if (child.status === 'failed') {
@@ -133,8 +133,8 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
     const problem = findNewProblem(transaction, entry as Entry);
     if (problem) return fail(`${problem}, after the updates`);
     if (isSilent(transaction, machineId)) {
-      if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring after the updates');
-      return wait('Installed. Waiting until the monitoring sees it');
+      if (age > longestSilenceMilliseconds) return fail('Monitoring gets no response from it after the updates');
+      return wait('Installed. Waiting for a response to monitoring');
     }
     const down = listDownMonitors(transaction, machineId).filter(({ id }) => !(entry as Entry).findings.includes(id));
     if (down.length > 0) {
@@ -161,15 +161,15 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
       .orderBy(desc(scheduleRun.startedAt))
       .limit(1)
       .get();
-    if (fullCheck?.result === 'failed') return fail('The full check after the updates did not work');
+    if (fullCheck?.result === 'failed') return fail('The full check after the updates failed');
     if (fullCheck?.result !== 'succeeded') {
       return age > longestCheckMilliseconds
-        ? fail('No full check has looked at it for 20 minutes after the updates')
+        ? fail('No full check finished within 20 minutes after the updates')
         : wait('Installed. Waiting for the full check after it');
     }
     const isFirst = run.machines.every(({ state }) => state !== 'done');
     if (isFirst && age < watchMilliseconds) {
-      return wait('Installed. Fleet watches the first machine for 10 minutes before it goes on');
+      return wait('Installed. Fleet monitors the first machine for 10 minutes before it continues');
     }
     const changed = change({ state: 'done', note: 'Installed, and the full check after it found nothing new' });
     return changed.machines.every(({ state }) => state === 'done')

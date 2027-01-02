@@ -86,7 +86,10 @@ async function readPlaces(database: Database, { access, services, servers, panel
       // One that was deleted since is not in the next list.
       if (!error.isGone) {
         failures.set(listed.id, Date.now());
-        writeLog('warning', 'Dokploy did not say where a service runs', { service: listed.id, error: error.message });
+        writeLog('warning', 'Dokploy did not report where a service runs', {
+          service: listed.id,
+          error: error.message,
+        });
       }
     }
     await askNext();
@@ -106,7 +109,7 @@ async function readPlaces(database: Database, { access, services, servers, panel
 export const readDokploy: FleetTask = async (database, settings, signal) => {
   const saved = dokployReadAccess.read(settings);
   if (saved.state === 'missing') return { skipped: notConnectedProblem };
-  if (saved.state === 'unreadable') throw new Error('The read-only key of Dokploy cannot be opened. Enter it again');
+  if (saved.state === 'unreadable') throw new Error("Dokploy's read-only key cannot be decrypted. Enter it again");
 
   const { access } = saved;
   const panelAddress = readDokployPlace(settings)?.panelAddress ?? null;

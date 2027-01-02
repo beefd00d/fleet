@@ -24,18 +24,18 @@ export function startKeyTest(
   if (!settings.FLEET_SECRET_KEY) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   if (!keys && !readSavedKeys(settings)) return { ok: false, problem: unreadableKeysProblem };
   return withLogin(database, settings, keys, (transaction) => {
     // The one that ends last would save its keys over the newer ones.
     if (isTestingKeys(transaction))
-      return { ok: false, problem: 'Fleet tests keys of Dokploy at the moment. Try again when that has ended' };
+      return { ok: false, problem: 'Fleet is already testing Dokploy API keys. Try again when that is finished' };
     recordEvent(transaction, {
       machineId: null,
       type: 'job_started',
-      message: keys ? 'Started a test of new keys for Dokploy' : 'Started a test of the saved keys of Dokploy',
+      message: keys ? 'Started a test of new Dokploy API keys' : 'Started a test of the saved Dokploy API keys',
       actor,
     });
     return { ok: true, jobId: queueJob(transaction, 'test_dokploy_keys', null, {}) };

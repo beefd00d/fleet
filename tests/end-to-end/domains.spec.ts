@@ -140,7 +140,7 @@ async function expectToFit(page: Page) {
 async function openManaged(page: Page, fleet: RunningFleet) {
   await openPage(page, `${fleet.address}/domains?tab=domains`);
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
   await page.getByRole('switch', { name: 'Manage example.com' }).click(jobTime);
   await expect(page.getByRole('switch', { name: 'Manage example.com' })).toBeChecked();
@@ -153,7 +153,7 @@ async function openManaged(page: Page, fleet: RunningFleet) {
 test('says that Porkbun is not set up', async ({ page }) => {
   await openPage(page, '/domains?tab=domains');
   await expect(page.getByText('Porkbun is not set up')).toBeVisible();
-  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
+  await expect(page.getByText('Fleet has not contacted Porkbun yet')).toBeVisible();
   await expect(button(page, 'Read now')).toHaveCount(0);
   await expectToFit(page);
 });
@@ -175,9 +175,9 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   photos.content = '192.0.2.99';
   await openTab(page, 'Domains');
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
-  await expect(page.getByRole('link', { name: '3 to look at' })).toBeVisible(jobTime);
+  await expect(page.getByRole('link', { name: '3 to review' })).toBeVisible(jobTime);
   await expectReadableText(page);
   await openTab(page, 'Names');
   await expectReadableText(page);
@@ -210,26 +210,24 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await button(page, 'Add a record').click();
   const dialog = page.getByRole('dialog', { name: 'Add a record' });
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByText('This is no value for a record of type CNAME')).toBeVisible();
+  await expect(dialog.getByText('This is not a valid CNAME value')).toBeVisible();
   // The mouse is over the button.
   await expectReadableText(page);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   await openTab(page, 'History');
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
-  await expect(
-    page.getByText('When a domain has more than 60 changes, older ones may not be shown here'),
-  ).toBeVisible();
+  await expect(page.getByText('If a domain has more than 60 changes, older ones may not be shown here')).toBeVisible();
   await expectReadableText(page);
   await page.goto(`${fleet.address}/domains/point`);
-  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  await expect(page.getByText('Where should it be reachable?')).toBeVisible();
   await expectReadableText(page);
 });
 
 test('says that it does not know a domain in the address of the page', async ({ page }) => {
   await openPage(page, '/domains?domains=nothing.example.com');
-  await expect(page.getByText('Fleet knows no such domain: nothing.example.com')).toBeVisible();
-  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
+  await expect(page.getByText('Unknown domain: nothing.example.com')).toBeVisible();
+  await expect(page.getByText('Fleet has not contacted Porkbun yet')).toBeVisible();
 });
 
 test('lists the domains, and the records of a managed one with their machines', async ({ page, startOwnFleet }) => {
@@ -262,7 +260,7 @@ test('lists the domains, and the records of a managed one with their machines', 
   await search.fill('COPPER photos');
   await expect(page.getByRole('list', { name: 'Names' }).locator('> li')).toHaveCount(1);
   await search.fill('nothing like this');
-  await expect(page.getByText('No name fits this search')).toBeVisible();
+  await expect(page.getByText('No names match this search')).toBeVisible();
 
   await openTab(page, 'Other records');
   await expect(page).toHaveURL(/tab=others/);
@@ -290,11 +288,11 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expect(others(page)).toHaveCount(2);
 
   await openTab(page, 'History');
-  await expect(page.getByText('Fleet has changed nothing here yet')).toBeVisible();
+  await expect(page.getByText('Fleet has not changed anything here yet')).toBeVisible();
   await openTab(page, 'Domains');
   await expectToFit(page);
   await takeScreenshot(page, 'domains');
-  await page.getByRole('link', { name: '3 to look at' }).click();
+  await page.getByRole('link', { name: '3 to review' }).click();
   await expect(photos).toBeVisible();
   expect(porkbun.changes).toEqual([]);
 });
@@ -353,7 +351,7 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await dialog.getByRole('textbox', { name: 'Name' }).fill('shop.example.com');
   await choose(page, 'Domain', 'example.dev');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.getByText('This name is in example.com, and example.dev is chosen')).toBeVisible();
+  await expect(dialog.getByText('This name belongs to example.com, but example.dev is selected')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   // Nothing of that is left when the form opens again for another domain.
   await page.getByRole('combobox', { name: 'Show only these domains' }).click();
@@ -383,7 +381,7 @@ test('warns when the nameservers are not those of Porkbun', async ({ page, start
   );
   porkbun.preflight = { ...porkbun.preflight, checks };
   await openManaged(page, await startWithDomains(startOwnFleet));
-  await expect(page.getByText('Not on the nameservers of Porkbun: example.com')).toBeVisible();
+  await expect(page.getByText("Not using Porkbun's nameservers: example.com")).toBeVisible();
   await expectToFit(page);
 });
 
@@ -402,7 +400,7 @@ test('shows both values of a record that was changed outside, and does what the 
   const changeOutside = async (content: string) => {
     record.content = content;
     await button(page, 'Read now').click();
-    await expect(page.getByText('Fleet reads the domains now').last()).toBeVisible();
+    await expect(page.getByText('Fleet is reading the domains').last()).toBeVisible();
     await runJob(fleet);
     await expect(photos).toContainText('was changed outside Fleet', jobTime);
     await expect(page.getByText('1 record was changed or deleted outside Fleet')).toBeVisible();
@@ -411,13 +409,13 @@ test('shows both values of a record that was changed outside, and does what the 
   await changeOutside('203.0.113.9');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-outside');
-  await photos.getByRole('button', { name: 'Put the value of Fleet back' }).click();
+  await photos.getByRole('button', { name: "Restore Fleet's version" }).click();
   await finishJob(page, fleet);
   expect(record.content).toBe('192.0.2.20');
   await expect(photos).not.toContainText('was changed outside Fleet');
 
   await changeOutside('192.0.2.30');
-  await photos.getByRole('button', { name: 'Keep what is at Porkbun' }).click();
+  await photos.getByRole('button', { name: "Keep Porkbun's version" }).click();
   await expect(photos).not.toContainText('was changed outside Fleet');
   await expect(photos.getByRole('link', { name: 'silver' })).toBeVisible();
   expect(porkbun.changes).toEqual(['dns/edit']);
@@ -455,9 +453,9 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expectReadableText(page);
   await takeScreenshot(page, 'point-name');
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   await expect(button(page, 'Save without the check')).toBeVisible();
-  // Such as for the machine that Fleet runs on.
+  // Such as for the Fleet host.
   found = {
     lines: [
       { state: 'passed', text: 'copper is healthy. Online, says Pulse', isAboutMachine: true },
@@ -470,19 +468,19 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expect(button(page, 'Save without the check')).toBeVisible();
   await button(page, 'Back').click();
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   found = {
     lines: [
       { state: 'passed', text: 'Port 443 of 192.0.2.21 is open' },
-      { state: 'unchecked', text: 'Whether copper is healthy is not known. Not monitored yet', isAboutMachine: true },
+      { state: 'unchecked', text: 'It is unknown whether copper is healthy. Not monitored yet', isAboutMachine: true },
     ],
     answers: { ipv4: true, ipv6: true },
   };
   await runJob(fleet);
   await expect(page.getByText('Port 443 of 192.0.2.21 is open')).toBeVisible(jobTime);
   await expect(page.getByRole('radio', { name: 'IPv4 and IPv6' })).toBeChecked();
-  const changes = page.getByRole('region', { name: 'What changes in DNS' });
-  await expect(changes).toContainText('What changes in DNS for photos.example.com');
+  const changes = page.getByRole('region', { name: 'DNS changes' });
+  await expect(changes).toContainText('DNS changes for photos.example.com');
   await expect(changes).toContainText('2001:db8::20');
   await button(page, 'Save').click();
   await finishJob(page, fleet);
@@ -496,7 +494,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await photos.getByRole('link', { name: 'Edit' }).click();
   await choose(page, 'Machine that runs the service', 'silver');
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   found = {
     lines: [
       { state: 'warning', text: 'silver is down. Offline, say Pulse and Tailscale', isAboutMachine: true },
@@ -513,11 +511,11 @@ test('points a name at a machine, moves it to another one and points it back', a
   const note = page.getByRole('alert').filter({ hasText: 'This moves visitors, not data' });
   await expect(note).toContainText('Stop anything that writes data on copper before the switch');
   await expect(note.getByRole('button', { name: 'How to move a service' })).toBeVisible();
-  waitForDns = () => Promise.resolve(lookAgainIn(longWait, '9.9.9.9 still gives 192.0.2.21 for A'));
+  waitForDns = () => Promise.resolve(lookAgainIn(longWait, '9.9.9.9 still returns 192.0.2.21 for A'));
   await button(page, 'Move anyway').click();
   await expect(page).toHaveURL(/\/jobs\//);
   await runJob(fleet);
-  await expect(page.getByText('9.9.9.9 still gives 192.0.2.21 for A')).toBeVisible(jobTime);
+  await expect(page.getByText('9.9.9.9 still returns 192.0.2.21 for A')).toBeVisible(jobTime);
   await expect(button(page, 'Cancel the job')).toBeVisible();
   await expect(note.getByRole('button', { name: 'Point back' })).toBeVisible();
   await expectToFit(page);
@@ -530,7 +528,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expect(history.first()).toContainText('Point photos.example.com at silver');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-history');
-  await page.getByRole('searchbox', { name: 'Search the changes' }).fill('at copper');
+  await page.getByRole('searchbox', { name: 'Search changes' }).fill('at copper');
   await expect(history).toHaveCount(1);
   await openTab(page, 'Names');
   await takeScreenshot(page, 'domain-names');
@@ -554,7 +552,7 @@ test('fills the form with what a job has just changed, after going back to it', 
   await photos.getByRole('link', { name: 'Edit' }).click();
   await choose(page, 'Machine that runs the service', 'silver');
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   found = { lines: [{ state: 'passed', text: 'Port 443 is open' }], answers: { ipv4: true, ipv6: null } };
   await runJob(fleet);
   await expect(page.getByText('Port 443 is open')).toBeVisible(jobTime);
@@ -563,7 +561,7 @@ test('fills the form with what a job has just changed, after going back to it', 
   await runJob(fleet);
   await expectJobDone(page);
   await page.goBack();
-  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  await expect(page.getByText('Where should it be reachable?')).toBeVisible();
   // It must not have been filled from the old records, because nothing fills it again.
   const runsOn = page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
   await expect(runsOn.getByTitle('silver')).toBeVisible();
@@ -578,7 +576,7 @@ async function startMove(page: Page, fleet: RunningFleet) {
   await photos.getByRole('link', { name: 'Edit' }).click();
   await choose(page, 'Machine that runs the service', 'silver');
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   found = { lines: [{ state: 'passed', text: 'Port 443 is open' }], answers: { ipv4: true, ipv6: null } };
   await runJob(fleet);
   await expect(page.getByText('Port 443 is open')).toBeVisible(jobTime);
@@ -628,7 +626,7 @@ test('notices the end of a job on another page, and refuses a form from before i
   // The form still says what it was filled with.
   await expect(runsOn(page).getByTitle('silver')).toBeVisible();
   await button(page, 'Check the service').click();
-  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  await expect(page.getByText('This record has changed since you loaded the page')).toBeVisible();
   expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);
 });
 
@@ -658,11 +656,11 @@ test('fills a form that is opened after a refusal from the records of now', asyn
     await route.continue().catch(() => undefined);
   });
   await button(page, 'Check the service').click();
-  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  await expect(page.getByText('This record has changed since you loaded the page')).toBeVisible();
   await page.getByRole('link', { name: 'Back to Domains' }).click();
   await photos.getByRole('link', { name: 'Edit' }).click();
   await button(page, 'Check the service').click();
-  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  await expect(page.getByText('Fleet is requesting the service from the machine')).toBeVisible();
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -682,7 +680,7 @@ test('keeps what was entered when the record is deleted meanwhile, and says so',
   const dialog = page.getByRole('dialog', { name: 'Edit the TXT record of example.com' });
   await dialog.getByRole('textbox', { name: 'Value' }).fill('a long text');
   changeRecordsElsewhere(fleet, (database) => database.delete(dnsRecord).where(eq(dnsRecord.type, 'TXT')).run());
-  await expect(dialog).toContainText('This record was deleted meanwhile', jobTime);
+  await expect(dialog).toContainText('This record has been deleted in the meantime', jobTime);
   await expect(dialog.getByRole('textbox', { name: 'Value' })).toHaveValue('a long text');
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expectToFit(page);
@@ -693,10 +691,10 @@ test('keeps what was entered when the record is deleted meanwhile, and says so',
   await photos.getByRole('link', { name: 'Edit' }).click();
   await choose(page, 'Machine that runs the service', 'silver');
   changeRecordsElsewhere(fleet, (database) => database.delete(dnsRecord).where(eq(dnsRecord.type, 'A')).run());
-  await expect(page.getByText('This name was deleted meanwhile')).toBeVisible(jobTime);
+  await expect(page.getByText('This name has been deleted in the meantime')).toBeVisible(jobTime);
   await expect(runsOn(page).getByTitle('silver')).toBeVisible();
   await button(page, 'Check the service').click();
-  await expect(page.getByText('This record is not as you saw it any more')).toBeVisible();
+  await expect(page.getByText('This record has changed since you loaded the page')).toBeVisible();
   await expectToFit(page);
 });
 
@@ -715,14 +713,14 @@ test('offers a second name for Tailscale only, and says what that means', async 
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('photos-ts');
   await expect(page.getByRole('radio', { name: 'Tailscale only' })).toBeChecked();
   await expect(page.getByText('DNS alone does not make a service private')).toBeVisible();
-  await expect(page.getByText('Primary, now 100.64.0.20')).toBeVisible();
+  await expect(page.getByText('Primary, currently 100.64.0.20')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'point-tailscale');
   const publicNote = page.getByText('This machine also accepts visitors on its public address');
   await expect(publicNote).toBeVisible();
   // Its role is for visitors too, but it has no public address.
   await choose(page, 'Machine that runs the service', 'attic');
-  await expect(page.getByText('Primary, now 100.64.0.50')).toBeVisible();
+  await expect(page.getByText('Primary, currently 100.64.0.50')).toBeVisible();
   await expect(publicNote).toHaveCount(0);
   await choose(page, 'Machine that runs the service', 'silver');
   await expect(page.getByText('silver has no Tailscale address')).toBeVisible();
@@ -739,10 +737,10 @@ test('adds, changes and deletes another record, and asks once more for email', a
   const dialog = page.getByRole('dialog', { name: 'Add a record' });
   await expect(dialog.getByTitle('example.com', { exact: true })).toBeVisible();
   await choose(page, 'Type', 'MX');
-  await expect(dialog).toContainText('Says which server receives email');
+  await expect(dialog).toContainText('The server that receives email');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('not a server');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog).toContainText('This is no value for a record of type MX');
+  await expect(dialog).toContainText('This is not a valid MX value');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'other-record');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('mail.example.net');
@@ -778,17 +776,17 @@ test('deletes an extra address of a name, which can move again then', async ({ p
   await expect(photos).not.toContainText('Not managed');
   addRecord('A', 'photos.example.com', '203.0.113.9');
   await button(page, 'Read now').click();
-  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading the domains')).toBeVisible();
   await runJob(fleet);
   await expect(photos).toHaveCount(2, jobTime);
   const extra = photos.filter({ hasText: '203.0.113.9' });
-  await expect(extra).toContainText('Delete those that should not be there');
+  await expect(extra).toContainText('Delete the ones that should not be there');
   await expect(extra.getByRole('button', { name: 'Manage in Fleet' })).toHaveCount(0);
   await expectToFit(page);
   await extra.getByRole('button', { name: 'Delete A 203.0.113.9' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete A of photos.example.com?' });
   await expect(dialog).toContainText('Its value is 203.0.113.9');
-  await expect(dialog).toContainText('can put it back only when the name has no other address');
+  await expect(dialog).toContainText('can restore it on the History tab only if the name has no other address');
   // The browser takes what it read in the last second for new. The page must ask again also when the job ends that fast.
   await page.clock.setFixedTime(new Date());
   await dialog.getByRole('button', { name: 'Delete' }).click();
@@ -811,7 +809,10 @@ test('asks for the service and the protocol in the name of an SRV record, and sh
   await dialog.getByRole('textbox', { name: 'Name' }).fill('sip');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('5 70000 sip.example.net');
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.locator('.ant-form-item-explain')).toContainText(['Begin with the service', 'This is no value']);
+  await expect(dialog.locator('.ant-form-item-explain')).toContainText([
+    'Start with the service',
+    'This is not a valid SRV value',
+  ]);
   await dialog.getByRole('textbox', { name: 'Name' }).fill('_sip._tcp');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('5 5060 sip.example.net');
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -821,7 +822,7 @@ test('asks for the service and the protocol in the name of an SRV record, and sh
   await openTab(page, 'Other records');
   await others(page).getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog', { name: /^Edit the SRV record/ });
-  await edit.getByLabel('Time to live, in seconds').fill('3600');
+  await edit.getByLabel('TTL (time to live), in seconds').fill('3600');
   await edit.getByRole('button', { name: 'Save' }).click();
   await finishJob(page, fleet);
   await openTab(page, 'History');
@@ -845,7 +846,7 @@ test('lets an SRV record from Porkbun without a service in its name be edited in
   await others(page).getByRole('button', { name: 'Edit' }).click();
   const dialog = page.getByRole('dialog', { name: /^Edit the SRV record/ });
   await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(dialog.locator('.ant-form-item-explain')).toContainText('Begin with the service');
+  await expect(dialog.locator('.ant-form-item-explain')).toContainText('Start with the service');
   await dialog.getByRole('textbox', { name: 'Name' }).fill('_sip._tcp');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await finishJob(page, fleet);
@@ -866,12 +867,12 @@ test('offers to update every record after an address changed', async ({ page, st
   await photos.getByRole('link', { name: 'silver' }).click();
   // The page before showed the same list, and is not asked again within a second.
   await page.reload();
-  await expect(page.getByText('1 record in DNS still has an earlier address of a machine')).toBeVisible();
+  await expect(page.getByText("1 record in DNS still has a machine's previous address")).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'outdated-records');
-  const outdated = page.getByText('1 record in DNS still has an earlier address of a machine');
+  const outdated = page.getByText("1 record in DNS still has a machine's previous address");
   await openPage(page, `${fleet.address}/domains?domains=example.dev`);
-  await expect(page.getByText('No name points at an address yet')).toBeVisible();
+  await expect(page.getByText('No names point at an address yet')).toBeVisible();
   await expect(outdated).toHaveCount(0);
   await openPage(page, `${fleet.address}/domains?domains=example.com`);
   await expect(outdated).toBeVisible();

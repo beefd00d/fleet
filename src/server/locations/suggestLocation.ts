@@ -44,14 +44,14 @@ export function suggestLocation(
     return {
       ...nothingFound,
       hostingProvider,
-      note: 'The lookup does not work at the moment. Choose the location yourself',
+      note: 'The lookup is not working at the moment. Choose the location yourself',
     };
   }
   if (!found) {
     return {
       ...nothingFound,
       hostingProvider,
-      note: 'The lookup does not know this address. Choose the location yourself',
+      note: 'The lookup does not recognize this address. Choose the location yourself',
     };
   }
 

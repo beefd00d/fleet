@@ -46,7 +46,7 @@ export const readExpected = (row: Pick<typeof expectedState.$inferSelect, 'expec
 export const readActual = (row: Pick<typeof checkResult.$inferSelect, 'actual'>): Actual =>
   actualSchema.safeParse(row.actual).data ?? {
     items: [],
-    problem: 'What was found has a form that this version of Fleet does not know',
+    problem: 'What was found has a format that this version of Fleet does not recognize',
     notChecked: null,
     isReviewed: false,
   };
@@ -153,7 +153,7 @@ export function compare(
           .map(({ id, value }) => ({
             id,
             severity: checkDefinitions[key].severity,
-            meaning: 'It was there before. Somebody or a program took it away without Fleet.',
+            meaning: 'It was there before. Someone or a program removed it without Fleet.',
             expected: value,
             actual: null,
             firstSeenAt: now.toISOString(),
@@ -218,7 +218,7 @@ function limitDifferences(
       actual: 'More than fit here',
       firstSeenAt: now.toISOString(),
       ...(before && { openSince: openSinceOf(before) }),
-      meaning: 'There are far more than on any usual machine. Look at the machine itself.',
+      meaning: 'There are far more than on a typical machine. Check the machine itself.',
     },
   ];
 }

@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, job, jobStep } from '../../src/server/database/schema';
 import { dokployReadAccess, dokploySetupAccess } from '../../src/server/dokploy/dokployAccess';
-import { describeDokploy, isDokployReady, readSavedKeys, removeKeys } from '../../src/server/dokploy/dokployKeys';
+import { describeDokploy, readSavedKeys, removeKeys } from '../../src/server/dokploy/dokployKeys';
 import { startKeyTest } from '../../src/server/dokploy/startKeyTest';
 import { runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJobLog } from '../../src/server/jobs/readJobs';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import { changeSkipped, describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { readOnlyKey, setupKey, startFakeDokploy, type FakeDokploy } from '../fakeDokploy';
@@ -59,7 +60,7 @@ describe('the keys of Dokploy', () => {
     const { jobId, status } = await test(keys);
     expect(status).toBe('succeeded');
     expect(state()).toMatchObject({ state: 'set', check: { problems: [] } });
-    expect(isDokployReady(database, settings)).toBe(true);
+    expect(describeKeys(state()).state).toBe('done');
     expect(readSavedKeys(settings)).toEqual(keys);
     const stored = JSON.stringify([
       database.select().from(job).all(),
@@ -86,7 +87,7 @@ describe('the keys of Dokploy', () => {
     const swapped = await test({ readKey: setupKey, setupKey: readOnlyKey });
     expect(swapped.status).toBe('failed');
     expect(swapped.note).toContain('The read-only key can change things in Dokploy');
-    expect(swapped.note).toContain('The key for setups may only look');
+    expect(swapped.note).toContain('The key for setups has only read access');
     const wrong = await test({ ...keys, setupKey: 'no-key-of-this-dokploy' });
     expect(wrong.note).toContain('The key for setups is not accepted by Dokploy');
     expect(state().state).toBe('missing');
@@ -96,11 +97,22 @@ describe('the keys of Dokploy', () => {
     await test(keys);
     await test({ readKey: setupKey, setupKey });
     expect(readSavedKeys(settings)).toEqual(keys);
-    expect(isDokployReady(database, settings)).toBe(true);
+    expect(describeKeys(state()).state).toBe('done');
     dokploy.answers.set('project.all', (response) => response.writeHead(503).end());
     const away = await test(null);
     expect(away.note).toContain('could not be tested');
-    expect(isDokployReady(database, settings)).toBe(true);
+    expect(describeKeys(state()).state).toBe('done');
+  }, 30_000);
+
+  it('end a skip in "Getting started" when they are saved', async () => {
+    const readItem = () => readGettingStarted(database, settings).filter(({ key }) => key === 'dokploy');
+    expect(readItem()).toMatchObject([{ state: 'missing' }]);
+    changeSkipped(database, 'dokploy', true);
+    await test(keys);
+    expect(readItem()).toEqual([]);
+    dokploy.answers.set('project.all', (response) => response.writeHead(401).end());
+    await test(null);
+    expect(readItem()).toMatchObject([{ state: 'failing', isSkipped: false }]);
   }, 30_000);
 
   it('are tested once at a time, and not removed meanwhile', async () => {
@@ -108,7 +120,7 @@ describe('the keys of Dokploy', () => {
     expect(startKeyTest(database, settings, { keys: null, actor })).toMatchObject({ ok: true });
     expect(startKeyTest(database, settings, { keys, actor })).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('at the moment') as string,
+      problem: expect.stringContaining('is already testing') as string,
     });
     expect(removeKeys(database, settings, actor)).toMatchObject({ ok: false });
     expect(state().state).toBe('set');
@@ -135,7 +147,7 @@ describe('the keys of Dokploy', () => {
     dokploy.answers.set('server.all', (response) => response.writeHead(401).end());
     expect((await test(null)).status).toBe('failed');
     expect(state().check?.problems).toEqual([expect.stringContaining('The key for setups is not accepted') as string]);
-    expect(isDokployReady(database, settings)).toBe(false);
+    expect(describeKeys(state()).state).toBe('failing');
   });
 
   it('cannot be tested again by the job, because it has them no longer', async () => {

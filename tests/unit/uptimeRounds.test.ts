@@ -61,8 +61,8 @@ const settings = { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: '/nowhere' } as
 
 const works: ProbeAnswer = { kind: 'answered', responseMs: 20, statusCode: 200, redirectTo: null };
 const broken: ProbeAnswer = { kind: 'answered', responseMs: 20, statusCode: 500, redirectTo: null };
-const silent: ProbeAnswer = { kind: 'failed', reason: 'No answer in time' };
-const cannot: ProbeAnswer = { kind: 'unknown', reason: 'This machine gave no answer in time' };
+const silent: ProbeAnswer = { kind: 'failed', reason: 'No response in time' };
+const cannot: ProbeAnswer = { kind: 'unknown', reason: 'This machine did not respond in time' };
 
 type Answers = (probe: Probe) => ProbeAnswer;
 let database: Database;
@@ -207,7 +207,7 @@ describe('one alert for an outage', () => {
     expect(messages()).toEqual(['Shop is down', 'Shop works again']);
     expectReadableEntries(database, [/^Shop is down$/, /^Shop works again$/]);
     expect(database.select().from(incident).all()).toMatchObject([
-      { cause: 'No answer in time', locationsFailing: ['atlas', 'copper'], endedAt: expect.any(Date) as Date },
+      { cause: 'No response in time', locationsFailing: ['atlas', 'copper'], endedAt: expect.any(Date) as Date },
     ]);
     expect(atlas.isCentral).toBe(true);
   });
@@ -227,15 +227,15 @@ describe('one alert for an outage', () => {
     addMonitor();
     addMonitor({ name: 'Database', type: 'tcp', target: address, port: 5432, expect: 'closed', expectedStatus: [] });
     await look(3);
-    expect(messages().sort()).toEqual(['Database is open, and it should be closed', 'Shop is down']);
+    expect(messages().sort()).toEqual(['Database is open, but should be closed', 'Shop is down']);
     const bodies = database
       .select()
       .from(notification)
       .all()
       .map(({ body }) => body)
       .join('\n');
-    expect(bodies).toContain('It answered with 500');
-    expect(bodies).toContain('Port 5432 is open, and it should be closed');
+    expect(bodies).toContain('It responded with status 500');
+    expect(bodies).toContain('Port 5432 is open, but should be closed');
   });
 
   it('does not come for a closed port that should be closed', async () => {
@@ -389,7 +389,7 @@ it('looks at the usual interval when no place is left after one failure, and the
   lookups = {
     atlas: () => {
       looks += 1;
-      throw new PlaceProblem('This machine gave no answer in time');
+      throw new PlaceProblem('This machine did not respond in time');
     },
   };
   await look(100);
@@ -1016,15 +1016,15 @@ describe('a port that should be closed', () => {
     await look();
     answers = { atlas: () => silent };
     await look(6);
-    expect(messages()).toEqual(['All 2 monitors of harbor that expect an answer are down']);
+    expect(messages()).toEqual(['All 2 monitors of harbor that expect a response are down']);
   });
 
   it('is told as what happened, also when it is over', async () => {
     const { harbor } = addMachines();
     addMonitor({ ...closed, name: 'Database', machineId: harbor.id });
     await look(4);
-    expect(messages()).toEqual(['Database is open, and it should be closed']);
-    expect(listWarnings(database).get(harbor.id)).toEqual(['Database is open, and it should be closed']);
+    expect(messages()).toEqual(['Database is open, but should be closed']);
+    expect(listWarnings(database).get(harbor.id)).toEqual(['Database is open, but should be closed']);
     answers = { atlas: () => silent };
     await look(4);
     expect(messages().at(-1)).toBe('Database is closed again');
@@ -1060,7 +1060,7 @@ describe('the name servers of a website', () => {
     await look(6);
     expect(messages()).toEqual(['Shop is down']);
     expect(database.select().from(notification).get()?.body).toContain(
-      'The name servers of shop.example.dev give no answer',
+      'The nameservers of shop.example.dev do not respond',
     );
   });
 });
@@ -1238,7 +1238,11 @@ it.each(['ipv4', 'ipv6'] as const)('takes a lost answer about %s for no failure 
       onFault,
     },
   );
-  expect(result).toMatchObject({ ok: null, excludedBy: null, error: expect.stringContaining('do not say') as string });
+  expect(result).toMatchObject({
+    ok: null,
+    excludedBy: null,
+    error: expect.stringContaining('do not report') as string,
+  });
 });
 
 it('does not call a port open whose name has no address', async () => {

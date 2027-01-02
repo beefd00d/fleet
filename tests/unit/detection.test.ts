@@ -424,7 +424,7 @@ describe('applyDetection', () => {
     const events = database.select().from(event).where(eq(event.machineId, other.id)).all();
     expect(events).toMatchObject([
       {
-        message: '192.0.2.10 is on a machine without a name now\nPrimary Public IPv4 address: 192.0.2.10 → 192.0.2.11',
+        message: '192.0.2.10 is now on a machine without a name\nPrimary Public IPv4 address: 192.0.2.10 → 192.0.2.11',
       },
     ]);
   });
@@ -478,7 +478,7 @@ describe('applyDetection', () => {
     apply(named('atlas; reboot'), daysLater(1));
     expect(readMachine()?.tailnetName).toBe('atlas-1.example-tailnet.ts.net');
     expect(apply(named('atlas.example-tailnet.ts.net'), daysLater(2)).changes).toEqual([
-      'Name on the tailnet: atlas-1.example-tailnet.ts.net → atlas.example-tailnet.ts.net',
+      'Tailnet name: atlas-1.example-tailnet.ts.net → atlas.example-tailnet.ts.net',
     ]);
   });
 

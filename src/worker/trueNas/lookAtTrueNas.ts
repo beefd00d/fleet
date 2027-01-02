@@ -50,9 +50,7 @@ const lookAtTrueNas: Step = async (context) => {
     await checkTemporaryKey(context, client, access);
     saveTrueNasJob(database, job.id, { plan: await planSetup(context, client) });
   });
-  log(
-    'Looked at the apps, users, keys and log settings of TrueNAS and at the connections of Pulse. Nothing was changed',
-  );
+  log('Checked the apps, users, keys and log settings of TrueNAS and the connections of Pulse. Nothing was changed');
   return succeeded;
 };
 

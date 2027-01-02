@@ -54,7 +54,7 @@ export function JobPage({ jobId }: { jobId: string }) {
               </Link>
             ))}
             <span className="text-text-secondary">Started {job.createdAt}</span>
-            {problemGuide && <GuideLink to={problemGuide}>What to do when this fails</GuideLink>}
+            {problemGuide && <GuideLink to={problemGuide}>What to do if this fails</GuideLink>}
             {job.finishedAt && <span className="text-text-secondary">Ended {job.finishedAt}</span>}
           </div>
         }
@@ -92,10 +92,10 @@ export function JobPage({ jobId }: { jobId: string }) {
                 </span>
                 {job.machineId && (
                   <Link to="/machines/$machineId" params={{ machineId: job.machineId }}>
-                    The page of the machine
+                    The machine&apos;s page{' '}
                   </Link>
                 )}
-                {job.machineId && ' says whether it was done since.'}
+                {job.machineId && ' shows whether it has been done since.'}
               </>
             }
           />
@@ -105,7 +105,7 @@ export function JobPage({ jobId }: { jobId: string }) {
             className="mb-4"
             type="warning"
             showIcon
-            title="The setup is done, but something is left"
+            title="The setup is done, but one thing is left to do"
             description={
               <>
                 <span className="wrap-anywhere">
@@ -114,7 +114,7 @@ export function JobPage({ jobId }: { jobId: string }) {
                 <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
                   The checks of this machine
                 </Link>{' '}
-                show it soon, with <strong>Fix it</strong>.
+                will show it soon, with <strong>Fix it</strong>.
               </>
             }
           />
@@ -124,7 +124,7 @@ export function JobPage({ jobId }: { jobId: string }) {
             className="mb-4"
             type={job.temporaryKey.isGone ? 'success' : 'warning'}
             showIcon
-            title={job.temporaryKey.isGone ? 'The temporary key is gone' : 'Look after the temporary key'}
+            title={job.temporaryKey.isGone ? 'The temporary key is deleted' : 'Check the temporary key'}
             description={<LinkedText text={`${job.temporaryKey.text}.`} />}
           />
         )}
@@ -215,10 +215,10 @@ function StepOutput({ lines }: { lines: JobLogLine[] }) {
 }
 
 function describeCancel({ type, updateRun }: Job): string {
-  if (updateRun) return 'No other machine is started. An installation that runs now goes on to its end.';
+  if (updateRun) return 'No other machine is started. An installation that is already running continues to the end.';
   return isTrueNasJob(type)
-    ? 'The step that runs now is stopped. The temporary key then stays on TrueNAS, and this page says how to delete it.'
-    : 'The step that runs now is stopped. You can run the job again later.';
+    ? 'The current step is stopped. The temporary key then stays on TrueNAS, and this page explains how to delete it.'
+    : 'The current step is stopped. You can run the job again later.';
 }
 
 function JobActions({ job }: { job: Job }) {
@@ -242,7 +242,7 @@ function JobActions({ job }: { job: Job }) {
         title="Cancel this job?"
         description={describeCancel(job)}
         okText="Cancel the job"
-        cancelText="Let it run"
+        cancelText="Keep it running"
         onConfirm={() => void change(() => cancelJob({ data: { jobId: job.id } }), 'Cancelled')}
       >
         <Button danger>Cancel the job</Button>
@@ -261,7 +261,7 @@ function JobActions({ job }: { job: Job }) {
   return (
     <>
       <Button type="primary" onClick={() => (job.needsLogin ? setIsAsking(true) : void runAgain(null))}>
-        {job.updateRun ? 'Go on with the rest' : 'Run again'}
+        {job.updateRun ? 'Continue with the rest' : 'Run again'}
       </Button>
       {isAsking && job.machineId && (
         <LoginQuestion job={job} machineId={job.machineId} onAnswer={runAgain} onClose={() => setIsAsking(false)} />

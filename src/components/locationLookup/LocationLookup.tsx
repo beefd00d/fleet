@@ -12,9 +12,9 @@ export function LocationLookup() {
   return (
     <div>
       <p className="m-0">
-        Fleet looks up where the public addresses of your machines are, and suggests the location when you add one. It
-        asks iplocate.io first, when it has an API key. Without one, or when iplocate.io has no answer, it asks a
-        database on its own machine. You need to enter nothing for that.
+        Fleet looks up where your machines&apos; public addresses are, and suggests the location when you add a machine.
+        It uses iplocate.io first if it has an API key. Without a key, or if iplocate.io returns no result, it uses a
+        database on the Fleet host. You do not need to enter anything for that.
       </p>
       <Divider />
       <IplocateForm />

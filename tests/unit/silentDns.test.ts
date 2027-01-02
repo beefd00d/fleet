@@ -107,7 +107,8 @@ it('starts another job at once beside many that wait for a DNS server without an
   }
   const pointing = () => database.select().from(job).where(eq(job.type, 'point_name')).all();
   const areWaiting = () =>
-    database.select().from(jobStep).where(like(jobStep.error, 'Porkbun publishes%')).all().length === waitingJobs;
+    database.select().from(jobStep).where(like(jobStep.error, 'Waiting for Porkbun to publish%')).all().length ===
+    waitingJobs;
   await workUntil(areWaiting);
   // All of them are due at the same moment.
   database.transaction((transaction) =>

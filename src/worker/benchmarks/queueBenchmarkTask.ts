@@ -12,9 +12,9 @@ export const queueBenchmarkTask: MachineTask = ({ database, settings, machineId 
         const problem = findBenchmarkProblem(transaction, machineId, settings);
         if (problem) return { skipped: problem };
         if (!isOnSchedule(transaction, machineId)) {
-          return { skipped: 'On a Proxmox node the benchmark is off until you turn it on, on its tab Benchmarks' };
+          return { skipped: 'On a Proxmox node, benchmarks are off until you turn them on, on its Benchmarks tab' };
         }
-        if (findBenchmarkJob(transaction, machineId)) return { skipped: 'A benchmark waits or runs already' };
+        if (findBenchmarkJob(transaction, machineId)) return { skipped: 'A benchmark is already waiting or running' };
         const now = new Date();
         const windowEnd = findOpenWindowEnd(readSchedule(transaction, 'benchmark', machineId), now);
         const until = windowEnd?.getTime() ?? now.getTime() + longestWaitMilliseconds;

@@ -164,7 +164,7 @@ async function runStep(
       const problem = error instanceof StepFailure ? reason : explainUnexpected(error, secrets);
       if (isOptional) {
         optionalStepProblem = problem;
-        result = { status: 'skipped', error: `Not done, and the job went on without it. ${problem}` };
+        result = { status: 'skipped', error: `Not done, and the job continued without it. ${problem}` };
       } else {
         result = { status: 'failed', error: problem };
         if (error instanceof StepFailure) failureReason = error.reason;

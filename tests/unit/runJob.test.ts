@@ -490,7 +490,7 @@ describe('runCommand', () => {
     const lines: string[] = [];
     const limits = { mostOutputBytes: 100_000, onLine: (line: string) => lines.push(line) };
     const result = await runCommand('sh', ['-c', 'echo first; exec cat /dev/zero'], { ...options, ...limits });
-    expect(result.problems).toContain('The answer is too long');
+    expect(result.problems).toContain('The output is too long');
     expect(lines[0]).toBe('first');
   });
 });

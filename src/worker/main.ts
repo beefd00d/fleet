@@ -52,7 +52,7 @@ function requestMissingGeoLite(database: Database, settings: WorkerSettings) {
   try {
     requestTask(database, { taskKey: 'geolite_refresh', machineId: null, actor: 'fleet' });
   } catch (error) {
-    writeLog('warning', 'GeoLite2 could not be asked for', { error: describeError(error) });
+    writeLog('warning', 'GeoLite2 could not be requested', { error: describeError(error) });
   }
 }
 

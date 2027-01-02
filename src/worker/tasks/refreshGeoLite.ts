@@ -37,8 +37,8 @@ export const refreshGeoLite: FleetTask = async (database, settings, signal) => {
 async function download(database: Database, settings: WorkerSettings, signal: AbortSignal): Promise<string | null> {
   const { FLEET_DATA_DIRECTORY: dataDirectory, FLEET_MAXMIND_ADDRESS: service } = settings;
   const saved = readMaxmindKeys(settings);
-  if (saved.state === 'missing') return 'The keys of MaxMind are missing. Enter them again';
-  if (saved.state === 'unreadable') return 'The licence key of MaxMind cannot be opened. Enter it again';
+  if (saved.state === 'missing') return 'The MaxMind keys are missing. Enter them again';
+  if (saved.state === 'unreadable') return 'The MaxMind license key cannot be decrypted. Enter it again';
   try {
     if (readDiskState(dataDirectory) !== 'enough') throw new MaxmindError('The disk is nearly full');
     for (const edition of geoLiteEditions) {
@@ -49,7 +49,7 @@ async function download(database: Database, settings: WorkerSettings, signal: Ab
     signal.throwIfAborted();
     writeLog('warning', 'GeoLite2 could not be refreshed', { error: describeError(error) });
     if (error instanceof RefusedKeysError) saveRefusedKeys(database, settings, saved.access, error.message);
-    return error instanceof MaxmindError ? error.message : 'The databases of MaxMind could not be saved';
+    return error instanceof MaxmindError ? error.message : 'The MaxMind databases could not be saved';
   }
   return null;
 }

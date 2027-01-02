@@ -25,11 +25,9 @@ test('shows the rules beside the ports, and changes a rule only after it was sho
   await openTab(page, address, 'atlas', 'Firewall');
   const rules = page.getByRole('region', { name: 'Rules' });
   const own = rules.getByRole('listitem').filter({ hasText: '8080' });
-  await expect(own).toContainText('Lets in TCP port 8080 from 203.0.113.0/24');
-  await expect(own).toContainText('No program uses it');
-  await expect(
-    rules.getByRole('listitem').filter({ hasText: 'The setup of Fleet needs this rule' }).first(),
-  ).toBeVisible();
+  await expect(own).toContainText('Allows TCP port 8080 from 203.0.113.0/24');
+  await expect(own).toContainText('Not used by any program');
+  await expect(rules.getByRole('listitem').filter({ hasText: "Fleet's setup needs this rule" }).first()).toBeVisible();
   await expect(page.getByRole('region', { name: 'Listening ports' })).toContainText('/usr/sbin/sshd');
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
@@ -40,14 +38,14 @@ test('shows the rules beside the ports, and changes a rule only after it was sho
   const form = page.getByRole('dialog', { name: 'Edit the rule' });
   await expect(form.getByLabel('Port')).toHaveValue('8080');
   await form.getByLabel('Port').fill('80; reboot');
-  await form.getByRole('button', { name: 'Show what changes' }).click();
+  await form.getByRole('button', { name: 'Preview the change' }).click();
   await expect(form.getByText('Enter a port such as 8080')).toBeVisible();
   await form.getByLabel('Port').fill('8081');
   await takeScreenshot(page, 'firewall-rule');
-  await form.getByRole('button', { name: 'Show what changes' }).click();
+  await form.getByRole('button', { name: 'Preview the change' }).click();
 
   const preview = page.getByRole('dialog', { name: 'Change the firewall' });
-  await expect(preview).toContainText('Nothing is changed yet');
+  await expect(preview).toContainText('Nothing has been changed yet');
   await expect(preview.getByRole('button', { name: 'Make this change' })).toBeDisabled();
   await work(dataDirectory, {
     preview_change: showChanges(['Removes the rule for 8080', 'Adds the rule for 8081'], ['The machine undoes it']),
@@ -73,15 +71,15 @@ test('Fix it shows what it would do, and changes nothing when there is nothing t
     .last();
   await finding.getByRole('button', { name: 'Fix it' }).click();
   const preview = page.getByRole('dialog');
-  await expect(preview).toContainText('Nothing is changed yet');
-  await work(dataDirectory, { preview_change: showChanges([], ['There is no user mallory on this machine any more']) });
-  await expect(preview).toContainText('There is no user mallory');
+  await expect(preview).toContainText('Nothing has been changed yet');
+  await work(dataDirectory, { preview_change: showChanges([], ['The user mallory no longer exists on this machine']) });
+  await expect(preview).toContainText('The user mallory no longer exists');
   await expect(preview.getByRole('button', { name: 'Make this change' })).toBeDisabled();
   await preview.getByRole('button', { name: 'Cancel' }).click();
   await expect(preview).toBeHidden();
 
   await finding.getByRole('button', { name: 'Fix it' }).click();
-  await expect(preview).toContainText('Nothing is changed yet');
+  await expect(preview).toContainText('Nothing has been changed yet');
   await work(dataDirectory, {
     preview_change: showChanges(['Locks the user mallory', 'Writes a file\n- old line\n+ new line'], []),
   });
@@ -117,7 +115,7 @@ test('shows only commands for the central machine, and a firewall that is off on
   await answer.getByRole('button', { name: 'Close' }).click();
   await rules.filter({ hasText: '5000 to 6000' }).getByRole('button', { name: 'Remove' }).click();
   await expect(answer).toContainText('sudo ufw delete <number>');
-  await expect(answer).toContainText('Delete only the rule that "Lets in TCP port 5000 to 6000');
+  await expect(answer).toContainText('Delete only the rule that "Allows TCP port 5000 to 6000');
   await openTab(page, address, 'granite', 'Firewall');
   await expect(page.getByText('The firewall is off', { exact: true })).toBeVisible();
 });

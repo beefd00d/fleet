@@ -97,7 +97,7 @@ export function NewMachineForm({ onDone }: { onDone: (answers: FirstAnswers) => 
           <ProForm.Item
             name="kind"
             label="What is it?"
-            extra="The machine itself. What runs on it, such as Proxmox or TrueNAS, is its role."
+            extra="The type of machine. What runs on it, such as Proxmox or TrueNAS, is its role."
           >
             <KindSelect kinds={listKinds({ hosting })} />
           </ProForm.Item>
@@ -123,21 +123,21 @@ function RentedServerFields({ hasAddress }: { hasAddress: boolean }) {
     <>
       <ProFormRadio.Group
         name="hasAddress"
-        label="Do you have the machine already?"
+        label="Do you already have the machine?"
         fieldProps={{ name: 'hasAddress' }}
         options={[
           { value: true, label: 'Yes, I have its IP address' },
-          { value: false, label: "I haven't ordered it yet" },
+          { value: false, label: 'I have not ordered it yet' },
         ]}
       />
       {hasAddress ? (
-        <AddressField placeholder="192.0.2.10" extra="The public IPv4 or IPv6 address that the provider shows." />
+        <AddressField placeholder="192.0.2.10" extra="The public IPv4 or IPv6 address shown by the provider." />
       ) : (
         <Alert
           type="info"
           showIcon
           className="mb-6"
-          title="Fleet reserves a name first, and then shows what to fill in on the provider's order form."
+          title="Fleet reserves a name first, then shows what to enter on the provider's order form."
         />
       )}
       <RoleField />
@@ -152,18 +152,18 @@ function HomeServerFields() {
         type="info"
         showIcon
         className="mb-6"
-        title="Fleet runs outside your home. It reaches the first machine there over Tailscale, and the setup shows the command that joins it to your tailnet. It reaches the others through that one, once it is your home gateway. None needs a public address. TrueNAS has a setup of its own on its page, which only lets Fleet and Pulse read it."
+        title="Fleet runs outside your home. It reaches the first machine there over Tailscale, and the setup shows the command that joins it to your tailnet. Once that machine is your home gateway, Fleet reaches the others through it. None of them needs a public address. TrueNAS has its own setup on its page, which only gives Fleet and Pulse read access."
       />
       <AddressField
         placeholder="192.168.1.20"
-        extra="Optional. Its address on your home network. Fleet connects to it through your home gateway, when there is one at this location."
+        extra="Optional. Its address on your home network. Fleet connects to it through your home gateway, if there is one at this location."
         isOptional
       />
       <RoleField />
       <ProFormSwitch
         name="alwaysOn"
         label="Is it always on?"
-        extra="Turn this off for a machine that you often switch off. One that is always on can become the home gateway on its page, once it is on your tailnet."
+        extra="Turn this off for a machine that you often switch off. A machine that is always on and on your tailnet can be made the home gateway on its page."
       />
     </>
   );
@@ -176,18 +176,18 @@ function NetworkDeviceFields({ hosting }: { hosting: HostingKind }) {
         type="info"
         showIcon
         className="mb-6"
-        title="Fleet never changes a network device and never sets it up, because a mistake could cut off the whole network. It only looks whether the device answers."
+        title="Fleet never changes or sets up a network device, because a mistake could cut off the whole network. It only checks whether the device responds."
       />
       <AddressField
         placeholder={hosting === 'home' ? '192.168.1.1' : '192.0.2.1'}
         extra={
           hosting === 'home'
             ? 'The address of the device on your home network. Fleet cannot reach it from outside your home.'
-            : 'The address at which you open the device. It can be a private one, which Fleet cannot reach.'
+            : 'The address you use to open the device. It can be a private address, but Fleet cannot reach those.'
         }
       />
-      <DetailField field="productName" extra="Its brand and model." />
-      <DetailField field="notes" extra="Such as where you keep a copy of its settings. Never its password." />
+      <DetailField field="productName" extra="Brand and model." />
+      <DetailField field="notes" extra="For example, where you keep a copy of its settings. Never its password." />
     </>
   );
 }
@@ -199,7 +199,7 @@ function StorageFields({ hosting }: { hosting: HostingKind }) {
         type="info"
         showIcon
         className="mb-6"
-        title="For a storage box or backup account that is only a login. Fleet keeps the record and the costs. It does not log in yet, so nothing is checked."
+        title="For a storage box or backup account that only gives you a login. Fleet keeps its details and costs, and checks it once you have entered its login on its Storage tab."
       />
       {hosting === 'provider' && (
         <>
@@ -209,7 +209,7 @@ function StorageFields({ hosting }: { hosting: HostingKind }) {
           <DetailField field="renewalDate" />
         </>
       )}
-      <DetailField field="notes" extra="Never the password." />
+      <DetailField field="notes" extra="Never enter the password here." />
     </>
   );
 }

@@ -65,7 +65,7 @@ async function requestNewest(address: string, now: Date, signal: AbortSignal) {
     response = await fetch(addressForMonth(address, monthBefore), { signal });
   }
   if (!response.ok || !response.body) {
-    throw new Error(`The download of the location database was answered with ${response.status}`);
+    throw new Error(`The download of the location database failed with HTTP ${response.status}`);
   }
   return response.body;
 }

@@ -3,6 +3,7 @@ import { splitIdentifier } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
 import { findCodeUser } from '../locations/locations';
+import { markItemSkipped, reservedNamesItem } from '../setup/skippedItems';
 
 type Role = typeof role.$inferSelect;
 type Location = typeof location.$inferSelect;
@@ -23,7 +24,7 @@ export function findNameInUse(database: Reader, name: string): string | null {
   const user = database.select({ lifecycle: machine.lifecycle }).from(machine).where(eq(machine.name, name)).get();
   if (!user) return null;
   return user.lifecycle === 'retired'
-    ? `${name} was the name of a machine that is retired. Names are never used twice`
+    ? `${name} was the name of a retired machine. Names are never reused`
     : `${name} is already the name of a machine`;
 }
 
@@ -36,6 +37,8 @@ export function releaseReservation(
   { machineId, name, identifier }: { machineId: string; name: string; identifier: string | null },
 ) {
   const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
+  // The last of them is in Fleet now, so "Getting started" does not ask for names again.
+  if (reservation && !transaction.select().from(reservedLabel).get()) markItemSkipped(transaction, reservedNamesItem);
   if (!reservation?.identifier || reservation.identifier === identifier) return;
   transaction
     .insert(identifierHistory)
@@ -67,7 +70,7 @@ export function findIdentifierProblem(
     .where(eq(reservedLabel.identifier, identifier))
     .get();
   return isUsed || (reservation && reservation.name !== name)
-    ? `${identifier} was used before or is reserved, and is never given out again`
+    ? `${identifier} was used before or is reserved, and is never reused`
     : findNumberProblem(database, { ...chosen, sequence: parts.sequence });
 }
 
@@ -92,7 +95,7 @@ export function findNumberProblem(
     )
     .get();
   return other
-    ? `${other.identifier ?? 'Another machine'} already has the number ${wanted.sequence} with this role and location. Take another number`
+    ? `${other.identifier ?? 'Another machine'} already has the number ${wanted.sequence} with this role and location. Use a different number`
     : null;
 }
 
@@ -132,6 +135,6 @@ export function findLocationProblem(database: Reader, { id, code, inUse, city }:
   if (inUse) return null;
   const other = findCodeUser(database, { id, code });
   return other
-    ? `${other.city} (${other.country}) already uses the code ${code}. Give ${city} another code, or choose another place`
+    ? `${other.city} (${other.country}) already uses the code ${code}. Give ${city} a different code, or choose another place`
     : null;
 }

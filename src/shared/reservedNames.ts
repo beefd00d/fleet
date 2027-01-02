@@ -1,25 +1,6 @@
 import { z } from 'zod';
 import { machineIdentifierSchema, machineNameSchema } from './formats';
 
-/** The parts of the first-run setup, in order. One is added here together with the feature that it sets up. */
-export const setupItems = [
-  'central_machine',
-  'reserved_names',
-  'tailscale',
-  'porkbun',
-  'dokploy',
-  'heartbeat',
-  'log_servers',
-  'location_lookup',
-] as const;
-export const setupItemSchema = z.enum(setupItems);
-export type SetupItem = z.infer<typeof setupItemSchema>;
-
-export const setupStatuses = ['open', 'done', 'skipped'] as const;
-export type SetupStatus = (typeof setupStatuses)[number];
-
-export const skipSetupItemSchema = z.strictObject({ item: setupItemSchema });
-
 export interface ReservedName {
   name: string;
   identifier: string | null;
@@ -48,7 +29,7 @@ export function parseReservedNames(text: string): { names: ReservedName[]; probl
     if (!machineNameSchema.safeParse(name).success) {
       problems.push(`${lineNumber}: "${name}" is not a name. Use lowercase letters, digits and hyphens`);
     } else if (rest.length > 0 || (identifier && !machineIdentifierSchema.safeParse(identifier).success)) {
-      problems.push(`${lineNumber}: after the name comes only an identifier, such as app01.nyc`);
+      problems.push(`${lineNumber}: only an identifier, such as app01.nyc, can follow the name`);
     } else if (names.some((known) => known.name === name || (identifier && known.identifier === identifier))) {
       problems.push(`${lineNumber}: this name or identifier is already on the list`);
     } else {

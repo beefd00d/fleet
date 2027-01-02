@@ -20,7 +20,7 @@ export const judgeHomePorts: Judge = ({ homeLook }) => {
       expected: 'No port of the home answers',
       severity: isFromFirstLook ? 'warning' : 'critical',
       // The daily summary shows only this, one line for each port.
-      meaning: `Port ${port} of the home ${isFromFirstLook ? 'was open when Fleet first looked at it' : 'is open, and was closed at an earlier look'}. If you did not open it, look for a forwarded port or UPnP in the router.`,
+      meaning: `Port ${port} of the home ${isFromFirstLook ? 'was open when Fleet first checked it' : 'is open, and was closed at an earlier check'}. If you did not open it, look for port forwarding or UPnP in the router.`,
     })),
     problem,
     notChecked,

@@ -109,7 +109,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
       if (signal.aborted || hasTimedOut) killGroup(child.pid, 'SIGKILL');
       finish();
       // After what the program itself said, because the last line is the reason that the owner reads.
-      if (isTooLong) problems.push('The answer is too long');
+      if (isTooLong) problems.push('The output is too long');
       if (signal.aborted) reject(signal.reason as Error);
       else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut, firstOutputAfter });
     });

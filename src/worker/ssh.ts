@@ -66,7 +66,7 @@ export async function waitForPort(context: JobContext, access: Access) {
       markUnreachable(database, id);
       if (isTailscale) {
         throw new StepFailure(
-          `${host} does not answer over Tailscale. Check that the machine is on, and that "tailscale status" on it shows ` +
+          `${host} does not respond over Tailscale. Check that the machine is on, and that "tailscale status" on it shows ` +
             `it as connected. The Tailscale policy must also let ${centralTag} reach ${serverTag}`,
           'not_on_tailnet',
         );
@@ -74,7 +74,7 @@ export async function waitForPort(context: JobContext, access: Access) {
       const advice =
         problem === refusedConnection
           ? 'Its SSH server is not running, or uses another port'
-          : 'Check the address, that the machine is on, and that no firewall of the provider blocks the port';
+          : 'Check the address, that the machine is on, and that no firewall at the provider blocks the port';
       const reason = problem === refusedConnection ? 'connection_refused' : 'no_answer';
       throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`, reason);
     }
@@ -97,12 +97,12 @@ async function waitBehindGateway(context: JobContext, access: Access, gateway: G
     const { answer, problem } = await probeThroughGateway(gateway, access, files, running);
     if (answer === 'open') return;
     const isRefused = answer === 'refused';
-    const fault = problem ?? `Port ${port} of ${host} ${isRefused ? refusedConnection : 'does not answer'}`;
+    const fault = problem ?? `Port ${port} of ${host} ${isRefused ? refusedConnection : 'does not respond'}`;
     if (Date.now() + portWaitMilliseconds > until) {
       if (problem) throw new StepFailure(problem, 'gateway_unavailable');
       markUnreachable(database, id);
       throw new StepFailure(
-        `${fault}. Fleet asked through the home gateway ${gateway.name}. ` +
+        `${fault}. Fleet tried through the home gateway ${gateway.name}. ` +
           (isRefused
             ? 'The SSH server of the machine is not running, or uses another port'
             : `Check the address, that the machine is on, and that it is in the same network as ${gateway.name}`),
@@ -120,8 +120,8 @@ async function stopWithoutTailscaleSsh(host: string, problem: string, signal: Ab
   const otherProblem = await tryPort(host, fleetSshPort, signal);
   if (otherProblem !== null && otherProblem !== refusedConnection) return;
   throw new StepFailure(
-    `${host} is on the tailnet, but does not answer on port 22. Either the firewall of the central machine keeps Fleet away: ` +
-      'run install.sh for the central machine again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
+    `${host} is on the tailnet, but does not respond on port 22. Either the firewall of the Fleet host blocks Fleet: ` +
+      'run install.sh for the Fleet host again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
       `${centralTag} reach port 22 of ${serverTag}`,
     'tailscale_ssh_blocked',
   );
@@ -137,7 +137,7 @@ const tailscaleSshIsOff = (host: string) =>
 async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
   const answer = await probePort(host, port, signal);
   if (answer === 'open') return null;
-  return answer === 'refused' ? refusedConnection : 'does not answer';
+  return answer === 'refused' ? refusedConnection : 'does not respond';
 }
 
 /** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. Only a timeout is silence. */
@@ -195,11 +195,11 @@ export interface SshFiles {
 }
 
 export function writeSshFiles(context: JobContext, access: Access): SshFiles {
-  if (!access.hostKey) throw new StepFailure('The fingerprint of this machine is not known. Read it first');
+  if (!access.hostKey) throw new StepFailure('The fingerprint of this machine is unknown. Read it first');
   const confirmed = jobParametersSchema.parse(context.job.parameters).fingerprint;
   if (fingerprintOf(access.hostKey) !== confirmed) {
     throw new StepFailure(
-      'You confirmed another fingerprint after this job was started. Start with "Set up" on the page of the machine',
+      `You confirmed a different fingerprint after this job was started. Start with "Set up" on the machine's page`,
     );
   }
   return writeKnownSshFiles(context, access);
@@ -214,7 +214,7 @@ export function writeKnownSshFiles(
   try {
     keys = openFleetKeys(settings);
   } catch {
-    throw new StepFailure("Fleet's own SSH key cannot be opened. FLEET_SECRET_KEY is missing or has changed");
+    throw new StepFailure("Fleet's own SSH key cannot be decrypted. FLEET_SECRET_KEY is missing or has changed");
   }
   // Line by line, as output is.
   Object.values(keys).forEach((key) =>
@@ -338,7 +338,7 @@ export async function runOnMachine(
     throw new StepFailure(result.gatewayProblem, 'gateway_unavailable');
   }
   if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
-    throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
+    throw new StepFailure(`${access.host} did not respond in time`, 'no_answer');
   }
   const mustChangePassword = expiredPassword.test(result.problems);
   if (
@@ -371,11 +371,11 @@ export interface SshResult extends CommandResult {
 }
 
 const describeChangedHostKey = ({ host, route }: Pick<Access, 'host' | 'route'>) =>
-  `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
-  'machine was installed again, read its fingerprint again. If not, ' +
+  `The fingerprint of ${host} is not the one you confirmed, so Fleet stopped before the login. If the ` +
+  'machine was reinstalled, read its fingerprint again. If not, ' +
   (route.kind === 'gateway'
-    ? `another device at home may have this address now, or somebody is between ${route.gateway.name} and it`
-    : 'somebody may be between Fleet and the machine');
+    ? `another device at home may now have this address, or someone is intercepting the connection between ${route.gateway.name} and it`
+    : 'someone may be intercepting the connection between Fleet and the machine');
 
 /** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
 export async function runSsh(
@@ -487,16 +487,16 @@ async function explainLoginFailure(
     await save('refused');
     if (username !== rootUser) {
       return new StepFailure(
-        `Port ${port} of ${host} belongs to Tailscale SSH, which Fleet uses only as root. Choose Tailscale SSH as the way to log ` +
-          `in, or the port of the SSH server of the machine for ${username}`,
+        `Port ${port} of ${host} belongs to Tailscale SSH, which Fleet uses only as root. Choose Tailscale SSH as the login ` +
+          `method, or use the port of the machine's SSH server for ${username}`,
       );
     }
     const fault = tailscaleCheck.test(problems)
-      ? `wants somebody to approve each login of Fleet to ${host} in a browser`
+      ? `requires each of Fleet's logins to ${host} to be approved in a browser`
       : `does not let Fleet log in to ${host} as root`;
     return new StepFailure(
       `Your Tailscale policy ${fault}. It needs the SSH rule from ${centralTag} to ${serverTag} with the user root and ` +
-        `the action accept. The central machine needs the tag ${centralTag}, and this machine ${serverTag}`,
+        `the action accept. The Fleet host needs the tag ${centralTag}, and this machine ${serverTag}`,
       'tailscale_ssh_refused',
     );
   }
@@ -507,7 +507,7 @@ async function explainLoginFailure(
   if (expiredPassword.test(problems)) {
     await save('refused');
     return new StepFailure(
-      `${host} wants a new password for ${username} at the first login. Log in once yourself, choose one, and enter it here`,
+      `${host} requires a new password for ${username} at the first login. Log in once yourself, set one, and enter it here`,
       'password_expired',
     );
   }
@@ -515,7 +515,7 @@ async function explainLoginFailure(
     await save('refused', { isCounted: true });
     if (/Permission denied \((?![^)]{0,200}password)/.test(problems)) {
       return new StepFailure(
-        `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`,
+        `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and use that to log in`,
         'password_not_accepted',
       );
     }

@@ -59,7 +59,7 @@ export async function planLogs(client: TrueNasClient, database: Reader): Promise
     throw error;
   }
   const { syslogservers: places, syslog_audit: isAuditSent } = syslog;
-  if (!places) return withProblem('This TrueNAS is older than 25.10, and can send its logs to one server at most');
+  if (!places) return withProblem('This TrueNAS is older than 25.10 and can send its logs to only one server');
   const wanted = listWanted(database);
   const servers: TrueNasLogs['servers'] = [];
   const problems: string[] = [];
@@ -69,7 +69,7 @@ export async function planLogs(client: TrueNasClient, database: Reader): Promise
     const place = places.find((one) => isAt(one.host));
     if (place && place.transport !== transport) {
       problems.push(
-        `TrueNAS sends to ${name} over ${cleanText(place.transport, longestHost)}, and the log server takes only ${transport}. Fleet changes no server that is there already`,
+        `TrueNAS sends to ${name} over ${cleanText(place.transport, longestHost)}, and the log server accepts only ${transport}. Fleet does not change a server that is already set there`,
       );
     } else if (place) servers.push({ name, host: cleanText(place.host, longestHost), isThere: true });
     else if (freePlaces > 0) {
@@ -77,7 +77,7 @@ export async function planLogs(client: TrueNasClient, database: Reader): Promise
       freePlaces -= 1;
     } else {
       problems.push(
-        `TrueNAS has no free place for ${name}. It takes ${mostPlaces} servers, and Fleet replaces none that was there before: ${taken}`,
+        `TrueNAS has no room for ${name}. It accepts ${mostPlaces} servers, and Fleet does not replace any that were set before: ${taken}`,
       );
     }
   }
@@ -103,7 +103,7 @@ export async function addLogServers(client: TrueNasClient, { servers, turnsOnAud
   } catch (error) {
     if (!(error instanceof TrueNasError) || error.kind === 'answer') throw error;
     throw new StepFailure(
-      `${error.message}. TrueNAS can have the log servers already: "System > Advanced Settings" there shows it under "Syslog"`,
+      `${error.message}. TrueNAS may already have the log servers: "System > Advanced Settings" there shows it under "Syslog"`,
     );
   }
 }
@@ -133,7 +133,7 @@ export async function lookForLines(context: SetupContext, servers: TrueNasLogs['
   if (saved.state !== 'set') {
     return {
       silent: [],
-      unknown: ['Fleet did not look for a line, because it cannot open the tokens of the log servers'],
+      unknown: ['Fleet did not check for a line, because it cannot decrypt the log server tokens'],
     };
   }
   const { readToken } = saved.access;
@@ -175,7 +175,7 @@ export async function lookForLines(context: SetupContext, servers: TrueNasLogs['
   }
   return {
     silent: waiting.filter(({ problem }) => problem === null).map(({ name }) => name),
-    unknown: waiting.flatMap(({ name, problem }) => (problem ? [`Fleet could not look on ${name}. ${problem}`] : [])),
+    unknown: waiting.flatMap(({ name, problem }) => (problem ? [`Fleet could not check on ${name}. ${problem}`] : [])),
   };
 }
 
@@ -192,6 +192,6 @@ async function ask(query: () => ReturnType<typeof queryLogs>): Promise<{ hasLine
 const readSession = (context: SetupContext) =>
   withTemporaryKey(context, async (client) => {
     const [session] = await askFor(client, 'auth.sessions', sessionsSchema, [[['current', '=', true]]]);
-    if (!session) throw new TrueNasError('answer', 'TrueNAS does not say which session is that of Fleet');
+    if (!session) throw new TrueNasError('answer', "TrueNAS does not report which session is Fleet's");
     return session.id;
   });

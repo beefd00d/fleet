@@ -30,7 +30,7 @@ export function openLogServers(database: Reader, settings: WorkerSettings): LogS
   throw new Error(
     saved.state === 'missing'
       ? 'Fleet has no token for the log servers'
-      : 'The tokens of the log servers cannot be opened. FLEET_SECRET_KEY is missing or has changed',
+      : 'The log server tokens cannot be decrypted. FLEET_SECRET_KEY is missing or has changed',
   );
 }
 
@@ -44,7 +44,7 @@ interface Range {
 
 /** What a log server says with a line missing is no answer: a count, a group or a machine could be the one. */
 function checkWhole({ droppedRows, isCut }: LogAnswer) {
-  if (droppedRows > 0 || isCut) throw new VictoriaLogsError('The log server gave an answer that is too long to read');
+  if (droppedRows > 0 || isCut) throw new VictoriaLogsError("The log server's response is too long to read");
 }
 
 /** The next server is asked when one fails, also when `read` cannot make anything of its answer. */
@@ -69,14 +69,14 @@ export async function askOne(server: LogServer, readToken: string, range: Range)
 export function readMoment(text: string | undefined): string {
   const moment = new Date(text ?? '');
   if (Number.isNaN(moment.getTime()))
-    throw new VictoriaLogsError('The log server gave an answer that Fleet does not know');
+    throw new VictoriaLogsError('The log server sent a response that Fleet does not recognize');
   return moment.toISOString();
 }
 
 export function readCount(text: string | undefined): number {
   const count = Number(text || Number.NaN);
   if (!Number.isSafeInteger(count) || count < 0) {
-    throw new VictoriaLogsError('The log server gave an answer that Fleet does not know');
+    throw new VictoriaLogsError('The log server sent a response that Fleet does not recognize');
   }
   return count;
 }
@@ -139,8 +139,8 @@ export function orderServers(found: readonly ServerLines[], journalId: string, n
 /** Why no server has lines of the machine. */
 export function describeNoLines(found: readonly ServerLines[]): string {
   const problems = found.flatMap((one) => ('problem' in one ? [one.problem] : []));
-  if (problems.length === 0) return `No line of this machine has arrived in the last ${errorCountHours} hours`;
+  if (problems.length === 0) return `No line from this machine has arrived in the last ${errorCountHours} hours`;
   return problems.length === found.length
-    ? `No log server answered. The first: ${problems[0]}`
-    : 'The log server that answered has no line of this machine, and another did not answer';
+    ? `No log server responded. The first: ${problems[0]}`
+    : 'The log server that responded has no line from this machine, and another did not respond';
 }

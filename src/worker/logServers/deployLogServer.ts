@@ -23,7 +23,7 @@ const mostGatewayLooks = 24;
 /** The same two for both log servers. Made once, because every machine and both servers have them. */
 function readTokens({ settings, protectSecret }: JobContext) {
   const saved = logServerAccess.read(settings);
-  if (saved.state === 'unreadable') throw new StepFailure('The tokens of the log servers cannot be opened');
+  if (saved.state === 'unreadable') throw new StepFailure('The log server tokens cannot be decrypted');
   if (saved.state === 'set') {
     protectSecret(saved.access.readToken);
     protectSecret(saved.access.writeToken);
@@ -76,7 +76,7 @@ export const deployLogServer: Step = async (context) => {
   if (skipNote) throw new StepFailure(skipNote);
   const server = { machineId, address, port: logGatewayPort };
   await waitForGateway(context, server, tokens);
-  log('Each token does only its own work, and nothing answers without one');
+  log('Each token works only for its own purpose, and nothing responds without a token');
   const isNew = !readLogServers(database)?.some((one) => one.machineId === machineId);
   await saveFinding(context, (transaction) => {
     saveLogServer(transaction, server);

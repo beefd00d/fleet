@@ -168,8 +168,8 @@ describe('a restart in the window', () => {
   });
 
   it.each([
-    ['needs none', () => saw(machineId, false), 'needs no restart'],
-    ['does not say whether it needs one', () => saw(machineId, null), 'does not say'],
+    ['needs none', () => saw(machineId, false), 'does not need a restart'],
+    ['does not say whether it needs one', () => saw(machineId, null), 'does not report'],
     ['has the window off', () => database.update(schedule).set({ enabled: false }).run(), 'turned off'],
   ])('is left out when the machine %s', async (_, prepare, reason) => {
     prepare();
@@ -234,7 +234,10 @@ describe('a restart in the window', () => {
   it('is judged again when its turn comes, and does not begin after the window', async () => {
     await open();
     saw(machineId, false);
-    expect(await work()).toMatchObject({ status: 'skipped', error: expect.stringContaining('needs no') as string });
+    expect(await work()).toMatchObject({
+      status: 'skipped',
+      error: expect.stringContaining('does not need a restart') as string,
+    });
     saw(machineId);
     await open();
     later(12 * 60 * minute);

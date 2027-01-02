@@ -32,9 +32,9 @@ export function findAddressProblem(
   { mustBePublic }: { mustBePublic: boolean },
 ): string | null {
   const { address, scope } = describeAddress(text);
-  if (scope === null) return `${address} cannot be the address of a machine`;
+  if (scope === null) return `${address} cannot be a machine's address`;
   if (scope !== 'public') {
-    return mustBePublic ? `${address} is a private address. Enter the public one that the provider shows` : null;
+    return mustBePublic ? `${address} is a private address. Enter the public address that the provider shows` : null;
   }
   const other = findPublicOwner(database, address);
   return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
@@ -242,7 +242,7 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
     }
     // The setup of a TrueNAS system goes there to take back its keys.
     if (isTrueNas(readMainRoleCode(transaction, address.machineId)) && hasJobAhead(transaction, address.machineId)) {
-      return { problem: 'A job for this machine waits or runs. Wait until it has ended, or cancel it' };
+      return { problem: 'A job for this machine is waiting or running. Wait until it has finished, or cancel it' };
     }
     const usedBy = transaction
       .select({ name: dnsRecord.name, domainName: domain.name })
@@ -253,12 +253,12 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
       .map(({ name, domainName }) => [name, domainName].filter(Boolean).join('.'));
     if (usedBy.length > 0) {
       const names = [...new Set(usedBy)].join(', ');
-      return { problem: `${address.address} is used by ${names} in DNS. Point that at another address first` };
+      return { problem: `${address.address} is used in DNS by ${names}. Point that at another address first` };
     }
     transaction.delete(machineAddress).where(eq(machineAddress.id, addressId)).run();
     const message = `Removed the address ${address.address}`;
     const next = address.isPrimary ? findOldestActive(transaction, address) : undefined;
     if (!next) return { type: 'address_removed', message };
     transaction.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.id, next.id)).run();
-    return { type: 'address_removed', message: `${message}. ${next.address} is the primary one now` };
+    return { type: 'address_removed', message: `${message}. ${next.address} is now the primary address` };
   });

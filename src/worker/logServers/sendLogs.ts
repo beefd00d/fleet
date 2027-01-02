@@ -25,7 +25,7 @@ const addressOf = ({ address, port }: LogServer) => `http://${address}:${port}`;
 
 export function readLogTokens({ settings, protectSecret }: JobContext) {
   const saved = logServerAccess.read(settings);
-  if (saved.state !== 'set') throw new StepFailure('The tokens of the log servers cannot be opened');
+  if (saved.state !== 'set') throw new StepFailure('The log server tokens cannot be decrypted');
   protectSecret(saved.access.readToken);
   protectSecret(saved.access.writeToken);
   return saved.access;
@@ -96,10 +96,10 @@ async function installSender(context: JobContext, servers: LogServer[]) {
   }
   const names = without.map(({ address }) => address).join(' and ');
   if (without.length < servers.length) {
-    return succeededWith(`The logs arrive, but not on ${names} yet. What is missing there waits on this machine`);
+    return succeededWith(`The logs arrive, but not on ${names} yet. The missing lines wait on this machine`);
   }
   throw new StepFailure(
-    `A test line did not arrive on ${names}. Look on the machine with: journalctl -u vlagent -u systemd-journal-upload`,
+    `A test line did not arrive on ${names}. On the machine, run: journalctl -u vlagent -u systemd-journal-upload`,
   );
 }
 
@@ -108,12 +108,12 @@ const sendLogsNow: Step = async (context) => {
   const skip = findLogsSkip(database);
   if (skip) return skipped(skip);
   if (!isOnTailnet(database, job.machineId ?? '')) {
-    return skipped('This machine is not on the tailnet, and logs are sent only there');
+    return skipped('This machine is not on the tailnet, and logs are sent only over the tailnet');
   }
   const servers = readLogServers(database) ?? [];
   const { writeToken } = readLogTokens(context);
   const answers = await Promise.all(servers.map((server) => takesLogs(server, writeToken, signal)));
-  if (!answers.includes(true)) throw new StepFailure('No log server answers now, so nothing was changed');
+  if (!answers.includes(true)) throw new StepFailure('No log server responds now, so nothing was changed');
   return installSender(context, servers);
 };
 
@@ -126,7 +126,7 @@ export const sendLogs: Step = async (context) => {
     // A log server that is away must not keep public SSH open, which a later step of the setup closes.
     if (!(error instanceof StepFailure)) throw error;
     return skipped(
-      `${error.message}. The setup goes on without it. Use "Send from all machines" in Settings > Integrations later`,
+      `${error.message}. The setup continues without it. Use "Send from all machines" in Settings > Integrations later`,
     );
   }
 };

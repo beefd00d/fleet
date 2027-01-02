@@ -41,7 +41,7 @@ export function defineSealedAccess<Schema extends z.ZodType>({
         return { state: 'set', access };
       } catch (error) {
         // Only the type, because the message of a failed parse can repeat what it read.
-        writeLog('error', `${label} cannot be opened`, { error: error instanceof Error ? error.name : 'unknown' });
+        writeLog('error', `${label} cannot be decrypted`, { error: error instanceof Error ? error.name : 'unknown' });
         return { state: 'unreadable' };
       }
     },
@@ -49,7 +49,7 @@ export function defineSealedAccess<Schema extends z.ZodType>({
       if (!settings.FLEET_SECRET_KEY) {
         return {
           ok: false,
-          problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+          problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
         };
       }
       const text = JSON.stringify(schema.parse(access));

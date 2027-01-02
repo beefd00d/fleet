@@ -1,9 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { markOfDifference } from '../../src/server/checks/accept';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, event, job, machine, machineAddress } from '../../src/server/database/schema';
+import {
+  checkResult,
+  dnsChange,
+  dnsRecord,
+  domain,
+  event,
+  job,
+  machine,
+  machineAddress,
+} from '../../src/server/database/schema';
 import { previewMachineNames, publishMachineNames } from '../../src/server/dns/machineNames';
-import { queueNamesUpdate } from '../../src/server/jobs/changeJobs';
+import { queueNamesUpdate, runJobAgain, startNamesFix } from '../../src/server/jobs/changeJobs';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
 import { addAddressTo, makeAddressPrimary } from '../../src/server/machines/addresses';
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
@@ -182,7 +192,7 @@ describe('the names of a machine in DNS', () => {
     const before = shown();
     const result = await publish();
     expect(result).toMatchObject({ status: 'failed' });
-    expect(result).toHaveProperty('problem', expect.stringContaining('does not keep it for this machine'));
+    expect(result).toHaveProperty('problem', expect.stringContaining('does not manage it for this machine'));
     expect(shown()).toEqual(before);
     expect(porkbun.changes).toEqual([]);
     expect(database.select().from(dnsRecord).all()).toEqual([]);
@@ -213,7 +223,7 @@ describe('the names of a machine in DNS', () => {
     ]);
   });
 
-  it('stay when the address was not found on the machine lately, and go when it was removed', async () => {
+  it('stay when the address was not recently found on the machine, and go when it was removed', async () => {
     await publish();
     const ipv6 = eq(machineAddress.family, 'ipv6');
     database.update(machineAddress).set({ status: 'missing' }).where(eq(machineAddress.scope, 'public')).run();
@@ -331,7 +341,7 @@ describe('the names of a machine in DNS', () => {
     expect(await publish()).toMatchObject({
       status: 'failed',
       problem: expect.stringMatching(
-        /gives no reason\. Fleet sent the AAAA record of harbor\.example\.dev with the value 2001:db8::20, TTL 600/,
+        /without giving a reason\. Fleet sent the AAAA record of harbor\.example\.dev with the value 2001:db8::20, TTL 600/,
       ) as string,
       lines: ['A harbor.example.dev: none → 192.0.2.20'],
     });
@@ -352,7 +362,7 @@ describe('the names of a machine in DNS', () => {
     expect(result).toHaveProperty(
       'lines',
       expect.arrayContaining([
-        'example.dev does not use the nameservers of Porkbun, so these names have no effect yet',
+        "example.dev does not use Porkbun's nameservers, so these names have no effect yet",
         'The nameservers point elsewhere',
       ]),
     );
@@ -401,7 +411,7 @@ describe('the names of a machine in DNS', () => {
     await expectSkipped('not managed by Fleet');
     database.delete(domain).where(eq(domain.id, id)).run();
     database.delete(machineAddress).where(eq(machineAddress.scope, 'public')).run();
-    await expectSkipped('no public address');
+    await expectSkipped('not know a public address');
     expect(porkbun.changes).toEqual([]);
   });
 
@@ -478,7 +488,10 @@ describe('the preview of the names', () => {
   });
 
   it('shows what a new identifier does, only for a machine that has names', async () => {
-    expect(await rows('sto01.nyc')).toEqual({ state: 'none', reason: expect.stringContaining('no names') as string });
+    expect(await rows('sto01.nyc')).toEqual({
+      state: 'none',
+      reason: expect.stringContaining('not created any DNS names') as string,
+    });
     await publish();
     expect(await rows('sto01.nyc')).toEqual([
       ['stay', 'A', 'harbor.example.dev', '192.0.2.20', '192.0.2.20'],
@@ -502,14 +515,14 @@ describe('the preview of the names', () => {
     database.update(machineAddress).set({ status: 'missing' }).where(eq(machineAddress.scope, 'public')).run();
     expect(await preview('sto01.nyc')).toMatchObject({
       records: [{ outcome: 'stay' }, { outcome: 'stay' }, { outcome: 'stay' }],
-      notes: [expect.stringContaining('sto01.nyc gets no name') as string],
+      notes: [expect.stringContaining('sto01.nyc gets no DNS name') as string],
     });
   });
 
   it.each([
-    ['network_device', 'provider', 'A network device gets no names in DNS'],
-    ['sftp', 'provider', 'SFTP storage gets no names in DNS'],
-    ['dedicated', 'home', 'Machines at home get no names in public DNS. Use the Tailscale name'],
+    ['network_device', 'provider', 'Network devices get no DNS names'],
+    ['sftp', 'provider', 'SFTP storage gets no DNS names'],
+    ['dedicated', 'home', 'Machines at home get no public DNS names. Use the Tailscale name'],
   ] as const)('gives the reason why there are none: %s, %s', async (kind, hosting, reason) => {
     database.update(machine).set({ kind, hosting }).run();
     expect(await preview()).toEqual({ state: 'none', reason });
@@ -519,12 +532,12 @@ describe('the preview of the names', () => {
     database.delete(machineAddress).where(eq(machineAddress.scope, 'public')).run();
     expect(await preview()).toEqual({
       state: 'none',
-      reason: 'Fleet knows no public address of this machine, only private ones, so it creates no names',
+      reason: 'Fleet does not know a public address of this machine, only private ones, so it creates no names',
     });
     database.delete(machineAddress).run();
     expect(await preview()).toEqual({
       state: 'none',
-      reason: 'Fleet knows no public address of this machine, so it creates no names',
+      reason: 'Fleet does not know a public address of this machine, so it creates no names',
     });
   });
 
@@ -536,15 +549,72 @@ describe('the preview of the names', () => {
       problem: 'This key may not be used for the domain. Add the domain to the key at Porkbun',
     });
     settings = { ...complete, FLEET_SECRET_KEY: 'b'.repeat(64) };
-    expect(await preview()).toMatchObject({ state: 'refused', problem: expect.stringContaining('opened') as string });
+    expect(await preview()).toMatchObject({
+      state: 'refused',
+      problem: expect.stringContaining('decrypted') as string,
+    });
     settings = complete;
     porkbun.delayMilliseconds = 5000;
     const limitMilliseconds = 50;
     expect(
       await previewMachineNames(database, settings, { machineId, newIdentifier: null }, limitMilliseconds),
-    ).toEqual({ state: 'unknown', problem: 'Porkbun does not answer' });
+    ).toEqual({ state: 'unknown', problem: 'Porkbun does not respond' });
     await porkbun.stop();
     expect(await preview()).toEqual({ state: 'unknown', problem: 'Porkbun cannot be reached' });
+  });
+});
+
+describe('startNamesFix', () => {
+  const addFinding = () => {
+    const difference = {
+      id: 'x',
+      actual: '192.0.2.8',
+      expected: '192.0.2.7',
+      severity: 'warning',
+      meaning: 'z',
+    } as const;
+    database
+      .insert(checkResult)
+      .values({
+        machineId,
+        checkKey: 'dns_names',
+        status: 'changed',
+        severity: 'warning',
+        actual: { items: [], problem: null, notChecked: null, isReviewed: true },
+        differences: [{ ...difference, firstSeenAt: new Date().toISOString() }],
+        firstSeenAt: new Date(),
+        checkedAt: new Date(),
+      })
+      .run();
+    return markOfDifference(difference);
+  };
+  const jobs = () => database.select({ type: job.type }).from(job).all();
+
+  it('changes records only for an open finding on a machine that Fleet checks', async () => {
+    await publish();
+    database.update(machine).set({ lifecycle: 'active', manageLevel: 'manage' }).run();
+    const start = (mark: string) => startNamesFix(database, { machineId, mark }, { actor, settings });
+    expect(start('f'.repeat(64))).toMatchObject({ ok: false, problem: expect.stringContaining('no longer open') });
+    const mark = addFinding();
+    database.update(machine).set({ manageLevel: 'record' }).run();
+    expect(start(mark)).toMatchObject({ ok: false, problem: expect.stringContaining('cannot fix this finding') });
+    expect(jobs()).toEqual([]);
+    database.update(machine).set({ manageLevel: 'manage' }).run();
+    expect(start(mark)).toMatchObject({ ok: true });
+    expect(jobs()).toEqual([{ type: 'update_names' }]);
+    const jobId = database.select().from(job).get()?.id ?? '';
+    const runAgain = () =>
+      runJobAgain(
+        database,
+        { jobId, login: null, tryAnyway: false },
+        { actor, settings: { ...settings, FLEET_ADMIN_SSH_KEYS: [] } },
+      );
+    database.update(job).set({ status: 'failed' }).run();
+    database.update(machine).set({ manageLevel: 'record' }).run();
+    expect(runAgain()).toMatchObject({ ok: false, problem: expect.stringContaining('cannot fix this finding') });
+    expect(database.select().from(job).get()?.status).toBe('failed');
+    database.update(machine).set({ manageLevel: 'manage' }).run();
+    expect(runAgain()).toEqual({ ok: true, jobId });
   });
 });
 

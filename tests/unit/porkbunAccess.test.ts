@@ -2,9 +2,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
+import { changeSkipped, describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { event, setting } from '../../src/server/database/schema';
 import {
-  isPorkbunReady,
   readPorkbunAccess,
   readPorkbunKeys,
   removePorkbunKeys,
@@ -45,7 +45,7 @@ describe('the keys of Porkbun', () => {
     expect(readPorkbunAccess(database, settings)).toMatchObject({ state: 'missing', check: null });
     expect(await save()).toEqual({ ok: true });
     expect(readPorkbunKeys(settings)).toEqual({ state: 'set', keys: exampleKeys });
-    expect(isPorkbunReady(database, settings)).toBe(true);
+    expect(describeKeys(readPorkbunAccess(database, settings)).state).toBe('done');
 
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
     expect(readdirSync(directory)).toEqual(['porkbun']);
@@ -78,17 +78,33 @@ describe('the keys of Porkbun', () => {
     expect(readPorkbunAccess(database, settings).check?.problems).toEqual([
       'This key cannot see the domain example.com. Add it to the key at Porkbun',
     ]);
-    expect(isPorkbunReady(database, settings)).toBe(false);
+    expect(describeKeys(readPorkbunAccess(database, settings)).state).not.toBe('done');
     settings = { ...settings, FLEET_BASE_DOMAIN: 'example.dev' };
     expect(await testPorkbunKeys(database, settings)).toEqual({ ok: true, hasProblems: false });
-    expect(isPorkbunReady(database, settings)).toBe(true);
+    expect(describeKeys(readPorkbunAccess(database, settings)).state).toBe('done');
+  });
+
+  it('show in "Getting started" when they stop working, also after the item was skipped once', async () => {
+    const read = () =>
+      readGettingStarted(database, {
+        ...settings,
+        FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
+        FLEET_IPLOCATE_ADDRESS: 'http://127.0.0.1:1',
+      }).filter(({ key }) => key === 'porkbun');
+    changeSkipped(database, 'porkbun', true);
+    expect(read()).toMatchObject([{ isSkipped: true }]);
+    await save();
+    expect(read()).toEqual([]);
+    porkbun.domains = [];
+    await testPorkbunKeys(database, settings);
+    expect(read()).toMatchObject([{ state: 'failing', isSkipped: false }]);
   });
 
   it('keep the earlier result when Porkbun is away', async () => {
     await save();
     await porkbun.stop();
     expect(await testPorkbunKeys(database, settings)).toEqual({ ok: false, problem: 'Porkbun cannot be reached' });
-    expect(isPorkbunReady(database, settings)).toBe(true);
+    expect(describeKeys(readPorkbunAccess(database, settings)).state).toBe('done');
   });
 
   it('stay as they were when the database cannot save the change, such as with a full disk', async () => {

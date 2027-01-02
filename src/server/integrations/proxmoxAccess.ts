@@ -22,7 +22,7 @@ export function readProxmoxToken(settings: KeySettings, machineId: string): Prox
     return tokenSchema.parse(JSON.parse(readSealedFile(file, settings.FLEET_SECRET_KEY)));
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The API token of a Proxmox node cannot be opened', {
+    writeLog('error', 'The API token of a Proxmox node cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return null;

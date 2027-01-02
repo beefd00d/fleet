@@ -17,7 +17,7 @@ export function OldDataNotice() {
         type="warning"
         showIcon
         className="mb-4"
-        title={lastSuccessAt ? `Old data from ${label}, last read ${lastSuccessAt}` : `${label} cannot be read`}
+        title={lastSuccessAt ? `Outdated data from ${label}, last read ${lastSuccessAt}` : `${label} cannot be read`}
         description={problem && <LinkedText text={problem} />}
       />
     ));

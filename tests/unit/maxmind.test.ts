@@ -34,6 +34,7 @@ import { refreshLocationDatabase } from '../../src/worker/tasks/refreshLocationD
 import { askedAddresses, exampleIplocateKey, startFakeIplocate } from '../fakeIplocate';
 import { buildGeoLite, exampleMaxmindKeys, startFakeMaxmind, type FakeMaxmind } from '../fakeMaxmind';
 import { buildLocationDatabase, recordedPlaces } from '../locationDatabase';
+import { changeSkipped, readGettingStarted } from '../../src/server/setup/gettingStarted';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -93,6 +94,26 @@ const makeOld = (days: number) => {
 };
 
 describe('the choice of the fallback database', () => {
+  it('finishes the location lookup in "Getting started", and only while GeoLite2 is chosen and its keys work', async () => {
+    const readItem = () => readGettingStarted(database, settings).filter(({ key }) => key === 'location_lookup');
+    await save();
+    expect(readItem()).toMatchObject([{ state: 'missing' }]);
+    changeSkipped(database, 'location_lookup', true);
+    expect(choose('geolite2')).toEqual({ ok: true });
+    expect(readItem()).toEqual([]);
+    maxmind.failure = 'keys';
+    await testMaxmindKeys(database, settings, actor);
+    expect(readItem()).toMatchObject([{ state: 'failing', isSkipped: false }]);
+    changeSkipped(database, 'location_lookup', true);
+    maxmind.failure = null;
+    await save();
+    maxmind.failure = 'keys';
+    await testMaxmindKeys(database, settings, actor);
+    expect(readItem()).toMatchObject([{ state: 'failing', isSkipped: false }]);
+    expect(choose('db-ip')).toEqual({ ok: true });
+    expect(readItem()).toMatchObject([{ state: 'missing', isOptional: true }]);
+  });
+
   it('is DB-IP at first, and then nothing is asked of MaxMind', async () => {
     expect(readMaxmindAccess(database, settings)).toMatchObject({
       state: 'missing',
@@ -104,7 +125,10 @@ describe('the choice of the fallback database', () => {
   });
 
   it('refuses GeoLite2 without keys that work, and says what is missing', async () => {
-    expect(choose('geolite2')).toEqual({ ok: false, problem: expect.stringMatching(/needs an account ID/) as string });
+    expect(choose('geolite2')).toEqual({
+      ok: false,
+      problem: expect.stringMatching(/needs a MaxMind account ID/) as string,
+    });
     await save();
     maxmind.failure = 'keys';
     await testMaxmindKeys(database, settings, actor);
@@ -115,7 +139,7 @@ describe('the choice of the fallback database', () => {
     expect(readFallbackDatabase(database)).toBe('db-ip');
     const otherSecret = { ...settings, FLEET_SECRET_KEY: 'b'.repeat(64) };
     expect(chooseFallbackDatabase(database, otherSecret, { seen: 'db-ip', value: 'geolite2' }, actor)).toMatchObject({
-      problem: expect.stringMatching(/cannot be opened/) as string,
+      problem: expect.stringMatching(/cannot be decrypted/) as string,
     });
   });
 
@@ -192,7 +216,7 @@ describe('the keys of MaxMind', () => {
       readFileSync(join(directory, 'integrations', 'maxmind'), 'latin1'),
       log.mock.calls,
     ]);
-    expect(stored).toContain('Saved the licence key of MaxMind');
+    expect(stored).toContain('Saved the MaxMind license key');
     expect(stored).not.toContain(exampleMaxmindKeys.licenseKey);
   });
 
@@ -200,7 +224,7 @@ describe('the keys of MaxMind', () => {
     const wrong = { ...exampleMaxmindKeys, licenseKey: 'another_license_key_0123456789' };
     expect(await saveMaxmindKeys(database, settings, wrong, actor)).toEqual({
       ok: false,
-      problem: 'MaxMind does not accept this account ID and licence key',
+      problem: 'MaxMind does not accept this account ID and license key',
     });
     maxmind.asked = [];
     const unlocked = { ...settings, FLEET_SECRET_KEY: undefined };
@@ -243,11 +267,11 @@ describe('the keys of MaxMind', () => {
   it('are missed after a restore, and GeoLite2 is not chosen without a test', async () => {
     await useGeoLite();
     rmSync(join(directory, 'integrations'), { recursive: true });
-    await expect(refresh()).rejects.toThrow('The keys of MaxMind are missing');
+    await expect(refresh()).rejects.toThrow('The MaxMind keys are missing');
     await save();
     choose('db-ip');
     database.delete(setting).where(eq(setting.key, 'maxmind_check')).run();
-    expect(choose('geolite2')).toMatchObject({ problem: expect.stringMatching(/not tested yet/) as string });
+    expect(choose('geolite2')).toMatchObject({ problem: expect.stringMatching(/not been tested yet/) as string });
   });
 
   it('have no character that could change the request', () => {
@@ -278,13 +302,13 @@ describe('the download of GeoLite2', () => {
 
   it.each([
     ['keys', /does not accept/],
-    ['forbidden', /may not download/],
+    ['forbidden', /no permission to download/],
     ['limit', /30 downloads a day/],
     ['error', /HTTP 500/],
     ['nonsense', /does not understand/],
     ['checksum', /checksum of GeoLite2-City is wrong/],
-    ['cut', /broke off/],
-    ['archive', /broke off/],
+    ['cut', /was cut off/],
+    ['archive', /was cut off/],
   ] as const)('keeps the old file after the failure "%s", and says why', async (failure, problem) => {
     await useGeoLite();
     makeOld(20);
@@ -321,7 +345,7 @@ describe('the download of GeoLite2', () => {
     expect(files()).toEqual([]);
   });
 
-  it('never uses a version that its licence does not allow any more, and deletes it', async () => {
+  it('never uses a version that its license does not allow any more, and deletes it', async () => {
     await useGeoLite();
     makeOld(29);
     expect(await lookUp()).toMatchObject({ source: 'geolite2' });
@@ -329,7 +353,7 @@ describe('the download of GeoLite2', () => {
     expect(await lookUp()).toMatchObject({ detected: 'New York, New York, US', source: 'db-ip' });
     expect(readMaxmindAccess(database, settings).fallback.geoLite).toMatchObject({
       status: 'unusable',
-      problem: expect.stringMatching(/does not allow one that is older than 30 days/) as string,
+      problem: expect.stringMatching(/does not allow a database older than 30 days/) as string,
     });
     maxmind.failure = 'error';
     await expect(refresh()).rejects.toThrow('HTTP 500');

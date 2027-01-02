@@ -54,7 +54,7 @@ async function countOne({ database, access, found, now, signal }: Round, machine
     },
   );
   const times = places.find((place) => place.server === server)?.times;
-  if (!times) throw new Error('A log server answered that was not asked');
+  if (!times) throw new Error('A log server responded that was not queried');
   return {
     ...value,
     serverId: server.machineId,

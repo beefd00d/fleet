@@ -75,9 +75,10 @@ export async function askPulse({
     throw new PulseError('Pulse cannot be reached', null, { cause: error });
   }
   const { status } = response;
-  if (status === unauthorizedStatus) throw new PulseError('Pulse does not accept the token of Fleet', status);
-  if (status === forbiddenStatus) throw new PulseError('The token of Fleet has too few rights in Pulse', status);
-  throw new PulseError(`Pulse answered with HTTP ${status}`, status);
+  if (status === unauthorizedStatus) throw new PulseError("Pulse does not accept Fleet's token", status);
+  if (status === forbiddenStatus)
+    throw new PulseError("Fleet's token does not have enough permissions in Pulse", status);
+  throw new PulseError(`Pulse responded with HTTP ${status}`, status);
 }
 
 /** Null for anything else, which no schema here accepts. */
@@ -93,7 +94,7 @@ export function readAnswer<Schema extends z.ZodType>(schema: Schema, answer: unk
   const { success, data, error } = schema.safeParse(answer);
   if (success) return data;
   const field = error.issues[0]?.path.join('.');
-  throw new PulseError(`Pulse gave an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
+  throw new PulseError(`Pulse sent a response that Fleet does not recognize${field ? `, at ${field}` : ''}`);
 }
 
 const cutTo = (longest: number) => (text: string) => text.replace(/\p{C}/gu, '').slice(0, longest);
@@ -236,7 +237,7 @@ function describeResource(resource: Resource): ExternalItem {
     addresses: addressesOf(resource),
     details: {
       System: system.trim() || null,
-      'Version of the agent': agent?.agentVersion ?? null,
+      'Agent version': agent?.agentVersion ?? null,
       'Last seen': readIsUp(resource) ? 'Online' : (lastSeen ?? null),
     },
   };

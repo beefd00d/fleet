@@ -19,7 +19,7 @@ import { TailscaleRule } from './TailscaleRule';
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
 
 /** Enters, tests and removes the client with which new machines join the tailnet. Its secret is never shown. */
-export function TailscaleForm() {
+function TailscaleForm() {
   const { data: access } = useSuspenseQuery(tailscaleQuery());
   const { state, clientId, source, check } = access;
   const [form] = Form.useForm<TailscaleClient>();
@@ -28,7 +28,7 @@ export function TailscaleForm() {
   const change = useChange();
   const save = async (client: TailscaleClient) => {
     setBusyWith('save');
-    if (await change(() => saveClientOfTailscale({ data: client }), 'Tailscale accepts the client. It is saved')) {
+    if (await change(() => saveClientOfTailscale({ data: client }), 'Tailscale accepted the client. Client saved')) {
       form.resetFields();
     }
     setBusyWith(null);
@@ -42,10 +42,10 @@ export function TailscaleForm() {
     <div className="flex flex-col gap-4">
       <div>
         <p className="mt-0 mb-2">
-          New machines join your tailnet with a key that Fleet makes for each of them, and Fleet reads which devices are
-          online. For that it needs an OAuth client. Create one on{' '}
+          New machines join your tailnet with an auth key that Fleet creates for each of them, and Fleet reads which
+          devices are online. For this it needs an OAuth client. Create one on{' '}
           <a href={clientsPage} target="_blank" rel="noreferrer">
-            Tailscale&apos;s page for clients
+            Tailscale&apos;s OAuth clients page
           </a>{' '}
           with:
         </p>
@@ -54,7 +54,7 @@ export function TailscaleForm() {
             <strong>Auth Keys: Write</strong>, with the tag <code>tag:server</code>
           </li>
           <li>
-            <strong>Devices, Core: Read</strong>, to see which machines are online and when a key expires. Without it
+            <strong>Devices, Core: Read</strong>, to see which machines are online and when a key expires. Without it,
             Fleet can still add machines
           </li>
         </ul>
@@ -71,7 +71,7 @@ export function TailscaleForm() {
         <Alert
           type="info"
           showIcon
-          title="This client comes from the settings of the installer. One that you enter here is used instead"
+          title="This client comes from the installer settings. A client that you enter here replaces it"
         />
       )}
       {state === 'unreadable' && (
@@ -117,9 +117,9 @@ export function TailscaleForm() {
           {(source === 'entered' || state === 'unreadable') && (
             <Popconfirm
               title="Remove the client from Fleet?"
-              description="Machines on the tailnet stay there. Delete the client at Tailscale too. If the installer has one, Fleet uses that again."
+              description="Machines on the tailnet stay there. Delete the client at Tailscale too. If the installer settings have a client, Fleet uses that again."
               okText="Remove"
-              onConfirm={() => void change(() => removeClientOfTailscale(), 'The client is removed')}
+              onConfirm={() => void change(() => removeClientOfTailscale(), 'Client removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>
@@ -131,7 +131,6 @@ export function TailscaleForm() {
   );
 }
 
-/** The same form on the page of the integrations, with its state in the title bar. */
 export function TailscaleCard() {
   const {
     data: { state, check },

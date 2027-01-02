@@ -63,7 +63,7 @@ export const findTailnetAddress = (database: Reader, machineId: string): string 
     .get()?.address ?? null;
 
 export const offTailnetNote =
-  'This machine is not on the tailnet, and Dokploy reaches machines only there. A machine behind a home gateway needs Tailscale of its own for it';
+  'This machine is not on the tailnet, and Dokploy reaches machines only there. A machine behind a home gateway needs its own Tailscale for this';
 
 const findTarget = (database: Reader, machineId: string) =>
   database
@@ -79,7 +79,7 @@ export function findDokployExclusion(database: Reader, machineId: string): strin
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
   if (target.isCentral) return 'Dokploy runs on this machine and uses it without a registration';
-  if (isProxmoxNode(mainRoleCode)) return 'Dokploy is not used on a Proxmox node. Nothing but its guests runs there';
+  if (isProxmoxNode(mainRoleCode)) return 'Dokploy is not used on a Proxmox node. Only its guests run there';
   return findSetupExclusion(target.kind, mainRoleCode);
 }
 

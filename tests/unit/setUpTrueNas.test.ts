@@ -242,7 +242,7 @@ describe('looking', () => {
 
   it('sends the key to no other certificate', async () => {
     const { look: found } = await look({ fingerprint: `${'AB:'.repeat(31)}AB` });
-    expect(found).toMatchObject({ state: 'failed', problem: expect.stringContaining('another certificate') });
+    expect(found).toMatchObject({ state: 'failed', problem: expect.stringContaining('a different certificate') });
     expect(trueNas.received).toEqual([]);
     expectNoSecret();
   });
@@ -254,7 +254,7 @@ describe('looking', () => {
     for (const roles of [['READONLY_ADMIN'], ['SHARING_ADMIN'], []]) {
       system.users = [{ id: 33, username: administrator, roles, locked: false }];
       const { look: found } = await look();
-      expect(found).toMatchObject({ state: 'failed', problem: expect.stringContaining('no key of an administrator') });
+      expect(found).toMatchObject({ state: 'failed', problem: expect.stringContaining("not an administrator's key") });
     }
     expect(system.changes).toEqual([]);
     expectNoSecret();
@@ -262,8 +262,8 @@ describe('looking', () => {
 
   it.each<[string, () => void, string]>([
     ['without a pool for apps', () => (system.pool = null), 'no pool for apps yet'],
-    ['without the catalog', () => (system.isCatalogThere = false), 'from its catalog'],
-    ['with an app that does not run', () => addApp({ state: 'STOPPED' }), 'does not run (STOPPED)'],
+    ['without the catalog', () => (system.isCatalogThere = false), 'in its catalog'],
+    ['with an app that does not run', () => addApp({ state: 'STOPPED' }), 'is not running (STOPPED)'],
     ['with an app in userspace', () => addApp({ userspace: true }), '"Userspace" off'],
     ['with an app without the network of the host', () => addApp({ hostNetwork: false }), '"Host Network" on'],
   ])('goes on %s only when the owner says so', async (_, prepare, problem) => {
@@ -281,7 +281,7 @@ describe('looking', () => {
   it('says what else keeps it from a setup, and starts none', async () => {
     system.users.push({ id: 50, username: 'pulse', roles: ['FULL_ADMIN'], locked: false });
     const { plan, jobId } = await readPlan();
-    expect(plan.problems).toEqual([expect.stringContaining('whose rights are not exactly "Readonly Admin"')]);
+    expect(plan.problems).toEqual([expect.stringContaining('whose permissions are not exactly "Readonly Admin"')]);
     expect(approve(jobId, true)).toMatchObject({ ok: false });
     pulse.isWorking = false;
     expect((await readPlan()).plan.problems).toEqual([expect.stringContaining('Pulse')]);
@@ -386,7 +386,7 @@ describe('setting up', () => {
     const setupId = jobIdOf(approve(previewJobId));
     await work();
     expect(show(setupId)).toMatchObject({ state: 'failed', states: { truenas_check: 'failed' } });
-    expect(show(setupId).notes).toContain('Something is different since you approved the changes');
+    expect(show(setupId).notes).toContain('Something has changed since you approved the changes');
     expect(system.changes).toEqual([]);
   });
 
@@ -443,7 +443,7 @@ describe('setting up', () => {
       temporaryKey: { isGone: false },
     });
     expect(failed.notes).toContain(problem);
-    expect(failed.notes).toContain('choose to go on without it');
+    expect(failed.notes).toContain('choose to continue without it');
     expect(methods()).not.toContain('user.create');
     expectNoSecret();
   });
@@ -510,7 +510,7 @@ describe('a TrueNAS that lies or is slow', () => {
       return false;
     };
     await work();
-    expect(show(jobId).notes).toContain('can still have the API key "fleet-pulse"');
+    expect(show(jobId).notes).toContain('may still have the API key "fleet-pulse"');
     expect(JSON.stringify([output, database.select().from(jobStep).all()])).not.toMatch(/t{8}|p{8}/);
     expectNoSecret();
   });
@@ -546,8 +546,8 @@ describe('a TrueNAS that lies or is slow', () => {
       return list?.(parameters, username);
     };
     const failed = await setUp();
-    expect(failed.notes).toContain('can still go on installing the app');
-    expect(failed.notes).toContain('choose to go on without it');
+    expect(failed.notes).toContain('may still be installing the app');
+    expect(failed.notes).toContain('choose to continue without it');
   });
 
   it.each(['OTP_REQUIRED', 'EXPIRED'])('proves nothing about the key with the answer %s', async (answer) => {
@@ -740,7 +740,7 @@ describe('a connection that Pulse has already', () => {
     for (const place of [{ host: address, port: trueNas.port }, {}]) {
       const plan = await planWith({ ...place, fingerprint: otherFingerprint });
       expect(plan).toMatchObject({ key: 'replace', pulse: { action: 'add' }, unsure: [{ state: 'works' }] });
-      expect(findUndecided(plan)).toContain('"basalt", which works now');
+      expect(findUndecided(plan)).toContain('"basalt", which currently works');
     }
   });
 
@@ -766,7 +766,7 @@ describe('a connection that Pulse has already', () => {
     pulse.connections = [saved({}), saved({ id: 'truenas-2', name: 'marble', host: 'marble.example.dev' })];
     const { jobId, plan } = await readPlan();
     const [deletion] = listTrueNasChanges(decideConnection(plan, 'truenas-1'), { withoutTailscale: true });
-    expect(deletion).toContain('stops working. In Pulse this can be "marble"');
+    expect(deletion).toContain('stops working. In Pulse, this may be "marble"');
     // One more than the owner has seen stops the job.
     const known = pulse.connections;
     pulse.connections = [...pulse.connections, saved({ id: 'truenas-3', name: 'slate', host: 'slate.example.dev' })];
@@ -785,7 +785,7 @@ describe('a connection that Pulse has already', () => {
     pulse.connections = [saved({})];
     const { jobId, plan } = await readPlan();
     expect(plan).toMatchObject({ key: 'replace', unsure: [{ id: 'truenas-1', state: 'works' }] });
-    const refusal = { ok: false, problem: expect.stringContaining('"basalt", which works now') };
+    const refusal = { ok: false, problem: expect.stringContaining('"basalt", which currently works') };
     expect(approve(jobId, true)).toEqual(refusal);
     expect(approve(jobId, true, 'truenas-7')).toMatchObject({ ok: false });
     expect(listSealed()).toEqual([]);
@@ -825,7 +825,7 @@ describe('a connection that Pulse has already', () => {
     expect(listTrueNasChanges(decideConnection(reversed, 'truenas-3'), { withoutTailscale: true })[0]).toBe(
       textOf('truenas-3'),
     );
-    expect(textOf('truenas-3')).toContain('In Pulse this can be "first" and "second"');
+    expect(textOf('truenas-3')).toContain('In Pulse, this may be "first" and "second"');
   });
 
   it('is still the approved one when it is found to be this system in between', async () => {
@@ -845,7 +845,7 @@ describe('a connection that Pulse has already', () => {
     const failing = ['truenas-1'];
     pulse.failingTests = moment === 'look' ? failing : [];
     const { jobId, plan } = await readPlan();
-    expect(findUndecided(plan)).toContain(moment === 'look' ? 'which Pulse could not test now' : 'which works now');
+    expect(findUndecided(plan)).toContain(moment === 'look' ? 'which Pulse could not test' : 'which currently works');
     const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
     pulse.failingTests = moment === 'job' ? failing : [];
     // The test after the change has to work.
@@ -897,7 +897,7 @@ describe('a connection that Pulse has already', () => {
     const { jobId, plan } = await readPlan();
     expect(approve(jobId, true)).toMatchObject({ ok: false });
     expect(listTrueNasChanges(decideConnection(plan, 'truenas-2'), { withoutTailscale: true })[0]).toContain(
-      'this can be "basalt"',
+      'this may be "basalt"',
     );
     const setupId = jobIdOf(approve(jobId, true, 'truenas-2'));
     await work();
@@ -918,7 +918,9 @@ describe('a connection that Pulse has already', () => {
   it('that the owner chose is named in the changes', async () => {
     addPulseKey();
     const plan = decideConnection(await planWith({}), 'truenas-1');
-    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('which is this system, as you say');
+    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain(
+      'which you identified as this system',
+    );
   });
 
   it('of another user keeps no key, and one without a key in TrueNAS leaves the choice', async () => {
@@ -943,13 +945,13 @@ it('says so when the copy of the key could not be erased', async () => {
   chmodSync(directory, 0o500);
   onTestFinished(() => chmodSync(directory, 0o700));
   await work();
-  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
+  expect(show(jobId).temporaryKey?.text).toContain('has not been able to erase its own encrypted copy yet');
   expect(readTrueNasLook(database, jobId, settings)).toMatchObject({
-    temporaryKey: expect.stringContaining('could not erase its own copy yet'),
+    temporaryKey: expect.stringContaining('has not been able to erase its own encrypted copy yet'),
   });
   // A folder that cannot be read proves nothing.
   chmodSync(directory, 0o000);
-  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
+  expect(show(jobId).temporaryKey?.text).toContain('has not been able to erase its own encrypted copy yet');
   chmodSync(directory, 0o700);
   cleanUp(database, settings);
   expect(show(jobId).temporaryKey?.text).toContain('Fleet has erased its copy');
@@ -972,7 +974,7 @@ it('hides a Tailscale key that nothing but the job knows, and a password in an e
 });
 
 it('keeps the role and the address of the machine while a job for it waits', async () => {
-  const problem = expect.stringContaining('A job for this machine waits or runs');
+  const problem = expect.stringContaining('A job for this machine is waiting or running');
   const { jobId } = await readPlan();
   approve(jobId);
   const { id: addressId } = database.select().from(machineAddress).get() ?? { id: '' };
@@ -1033,7 +1035,7 @@ describe('the logs of TrueNAS', () => {
       states: { truenas_logs: 'succeeded' },
       temporaryKey: { isGone: true },
     });
-    expect(done.notes).toContain('A line of TrueNAS arrived on copper and zinc');
+    expect(done.notes).toContain('A line from TrueNAS arrived on copper and zinc');
     expect(system.syslog).toEqual({ syslogservers: [placeOf(copper), placeOf(zinc)], syslog_audit: true });
     // Nothing else of these settings is sent.
     expect(updates().map(({ sent }) => Object.keys(sent as object))).toEqual([['syslogservers', 'syslog_audit']]);
@@ -1043,28 +1045,28 @@ describe('the logs of TrueNAS', () => {
   it('change nothing the second time, and are looked for again', async () => {
     system.syslog = { syslogservers: [placeOf(zinc), placeOf(copper)], syslog_audit: true };
     expect(await logChanges()).toEqual([]);
-    expect((await setUp()).notes).toContain('A line of TrueNAS arrived on copper and zinc');
+    expect((await setUp()).notes).toContain('A line from TrueNAS arrived on copper and zinc');
     expect(updates()).toEqual([]);
   });
 
   it('never take the place of a server of the owner, and keep all of it', async () => {
     system.syslog.syslogservers = [own];
     const { plan } = await readPlan();
-    expect(plan.logs).toMatchObject({ others: [own.host], problem: expect.stringContaining('no free place for zinc') });
+    expect(plan.logs).toMatchObject({ others: [own.host], problem: expect.stringContaining('no room for zinc') });
     expect(await logChanges()).toEqual([
-      'In TrueNAS: sends its logs to copper (127.0.0.2:5514) over TCP. It goes on sending to logs.example.dev:1514',
-      'In TrueNAS: also sends its audit logs, such as logins and changes, which then get to logs.example.dev:1514 too',
+      'In TrueNAS: sends its logs to copper (127.0.0.2:5514) over TCP. It continues sending to logs.example.dev:1514',
+      'In TrueNAS: also sends its audit logs, such as logins and changes, which then also reach logs.example.dev:1514',
     ]);
     const done = await setUp();
     expect(system.syslog.syslogservers).toEqual([own, placeOf(copper)]);
-    expect(done.notes).toContain('A line of TrueNAS arrived on copper. TrueNAS has no free place for zinc');
+    expect(done.notes).toContain('A line from TrueNAS arrived on copper. TrueNAS has no room for zinc');
   });
 
   it.each<[string, () => void, string]>([
     [
       'both places are taken',
       () => (system.syslog.syslogservers = [own, { ...own, host: '192.0.2.9' }]),
-      'no free place for copper',
+      'no room for copper',
     ],
     [
       'the version is too old',
@@ -1114,7 +1116,7 @@ describe('the logs of TrueNAS', () => {
     };
     await work();
     expect(show(jobId)).toMatchObject({ state: 'failed', states: { truenas_logs: 'failed' } });
-    expect(show(jobId).notes).toContain('Something is different since you approved');
+    expect(show(jobId).notes).toContain('Something has changed since you approved');
     expect(system.syslog.syslogservers).toEqual([own]);
   });
 
@@ -1127,7 +1129,7 @@ describe('the logs of TrueNAS', () => {
   });
 
   it.each([
-    ['not JSON', 'TrueNAS is set to send its logs to copper and zinc. Fleet could not look on copper. The log server'],
+    ['not JSON', 'TrueNAS is set to send its logs to copper and zinc. Fleet could not check on copper. The log server'],
     [`{"_time":"${'x'.repeat(2 * 1024 * 1024)}`, 'Nothing arrived on copper yet'],
   ])('are not taken as arrived from a server that answers %.10s', async (answer, note) => {
     copper.answer = answer;
@@ -1138,7 +1140,7 @@ describe('the logs of TrueNAS', () => {
     logServerAccess.remove(settings);
     const done = await setUp();
     expect(done).toMatchObject({ state: 'succeeded' });
-    expect(done.notes).toContain('did not look for a line');
+    expect(done.notes).toContain('did not check for a line');
   });
 
   it('turn on only the audit logs when the servers are there, in other letters or by name', async () => {
@@ -1161,7 +1163,7 @@ describe('the logs of TrueNAS', () => {
     system.syslog.syslogservers = [own, { ...own, host: '192.0.2.9\u202e\n:514' }];
     const { logs } = (await readPlan()).plan;
     expect(logs.others).toEqual([own.host, expect.not.stringMatching(/[\n\u202e]/)]);
-    expect(logs.problem).toContain(`none that was there before: ${own.host} and 192.0.2.9`);
+    expect(logs.problem).toContain(`any that were set before: ${own.host} and 192.0.2.9`);
   });
 
   it('do not stop the rest when TrueNAS describes them in an unknown way', async () => {
@@ -1172,7 +1174,7 @@ describe('the logs of TrueNAS', () => {
       states: { truenas_logs: 'skipped' },
       temporaryKey: { isGone: true },
     });
-    expect(done.notes).toContain('an answer that Fleet does not know');
+    expect(done.notes).toContain('a response that Fleet does not recognize');
   });
 
   it.each<[string, () => void]>([
@@ -1200,7 +1202,7 @@ describe('the logs of TrueNAS', () => {
     };
     const done = await setUp();
     expect(done).toMatchObject({ state: 'failed', temporaryKey: { isGone: false } });
-    expect(done.notes).toContain('can have the log servers already');
+    expect(done.notes).toContain('may already have the log servers');
   });
 
   it('stop at once when the worker stops while Fleet waits for a line', async () => {
@@ -1310,7 +1312,7 @@ describe('a setup that is cut off', () => {
     const stopping = new AbortController();
     during('api_key.create', () => stopping.abort());
     await work(stopping.signal);
-    expect(show(jobId).log).toContain('nobody has a copy of that key');
+    expect(show(jobId).log).toContain('no copy of that key exists');
     expect(keyNames()).toEqual(['fleet-setup']);
     expectNoSecret();
   });
@@ -1320,7 +1322,7 @@ describe('a setup that is cut off', () => {
     const { id } = await setUp();
     expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: true }, { actor, settings })).toEqual({
       ok: false,
-      problem: 'Start it again on the tab TrueNAS of the machine, with a new look and the temporary key',
+      problem: "Start again on the machine's TrueNAS tab, with a new check and the temporary key",
     });
   });
 });

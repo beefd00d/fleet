@@ -10,10 +10,10 @@ export function useConfirmSameAddress() {
     if (others.length === 0) return true;
     const names = others.join(' and ');
     return modal.confirm({
-      title: `${names} ${others.length === 1 ? 'has' : 'have'} the address ${address} too`,
+      title: `${names} also ${others.length === 1 ? 'has' : 'have'} the address ${address}`,
       content:
-        'That is right when they are in different networks, because private addresses repeat between them. ' +
-        'In the same network only one machine can have it, so check for a typing mistake.',
+        'That is fine if they are in different networks, because private addresses are reused between networks. ' +
+        'In the same network only one machine can have it, so check for a typo.',
       okText: 'Use it anyway',
       cancelText: 'Change the address',
     });

@@ -78,15 +78,15 @@ export const proxyCommandOf = (gateway: Gateway, target: Target, files: SshFiles
 function describeFailure({ name }: Gateway, problems: string): string {
   if (changedHostKey.test(problems)) {
     return (
-      `The home gateway ${name} shows another fingerprint than the one that you confirmed, so Fleet did not go through it. If it ` +
-      `was installed again, set it up again. If not, somebody may be between Fleet and ${name}`
+      `The home gateway ${name} shows a different fingerprint than the one you confirmed, so Fleet did not connect through it. If it ` +
+      `was reinstalled, set it up again. If not, someone may be intercepting the connection between Fleet and ${name}`
     );
   }
   if (/Permission denied|Too many authentication failures/i.test(problems)) {
-    return `The home gateway ${name} refused Fleet's key, so Fleet cannot reach what is behind it. Set ${name} up again`;
+    return `The home gateway ${name} refused Fleet's key, so Fleet cannot reach the devices behind it. Set ${name} up again`;
   }
   return (
-    `The home gateway ${name} does not answer over Tailscale, so Fleet cannot reach what is behind it. Check that ${name} is on, and in ` +
+    `The home gateway ${name} does not respond over Tailscale, so Fleet cannot reach the devices behind it. Check that ${name} is on, and in ` +
     "Tailscale's list of machines that its key has not expired"
   );
 }
@@ -118,7 +118,7 @@ export interface GatewayProbe {
 function readRefusal({ name }: Gateway, problems: string): GatewayProbe | null {
   const refusal = /open failed: (.*)/.exec(problems)?.[1];
   if (refusal?.startsWith('administratively prohibited')) {
-    const problem = `The home gateway ${name} does not pass connections on. Its SSH server needs "AllowTcpForwarding yes"`;
+    const problem = `The home gateway ${name} does not forward connections. Its SSH server needs "AllowTcpForwarding yes"`;
     return { answer: 'no_route', problem };
   }
   return refusal ? { answer: /refused/i.test(refusal) ? 'refused' : 'silent', problem: null } : null;

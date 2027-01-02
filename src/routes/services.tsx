@@ -17,7 +17,7 @@ function Services() {
   return (
     <PageContainer
       title="Services"
-      content="What runs on your machines: the services of Dokploy, the apps of TrueNAS, and containers that nothing manages."
+      content="What runs on your machines: Dokploy services, TrueNAS apps, and containers that nothing manages."
     >
       <ServicesView
         machineId={null}

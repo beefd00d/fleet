@@ -73,7 +73,7 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
     problem: readPollProblem(database) ?? saved?.problem ?? null,
     isCounting: isCounting(database),
     isReading: isActive(lastJob),
-    readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It ended with an error') : null,
+    readProblem: lastJob?.status === 'failed' ? (lastJob.error ?? 'It failed') : null,
     reading: errors && {
       groups: errors.groups
         .filter((group) => !isHidden(group, rules))
@@ -101,7 +101,7 @@ export const startErrorReading = (database: Database, machineId: string): JobSta
   database.transaction(
     (transaction): JobStarted => {
       if (!listCheckedMachines(transaction).some(({ id }) => id === machineId)) {
-        return { ok: false, problem: 'Fleet does not read the logs of this machine' };
+        return { ok: false, problem: "Fleet does not read this machine's logs" };
       }
       if (readLogServers(transaction)?.length === 0) return { ok: false, problem: 'There are no log servers yet' };
       const last = readLastJob(transaction, machineId);

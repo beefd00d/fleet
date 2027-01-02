@@ -128,13 +128,13 @@ const reasons: Readonly<Record<string, string>> = {
   ECONNREFUSED: 'The connection was refused',
   ECONNRESET: 'The connection was cut off',
   EHOSTUNREACH: 'The machine cannot be reached',
-  ETIMEDOUT: 'No answer in time',
+  ETIMEDOUT: 'No response in time',
   HPE_HEADER_OVERFLOW: tooManyHeaders,
   CERT_HAS_EXPIRED: 'The certificate has expired',
-  ERR_TLS_CERT_ALTNAME_INVALID: 'The certificate is for another name',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'The certificate is for a different name',
   DEPTH_ZERO_SELF_SIGNED_CERT: 'The certificate is not from a known authority',
   SELF_SIGNED_CERT_IN_CHAIN: 'The certificate is not from a known authority',
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'The certificate comes without the ones between it and its authority',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'The server does not send the intermediate certificates',
 };
 
 /** What Node says of a wrong call or when Fleet has no files or memory left, and not of an answer. */
@@ -146,7 +146,7 @@ function describeFailure(error: NodeJS.ErrnoException): ProbeAnswer {
   const { code = '' } = error;
   if (ownFault.test(code)) throw error;
   if (noConnection.includes(code)) return { kind: 'unknown', reason: 'Fleet has no connection to this network' };
-  return { kind: 'failed', reason: reasons[code] ?? `No usable answer${/^\w+$/.test(code) ? ` (${code})` : ''}` };
+  return { kind: 'failed', reason: reasons[code] ?? `No usable response${/^\w+$/.test(code) ? ` (${code})` : ''}` };
 }
 
 /**
@@ -160,7 +160,7 @@ function askWeb({ url, address, verifyTls, timeoutMilliseconds }: HttpProbe, sig
     const family = isIPv6(address) ? 6 : 4;
     const fail = (error: Error) => {
       try {
-        resolve(limit.aborted ? { kind: 'failed', reason: 'No answer in time' } : describeFailure(error));
+        resolve(limit.aborted ? { kind: 'failed', reason: 'No response in time' } : describeFailure(error));
       } catch (fault) {
         reject(fault);
       }
@@ -200,7 +200,7 @@ function askWeb({ url, address, verifyTls, timeoutMilliseconds }: HttpProbe, sig
       resolve({ kind: 'answered', responseMs: Math.round(performance.now() - startedAt), statusCode });
     });
     request.on('error', fail);
-    request.once('close', () => resolve({ kind: 'failed', reason: 'The connection was closed without an answer' }));
+    request.once('close', () => resolve({ kind: 'failed', reason: 'The connection was closed without a response' }));
     request.end();
   });
 }
@@ -215,7 +215,7 @@ const askPort = ({ address, port, timeoutMilliseconds }: TcpProbe, signal: Abort
   new Promise<ProbeAnswer>((resolve, reject) => {
     const startedAt = performance.now();
     const socket = connect({ host: address, port, signal });
-    const timer = setTimeout(() => finish({ kind: 'failed', reason: 'No answer in time' }), timeoutMilliseconds);
+    const timer = setTimeout(() => finish({ kind: 'failed', reason: 'No response in time' }), timeoutMilliseconds);
     const finish = (answer: ProbeAnswer) => {
       clearTimeout(timer);
       socket.destroy();

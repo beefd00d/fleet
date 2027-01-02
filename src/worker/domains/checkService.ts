@@ -55,7 +55,7 @@ async function lookAtService(
   lines.push(await findDomainInDokploy(database, settings, { name, machineId: runsOnMachineId ?? machineId }, signal));
   add(
     'unchecked',
-    'Whether the certificate is on the new machine: not checked yet, because Fleet delivers none so far. If it is not there, ' +
+    'Whether the certificate is on the new machine: not checked yet, because Fleet does not deploy certificates yet. If it is not there, ' +
       'visitors could see a certificate error for a few minutes',
   );
   return { lines, answers };
@@ -82,7 +82,7 @@ function describeMachine(database: Database, machineId: string): ServiceCheck['l
   const said = new Set([...reasons.slice(0, 1), ...(unknownReason ? [unknownReason] : [])]);
   const start = known
     ? `${name} ${known.phrase}${isDown && status !== 'down' ? ' and down' : ''}`
-    : `Whether ${name} is healthy is not known`;
+    : `It is unknown whether ${name} is healthy`;
   return { state: known?.state ?? 'unchecked', text: [start, ...said].join('. '), isAboutMachine: true };
 }
 
@@ -95,13 +95,13 @@ interface Report {
 async function lookAtPorts(address: string, { add, signal }: Report): Promise<boolean> {
   const answers = await askWebPorts(address, signal);
   if (answers.every((answer) => answer === 'no_route')) {
-    add('unchecked', `${address}: not checked, because Fleet has no way to this address from its own machine`);
+    add('unchecked', `${address}: not checked, because the Fleet host has no route to this address`);
     return false;
   }
   webPorts.forEach((port, index) => {
     const answer = answers[index] ?? 'silent';
     if (answer === 'open') add('passed', `Port ${port} of ${address} is open`);
-    else add('warning', `Port ${port} of ${address} ${hasAnswered(answer) ? 'is closed' : 'does not answer'}`);
+    else add('warning', `Port ${port} of ${address} ${hasAnswered(answer) ? 'is closed' : 'does not respond'}`);
   });
   return answers.includes('open');
 }
@@ -111,7 +111,7 @@ async function lookAtSite(
   { add, signal }: Report,
 ): Promise<boolean | null> {
   if (isWildcard(name)) {
-    add('unchecked', `${address}: not asked for the service, because ${name} stands for many names`);
+    add('unchecked', `${address}: the service was not requested, because ${name} is a wildcard`);
     return null;
   }
   const { answer, earlier, isCompared, isFine, isSame, isOther, description } = await compareSite(
@@ -124,8 +124,11 @@ async function lookAtSite(
   add(isFine && !isOther ? 'passed' : 'warning', `${description}${advice}`);
   if (!answer) return false;
   if (isCompared && !earlier)
-    add('unchecked', `${present}, where the name points now, gives no answer to compare with`);
-  if (answer.protocol === 'http') add('warning', `${address} gives no answer for ${name} over HTTPS`);
+    add(
+      'unchecked',
+      `${present}, where the name currently points, does not respond, so there is nothing to compare with`,
+    );
+  if (answer.protocol === 'http') add('warning', `${address} does not respond for ${name} over HTTPS`);
   if (answer.certificateProblem) {
     add('warning', `The certificate that ${address} shows for ${name} is not valid (${answer.certificateProblem})`);
   }

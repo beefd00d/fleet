@@ -33,7 +33,7 @@ export const buildGeoLite = (edition: GeoLiteEdition, builtAt = new Date()): Buf
 
 const blockBytes = 512;
 
-/** An archive as MaxMind sends it: a folder with the licence and the database. */
+/** An archive as MaxMind sends it: a folder with the license and the database. */
 export function buildArchive(files: Record<string, Buffer>): Buffer {
   const entries = Object.entries(files).flatMap(([name, content]) => {
     const header = Buffer.alloc(blockBytes);

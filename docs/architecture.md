@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.129.0 |
+| Version | 0.130.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:30 CST |
+| Last modified | 2027-01-01 18:49 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -196,8 +196,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
-| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/` | `index.tsx` | `GettingStarted`, what is not set up yet. See "An item of Getting started". `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `gettingStarted.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/fleet-host` | `machines.fleet-host.tsx` | `machines/CentralMachineForm`, also linked from `/machines/new` and Uptime until it is done: registers the machine that Fleet runs on, with what the installer knows. Afterwards it only links to the page of that machine | `fleetHost.ts`, `locations.ts`, `catalog.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -209,15 +210,15 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
-| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/general` (Settings > General) | `settings/general.tsx` | `general/GeneralPage`, for settings of the whole installation that belong to no single feature: `TimezoneLine`, `WorkLimitsCard`, and `ReservedNamesForm` | `general.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
 | `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, which the owner sees and edits, and the last 20 messages | `notifications.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, as it does `integrations/HeartbeatForm`, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/TailscaleForm`, `integrations/PorkbunForm`, `integrations/PulseForm` and `integrations/HeartbeatForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
-| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
+| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
 `/settings` itself has no page, so its entry in the breadcrumb is plain text. Only pages in a group of the menu have a breadcrumb, and `AppShell.tsx` draws the entries of all of them. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -262,7 +263,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
-  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
+  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. The installer does not register it: the owner does, at `/machines/fleet-host`. Without them the owner
   types the name, and specs and addresses follow when the worker can read the file.
 
 ## Names of machines in DNS
@@ -368,9 +369,9 @@ forgotten (one whose deletion has no answer yet stays until the next reading), a
 
 **The owner chooses** (`settleOutsideChange`), and sends the record that the page showed. It is refused when anything of it is different by now.
 
-- **Keep what is at Porkbun** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
+- **Keep Porkbun's version** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
   does not manage, because `publishMachineNames` would report it as a conflict for ever. One that was *deleted* comes back with the next setup of the machine, and the page says so.
-- **Put the value of Fleet back** queues `change_records`.
+- **Restore Fleet's version** queues `change_records`.
 
 **An extra A or AAAA record of others** beside a name can be deleted from the page, one at a time (`deleteRecords`, with `mayDelete` in `findSeenRows`). That is the only change that Fleet makes to a record it does not manage, and the way out
 when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. **Undo** cannot put it back while the name has another address, and makes it a record of Fleet when it has none.
@@ -782,12 +783,12 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
   because Fleet comes from another address there.
 - **A machine that joins by hand** needs one command, which turns on Tailscale SSH. For a Proxmox node the command leaves it off.
-- `findOnTailnet` then finds the machine, and the form opens with its address and "Through Tailscale SSH", which fixes port 22 and
+- `findOnTailnet` then finds the machine, and the form opens with its address and "With Tailscale SSH, without a password or key", which fixes port 22 and
   root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
 - **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks, except for a machine whose home has a gateway. `canConnectTo` in `ConnectionForm.tsx` is the rule.
-- **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
+- **A wrong address** is corrected in the form: **Use a different address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
   An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
   unless that try ended with a working login. A public one keeps the port and user of that try. One that is no longer on the machine is not offered, and can be entered again.
@@ -987,7 +988,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 | `healthy` | None of these |
 | `offline` | Not in the spec's table. A machine with `always_on` false that is off: grey, no reasons besides that, and in none of the counts. Also with a critical finding, because nobody can reach it or repair it then |
 
-- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Old data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
+- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Outdated data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
 - **Pulse and Tailscale are no alert before they have an access** (`isSetUp` in `serviceHealth.ts`). Saving one clears the old problem and asks for a poll at once (`readSoon`), so the dashboard never says "not set up" about one that is.
 - **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
 - **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
@@ -1033,7 +1034,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 - The containers of Dokploy, its Traefik and, on the central machine, of Fleet are in a line of their own, with what they use. Of other containers at most 500 for each machine are listed, and the number of the rest is given.
 - CPU is in percent of the whole machine. When a container that runs gives no number, the sum says so.
 - An app that Dokploy calls `error` is a warning of its machine (`serviceWarnings.ts`). One that does not run while Dokploy says `done` is shown and is no warning, because the owner can have stopped it.
-- **Look now** is the full check of the machine, and is there only while Pulse does not show its containers.
+- **Check now** is the full check of the machine, and is there only while Pulse does not show its containers.
 
 ### Finding the machine of a device
 
@@ -1205,15 +1206,15 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 
 `startUpdateRun` queues one job `update_machines` for the machines that were chosen on `/updates`, in the order of that page. Its parameters (`updateRun`) hold the state of each machine. `advanceRun.ts` has the rules.
 
-- **One machine at a time, whatever the limits of Settings > Diagnostics allow** (that page is beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
+- **One machine at a time, whatever the limits of Settings > General allow** (they are beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
 - **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits. It goes on after a restart of the worker, except in the middle of an installation: that job then ends as interrupted, although dpkg goes on, and so does the run. When the worker was off for over an hour, or a backup was restored, `endInterruptedJobs` ends the run before any job starts.
 - **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, no finding is open that was not open before, except about updates, and no monitor of it is down that was up before. A monitor has 4 minutes to come back. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
-- **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
+- **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Continue with the rest** takes all that are not done.
 - **Cancelling** starts no other machine, and takes back an installation that is queued. One that runs goes on to its end.
 - A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way, and while one of them has not been seen since a restart that did not end well. After an hour the run ends.
 - **Refused as a whole** when one of the machines is one that `findUpdatesProblem` refuses, or while another run goes on. No machine is restarted.
 - Alerts of monitors are quiet for a machine whose turn it is, through `findMachineOfRun`. See "Uptime".
-- **To refuse a machine only in these runs,** put the rule into `findRunProblem` (`updateRun.ts`), which the start, **Go on with the rest** and the question before use, and into `start` in `advanceRun.ts`, which asks again before each machine. Not into `findUpdatesProblem`: that also guards
+- **To refuse a machine only in these runs,** put the rule into `findRunProblem` (`updateRun.ts`), which the start, **Continue with the rest** and the question before use, and into `start` in `advanceRun.ts`, which asks again before each machine. Not into `findUpdatesProblem`: that also guards
   single installations, restarts and schedules. The page Updates knows only `canInstall`, so a reason there needs a field in `MachineUpdatesRow`.
 
 ### The restart window
@@ -1281,7 +1282,7 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 | The list of log servers, in their order | Setting `log_servers`, `readLogServers`. Null means that it cannot be read, which is not the same as none. `saveLogServer` keeps the place of each and adds a new one at the end |
 | The two tokens, made once for both | `logServerAccess`, the file `integrations/log-servers` |
 | Why a job may not start | `src/server/logServers/findLogProblem.ts`, asked when it is started, run again, and by the job itself |
-| The card and the part of the first-run setup | `components/logServers/LogServers.tsx`, from `readLogDelivery`. Everything comes from the database: who sends where is from the last check of each machine |
+| The card in Settings > Integrations | `components/logServers/LogServers.tsx`, from `readLogDelivery`. Everything comes from the database: who sends where is from the last check of each machine |
 | How much space the logs use | Task `log_space`, once a day, into the setting `log_space`. A week after the second server it writes one message |
 
 - **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It runs the role `log_server` with the tokens in `/run/fleet/log-server-tokens` and removes that file afterwards
@@ -1525,7 +1526,7 @@ A login at a provider and no machine. Fleet only looks at it. `src/server/sftp/`
 
 Everything that decides when something happens is in UTC: cron expressions, windows, the time of the automatic updates on a machine, billing periods and the days of the readings of disks. The setting `timezone` only says how times are shown and entered. Changing it starts no job and moves no run. A test compares everything that is due in two weeks before and after, and another one lists the only files that read the setting.
 
-- **What is shown:** the setting that the owner saved at the top of Settings > Schedules, or else `FLEET_TIMEZONE`, which the installer wrote. `getTimezone` in `src/server/timezone.ts` gives it, and `readOffsetMinutes` how far it is ahead of UTC.
+- **What is shown:** the setting that the owner saved at the top of Settings > General, or else `FLEET_TIMEZONE`, which the installer wrote. `getTimezone` in `src/server/timezone.ts` gives it, and `readOffsetMinutes` how far it is ahead of UTC.
 - **Never use either of them, or `TZ`, to decide when something happens.** Also no `getHours`, `getDate` or `new Date(year, month, day)`: `compose.yaml` still sets `TZ`, which hides such a mistake on a machine, so the unit tests of schedules run with another `TZ`.
 - **A schedule is converted only in the browser and for a text** (`src/shared/shiftTiming.ts`), with the offset of now, which the server sends with the schedule. `shiftTiming` moves the time, the window and the day together: Monday at 22:00 in Chicago is `0 4 * * 2` in winter and `0 3 * * 2` in summer. The server functions take and give UTC.
 - **Days of the month:** a plain choice is the 1st to the 28th or the last day (`L` in cron), so the 1st at 02:00 in Tokyo is the last day at 17:00 in UTC. The day after the 28th and the day before the last one are not in every month, so `shiftTiming` gives null. The form then refuses it (`findDayProblem`). One that is saved already, because the timezone or the season was another, is shown in UTC and says so.
@@ -1535,7 +1536,7 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 - **It is read from the database each time,** with one prepared query, so a change works in `web` and in the messages of the worker at once. Each process says once which database: `followSavedTimezone`, in `getDatabase` and in the start of the worker. In a unit test that saves a timezone, call it yourself.
 - **A saved value that cannot be read** counts as none, with one line in the log of each process.
 - **Two things have a timezone of their own.** The automatic updates of the central machine, which Fleet never changes, are in `fleet_timezone` of `/etc/fleet/bootstrap.yml`. The System tab cuts days in the timezone that is shown, because the owner chooses a day there.
-- **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > Schedules. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
+- **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > General. Settings > Schedules and the forms with a time of day name the timezone and that page. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
 - **The list** (`listTimezones`) has the United States from east to west, UTC, and then all others by name, each with its offset of now (`describeTimezone`).
 - **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`. `findTimezone` in `src/shared/timezones.ts` gives the new name, which also every machine knows. The server accepts only that one, with its capitals. `FLEET_TIMEZONE` is corrected instead, such as `US/Central` or `america/chicago`, and only a name that does not exist stops the start.
 
@@ -1639,7 +1640,7 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 
 - **What was there before and is not there now is unknown, never fine.** Who breaks in could take away UFW, a program or a unit to end a finding. `settle` in `saveResults.ts` is the one place that decides what `notThere` means, for a check whose whole subject is gone. For a part of it the judge says so with `problem` or `cannotTell`: without an earlier result nothing, and with one the check is unknown and its
   open findings stay until the owner accepts them. Where nothing was open, the row goes after 90 days, or at once when another check says that the thing is gone (`saidBy`, such as `firewall_on` for the rules of UFW). `saidBy` does not count when `fleet-audit` does not look for the thing at all. **This is expected** on such a check (`isNotThere` in `check_result.actual`) ends it and adds nothing to `expected_state`, so the same fault is news when the thing comes back.
-- **Checks end only with `endChecks`.** It writes the event "Not checked any more" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
+- **Checks end only with `endChecks`.** It writes the event "No longer checked" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
 - A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
   `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
 - After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
@@ -1750,7 +1751,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
   - The checks note what is not read. After 6 hours behind, or with something lost, it is also a finding: "Some messages of the kernel were not read".
 - **"Became read-only" ends when the filesystem is mounted again.** `/proc/mounts` alone does not tell it: ext4 and XFS can still say `rw` there after they stopped themselves (seen with Ubuntu 24.04 and Debian 13). So the message of the stop counts until a message of a mount, a restart, or until all its mounts were shown as read-only and are not any more. "re-mounted" proves nothing: with Linux 6.8 `mount -o remount,noatime` works on a filesystem that stopped itself, and still nothing can be written.
 - **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
-- **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "Hardware is managed by the provider", and what nobody can see there.
+- **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "The hardware is managed by the provider", and what nobody can see there.
 - **Read-only** counts when `/etc/fstab` wants the place writable, or when the filesystem stopped itself. Findings from messages of the kernel end 7 days after the last one.
 - **The message for the provider** is made by `describeHardware`, only for a machine at a provider. It has the serial numbers on purpose. Fleet does not send it.
 
@@ -1760,6 +1761,8 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
 ## Fixes
 
 **Fix it** on a finding and every change on the tab Firewall go the same way: a job looks at the machine and changes nothing (`preview_change`), the owner sees the answer in `PreviewDialog`, and a second job makes exactly that (`fix_check` or `change_firewall`).
+
+**What the owner can do with a result is decided in one place,** `src/server/checks/checkActions.ts`. The pages show **Fix it**, **This is expected** and the button for the checks of a firewall by it, and the server functions refuse by it. `findFixProblem` asks it for a finding: when a fix starts, when its preview is confirmed, when such a job is run again, and for DNS names, whose job keeps the finding in its parameters. Never decide it in a component alone.
 
 1. `startFix` (`src/server/fixes/startFixes.ts`) finds the open finding by its mark. `resolveFinding` makes a `MachineChange` of it, from the saved audit, or a reason with commands for the owner. The three kinds are a role of the setup with its tag (`fixTags`), rules of
    the firewall, and one user, key, container or SSH server to take away.
@@ -1788,7 +1791,7 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
 | `firewall` | The role arms and confirms by itself |
 | Other roles | None. They cannot close the way in. Fleet still logs in before and after |
 
-A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`).
+A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`). So a job that did not succeed can be run again although a check no longer sees the finding, but not when Fleet cannot fix it or no longer checks the machine.
 
 After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. What the check takes for the work of a job is in "After a job of Fleet" above.
 
@@ -1798,9 +1801,9 @@ After a rule was removed `forgetRules` takes it out of the expected state, or it
 
 ## How to add
 
-**The location lookup** has one card for several services (`components/locationLookup/`), which is also the last part of the first-run setup. Each part is a `LookupPart` with its own state, and the card shows the first state that is not "Working". Who is asked in which order is in `docs/integrations.md`.
+**The location lookup** has one card for several services (`components/locationLookup/`), and one entry in "Getting started" for all of them. Each part is a `LookupPart` with its own state, and the card shows the first state that is not "Working". Who is asked in which order is in `docs/integrations.md`.
 
-**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Not working, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Not working, Cannot be decrypted) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it. When most installations need it, add it to "Getting started" too, as below.
 
 **A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
 
@@ -1856,8 +1859,13 @@ For a text on something else, follow the label of an address:
 
 `EditableDetail` and `DetailInput` are only for machines. For a DNS record, read "DNS records" in `docs/data-model.md` first: it says which columns a reading or a job writes, and when a row goes.
 
-**A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
-and give it a form in `SetupChecklist.tsx`.
+**An item of Getting started.** Add one entry to `items` in `src/server/setup/gettingStarted.ts`: its key, title, purpose, the page with the ID of the card, and how its state is read. The panel on the dashboard shows it by itself.
+
+- **The form is on its real page and nowhere else.** The panel only links to it. A card of `IntegrationCard` has the ID `<name>-card`.
+- **Read the state from the database and local files only,** because the dashboard waits for it. Never ask an outside service there. For keys that were tested when they were saved, `describeKeys` is enough.
+- **Call `bringItemBack` where its keys are saved.** Otherwise an item that was skipped once stays hidden when it stops working later.
+- **Never change a key.** What the owner skipped is saved under it, in `setup_skipped_items`.
+- **An installation that had nothing left to do sees the panel again** when an item is added. That is right for something new to set up, and wrong for what has a good default. Give the second kind `isOptional: true`, as the location lookup has: while it is not set up it is listed, but does not make the panel appear. When its last test or lookup failed, also for a moment, it does.
 
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
 somebody has followed it: the page then says so. The mark means that a person or an agent followed the steps to the end on real or virtual
@@ -1940,7 +1948,7 @@ type that the worker does not know stays queued.
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 | `location_database_refresh` | `0 4 2 * *` | Beside the loop. Does nothing while GeoLite2 is in use |
-| `geolite_refresh` | Every 86,400 seconds, and at most 7 days apart because of the licence | Beside the loop. While DB-IP is chosen it only deletes what is left of GeoLite2 |
+| `geolite_refresh` | Every 86,400 seconds, and at most 7 days apart because of the license | Beside the loop. While DB-IP is chosen it only deletes what is left of GeoLite2 |
 | `pulse_read` | Every 30 seconds | Beside the loop. A poll. Does nothing until Pulse is connected |
 | `dokploy_read` | Every minute | Beside the loop. A poll. Does nothing without the read-only key of Dokploy |
 | `tailscale_read` | Every 300 seconds | Beside the loop. A poll. Does nothing without a client of Tailscale |
@@ -2002,7 +2010,7 @@ Work on DNS is the exception: `domains_read` and the steps of jobs that read or 
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
 - A task has no `JobContext`. For `fleet-audit` use `auditAlone` (`src/worker/readMachine/auditAlone.ts`). Another command needs a temporary folder, `writeKnownSshFiles` and `runSsh`, as in that file.
 
-**The look at the location databases** is no scheduled task and leaves no `schedule_run`, because the owner could turn a task off and the licence of GeoLite2 still counts. `work` in `src/worker/main.ts` starts `keepLocationDatabases` (`src/worker/locationDatabase.ts`)
+**The look at the location databases** is no scheduled task and leaves no `schedule_run`, because the owner could turn a task off and the license of GeoLite2 still counts. `work` in `src/worker/main.ts` starts `keepLocationDatabases` (`src/worker/locationDatabase.ts`)
 without waiting for it. At the start and then every hour it deletes GeoLite2 when that is too old or damaged, downloads DB-IP when that has to answer and is missing, and looks up again what was read from GeoLite2.
 The monthly task `location_database_refresh` is one. Both call `refreshDbIp`, and that `downloadOnce`, which joins a download that runs already. It may take
 10 minutes and ends when its `signal` says that the worker stops. A task in the loop that waited for it would keep
@@ -2059,11 +2067,12 @@ Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsFor
 schema of the server. It makes the card, the form and the button:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
-  A button that starts something, such as **Back up now** or **Reset to default**, works at once. Filters that only change what is shown are no settings.
+  A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Fill in the defaults** on a `SettingCard` only fills in the fields, and **Save** is still needed. Filters that only change what is shown are no settings.
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
-- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which are a part of the setup and send their text, and a schedule, whose form is a window.
+- **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which send their text, and a schedule, whose form is a window.
 - **The width of the cards on these pages is `max-w-settings`,** set once in `styles.css`. Only the list of Diagnostics is wider.
+- **A short list in such a form** is one field with a control of its own, as `BenchmarkPlaces`: a list with **Edit** and **Remove**, and a window that changes the form and saves nothing.
 - **The addresses for notifications** use `useSettingForm` without the card, because theirs also has a state, a test and **Remove**.
 - **A form for a key or an address that is never shown,** such as that of the heartbeat, has nothing to compare. Its button is **Test and save** or **Test and replace**, for Pulse without the test **Save** or **Replace**, and `useIsEntered` keeps it disabled while all fields are empty.
 - Add the form to `tests/end-to-end/settings.spec.ts`, which goes through all pages of Settings.

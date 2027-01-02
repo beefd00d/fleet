@@ -29,7 +29,7 @@ export async function lookAtTrueNasFromOutside(
     (transaction): TaskOutcome => {
       const current = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
       if (!current || !listTrueNasSeenFromOutside(transaction).some(({ id }) => id === machineId)) {
-        return { skipped: 'Fleet does not check this machine any more' };
+        return { skipped: 'Fleet no longer checks this machine' };
       }
       // Only the owner enters and removes the addresses of such a machine.
       if (listPublicAddresses(transaction, current).length === 0) {

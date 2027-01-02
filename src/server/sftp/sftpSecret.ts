@@ -25,7 +25,7 @@ export function readSftpPassword(settings: SftpSettings, machineId: string, plac
     return isSame ? secret.password : null;
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The password of an SFTP storage cannot be opened', {
+    writeLog('error', 'The password of an SFTP storage cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return null;
