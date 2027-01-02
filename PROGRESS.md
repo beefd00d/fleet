@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.59.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:51 CST |
+| Last modified | 2027-01-01 20:08 CST |
 
 ## Standing rules for everyone working on this
 
@@ -132,23 +132,27 @@ Open points:
    errors from the logs, the logs of TrueNAS, and the closing of the ports of the log servers to containers. A separate agent tried
    to break the delivery of logs and found ten faults. Running: the log servers are moved from Dokploy to a role with systemd units,
    together with the fixes of those faults. After that: a second short break test, the acceptance test of Phase 4, then Phase 4b.
-2. What 0.3.0 was released without, listed below.
+2. The tree view, which is in the Phase 3 scope of `FLEET_SPEC.md`, is not built and moves to a later phase. The owner has been told.
+3. What 0.3.0 was released without testing, listed below.
 
 **Not tested before 0.3.0:**
 
 - One acceptance test of 3a to 3d on the merged state, and the documentation test of 3a to 3d by a fresh reader. Neither was run.
 - Anything on rented servers. The provider of the test servers has locked the account, so the tests ran on virtual machines of a Proxmox
   server. A real public address and the IPv6 of a provider were not tested.
-- Parts of the update from 0.2.0. Tested on virtual machines, with images built from `a1d10426` and served from a test registry: `install.sh` on
-  Ubuntu 24.04 and Debian 13, the button on Debian 13, and going back. Data was kept and closed SSH stayed closed. Not tested: the download from
-  GitHub and its signature (first tested after the release), an update that restarts the machine, Ubuntu 26.04, and a full disk in the middle
-  of the migration of the database.
-- That the role `audit` renews the saved answer after an update (`renew.yml`). It was changed after that test and has only tests on made-up files.
+- Parts of the update from 0.2.0: the download from GitHub, its signature and the images built by Actions (first tested after the release), an
+  update that restarts the machine, a restart of a Debian 13 machine with a full root disk, a disk that fills between two migrations, and
+  Ubuntu 26.04.
+- A fresh installation of 0.3.0. All test machines were updated from 0.2.0.
 - In the acceptance test of Phase 3, four of the six "Done when" items of section 13 of `FLEET_SPEC.md` held. Live data of Pulse holds for the
   central machine only, until the owner adds the policy rule in `TODO.md` row 12. TrueNAS was not in that test.
 - After the last fixes of the firewall, a repeat of the take-back of `fleet-rollback load`. The package guard was repeated and works: with a line
   waiting in the files of UFW, a new installation of `openssh-server` opened port 5822 on a machine without the guard and not on one with it.
   The warning about a missing guard appears, and **Fix it** installs the guard. The known limits are in `KNOWN_ISSUES.md` (502 to 509).
+
+The candidate passed two rounds of update tests, the first as `a1d10426` and the second as `b7dd8ba7`, from the published 0.2.0 on Ubuntu 24.04 and Debian 13 virtual machines on 2027-01-01: `install.sh`, the
+button with a test release, **Go back**, a full disk, and interruptions. Data was kept, closed SSH stayed closed, and the
+saved audit was newer than the program before the run ended.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

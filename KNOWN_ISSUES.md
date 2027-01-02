@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:48 CST |
+| Last modified | 2027-01-01 20:08 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -355,3 +355,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 569 | When such a schedule, or a cron expression with a day or a name that cannot move, comes from a version that kept schedules in the timezone, its time is converted and its day is not, or nothing is when the time cannot be read | It can run a day or some hours away from before. An event of the machine or of Fleet says which one | Look at the schedule once and save what you want |
 | 577 | **Settings > Schedules** lists a next benchmark run for the central machine, which is never measured | The time is wrong: the run is skipped | None needed |
 | 578 | On a central machine whose public SSH was never closed, the finding "SSH listens only on its own port" says "An SSH server that Fleet did not set up" about port 22, although it is the SSH server that Fleet set up | The text is misleading. The finding is right: port 22 answers | Close public SSH with `install.sh --lockdown`, or accept the finding with a reason |
+| 579 | After `install.sh --lockdown` on the central machine, **Check now** can still show "Public SSH is closed" and "SSH listens only on its own port" as critical, because the lockdown does not renew the saved audit | Two wrong findings until the audit has run again: about 2 minutes after the restart, or up to an hour without one | Wait about 3 minutes, or run `sudo systemctl start fleet-audit` on the machine, then press **Check now** |
+| 580 | With a very large database, `web` does not start on a full disk, because its read-only copy counts against the 512 MB memory limit. It worked at 323 MB and was killed again and again at 624 MB, without a line in the log. The databases in the tests were 23 MB. When `/tmp` is too small for the copy, `web` restarts in a loop and logs `ENOSPC` with `copyfile` | No pages until there is space | Free some space. Fleet then starts by itself |
+| 581 | After an update that failed on a full disk, `fleet status` still says "Putting back Fleet 0.2.0 failed too", although 0.2.0 runs again | The text is out of date | Look at the version and the state of `web` and `worker` in the same output |
+| 582 | With the data folder on a filesystem of its own, `fleet status` shows the free space of the root disk and no problem when the data folder is full | The number is misleading. `install.sh` never sets a machine up that way | `df -h /var/lib/fleet` |
