@@ -526,7 +526,7 @@ describe('the migration that puts the deliveries on the messages', () => {
     const loginsBefore = connection.prepare(logins).all();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(7);
+    expect(applied).toBe(8);
     expect(losses).toEqual([]);
     expect(readAll()).toEqual(before);
     expect(connection.prepare(logins).all()).toEqual(loginsBefore);
@@ -647,7 +647,7 @@ describe('the migration for uptime and SFTP storage', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(4);
+    expect(applied).toBe(5);
     expect(losses).toEqual([]);
     expect(readAll()).toMatchObject(before);
     expect(database.select().from(sftpEndpoint).get()).toMatchObject({ status: 'untested', keyType: null });
@@ -707,7 +707,7 @@ describe('the migration for services and certificates', () => {
     const before = readAll();
 
     const { applied, losses } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
-    expect(applied).toBe(3);
+    expect(applied).toBe(4);
     expect(losses).toEqual([]);
     const after = readAll();
     expect(after).toMatchObject(before);
@@ -718,6 +718,22 @@ describe('the migration for services and certificates', () => {
       { https: null },
       { failed_attempts: 0 },
       { proxy: null, last_error: null },
+    ]);
+  });
+});
+
+describe('the migration for the times of polls', () => {
+  it('keeps every run, and only loses times that cannot be read', async () => {
+    const { database, backupDirectory, insert } = await prepareDatabaseAt('0012_address_lookup');
+    const run = { task_key: 'quick_check', due_at: 1, started_at: 1, result: 'succeeded' };
+    insert('schedule_run', { ...run, id: 'measured', timings: '{"waited":5}' });
+    insert('schedule_run', { ...run, id: 'older', timings: null });
+    insert('schedule_run', { ...run, id: 'damaged', timings: '{"waited":' });
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(database.$client.prepare('select id, timings from schedule_run order by id').all()).toEqual([
+      { id: 'damaged', timings: null },
+      { id: 'measured', timings: '{"waited":5}' },
+      { id: 'older', timings: null },
     ]);
   });
 });

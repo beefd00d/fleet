@@ -36,7 +36,7 @@ const longestAskedPauseMilliseconds = 3_600_000;
  */
 export const sendNotifications: FleetTask = async (database, settings, signal) => {
   const saved = readTargets(settings);
-  if (saved.state === 'missing') return;
+  if (saved.state === 'missing') return { isNotSetUp: true };
   if (saved.state === 'unreadable') throw new Error(unreadableTargetsProblem);
   settleInterrupted(
     database,
@@ -53,6 +53,7 @@ export const sendNotifications: FleetTask = async (database, settings, signal) =
   if (broken) throw broken.reason;
   const found = results.flatMap((result) => (result.status === 'fulfilled' && result.value) || []);
   if (found.length > 0) throw new Error(found.join('. '));
+  return undefined;
 };
 
 interface SendOptions {

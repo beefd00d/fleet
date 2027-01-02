@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:49 CST |
+| Last modified | 2027-01-01 19:13 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -122,6 +122,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
 | `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself, and in `schedule` also for the default of all machines |
+| `poll_hour` | How long the polls of an hour took, one row for each poll and hour. See "Schedules" | |
 | `task_request` | A task that must run soon, whatever its schedule says. At most one for each task and machine, and gone when the run starts | `machine`, or null |
 | `integration_state` | How the last poll of an outside service went, one row for each. Overwritten each time | |
 | `notification` | The outbox: what waits to be sent to the owner, and what was sent. See "Notifications" in `docs/architecture.md` | `machine`, null once deleted |
@@ -159,7 +160,7 @@ run `pnpm db:generate`.
 | `monitor`, `monitor_state` | `type`, `address_family`, `expect`, `reach`; `state`, `address_family` |
 | `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
 | `certificate`, `certificate_target` | `status`; `method` |
-| `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
+| `job`, `job_step`, `schedule_run`, `poll_hour` | `status`; `status`; `result`; `last_state` |
 | `notification` | `kind`, `severity` |
 
 These have no list in the database, so a new value needs no migration:
@@ -167,7 +168,7 @@ These have no list in the database, so a new value needs no migration:
 - `job.type` and `job_step.key`. The code has them in `src/shared/jobs.ts`.
 - `snapshot.integration`, `integration_link.integration`, `discovered_item.integration`
 - `event.type`, `event.actor`, `setting.key`
-- `schedule.task_key`, `schedule_run.task_key`, `task_request.task_key`. The code has them in `src/shared/schedules.ts`
+- `schedule.task_key`, `schedule_run.task_key`, `poll_hour.task_key`, `task_request.task_key`. The code has them in `src/shared/schedules.ts`
 - `integration_state.integration`
 - `expected_state.check_key`, `check_result.check_key`. The code has them in `src/shared/checks.ts`
 - `check_result.last_known_status`, `last_known_severity`. TypeScript has the lists, but the database does not check them: see "Migrations"
@@ -366,7 +367,7 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- **Removed today:** rows of `schedule_run` that started more than 90 days ago, except the last one of each task, after each nightly backup that worked
+- **Removed today:** rows of `schedule_run` that started more than 90 days ago, except the last one of each task, and rows of `poll_hour` of hours before that, after each nightly backup that worked
   (`removeOldRuns`). With the backup switched off nothing is removed.
 - `monitor_result` is kept for 7 days and `monitor_result_hour` for 1 year. `rollUp` removes them, once an hour.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`.
@@ -556,13 +557,21 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 
 | Column of `schedule_run` | Means |
 |---|---|
-| `task_key`, `machine_id` | The task and its machine. There is no link to the row in `schedule`. Polls have no rows here: see `integration_state` |
+| `task_key`, `machine_id` | The task and its machine. There is no link to the row in `schedule`. Polls have no rows here: see `integration_state` and `poll_hour` |
 | `due_at`, `started_at`, `finished_at` | When it should have started, when it did, and when it ended. The next time is counted from `started_at` |
 | `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` when it could not do its work and that is no failure, such as a job that worked on the machine |
 | `skip_reason` | Why it was skipped, for the owner. The reason of a failure is only in the log of `worker` |
 | `timings` | What it waited for, the parts of each login, and whether it was cut off: `RunTimings` in `src/shared/diagnostics.ts`. Null when there is nothing to tell, and for runs of older versions. Only numbers, reasons from a fixed list and IDs of machines. Removed with its row |
 
-`schedule_run_started_at_index` and `job_step_times_index` are for Settings > Diagnostics. The second has every column that is counted, because `output` comes before the times in a row and can be long.
+`schedule_run_times_index` and `job_step_times_index` are for Settings > Diagnostics. The first has all that is counted, also three values of `timings`, so damaged JSON cannot be saved there: see "The graphs of Diagnostics" in `docs/architecture.md`. `schedule_run_started_at_index` finds the first record. The second has every column that is counted, because `output` comes before the times in a row and can be long.
+
+| Column of `poll_hour` | Means |
+|---|---|
+| `task_key`, `hour` | The poll, and when the hour begins in UTC. One row for both. A run is in the hour in which it started |
+| `runs` | All of them. Those that were skipped or interrupted are only in this number |
+| `succeeded_runs`, `failed_runs`, `succeeded_time`, `failed_time`, `slowest_succeeded`, `slowest_failed` | Exact, in milliseconds. Zero without such a run |
+| `succeeded_buckets`, `failed_buckets` | How many runs took about as long, such as `{"66":118,"67":2}`, by the number of `bucketOf` in `durationBuckets.ts`. **Changing the width of a bucket makes the saved ones wrong** |
+| `last_at`, `last_state` | When the last run started, and how it ended |
 
 ## Checks and notifications
 
@@ -591,7 +600,7 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-4` now). Databases that have it will not run it again.
-- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel, and `0012_address_lookup` from the location lookup. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). The phases 3a to 3d share `0009_uptime_and_sftp`, which was made before them, so none of them makes one. It adds `address_family` without a default, which SQLite refuses for a table with rows. That is safe only because no version ever wrote a result or an incident. `0011_notification_panel` came later, from the work on that panel, and `0012_address_lookup` from the location lookup. `0013_poll_hours` is from the graphs of Diagnostics. Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. The Phases 4 and 4b share `0010_services_and_certificates` from their foundation in the same way. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

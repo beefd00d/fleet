@@ -187,6 +187,10 @@ export const scheduleRunResults = ['running', 'succeeded', 'failed', 'skipped'] 
 export const scheduleRunResultSchema = z.enum(scheduleRunResults);
 export type ScheduleRunResult = z.infer<typeof scheduleRunResultSchema>;
 
+/** `interrupted` when Fleet was stopped during it. */
+export const pollStates = ['succeeded', 'failed', 'skipped', 'interrupted'] as const;
+export type PollState = (typeof pollStates)[number];
+
 export const benchmarkTriggers = ['schedule', 'manual', 'setup'] as const;
 export const benchmarkTriggerSchema = z.enum(benchmarkTriggers);
 export type BenchmarkTrigger = z.infer<typeof benchmarkTriggerSchema>;

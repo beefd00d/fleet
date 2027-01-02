@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.132.0 |
+| Version | 0.133.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:09 CST |
+| Last modified | 2027-01-01 19:13 CST |
 
 ## The web app
 
@@ -188,7 +188,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, and filters that survive a reload |
+| `tests/unit/diagnosticGraphs.test.ts` | The graphs of that page: the sums and their order, medians with a stuck run and with equal values, what runs at once at the edges of a part and of the period, jobs that pause, what is not known, and the axes. Their speed was measured by hand too |
+| `tests/unit/pollRecord.test.ts` | How long polls take: savings in between, the edge of an hour, a saving that fails halfway or on a full disk, a stop of the worker, how far the buckets are off, 90 days, and what the page makes of it. What it costs was measured by hand: see "The times of polls" in `docs/architecture.md` |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, the graphs with the period, a press on a bar and the keys, the hours of a poll, and the old numbers while another period is read |
 | `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
 | `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
@@ -225,7 +227,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays. The only test that measures the contrast of records, findings and History, in light and dark: a new text beside a record belongs there |
 | `tests/end-to-end/integrations.spec.ts` | The keys in Settings > Integrations |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
-| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
+| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks, ways into a machine and the times of polls read the same from the copy |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full. A start of `web` and the worker after a clean stop, without room for a new file, is in `tests/integration/worker.test.ts` |
 | `bootstrap/roles/fleet_app/tests/test_secret_key.py` | Where `FLEET_SECRET_KEY` comes from and that it stays the same: only in `settings.env`, only in the second file, in neither, different in both, damaged. Also that the most detailed output does not show it |
 | `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |

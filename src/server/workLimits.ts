@@ -4,6 +4,8 @@ import { recordEvent } from './events/events';
 import { readSavedSetting, writeSavedSetting } from './savedSettings';
 
 const settingKey = 'work_limits';
+/** How the event of a change begins. Its type is also that of the limits of health. */
+export const limitsChangedMessage = 'Work at the same time: ';
 const { machinesAtOnce, jobsAtOnce } = workLimitBounds;
 const firstLimits: WorkLimits = { machinesAtOnce: machinesAtOnce.first, jobsAtOnce: jobsAtOnce.first };
 
@@ -21,7 +23,7 @@ export function saveWorkLimits(database: Database, limits: WorkLimits, actor: st
       recordEvent(transaction, {
         machineId: null,
         type: 'limits_changed',
-        message: `Work at the same time: from ${describe(before)} to ${describe(limits)}`,
+        message: `${limitsChangedMessage}from ${describe(before)} to ${describe(limits)}`,
         actor,
       });
     },

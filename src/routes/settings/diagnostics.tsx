@@ -1,31 +1,67 @@
 import { PageContainer } from '@ant-design/pro-components';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { describeFailure } from '../../components/connection/connection';
 import { DiagnosticsPage } from '../../components/diagnostics/DiagnosticsPage';
-import { diagnosticsSearchSchema, toRequest } from '../../components/diagnostics/diagnosticsSearch';
-import { diagnosticsQuery, diagnosticsSetupQuery } from '../../functions/diagnostics';
+import {
+  diagnosticsSearchSchema,
+  toRequest,
+  type DiagnosticsSearch,
+} from '../../components/diagnostics/diagnosticsSearch';
+import { useToast } from '../../components/notifications/useToast';
+import {
+  diagnosticsQuery,
+  diagnosticsSetupQuery,
+  runningAtOnceQuery,
+  workTimesQuery,
+} from '../../functions/diagnostics';
+
+const readNumbers = (queryClient: QueryClient, search: DiagnosticsSearch) =>
+  Promise.all([
+    queryClient.query({ ...diagnosticsSetupQuery(), staleTime: Infinity }),
+    queryClient.query({ ...diagnosticsQuery(toRequest(search)), staleTime: Infinity }),
+    queryClient.query({ ...workTimesQuery(toRequest(search)), staleTime: Infinity }),
+    queryClient.query({ ...runningAtOnceQuery(toRequest(search)), staleTime: Infinity }),
+  ]);
 
 export const Route = createFileRoute('/settings/diagnostics')({
   validateSearch: diagnosticsSearchSchema,
   loaderDeps: ({ search }) => search,
-  loader: ({ context: { queryClient }, deps }) =>
-    Promise.all([
-      queryClient.query({ ...diagnosticsSetupQuery(), staleTime: Infinity }),
-      queryClient.query({ ...diagnosticsQuery(toRequest(deps)), staleTime: Infinity }),
-    ]),
+  loader: ({ context: { queryClient }, deps }) => readNumbers(queryClient, deps),
   component: Diagnostics,
 });
 
 function Diagnostics() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [next, setNext] = useState<DiagnosticsSearch | null>(null);
+  const lastChoice = useRef<DiagnosticsSearch | null>(null);
+  useEffect(
+    () => () => {
+      // An answer that comes after the owner left must not bring this page back.
+      lastChoice.current = null;
+    },
+    [],
+  );
+  // Read before the address changes. The loader alone would replace the page with the problem, and the old numbers would be gone.
+  const show = async (changed: DiagnosticsSearch) => {
+    const chosen = { ...search, ...lastChoice.current, ...changed };
+    lastChoice.current = chosen;
+    setNext(chosen);
+    const problem = await readNumbers(queryClient, chosen).then(() => null, describeFailure);
+    if (lastChoice.current !== chosen) return;
+    if (problem === null) await navigate({ search: chosen, replace: true, resetScroll: false });
+    else toast.error(problem);
+    if (lastChoice.current !== chosen) return;
+    lastChoice.current = null;
+    setNext(null);
+  };
   return (
     <PageContainer title="Diagnostics">
-      <DiagnosticsPage
-        search={search}
-        onSearch={(changed) =>
-          void navigate({ search: (present) => ({ ...present, ...changed }), replace: true, resetScroll: false })
-        }
-      />
+      <DiagnosticsPage search={search} next={next} onSearch={(changed) => void show(changed)} />
     </PageContainer>
   );
 }

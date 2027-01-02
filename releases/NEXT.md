@@ -67,6 +67,7 @@
 - **A schedule can be on the last day of the month.**
 - **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. Connect it in Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
 - **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
+- **Graphs on Settings > Diagnostics** for the last 24 hours, 7, 30 or 90 days: which tasks and jobs take the most time in total, which take long each time, and how much runs and waits at once compared with your limits. Select a bar to show its work in the table, and a row to see when it became slower. Frequent polls, such as reading Pulse, are counted from this update on, as hourly totals.
 
 ## To do by hand
 

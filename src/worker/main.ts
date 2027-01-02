@@ -21,11 +21,13 @@ import { readWorkLimits } from '../server/workLimits';
 import { cleanUp, eraseLeftLogins } from './cleanUp';
 import { jobDefinitions } from './jobDefinitions';
 import { keepLocationDatabases } from './locationDatabase';
+import { savePollRecord } from './pollRecord';
 import { runJob } from './runJob';
 import { saveUntilItWorks } from './saveUntilItWorks';
 import { mayLookUpNames, runDueTasks, type RunningTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
+const pollRecordMilliseconds = 60_000;
 const refreshPauseMilliseconds = 5 * 60 * 1000;
 
 const stopping = new AbortController();
@@ -104,6 +106,7 @@ async function work() {
   const besideLoop = new Map() as RunningTasks;
   let keys: Promise<void> | undefined;
   let eraser: NodeJS.Timeout | undefined;
+  let recorder: NodeJS.Timeout | undefined;
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
       await pause();
@@ -121,6 +124,7 @@ async function work() {
     }
     // Not in the loop, which can wait for a full disk or a task.
     eraser = setInterval(() => eraseLeftLogins(database, settings), pollMilliseconds);
+    recorder = setInterval(() => savePollRecord(database), pollRecordMilliseconds);
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
@@ -134,6 +138,8 @@ async function work() {
     stopping.abort();
     await Promise.allSettled([keys, ...runningJobs, ...besideLoop.values()]);
     clearInterval(eraser);
+    clearInterval(recorder);
+    savePollRecord(database);
     database.$client.close();
   }
 }

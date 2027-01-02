@@ -243,6 +243,7 @@ describe('another timezone', () => {
       'src/functions/general.ts',
       'src/functions/schedules.ts',
       'src/functions/system.ts',
+      'src/server/diagnostics/timeAxis.ts',
       'src/server/formatMoment.ts',
       'src/server/integrations/heartbeatAccess.ts',
       // Only so that the browser writes the times of its own messages in it.
