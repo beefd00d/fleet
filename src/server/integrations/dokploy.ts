@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import type { DokployAccess } from '../../shared';
+import type { CertificateFiles } from '../certificates/certificateFiles';
 import { readLimitedText, TooLongError } from './limitedText';
 
 // The only code that talks to Dokploy. Its answers can have environment variables, passwords and private keys in them, so an answer
@@ -9,6 +10,8 @@ import { readLimitedText, TooLongError } from './limitedText';
 const answerMilliseconds = 10_000;
 /** `server.setup` answers when it is done. Below the 5 minutes after which `fetch` gives up by itself. */
 const setupMilliseconds = 4 * 60_000;
+/** Dokploy itself waits 2 minutes and 15 seconds for a machine that says nothing. */
+const certificateMilliseconds = 3 * 60_000;
 const retryPausesMilliseconds = [1000, 4000];
 /** `project.all` has about 200 bytes for each service. */
 const mostBytes = 2 * 1024 * 1024;
@@ -97,8 +100,9 @@ const projectSchema = z.object({ projectId: dokployId, name: shownText, environm
 const projectEnvironmentSchema = z.object({ environmentId: dokployId, name: shownText });
 const environmentSchema = z.looseObject(projectEnvironmentSchema.shape);
 
+const hostName = z.string().regex(/^(\*\.)?[\p{L}\p{N}._-]{1,253}$/u);
 const domainSchema = z.object({
-  host: z.string().regex(/^(\*\.)?[\p{L}\p{N}._-]{1,253}$/u),
+  host: hostName,
   https: z.boolean(),
   certificateType: shownText,
 });
@@ -142,6 +146,23 @@ const validationSchema = z.object({
 
 const sshKeySchema = z.object({ sshKeyId: dokployId, name: shownText, publicKey: z.string().trim().min(1).max(2000) });
 export type DokploySshKey = z.infer<typeof sshKeySchema>;
+
+const certificateSchema = z.object({
+  certificateId: dokployId,
+  name: shownText,
+  // Must be there, as that of a service.
+  serverId: dokployId.nullable(),
+});
+export type DokployCertificate = z.infer<typeof certificateSchema>;
+const changedCertificateSchema = certificateSchema.extend({
+  /**
+   * Names for which Traefik goes on with a certificate that it got by itself, although this one is there. That lasts until Dokploy has taken
+   * the other one out and restarted Traefik.
+   */
+  certificateConflicts: z.array(hostName),
+});
+export type ChangedDokployCertificate = z.infer<typeof changedCertificateSchema>;
+
 const privilegesForSetup: readonly string[] = ['sudo', 'root'];
 
 interface Request {
@@ -393,5 +414,36 @@ export function changeDokploy(access: DokployAccess, signal: AbortSignal) {
       ];
       return parts.filter(([, isThere]) => !isThere).map(([name]) => name);
     },
+    /** Without the certificates themselves, which Dokploy sends with their private keys. */
+    listCertificates: async (): Promise<DokployCertificate[]> =>
+      readList(certificateSchema, await ask(access, { path: 'certificates.all', signal })),
+    /**
+     * Writes it on the server, where Traefik reads it without a restart. Null is Dokploy's own server. **After an error it can be in the list all
+     * the same,** because Dokploy saves it before it writes the files. Look for it there, or a second one is made.
+     */
+    createCertificate: async ({
+      name,
+      serverId,
+      files: { certificate: certificateData, privateKey },
+    }: {
+      name: string;
+      serverId: string | null;
+      files: CertificateFiles;
+    }): Promise<ChangedDokployCertificate> => {
+      const organizationId = await readOrganization();
+      const body = { name, certificateData, privateKey, organizationId, ...(serverId && { serverId }) };
+      return read(changedCertificateSchema, await post('certificates.create', body, certificateMilliseconds));
+    },
+    /** On the server that it is on. Dokploy cannot move one. After an error it can be new in Dokploy and old on the server, so send it again. */
+    replaceCertificate: async (
+      certificateId: string,
+      { certificate: certificateData, privateKey }: CertificateFiles,
+    ): Promise<ChangedDokployCertificate> => {
+      const body = { certificateId, certificateData, privateKey };
+      return read(changedCertificateSchema, await post('certificates.update', body, certificateMilliseconds));
+    },
+    /** Throws a `DokployError` with `isGone` when there is no such certificate any more. */
+    removeCertificate: (certificateId: string) =>
+      change('certificates.remove', { certificateId }, certificateMilliseconds),
   };
 }

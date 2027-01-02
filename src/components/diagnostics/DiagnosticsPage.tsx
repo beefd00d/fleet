@@ -12,6 +12,8 @@ import {
   fleetItself,
   fleetTaskKeys,
   jobTitles,
+  jobTypes,
+  jobTypesToCome,
   machineTaskKeys,
   taskDefinitions,
   type DiagnosticPeriod,
@@ -41,7 +43,9 @@ const taskOptions = [...fleetTaskKeys, ...machineTaskKeys].map((key) => ({
   value: key as string,
   label: taskDefinitions[key].title,
 }));
-const jobOptions = Object.entries(jobTitles).map(([value, label]) => ({ value, label }));
+const jobOptions = jobTypes
+  .filter((type) => !jobTypesToCome.includes(type))
+  .map((type) => ({ value: type as string, label: jobTitles[type] }));
 
 /** Most answers come before it, and a spinner for a moment only flickers. */
 const spinnerDelayMilliseconds = 150;

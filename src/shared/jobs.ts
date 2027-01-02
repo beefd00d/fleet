@@ -37,6 +37,9 @@ export const jobTypes = [
   'deploy_log_server',
   'test_log_servers',
   'read_log_errors',
+  'issue_certificate',
+  'deliver_certificate',
+  'protect_private_name',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -73,6 +76,9 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   deploy_log_server: 'Install the log server',
   test_log_servers: 'Test a log server',
   read_log_errors: 'Read the latest errors',
+  issue_certificate: 'Get a certificate',
+  deliver_certificate: 'Deliver a certificate to the machine',
+  protect_private_name: 'Close a private name to the internet',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -149,10 +155,16 @@ export const jobStepKeys = {
   deploy_log_server: ['deploy_log_server'],
   test_log_servers: ['test_log_servers'],
   read_log_errors: ['read_log_errors'],
+  issue_certificate: ['issue_certificate'],
+  deliver_certificate: ['deliver_certificate'],
+  protect_private_name: ['protect_private_name'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
 const domainJobTypes = ['read_domains', 'check_service', 'change_records', 'point_name'] as const satisfies JobType[];
+/** Nothing starts these yet, so nobody can choose them. */
+export const jobTypesToCome: readonly JobType[] = ['issue_certificate', 'deliver_certificate', 'protect_private_name'];
+
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The only job that changes a TrueNAS system. Every other one refuses such a machine. */
@@ -219,6 +231,9 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   deploy_log_server: 'Install VictoriaLogs and its gateway',
   test_log_servers: 'Stop it for a few minutes and compare',
   read_log_errors: 'Read from a log server',
+  issue_certificate: 'Prove control of the name and get the certificate',
+  deliver_certificate: 'Install the certificate and check that it is served',
+  protect_private_name: 'Close the name and test it from outside',
 };
 
 /**

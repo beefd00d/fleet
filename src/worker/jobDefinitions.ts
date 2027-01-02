@@ -3,6 +3,8 @@ import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
 import { runBenchmark } from './benchmarks/runBenchmark';
+import { deliverCertificate } from './certificateDelivery/deliverCertificate';
+import { issueCertificate } from './certificates/issueCertificate';
 import { checkService } from './domains/checkService';
 import { changeRecords, readAllDomains } from './domains/records';
 import { testSite } from './domains/testSite';
@@ -20,6 +22,7 @@ import { previewChange } from './fixes/previewChange';
 import { changeFirewall } from './fixes/changeFirewall';
 import { installUpdates } from './updates/installUpdates';
 import { applyUpdateSchedule } from './updates/applyUpdateSchedule';
+import { protectPrivateName } from './privateNames/protectPrivateName';
 import { installPulseAgent } from './pulse/installPulseAgent';
 import { restartMachine } from './updates/restartMachine';
 import { updateMachines } from './updates/updateMachines';
@@ -84,4 +87,7 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   deploy_log_server: { steps: { deploy_log_server: deployLogServer } },
   test_log_servers: { steps: { test_log_servers: testLogServers } },
   read_log_errors: { steps: { read_log_errors: readLogErrors } },
+  issue_certificate: { steps: { issue_certificate: issueCertificate } },
+  deliver_certificate: { steps: { deliver_certificate: deliverCertificate } },
+  protect_private_name: { steps: { protect_private_name: protectPrivateName } },
 };

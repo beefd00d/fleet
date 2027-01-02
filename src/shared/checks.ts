@@ -522,6 +522,23 @@ export const checkDefinitions = {
     fix: null,
     appliesFrom: 'always',
   },
+  // Judged by tasks of their own too. One difference for each name.
+  https_certificate: {
+    area: 'services',
+    title: 'The sites show valid certificates',
+    problemTitle: 'A site has a problem with its certificate',
+    severity: 'warning',
+    fix: null,
+    appliesFrom: 'always',
+  },
+  private_name_refused: {
+    area: 'exposure',
+    title: 'Private names are refused from the internet',
+    problemTitle: 'A private name responds from the internet',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
   benchmark_results: {
     area: 'performance',
     title: 'The benchmarks are not slower than before',
@@ -563,6 +580,8 @@ export const sftpCheckKeys = [
   'sftp_folders',
 ] as const satisfies CheckKey[];
 export const logSilenceCheckKey = 'logs_silent' satisfies CheckKey;
+export const certificateCheckKey = 'https_certificate' satisfies CheckKey;
+export const privateNameCheckKey = 'private_name_refused' satisfies CheckKey;
 export const benchmarkCheckKey = 'benchmark_results' satisfies CheckKey;
 /** The full check leaves them out, because only a task of their own knows what they are judged from. */
 export const ownTaskCheckKeys: readonly CheckKey[] = [
@@ -570,6 +589,8 @@ export const ownTaskCheckKeys: readonly CheckKey[] = [
   ...hardwareCheckKeys,
   ...sftpCheckKeys,
   logSilenceCheckKey,
+  certificateCheckKey,
+  privateNameCheckKey,
   benchmarkCheckKey,
 ];
 /** What the look from outside answers, and the only checks of a machine that Fleet never logs in to. */

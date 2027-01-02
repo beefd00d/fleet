@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:44 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -71,6 +71,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `timezone` | The timezone of Fleet that the owner chose. Without it, or when it cannot be read, `FLEET_TIMEZONE`. It only says how times are shown: see "The timezone" in `docs/architecture.md` |
 | `schedules_in_utc` | That the schedules and billing periods of an older Fleet, which were in the timezone, are converted to UTC |
 | `benchmark_settings` | The traffic limit and the locations of the network test. Without it, those in `src/shared/benchmarks.ts` |
+| `certificate_settings` | Whether new certificates come from Let's Encrypt or from its staging service. Without it, or when it cannot be read, Let's Encrypt |
 | `notification_panel_started` | When the panel Notifications came to this database. What was over by then was marked as read |
 | `benchmark_choices` | By the ID of the machine: whether the owner turned the network test, or the schedule of a Proxmox node, on or off. Without an entry the rules decide |
 
@@ -376,6 +377,9 @@ The database does not check these.
 - `locations_failing` of `incident` has names of machines and not their IDs, so that an old outage still says where it was seen from. That of `monitor_state` has IDs: during an outage Fleet compares them with the next look, and a machine can get another name meanwhile.
 - `monitor.address_family` can be `both`. A result, a state and an incident are always of one family.
 - `sftp_endpoint` holds no password: it is in the sealed file `integrations/sftp-<machine id>`. `status` has the values of `ssh_access.status`. Whoever builds deleting a machine has to delete that file too, as `removeSftpAccess` does.
+- `certificate` holds no private key: it is with the certificate in the sealed file `certificates/<id of the row>`. Whoever deletes a row deletes that file too (`removeCertificateFiles`). Nothing writes these two tables yet.
+- `certificate.fingerprint` and `certificate_target.delivered_fingerprint` are SHA-256 in capital letters with colons, as `fingerprint256` of Node gives it. `delivered_fingerprint` is what the machine served, not what was sent.
+- `certificate_target.external_id` is the ID of the certificate in Dokploy. Each server has one of its own. `proxy` is `caddy` or `nginx`, only for the method `files`. TypeScript has the list, but the database does not check it.
 - `watched_folders` has what the owner entered and, in `lastChangeAt`, what Fleet saw. Read the row again in the transaction that saves it. `capacity_gb` counts in 1024³ bytes.
 
 ## What is detected

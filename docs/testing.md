@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.138.0 |
+| Version | 0.139.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 05:15 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 ## The web app
 
@@ -135,6 +135,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/uptimePlaces.test.ts` | The real place of the Fleet host against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
+| `tests/unit/certificates.test.ts` | The sealed files of certificates, the setting for the authority, one delivery for each machine, the certificates in Dokploy, and the stand-in for Let's Encrypt with the library `acme-client` and the client of Porkbun |
 | `tests/unit/setUpMachine.test.ts`, "preparing a machine for Dokploy" | The step `dokploy` with `fakeDokployServers.ts`, which keeps its servers: twice, cut off after the server was added, a new address, two servers, another login, a setup that says it worked and did not, Dokploy that is down and a web port that is taken: the setup ends all the same |
 | `tests/unit/dokployKeys.test.ts` | The test of the two keys as a job: swapped, wrong, replaced, Dokploy away, and that no key is in a job, an event, a log or a file that is not sealed |
 | `tests/unit/dokployDomains.test.ts` | The records and monitors that the domains in Dokploy suggest: wildcards, aliases, a move, a CDN, a domain that is not managed |
@@ -275,6 +276,13 @@ In `tests/unit/setUpMachine.test.ts` the object `programs` has a small shell scr
 It knows `example.dev`, and what a test adds to `domains`. Change its `records` to play somebody who changes them at Porkbun. Point
 `FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
 tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.
+
+**For certificates** there are three stand-ins. None of them asks a real service.
+
+- `tests/testCertificates.ts` is an authority made with `openssl` for each run. `makeFiles(names, days)` gives a certificate with its key, and `authorityCertificate` is what a client has to trust. Every certificate starts now: to see an old one, move the clock of the test.
+- `tests/fakeAcme.ts` plays Let's Encrypt. It checks signatures, nonces and the names in the request, and looks for the TXT record through the function that a test gives it, such as one that reads `records` of `fakePorkbun.ts`. A test sets `days`, `renewalWindow`, `remembersProofs` and `problems`
+  (`tooManyCertificates` is the limit of Let's Encrypt), and reads `calls`. Point `FLEET_ACME_DIRECTORY` to its `directory`. Its answers were compared with those of Pebble 2.8.0. It knows account keys of RSA and on the curve P-256. Like Let's Encrypt, and unlike Pebble, it refuses a name beside a wildcard that covers it.
+- `addDokployCertificates` in `tests/fakeDokployCertificates.ts` lets a stand-in for Dokploy keep certificates: what it has in its database and what is in the files of each server, which differ after an error.
 
 ### The images
 

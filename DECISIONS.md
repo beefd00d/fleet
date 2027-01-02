@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.145.0 |
+| Version | 0.146.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 09:52 CST |
+| Last modified | 2027-01-02 10:18 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -711,3 +711,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 854 | Changes the text of 844 to "whose image is not known to be Traefik". The text is the saved value, so a container that an earlier build of Phase 4 reported, or that was accepted there, is told once more. No release has the old text | Docker gives only an ID when the tag of the image has moved, and then it can be Dokploy's own proxy |
 | 855 | **Close public SSH** is accepted while a benchmark runs on the machine, and begins after it. It does not stop the benchmark. Every other job is refused, and the refusal names the job in the way | SSH stayed open until the owner tried again. The spec says nothing of this. Two jobs never run on one machine at once, and a benchmark that the owner started is not thrown away. It can be cancelled |
 | 856 | The mark of a lockdown on the Fleet host is enough to expect no more Fleet's own rules for public SSH that are gone. Only there, and only those rules | `install.sh --lockdown` is no job, so eight critical findings said that somebody had removed them. Root can forge the mark, but it then hides only that SSH was closed, and nothing that opens |
+| 860 | A certificate and its private key are one sealed file, and Fleet refuses to save a pair that does not belong together | Two files can end up from two different renewals. Dokploy and Traefik accept a wrong pair without a word, and every visitor then sees a certificate error |
+| 861 | The choice between Let's Encrypt and staging is a setting of Fleet, and not one of each certificate | It is for trying things out. A site with a certificate of staging is broken for its visitors, so a mix would only hide which ones are |
+| 862 | Fleet waits 3 minutes for Dokploy when it writes or removes a certificate, and never repeats the request by itself | Dokploy itself waits 2 minutes and 15 seconds for a machine that says nothing. It saves the certificate before it writes the files, so a second try would make a second one |
+| 863 | A new certificate queues one job for each machine, and not one job for all | A machine that is away must not hold up the others, and each has its own error and its own "Run again" |

@@ -263,6 +263,23 @@ describe('a secret in an answer of Dokploy', () => {
     ],
     ['server.setup', { log: mark }, () => change().setUpServer('server-1')],
     ['server.validate', { docker: { enabled: true, version: mark } }, () => change().findServerProblems('server-1')],
+    ['certificates.all', full['certificates.all'], () => change().listCertificates()],
+    [
+      'certificates.create',
+      full['certificates.create'],
+      () =>
+        change().createCertificate({
+          name: 'shop.example.dev',
+          serverId: 'server-1',
+          files: { certificate: mark, privateKey: mark },
+        }),
+    ],
+    [
+      'certificates.update',
+      full['certificates.create'],
+      () => change().replaceCertificate('certificate-1', { certificate: mark, privateKey: mark }),
+    ],
+    ['certificates.remove', { message: mark }, () => change().removeCertificate('certificate-1')],
   ];
   const broken: [string, (path: string, answer: unknown) => void][] = [
     ['is complete', (path, answer) => dokploy.answerWith(path, answer)],

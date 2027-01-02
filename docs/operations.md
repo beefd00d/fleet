@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:44 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -230,6 +230,7 @@ and also after a power failure in the middle, the data from before is put back.
 - **Your copy of `data/keys/` and of the secret.** Without them Fleet cannot log in to the machines: see `guides/without-fleet.md`.
 - **Everything in `data/integrations/`, which is entered again:** the client of Tailscale, the keys of Porkbun, the addresses for notifications (until then Fleet sends nothing, also not about a critical finding), an access to Pulse
   that was entered by hand, the keys of iplocate.io and MaxMind, and the keys of TrueNAS systems. The token of a Proxmox node is made by its setup: run that again. Without it only the step that adds the node to Pulse fails.
+- **Certificates of sites** (`data/certificates/`) are not in a backup. Fleet makes none yet.
 - **Logins that waited for a job** (`data/queued-logins/`) are gone on purpose. Start such a setup again.
 
 The spec's

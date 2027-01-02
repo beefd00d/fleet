@@ -1013,6 +1013,64 @@
       ],
       "server": null,
       "backups": []
+    },
+    "certificates.all": [
+      {
+        "certificateId": "pSCotTYxWgkhUFhsFkZB2",
+        "name": "shop.example.dev",
+        "certificateData": "a certificate in PEM",
+        "privateKey": "marked-private-key",
+        "certificatePath": "certificate-back-up-online-transmitter-cyftrs",
+        "organizationId": "EOMR08pNC1B9mOyYTB63l",
+        "serverId": null,
+        "server": null
+      },
+      {
+        "certificateId": "CEHAS9C55OSOj60ntJe0z",
+        "name": "shop.example.dev",
+        "certificateData": "a certificate in PEM",
+        "privateKey": "marked-private-key",
+        "certificatePath": "certificate-index-back-end-hard-drive-of55ik",
+        "organizationId": "EOMR08pNC1B9mOyYTB63l",
+        "serverId": "a3nq8JlEONZkmAyxwmNvf",
+        "server": {
+          "serverId": "a3nq8JlEONZkmAyxwmNvf",
+          "name": "copper",
+          "ipAddress": "100.64.0.7",
+          "port": 5822,
+          "username": "admin",
+          "appName": "server-connect-primary-firewall-391xsy",
+          "enableDockerCleanup": false,
+          "telemetryProviderIds": [],
+          "buildsConcurrency": 1,
+          "createdAt": "2027-01-01T08:26:52.222Z",
+          "organizationId": "EOMR08pNC1B9mOyYTB63l",
+          "serverStatus": "active",
+          "serverType": "deploy",
+          "command": "",
+          "sshKeyId": "8Hk0xYPmftKk2U5-f3cXI",
+          "agentConfig": {
+            "token": "marked-agent-token",
+            "interval": 60,
+            "thresholds": {
+              "cpu": 0,
+              "memory": 0
+            },
+            "retentionDays": 30
+          },
+          "resourceLimitProfileId": null
+        }
+      }
+    ],
+    "certificates.create": {
+      "certificateId": "CEHAS9C55OSOj60ntJe0z",
+      "name": "shop.example.dev",
+      "certificateData": "a certificate in PEM",
+      "privateKey": "marked-private-key",
+      "certificatePath": "certificate-index-back-end-hard-drive-of55ik",
+      "organizationId": "EOMR08pNC1B9mOyYTB63l",
+      "serverId": "a3nq8JlEONZkmAyxwmNvf",
+      "certificateConflicts": []
     }
   }
 }

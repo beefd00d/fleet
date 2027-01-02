@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 | Service | Client |
 |---|---|
@@ -26,11 +26,29 @@
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | SFTP storage | `src/worker/sftp/sftpClient.ts`, over `ssh` |
 | Dokploy | `src/server/integrations/dokploy.ts`, for the worker only. The two keys: `src/server/dokploy/dokployAccess.ts`. `fleet-pulse` on the Fleet host has a small client of its own |
+| Let's Encrypt | No client yet. The addresses: `src/server/certificates/certificateSettings.ts` |
 | VictoriaLogs | `src/server/integrations/victoriaLogs.ts`. The servers and tokens: `src/server/logServers/logServers.ts` |
 | Tailscale otherwise | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For the setup of Dokploy, and for the Services of Tailscale, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes a client.
+
+## Let's Encrypt
+
+ACME (RFC 8555). The addresses were read on 2027-01-02. Fleet does not ask it yet.
+
+| Service | Directory |
+|---|---|
+| Let's Encrypt | `https://acme-v02.api.letsencrypt.org/directory` |
+| Staging | `https://acme-staging-v02.api.letsencrypt.org/directory` |
+
+What was learned about the library `acme-client` 5.4.0, which the spec names and only the tests use so far, and from an order at Pebble 2.8.0, the test server of Let's Encrypt:
+
+- **It cannot ask when to renew** (ARI, RFC 9773). Both directories have `renewalInfo`: ask `<that address>/<key ID of the authority>.<serial number>`, both in base64url, without a signature. `renewalIdOf` in `tests/testCertificates.ts` makes that name. The answer has `suggestedWindow` with `start` and `end`, and `retry-after` in seconds.
+- **It repeats a request up to 5 times by itself after 429 and after an error of the server,** and waits as long as `retry-after` says, which can be hours. `acme.axios.defaults.acmeSettings.retryMaxAttempts = 0` turns that off, for the whole process.
+- A name and its wildcard are two proofs at the same `_acme-challenge` name with two values. The authorization of a wildcard has the name without the star, and `wildcard: true`.
+- Let's Encrypt refuses an order with a name and a wildcard that covers it, such as `shop.example.dev` with `*.example.dev`. Known from its forum, not tried. Pebble accepts it.
+- After `finalize` an order is `processing` first. The certificate comes with the one of the authority behind it, in PEM.
 
 ## Webhook, ntfy and Discord
 
@@ -671,6 +689,27 @@ So the read-only key is enough for all reading. `tests/recorded/dokploy.json` ha
 - Every write answers 403 to a read-only key, and `server.all` and `sshKey.all` answer 401. To learn whether a key can change something, Fleet sends `project.create` with `{}`: a read-only key gets 403 before the request is read, a full one 400 because the name is missing. Nothing is made.
 - A service that is gone answers 404. A wrong key answers 401.
 - Dokploy adds letters of its own to `appName`, such as `shop-web-j9fqef`. Containers of an application have the label `com.docker.swarm.service.name` with that name, those of Compose `com.docker.compose.project`.
+
+### Certificates
+
+Tried on 2027-01-02 with v0.32.1 and Traefik v3.8.3, on Dokploy's own server and on a remote one over SSH, in containers. The client of Fleet made, replaced and removed a certificate on both.
+
+| Purpose | Call |
+|---|---|
+| List | `GET certificates.all`. Full key only: a read-only key gets 401 |
+| Make | `POST certificates.create` `{name,certificateData,privateKey,organizationId,serverId?}`. Without `organizationId` it answers 400 |
+| Replace | `POST certificates.update` `{certificateId,name?,certificateData?,privateKey?}`. **It takes no `serverId`**, so a certificate cannot be moved: make a new one on the other server |
+| Remove | `POST certificates.remove` `{certificateId}`, answers `true` |
+
+- **Every answer but that of `remove` has the private key in it,** in clear. Fleet keeps the ID, the name and the server.
+- Dokploy writes `chain.crt`, `privkey.key` and `certificate.yml` to `/etc/dokploy/traefik/dynamic/certificates/<its own name>/` on the server. Traefik served a new certificate about 2 seconds later, without a restart, also when the folder `certificates` was not there before.
+- **The key file has mode 0644.** See `KNOWN_ISSUES.md` 610.
+- **Nothing is checked.** A key of another certificate, or a text that is no certificate, is answered with 200. Traefik then shows its own default certificate.
+- **Dokploy saves first and writes the files after that.** When the server cannot be reached, `create` answers 500 and the certificate is in the list, and `update` answers 500 with the new one in Dokploy and the old one on the server. So after an error look in the list by name and server, and never make a second one blindly.
+  Only what the machine serves says that a delivery worked.
+- A server that refuses the connection gives the 500 at once. One that says nothing gives it after 2 minutes and 15 seconds, so Fleet waits 3 minutes. Removing fails in the same way, and the certificate stays in the list.
+- An ID that is gone answers 404.
+- **Traefik prefers a certificate that it got by itself.** When `acme.json` has one for the name, `create` and `update` name it in `certificateConflicts`, and Traefik goes on serving its own. Dokploy has `settings.fixCertificateConflicts` `{serverId?,hosts}` for this, which takes it out of the file and **restarts Traefik**. Read in its source, not tried.
 
 ### What server setup does to the remote machine
 

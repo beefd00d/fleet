@@ -185,6 +185,9 @@ export const certificateDeliveryMethods = ['dokploy', 'files'] as const;
 export const certificateDeliveryMethodSchema = z.enum(certificateDeliveryMethods);
 export type CertificateDeliveryMethod = z.infer<typeof certificateDeliveryMethodSchema>;
 
+/** What answers on the web ports of a machine without Dokploy, and is told to read a new certificate. */
+export const certificateProxies = ['caddy', 'nginx'] as const;
+
 export const scheduleRunResults = ['running', 'succeeded', 'failed', 'skipped'] as const;
 export const scheduleRunResultSchema = z.enum(scheduleRunResults);
 export type ScheduleRunResult = z.infer<typeof scheduleRunResultSchema>;

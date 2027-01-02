@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.161.0 |
+| Version | 0.162.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 09:52 CST |
+| Last modified | 2027-01-02 10:18 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -416,3 +416,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 605 | **Close public SSH** waits until a benchmark that runs on the machine has ended, which takes about 5 minutes and rarely up to 20. A restart of the machine whose window is open can come first. The page of the job shows only that it is queued | Public SSH stays open for that time | Cancel the benchmark on the **Jobs** tab. The lockdown then begins at once |
 | 606 | `fleet-audit` names no source for a rule that holds only for one network card, or for everybody except some addresses. The finding then says that anyone on the internet can try to log in | The text, the value and the message can say more than is true. Nothing is hidden | Check the rule that the finding shows, and press **This is expected** |
 | 607 | While the errors are being counted, the tab **Errors** can show again why the count before failed, although the errors were read since then. Fleet saves when a count began, and not when it failed | An old reason for some seconds | None needed |
+| 610 | Dokploy writes the private key of a certificate with mode 0644, so every user of that machine can read it. Seen with v0.32.1 | Fleet delivers no certificates yet. Once it does, a program that runs as an ordinary user outside containers can copy the key of a site | Give nobody an account on a machine with Dokploy who may not see the keys |
+| 611 | About 1 of 500 SSH keys that Dokploy makes cannot be read by Dokploy itself (11 of 5,000 tried with v0.32.1). Fleet has Dokploy make the key `Fleet` once, and does not test it | Every setup of a machine in Dokploy fails at its login, with "Cannot parse privateKey" in Dokploy's log | In Dokploy, delete the key `Fleet` and run the step again. Read in the code, not tried |

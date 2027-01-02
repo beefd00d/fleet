@@ -18,19 +18,20 @@ export interface SealedAccess<Access> {
   remove: (settings: AccessSettings) => void;
 }
 
-/** The access to a service in a file that only Fleet's key opens. `fileName` is locked in, so it can never change. */
+/** Secrets in a file that only Fleet's key opens, such as the access to a service. `fileName` is locked in, so it can never change. */
 export function defineSealedAccess<Schema extends z.ZodType>({
+  directoryIn = integrationKeysDirectoryIn,
   fileName,
   label,
   schema,
 }: {
+  directoryIn?: (dataDirectory: string) => string;
   fileName: string;
   /** For the log, such as `The key of Dokploy`. */
   label: string;
   schema: Schema;
 }): SealedAccess<z.infer<Schema>> {
-  const fileIn = (settings: AccessSettings) =>
-    join(integrationKeysDirectoryIn(settings.FLEET_DATA_DIRECTORY), fileName);
+  const fileIn = (settings: AccessSettings) => join(directoryIn(settings.FLEET_DATA_DIRECTORY), fileName);
   return {
     read: (settings) => {
       const file = fileIn(settings);
