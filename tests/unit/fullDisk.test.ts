@@ -13,6 +13,7 @@ import { hasRoomForWork, isDiskFull, readDiskState } from '../../src/server/disk
 import { saveWhenPossible } from '../../src/server/saveWhenPossible';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
+import { keepSchedulesInUtc, keepSchedulesInUtcWhenPossible } from '../../src/server/schedules/convertSchedules';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { runDueTasks } from '../../src/worker/scheduledTasks';
 import { saveUntilItWorks } from '../../src/worker/saveUntilItWorks';
@@ -94,6 +95,7 @@ it('starts without writing when nothing has changed, from a copy that has the la
   // Still in the WAL file, because this connection stays open.
   prepareMachines(database).addMachine({ name: 'atlas' });
   seedDatabase(database, exampleSeedDirectory);
+  keepSchedulesInUtc(database);
   expect(statSync(`${databaseFile}-wal`).size).toBeGreaterThan(0);
   refuseNextOpening();
 
@@ -101,12 +103,32 @@ it('starts without writing when nothing has changed, from a copy that has the la
   expect(isCopy).toBe(true);
   const options = { migrationsDirectory, backupDirectory: backupDirectoryIn(directory) };
   expect(await migrateDatabase(copy, options)).toEqual({ applied: 0, backupFile: null, losses: [] });
+  expect(() => keepSchedulesInUtc(copy)).not.toThrow();
   expect(seedDatabase(copy, exampleSeedDirectory)).toBe(false);
   expect(copy.select({ name: machine.name }).from(machine).all()).toEqual([{ name: 'atlas' }]);
   expect(() => {
     copy.insert(machine).values({ kind: 'vps' }).run();
   }).toThrow(/readonly/);
   copy.$client.close();
+});
+
+it('starts with schedules that cannot be converted yet, and converts them when there is room', async () => {
+  const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const database = await createDatabase();
+  vi.stubEnv('FLEET_TIMEZONE', 'Asia/Tokyo');
+  database.insert(schedule).values({ taskKey: 'specs_refresh', cronExpression: '0 3 * * 0' }).run();
+  const readExpressions = () => database.select({ expression: schedule.cronExpression }).from(schedule).all();
+  const refuse = vi.spyOn(database, 'transaction').mockImplementation(() => {
+    throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+  });
+  keepSchedulesInUtcWhenPossible(database);
+  expect(readExpressions()).toEqual([{ expression: '0 3 * * 0' }]);
+  expect(log.mock.calls.join()).toContain('not in UTC yet');
+  // The worker waits with all tasks until this works: see `cleanUp`.
+  expect(() => keepSchedulesInUtc(database)).toThrow('full');
+  refuse.mockRestore();
+  keepSchedulesInUtcWhenPossible(database);
+  expect(readExpressions()).toEqual([{ expression: '0 18 * * 6' }]);
 });
 
 it('opens a copy when no new file can be made, and the real database again when there is room', async () => {

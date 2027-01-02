@@ -9,9 +9,11 @@ import {
   type TaskKey,
   type Timing,
 } from '../../shared';
-import type { Database, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { schedule, trafficPeriod } from '../database/schema';
+import { isDiskFull } from '../disk';
 import { recordEvent } from '../events/events';
+import { writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { dayOf } from '../systemDetails/dayBounds';
 import { readDefaultTimezone } from '../settings';
@@ -28,16 +30,34 @@ const daysPerWeek = 7;
  * Once for a database: schedules and billing periods from before were in the timezone of Fleet. With the offset of now, so that the next runs stay
  * where they are. A backup that is older gets it again when it is put back, because the mark is in the database.
  */
-export const keepSchedulesInUtc = (database: Database, now = new Date()) =>
+export function keepSchedulesInUtc(database: Database, now = new Date()) {
+  // Before the transaction too: SQLite refuses to begin one that may write on the copy of a full disk, and Fleet has to start there.
+  if (isConverted(database)) return;
   database.transaction(
     (transaction) => {
-      if (readSavedSetting(transaction, settingKey, z.literal(true))) return;
+      if (isConverted(transaction)) return;
       convertSchedules(transaction, now);
       convertPeriods(transaction);
       writeSavedSetting(transaction, settingKey, true);
     },
     { behavior: 'immediate' },
   );
+}
+
+/** For `web`, which has to start and show pages on a full disk. The worker starts no task before it has converted them itself. */
+export function keepSchedulesInUtcWhenPossible(database: Database) {
+  try {
+    keepSchedulesInUtc(database);
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    writeLog(
+      'warning',
+      'The disk is full, so the schedules are not in UTC yet. The worker converts them when there is space',
+    );
+  }
+}
+
+const isConverted = (database: Reader) => Boolean(readSavedSetting(database, settingKey, z.literal(true)));
 
 const timingOf = ({ intervalSeconds, cronExpression, windowStart, windowEnd }: Timing): Timing => ({
   intervalSeconds,

@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import { openDatabase } from '../../src/server/database/connection';
 import { fleetKey, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
-import { startFleet, startProcess } from '../startFleet';
+import { signedHeaders, startFleet, startProcess } from '../startFleet';
 import { createTemporaryDirectory } from '../testDatabase';
 
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
@@ -30,6 +30,80 @@ it('converts the schedules of an older Fleet before the first page, once', async
   }
   database.$client.close();
 }, 40_000);
+
+/**
+ * A disk without room for a new file, after a clean stop. The folder is where SQLite makes its `-shm` file, so it cannot open the
+ * database, as on a disk that is really full. A Fleet that was killed has left that file, and starts without this.
+ */
+function fillDisk(dataDirectory: string) {
+  const sideFile = join(dataDirectory, 'fleet.sqlite-shm');
+  expect(existsSync(sideFile)).toBe(false);
+  mkdirSync(sideFile);
+  const freeSpaceFile = join(createTemporaryDirectory(), 'free-space');
+  writeFileSync(freeSpaceFile, '0');
+  return {
+    environment: { NODE_OPTIONS: '--import=./tests/fakeFreeSpace.mjs', FAKE_FREE_SPACE_FILE: freeSpaceFile },
+    makeRoom: () => {
+      rmdirSync(sideFile);
+      writeFileSync(freeSpaceFile, '5000000000');
+    },
+  };
+}
+
+describe('a start on a full disk after a clean stop', () => {
+  const readPage = async (address: string, path: string) =>
+    (await fetch(`${address}${path}`, { headers: signedHeaders })).status;
+
+  it('shows the pages and lets the worker wait, and both go on when there is space', async () => {
+    const FLEET_DATA_DIRECTORY = createTemporaryDirectory();
+    await (await startFleet({ FLEET_DATA_DIRECTORY })).stop();
+    await (await startWorker(FLEET_DATA_DIRECTORY)).stop();
+    const disk = fillDisk(FLEET_DATA_DIRECTORY);
+    const fleet = await startFleet({ FLEET_DATA_DIRECTORY, ...disk.environment });
+    const worker = await startProcess(
+      'dist/worker/main.js',
+      { NODE_ENV: 'production', FLEET_DATA_DIRECTORY, FLEET_SECRET_KEY: 'a1'.repeat(32), ...disk.environment },
+      'The worker waits for space',
+    );
+    try {
+      for (const path of ['/healthz', '/', '/settings/schedules']) {
+        expect(await readPage(fleet.address, path)).toBe(200);
+      }
+      expect(fleet.output()).toContain('shows a copy of its database');
+      expect(worker.output()).not.toContain('The worker is ready');
+      disk.makeRoom();
+      await vi.waitFor(() => expect(worker.output()).toContain('The worker is ready'), 15_000);
+      expect(await readPage(fleet.address, '/')).toBe(200);
+      expect(fleet.output()).toContain('saves changes again');
+    } finally {
+      await worker.stop();
+      await fleet.stop();
+    }
+  }, 60_000);
+
+  it('leaves schedules from before for later, and converts them once when there is space', async () => {
+    const environment = { FLEET_DATA_DIRECTORY: createTemporaryDirectory(), FLEET_TIMEZONE: 'Asia/Tokyo' };
+    const file = join(environment.FLEET_DATA_DIRECTORY, 'fleet.sqlite');
+    await (await startFleet(environment)).stop();
+    const database = openDatabase(file);
+    database.delete(setting).where(eq(setting.key, 'schedules_in_utc')).run();
+    database.insert(schedule).values({ taskKey: 'specs_refresh', cronExpression: '0 3 * * 0' }).run();
+    database.$client.close();
+    const disk = fillDisk(environment.FLEET_DATA_DIRECTORY);
+    const fleet = await startFleet({ ...environment, ...disk.environment });
+    try {
+      expect(await readPage(fleet.address, '/settings/schedules')).toBe(200);
+      disk.makeRoom();
+      // The first answer from the real database comes after the conversion.
+      for (let count = 0; count < 2; count += 1) expect(await readPage(fleet.address, '/healthz')).toBe(200);
+      const converted = openDatabase(file);
+      expect(converted.select().from(schedule).all()).toMatchObject([{ cronExpression: '0 18 * * 6' }]);
+      converted.$client.close();
+    } finally {
+      await fleet.stop();
+    }
+  }, 40_000);
+});
 
 describe('the worker', () => {
   it('makes its keys, takes no job it does not know, and stops cleanly', async () => {

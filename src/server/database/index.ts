@@ -1,5 +1,6 @@
 import { isDiskFull } from '../disk';
 import { writeLog } from '../log';
+import { keepSchedulesInUtcWhenPossible } from '../schedules/convertSchedules';
 import { databaseFileIn, getWebSettings } from '../settings';
 import { followSavedTimezone } from '../timezone';
 import { openDatabase, openDatabaseOrCopy, type Database } from './connection';
@@ -17,21 +18,29 @@ export function getDatabase(): Database {
   if (!copy) {
     const opened = openDatabaseOrCopy(databaseFile);
     followSavedTimezone(opened.database);
-    if (!opened.isCopy) return (database = opened.database);
+    if (!opened.isCopy) return (database = convert(opened.database));
     writeLog('warning', 'The disk is full, so Fleet shows a copy of its database and saves nothing');
     return (copy = opened.database);
   }
+  let opened: Database;
   try {
-    database = openDatabase(databaseFile);
+    opened = openDatabase(databaseFile);
   } catch (error) {
     if (!isDiskFull(error)) throw error;
     return copy;
   }
-  followSavedTimezone(database);
+  followSavedTimezone(opened);
+  database = convert(opened);
   // Not closed here, because a request may still be reading from it.
   copy = undefined;
   writeLog('info', 'The disk has room again, so Fleet saves changes again');
   return database;
+}
+
+/** The start of `web` leaves this out when it has only a copy. Before the first request can save a schedule. */
+function convert(opened: Database) {
+  keepSchedulesInUtcWhenPossible(opened);
+  return opened;
 }
 
 /** SQLite refuses a change of the copy with an error that does not mention the disk. */
