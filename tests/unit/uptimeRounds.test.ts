@@ -20,6 +20,7 @@ import {
   notification,
   sshAccess,
 } from '../../src/server/database/schema';
+import { saveAudit } from '../../src/server/detection/savedAudit';
 import { machineNamePurpose } from '../../src/server/dns/machineNames';
 import { listWarnings } from '../../src/server/machines/warnings';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
@@ -35,7 +36,7 @@ import {
 } from '../../src/server/uptime/changeMonitors';
 import { readMonitorChoices } from '../../src/server/uptime/readMonitorChoices';
 import { listUnsureMonitors, readUptime } from '../../src/server/uptime/readUptime';
-import { saveMonitorSchema, type AddressFamily, type MonitorSettings } from '../../src/shared';
+import { parseAudit, saveMonitorSchema, type AddressFamily, type MonitorSettings } from '../../src/shared';
 import { checkFrom, faultOfFleet } from '../../src/worker/uptime/checkFrom';
 import { checkDueMonitors, checkMonitors } from '../../src/worker/uptime/checkMonitors';
 import { openPlaces } from '../../src/worker/uptime/openPlaces';
@@ -804,6 +805,48 @@ describe('the form', () => {
       ['cedar', false, true],
       ['delta', false, false],
       ['attic', true, false],
+    ]);
+  });
+
+  it('suggests what listens on the tailnet, but not the ports that tailscaled gets by chance', () => {
+    const { copper } = addMachines();
+    database
+      .insert(machineAddress)
+      .values({
+        machineId: copper.id,
+        address: '100.64.0.7',
+        family: 'ipv4',
+        scope: 'tailnet',
+        source: 'detected',
+        isPrimary: true,
+        firstSeenAt: new Date(now),
+      })
+      .run();
+    const listener = (port: number, program: string) => ({
+      protocol: 'tcp',
+      address: '100.64.0.7',
+      interface: 'tailscale0',
+      port,
+      scope: 'tailnet',
+      processes: [{ program }],
+    });
+    const audit = parseAudit({
+      schema_version: 1,
+      sections: {
+        exposure: {
+          listening: {
+            status: 'known',
+            // The second is what Tailscale Serve publishes, the third a program that somebody gave a high port.
+            value: [listener(59_376, 'tailscaled'), listener(8443, 'tailscaled'), listener(40_000, 'postgres')],
+          },
+        },
+      },
+    });
+    if (!audit) throw new Error('The audit has another form');
+    database.transaction((transaction) => saveAudit(transaction, copper.id, audit, new Date(now)));
+    expect(readMonitorChoices(database, 'ubuntu').suggestions.map(({ port, reach }) => [port, reach])).toEqual([
+      [8443, 'tailnet'],
+      [40_000, 'tailnet'],
     ]);
   });
 

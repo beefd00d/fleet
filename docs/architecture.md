@@ -1565,7 +1565,7 @@ Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it
 | `src/worker/dokploy/testDokployKeys.ts` | The job `test_dokploy_keys`. New keys travel in the sealed queue of logins and are saved only when the first cannot write and the second can. A saved pair stays when Dokploy does not answer |
 | `src/worker/dokploy/registerInDokploy.ts` | The step `dokploy` |
 | `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the Fleet host, Proxmox nodes, and kinds without Docker |
-| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest |
+| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest. The second also suggests open ports, but not those that `tailscaled` got by chance (32768 to 60999 on the tailnet address) |
 | `src/worker/dokploy/findDomainInDokploy.ts` | The line about Dokploy in the check before a move |
 
 **The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
