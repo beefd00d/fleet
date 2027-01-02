@@ -1363,7 +1363,8 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 - **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
 - **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both units are turned on, so they come back
   after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
-- **The Fleet host** gets a command to copy: `install.sh --logs`.
+- **The Fleet host** gets a command to copy: `install.sh --logs`. Nobody tells Fleet that it ran, and the full check comes every 6 hours. So `log_silence` compares where the newest hourly audit says that the host sends with what Fleet saved, and asks for a full check when they differ (`checkFleetHostAgain.ts`).
+  The role `audit` renews that audit after `vlagent.service` changed, so the card is right within about 10 minutes.
 
 ## Uptime
 
@@ -1664,9 +1665,9 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 - A line without a level is **unclassified** and never an error. So are the lines of a stack trace after the first.
 - **A line of the system** is an error with priority 0 to 3, and only when it comes from no container.
 - Docker cuts a line at 16 KB. Only the first part counts.
-- The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
 - **Known harmless lines** (`harmlessLines` in `errorQuery.ts`) are not among the errors. They are two lines that systemd on Debian 13 writes at each reload, because a virtual machine without AF_VSOCK cannot offer SSH over it. The whole text and the program must be the same, so another reason or exit status is an error as before.
   They are counted apart (`harmless`), the tab Errors shows their number, texts and reason, and they stay on the log servers. Add one only when it can never be the only sign of a fault (835).
+- The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
 
 **Groups.** Numbers, IDs, addresses and times become placeholders such as `<N>`. Lines with the same text and service are one group. The service is the name of the container without the ending that Swarm adds, or `system/` and the program.
 
@@ -1676,7 +1677,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 |---|---|
 | `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
 | `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
-| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so |
+| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so. **Check now** asks for it too |
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
 
@@ -1685,6 +1686,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 **Silence.**
 
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
+- **How long it takes:** more than 15 minutes after the last line that arrived, at the next look, so up to 20 minutes with the first schedule. After a log server was away or its disk was full, it is a witness again 15 minutes after the first good look, so up to 25 minutes after it works again. Until then a machine that is cut off from only that server stays "ok" (`KNOWN_ISSUES.md` 598).
 - **Each server is a witness of its own.** One that is away or stores no new lines, and one in its first 15 minutes after either (it first gets what waited), says nothing about the machines (`storesSince` and `answersSince`). A store that received lines and has none of today may be refusing them, and is no witness from the first look on: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
 - **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. At least three failed looks over an hour or more, without a calm hour between them, are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). With a schedule of 15 minutes or more the calm time is twice the longest pause between looks. That is the same finding with another value, so the owner gets one message. It ends after the calm time, and trouble after that is a new message.
 - **A store that discards the lines of today** says so nowhere: the warning is only in its own journal, and the senders get HTTP 200. Fleet finds it by three signs together: between two looks it went on receiving lines (`vl_rows_ingested_total`), it has none of today in UTC, and those of the 7 days before did not become more. After an outage over midnight they do, because the machines send first what waited. That takes two looks. Not judged in the first 15 minutes of a day or after an outage, or while the disk is full. Critical, as is a disk that is too full to take lines. Both findings end an hour after the store takes lines again, or after twice the longest pause with a slower schedule, so a disk at the edge is one message.

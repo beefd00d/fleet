@@ -1,5 +1,7 @@
+import { writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -27,7 +29,7 @@ import { hideError, showError } from '../../src/server/logs/ignoreRules';
 import { forgetOldLogErrors, saveAbsence, saveLogServerState } from '../../src/server/logs/logSnapshots';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
-import { logSilenceCheckKey, type HideError } from '../../src/shared';
+import { logSilenceCheckKey, parseAudit, type HideError } from '../../src/shared';
 import { countLogErrors } from '../../src/worker/logs/countLogErrors';
 import { findSilentMachines } from '../../src/worker/logs/findSilentMachines';
 import { readLogErrors } from '../../src/worker/logs/readLogErrors';
@@ -753,6 +755,68 @@ describe('machines whose logs stop', () => {
     setServers({ machineId, ...nowhere });
     await look();
     expect(resultOf(machineId)?.status).not.toBe('changed');
+  });
+
+  it('asks for a full check of the Fleet host once its audit says that it sends its logs, as after install.sh --logs', async () => {
+    const directory = createTemporaryDirectory();
+    settings = { ...settings, FLEET_AUDIT_DIRECTORY: directory };
+    const atlas = machines.addMachine({ name: 'atlas', lifecycle: 'active', isCentral: true }).id;
+    const { port } = await startLogServer();
+    setServers({ machineId: addMachine('basalt', otherJournalId), port });
+    const auditAt = (minutesAgo: number, addresses: string[] | null) => {
+      const generatedAt = new Date(Date.now() - minutesAgo * minute);
+      const server = { waiting_bytes: 0, waiting_since: null, bytes_per_day: null, overflow_bytes: 0 };
+      const more = { overflow_at: null, refused_blocks: 0, refused_at: null };
+      const unknown = {
+        buffer_bytes: null,
+        looked_at: null,
+        answered_at: null,
+        uploaded_until: null,
+        journal_gap_at: null,
+        clock_ahead_seconds: null,
+        clock_wrong_at: null,
+        suppressed_lines: 0,
+        suppressed_at: null,
+        suppressed_from: null,
+      };
+      const running = { active_state: 'active', enabled_state: 'enabled', running: true, starts_at_boot: true };
+      const services = addresses
+        ? {
+            vlagent: { status: 'known', value: running },
+            log_delivery: {
+              status: 'known',
+              value: { servers: addresses.map((address) => ({ address, ...server, ...more })), ...unknown },
+            },
+          }
+        : { vlagent: { status: 'absent' }, log_delivery: { status: 'absent' } };
+      const audit = { schema_version: 1, generated_at: generatedAt.toISOString(), sections: { services } };
+      writeFileSync(join(directory, 'latest.json'), JSON.stringify(audit));
+      return { audit, generatedAt };
+    };
+    const save = ({ audit, generatedAt }: ReturnType<typeof auditAt>) => {
+      const parsed = parseAudit(audit);
+      if (!parsed) throw new Error('The audit has another form');
+      database.transaction((transaction) => saveAudit(transaction, atlas, parsed, generatedAt));
+    };
+    const requests = () =>
+      database
+        .select({ machineId: taskRequest.machineId })
+        .from(taskRequest)
+        .where(eq(taskRequest.taskKey, 'full_check'))
+        .all();
+    save(auditAt(50, null));
+    await look();
+    auditAt(40, null);
+    await look();
+    expect(requests()).toEqual([]);
+    const sending = auditAt(1, [`http://127.0.0.1:${port}`]);
+    await look();
+    expect(requests()).toEqual([{ machineId: atlas }]);
+    database.delete(taskRequest).run();
+    save(sending);
+    expect(readLogDelivery(database, settings).machines.find(({ id }) => id === atlas)?.sends).toBe('yes');
+    await look();
+    expect(requests()).toEqual([]);
   });
 
   it('takes an answer that was cut off for none', async () => {

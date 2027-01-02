@@ -6,7 +6,7 @@
     get_checksum: false
   register: audit_result
 
-- name: Compare its age with the program and its service
+- name: Compare its age with the program, its service and what sends the logs
   ansible.builtin.stat:
     path: "{{ item }}"
     get_checksum: false

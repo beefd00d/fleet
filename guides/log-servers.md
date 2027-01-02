@@ -1,8 +1,8 @@
 ---
 title: Log servers
-version: 1.3.0
+version: 1.4.0
 created: 2027-01-01 03:52 CST
-modified: 2027-01-01 18:19 CST
+modified: 2027-01-02 04:44 CST
 tested:
 tested_versions:
 ---
@@ -24,6 +24,8 @@ Each of the two keeps a full copy, so you can lose one without losing any logs. 
 ./bootstrap/install.sh --logs root@<address of the Fleet host>
 ```
 
+   **Settings > Integrations** shows that it sends its logs about 10 minutes later.
+
 6. **You:** choose **Test** for one log server, and then for the other. Fleet stops it for 3 minutes, writes lines meanwhile, and then checks that none is missing. Logs from TrueNAS may have a gap.
 7. **Fleet:** tells you a week later how much space the logs use, and whether the disks are large enough.
 
@@ -34,6 +36,8 @@ A machine that you add later sends its logs as soon as it is set up.
 The other log server continues. Each machine keeps the missing lines: up to 2 GB for each log server, or 5% of the disk if that is less, but never under 500 MB. **Settings > Integrations** shows how long that lasts. After that, the oldest lines are deleted, and the **Checks** page shows a finding.
 
 TrueNAS keeps nothing: what it sends while a log server is down is only on the other one.
+
+Fleet tells you if nothing from a machine has arrived on a log server for more than 15 minutes. That can take up to 20 minutes, because Fleet looks every 5 minutes. After a log server was down or its disk was full, it can take up to 25 minutes from when it works again. **Check now** on a machine looks at once, but does not shorten the 15 minutes.
 
 Fleet continues to find silent machines with the log server that works. If none works, the check is unknown and says why. If a log server fails for more than an hour, all the time or again and again, you get one message. The finding ends after at least an hour without a failure, and a failure after that is a new message.
 

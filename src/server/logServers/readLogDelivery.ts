@@ -24,7 +24,7 @@ function readDelivery(audit: Audit | undefined) {
   return answer?.status === 'known' ? answer.value : null;
 }
 
-function judgeSending(audit: Audit | undefined, servers: LogServer[]): SendingState {
+export function judgeSending(audit: Audit | undefined, servers: readonly LogServer[]): SendingState {
   if (!audit) return 'unknown';
   const program = readAuditCheck(audit, 'services.vlagent');
   if (program.status === 'absent') return 'no';

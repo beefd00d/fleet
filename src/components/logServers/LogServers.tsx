@@ -9,6 +9,7 @@ import {
   startLogTest,
   type ShownLogDelivery,
 } from '../../functions/logServers';
+import { silentMinutes } from '../../shared';
 import { Command } from '../common/Command';
 import { LinkedText, MachineOfTexts } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
@@ -203,7 +204,8 @@ function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
         ))}
       </ul>
       <p className="m-0 text-text-secondary">
-        From the last check of each machine, so a change shows after the next one.
+        From the last check of each machine, so a change shows after the next one. Fleet tells you if nothing from a
+        machine has arrived on a log server for more than {silentMinutes} minutes.
       </p>
       <div>
         <Button type="primary" loading={isStarting} disabled={!isAnyReady} onClick={() => void sendFromAll()}>

@@ -1658,7 +1658,7 @@ Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 
 hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
 `/var/lib/fleet/audit/latest.json`. Other machines get only the script.
 
-- When the saved answer is missing or older than the program or its service, the role starts the audit once (`renew.yml`), so that the file does not wait for the timer. It compares the ages of the files, because the role `firewall` installs the same program earlier in the play and this role then has nothing to change. It does not wait for the end, and a failed audit does not fail the run: the next run starts it again.
+- When the saved answer is missing or older than the program, its service or `vlagent.service`, which names the log servers, the role starts the audit once (`renew.yml`), so that the file does not wait for the timer. It compares the ages of the files, because the role `firewall` installs the same program earlier in the play and this role then has nothing to change. It does not wait for the end, and a failed audit does not fail the run: the next run starts it again.
 - Fleet reads the file only with its own tasks: by default hourly for public SSH, UFW and the errors of the kernel, every 6 hours for the other checks, and daily for disks and the specs, and at each start of the worker for the specs. **Check now** on the tab Checks reads it for the checks, and the one on the tab Hardware for the hardware.
 - The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
 - Only root and the group `fleet-audit` can read it. A container needs the **number** of that group
