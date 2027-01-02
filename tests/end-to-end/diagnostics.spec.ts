@@ -253,13 +253,6 @@ test('shows the hours of a poll, and the old numbers while it reads another peri
 
   let letThrough = () => undefined as void;
   const gate = new Promise<void>((resolve) => (letThrough = resolve));
-  await page.route('**/_serverFn/**', (route) => route.abort());
-  await page.getByRole('radiogroup', { name: 'Period' }).getByText('24 hours').click();
-  await expect(page.locator('.ant-message-error')).toBeVisible();
-  await expect(page.getByRole('radio', { name: '7 days' })).toBeChecked();
-  await expect(totals).toContainText('in 835 runs');
-  await page.unroute('**/_serverFn/**');
-
   await page.route('**/_serverFn/**', async (route) => {
     await gate;
     await route.continue();
@@ -293,6 +286,61 @@ test('shows the hours of a poll, and the old numbers while it reads another peri
   await expectReadableText(page);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'diagnostics-poll-graph');
+});
+
+test('does not come back when the owner leaves while it reads', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addHistory });
+  await openPage(page, `${address}/settings/diagnostics`);
+  let isLeaving = false;
+  let answerPeriod = () => undefined as void;
+  let answerPage = () => undefined as void;
+  const periodGate = new Promise<void>((resolve) => (answerPeriod = resolve));
+  const pageGate = new Promise<void>((resolve) => (answerPage = resolve));
+  await page.route('**/_serverFn/**', async (route) => {
+    await (isLeaving ? pageGate : periodGate);
+    await route.continue();
+  });
+  await page.getByRole('radiogroup', { name: 'Period' }).getByText('90 days').click();
+  await expect(page.locator('.ant-spin-spinning').first()).toBeVisible();
+  isLeaving = true;
+  const asked = page.waitForRequest('**/_serverFn/**');
+  await page.locator('.ant-pro-page-container').getByRole('link', { name: 'Settings > General' }).first().click();
+  await asked;
+  const answered = page.waitForResponse('**/_serverFn/**');
+  answerPeriod();
+  await answered;
+  await page.waitForTimeout(500);
+  answerPage();
+  await expect(page).toHaveURL(`${address}/settings/general`);
+  await expect(page.getByRole('figure', { name: 'Where the time goes' })).toHaveCount(0);
+  await expect(page).toHaveURL(`${address}/settings/general`);
+});
+
+test.describe('when another period cannot be read', () => {
+  const unavailable = 503;
+  test.use({ expectedStatuses: [unavailable] });
+
+  test('says so and keeps the numbers that it shows', async ({ page, startOwnFleet }) => {
+    const { address } = await startOwnFleet({ prepare: addHistory });
+    await openPage(page, `${address}/settings/diagnostics`);
+    const totals = page.getByRole('figure', { name: 'Where the time goes' });
+    const choosePeriod = (name: string) =>
+      page.getByRole('radiogroup', { name: 'Period' }).getByText(name, { exact: true }).click();
+    await page.route('**/_serverFn/**', (route) =>
+      route.fulfill({ status: unavailable, contentType: 'text/plain; charset=utf-8', body: 'Not now' }),
+    );
+    await choosePeriod('24 hours');
+    await expect(page.locator('.ant-message-error')).toBeVisible();
+    await expect(page.getByRole('radio', { name: '7 days' })).toBeChecked();
+    await expect(totals).toContainText('in 835 runs');
+    await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+    await takeScreenshot(page, 'diagnostics-toast');
+
+    await page.unroute('**/_serverFn/**');
+    await choosePeriod('24 hours');
+    await expect(totals).toContainText('in 115 runs');
+    await expect(page).toHaveURL(/period=day/);
+  });
 });
 
 test('says so when there is nothing to draw', async ({ page, startOwnFleet }) => {

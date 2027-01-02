@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.133.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:13 CST |
+| Last modified | 2027-01-01 19:23 CST |
 
 ## The web app
 
@@ -117,7 +117,7 @@ The four projects share the server with the three machines, so a test that chang
 | File | Covers |
 |---|---|
 | `tests/integration/containers.test.ts`, `tests/unit/containerEnvironment.test.ts` | What each process can reach, see there |
-| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It saves the times of polls each minute and at the end, and stops cleanly when it cannot |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The jobs `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |

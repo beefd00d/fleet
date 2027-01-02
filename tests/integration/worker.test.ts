@@ -136,6 +136,24 @@ describe('the worker', () => {
     }
   }, 40_000);
 
+  it('saves how long its polls took each minute', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
+      const worker = await startWorker(fleet.dataDirectory, { NODE_OPTIONS: '--import=./tests/shortMinutes.mjs' });
+      await vi.waitFor(
+        () => expect(database.select().from(pollHour).all()).toMatchObject([{ taskKey: 'pulse_read', runs: 1 }]),
+        { timeout: 20_000 },
+      );
+      expect(await worker.stop()).toBe(0);
+      expect(database.select().from(pollHour).all()).toMatchObject([{ runs: 1 }]);
+      database.$client.close();
+    } finally {
+      expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
   it('stops in good order when it cannot save how long its polls took', async () => {
     const fleet = await startFleet();
     try {

@@ -1,6 +1,6 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { describeFailure } from '../../components/connection/connection';
 import { DiagnosticsPage } from '../../components/diagnostics/DiagnosticsPage';
@@ -35,16 +35,20 @@ export const Route = createFileRoute('/settings/diagnostics')({
 function Diagnostics() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [next, setNext] = useState<DiagnosticsSearch | null>(null);
   const lastChoice = useRef<DiagnosticsSearch | null>(null);
   useEffect(
-    () => () => {
-      // An answer that comes after the owner left must not bring this page back.
-      lastChoice.current = null;
-    },
-    [],
+    () =>
+      // This page stays until the next one is read, and an answer that comes meanwhile must not bring the owner back.
+      router.subscribe('onBeforeNavigate', ({ pathChanged }) => {
+        if (!pathChanged) return;
+        lastChoice.current = null;
+        setNext(null);
+      }),
+    [router],
   );
   // Read before the address changes. The loader alone would replace the page with the problem, and the old numbers would be gone.
   const show = async (changed: DiagnosticsSearch) => {
