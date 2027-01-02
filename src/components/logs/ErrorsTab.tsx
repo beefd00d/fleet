@@ -21,7 +21,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
   const { data: errors } = useSuspenseQuery(logErrorsQuery(machineId));
   const change = useChange();
   if (!errors) return null;
-  const { isCollected, counts, isCounting, problem, isReading, readProblem, reading, rules } = errors;
+  const { isCollected, counts, isCounting, problem, isReading, readProblem, reading, rules, harmlessLines } = errors;
   if (!isCollected) return <Empty description="Logs are not being collected, because there are no log servers yet" />;
   return (
     <div className="flex flex-col gap-4">
@@ -85,6 +85,7 @@ export function ErrorsTab({ machineId }: { machineId: string }) {
       )}
       {reading && <GroupList reading={reading} machineId={machineId} />}
       {rules.length > 0 && <RuleList rules={rules} />}
+      {harmlessLines.length > 0 && <HarmlessList lines={harmlessLines} />}
     </div>
   );
 }
@@ -93,6 +94,7 @@ function CountList({ counts, isCounting }: { counts: Counts; isCounting: boolean
   const rows = [
     ['Errors', counts.errors],
     ['Hidden by you', counts.hidden],
+    ...(counts.harmless > 0 ? ([['Known to be harmless', counts.harmless]] as const) : []),
     ['Container lines without a level', counts.unclassified],
   ] as const;
   return (
@@ -178,6 +180,26 @@ function GroupItem({ group, machineId }: { group: Group; machineId: string }) {
         </Dropdown>
       </div>
     </li>
+  );
+}
+
+function HarmlessList({ lines }: { lines: MachineErrors['harmlessLines'] }) {
+  return (
+    <section aria-label="Known to be harmless">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Known to be harmless</h3>
+      <p className="mt-0 mb-2 text-text-secondary">
+        Fleet does not count exactly these lines as errors, on any machine. They stay on the log servers.
+      </p>
+      <ul className="m-0 list-none p-0">
+        {lines.map(({ program, text, reason }) => (
+          <li key={program} className="border-0 border-t border-solid border-border py-3 first:border-t-0">
+            <span className="text-text-secondary wrap-anywhere">{program} (system)</span>
+            <span className="mt-1 block wrap-anywhere">{text}</span>
+            <span className="mt-1 block text-text-secondary">{reason}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

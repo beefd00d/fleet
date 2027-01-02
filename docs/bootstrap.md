@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.102.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:54 CST |
+| Last modified | 2027-01-02 05:15 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -14,7 +14,7 @@ the repository.
 | Path | What it is |
 |---|---|
 | `bootstrap/machine.yml` | Playbook for any machine. Roles in order, one tag per role |
-| `bootstrap/central.yml` | Playbook for the central machine. The same without `dokploy_remote`, plus `dokploy_panel` and `fleet_app` |
+| `bootstrap/central.yml` | Playbook for the Fleet host. The same without `dokploy_remote`, plus `dokploy_panel` and `fleet_app` |
 | `bootstrap/group_vars/all.yml` | Every shared setting with its default. See "Variables" |
 | `bootstrap/bootstrap.example.yml` | The same settings, explained for the owner |
 | `bootstrap/roles/<role>/` | One role per setup step. Values that a role works out from the shared settings are in its `vars/main.yml` |
@@ -38,7 +38,7 @@ The role sections below are in the order in which the roles run.
 | 8 | `fleet_app` | | Yes | |
 | 8b | `tailnet_services` | | Yes | Tells Fleet where Dokploy is. Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
 | 8c | `log_server` | Yes | Yes | Before `logs`, because a log machine sends to itself too. Says so and does nothing on a machine that is no log server. See "Role: log_server" |
-| 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. See "Role: logs" |
+| 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the Fleet host. See "Role: logs" |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
 | 11b | `benchmark` | Only by name | | Installs what a benchmark of Fleet uses. The setup of a machine does not need it |
@@ -102,7 +102,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | 22, 5514 and 9427 through `tailscale0` are blocked. 22 and 9427 are not for the worker of Fleet on the central machine. On a log machine its own containers are refused by UFW and by the units of the role `log_server` |
+| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | 22, 5514 and 9427 through `tailscale0` are blocked. 22 and 9427 are not for the worker of Fleet on the Fleet host. On a log machine its own containers are refused by UFW and by the units of the role `log_server` |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
@@ -139,7 +139,7 @@ look the same from inside.
 
 | Check | When | Looks at |
 |---|---|---|
-| `finish` in `install.sh` | At the end of every run on the central machine | 80, 443, 3000, 7655, 8700 and the three Serve ports from the settings. An open one ends the run with an error |
+| `finish` in `install.sh` | At the end of every run on the Fleet host | 80, 443, 3000, 7655, 8700 and the three Serve ports from the settings. An open one ends the run with an error |
 | `confirm_lockdown` in `install.sh` | After `--lockdown` was confirmed | 22 and `fleet_ssh_port`. An open one is an error, but the lockdown stays confirmed |
 | `probe-ssh-locally` | On the machine: after a change by the `firewall` role in a local run, and in every lockdown | 22 and `fleet_ssh_port` from a network namespace that stands in for a stranger. Skips a port that nothing listens on |
 | By hand | See "Real servers" in `docs/testing.md` | IPv4 and IPv6 from a second machine |
@@ -177,7 +177,7 @@ What happens, in order:
 | Prove the key | Workstation | See "Not locking anyone out" |
 | Run | `start.sh`, `run.sh` | `fleet-bootstrap.service` installs Ansible in `/opt/fleet-bootstrap` and runs the playbook |
 | Follow | `follow.sh` | Prints the log from a byte offset, and reconnects as often as needed |
-| Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (central machine only), login over Tailscale on `fleet_ssh_port` or else 22. See "Looking from outside" |
+| Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (Fleet host only), login over Tailscale on `fleet_ssh_port` or else 22. See "Looking from outside" |
 
 ### An older clone
 
@@ -343,7 +343,7 @@ So after a lockdown, a workstation without the file must be given the Tailscale 
 
 - **`--expiredate 1`** makes sshd refuse the key on every port, and sudo refuse the user ("account validation failure").
 - **`--shell`** is for Tailscale SSH, which does not look at the expiry date when it runs a command. Without it the user still got a
-  shell on port 22 of the tailnet address, without sudo. On the central machine any local user can sign in to Fleet.
+  shell on port 22 of the tailnet address, without sudo. On the Fleet host any local user can sign in to Fleet.
 - **What stays:** files over SFTP and port forwarding through Tailscale SSH, also to Fleet's own port. Both only for people whom the
   SSH rules of the Tailscale policy let log in as that user, whatever keys they have. Deleting the user ends that too.
 - **`loginctl disable-linger` and `terminate-user`** end what runs already: sessions, and services of the user's own systemd,
@@ -603,7 +603,7 @@ fail, although it is safe. Use `ufw deny` instead.
 
 ### The exception for Fleet's worker
 
-Containers cannot reach the ports 22, 5514 and 9427 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts a rule for 22 and one for 9427 before
+Containers cannot reach the ports 22, 5514 and 9427 on the tailnet. On the Fleet host `fleet_firewall_allows_worker_ssh` puts a rule for 22 and one for 9427 before
 that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
 
 - **The name of the bridge is in more places:** `FLEET_BRIDGE` in `fleet-audit`, `dockerInterface` in
@@ -611,8 +611,8 @@ that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says wh
   `tailnet_services_worker_bridge` in `roles/tailnet_services/vars/main.yml` and `roles/fleet_app/files/compose.yaml`. A test of
   `fleet_app` compares the one of `firewall` with that file, and one of `audit` compares the one of `fleet-audit`.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
-  `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
-- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes both rules away, until the next run
+  `run.sh` therefore uses `central.yml` for a lockdown of the Fleet host.
+- **A Fleet host cannot be turned back.** `install.sh --machine-only` on it takes both rules away, until the next run
   without that option. Fleet then reaches neither Tailscale SSH nor the log servers.
 - **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
   Until then only the login through Tailscale SSH fails, and Fleet says why. A machine without the rules for 5514 and 9427 is not reported anywhere: `fleet-audit` compares the file with what is loaded, and not with the newest template.
@@ -848,7 +848,7 @@ Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 Always writes `/var/lib/fleet/app/status/dokploy.json`, with two addresses and no key: `address`, where the containers of Fleet reach Dokploy (port 3000 at the address of this machine in the network `fleet-worker`), and `panelAddress`, which
 the owner opens. Dokploy publishes 3000 on every address. The role `firewall` lets containers through to it and nobody from outside. The role stops when Fleet is not installed.
 
-It also runs Pulse on the central machine. `install.sh --pulse` writes `fleet_tailnet_services: [pulse]` into the settings and asks for an API key of the Dokploy
+It also runs Pulse on the Fleet host. `install.sh --pulse` writes `fleet_tailnet_services: [pulse]` into the settings and asks for an API key of the Dokploy
 panel. Any other name in that list stops the role. A new machine refuses `--pulse`, because the panel needs its admin first.
 
 | Step | What |
@@ -899,8 +899,8 @@ machine and record `tests/recorded/pulse.json` again. An older agent goes on wor
 
 Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
 
-- `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
-- **It first connects to Pulse from the machine,** for at most 25 seconds, and stops before it installs anything when the tailnet does not let it through. Only when that works it asks a question, with 60 seconds for each answer, because Tailscale can need long for its first certificate. Without the first look a setup waited 4 minutes here for nothing. On the central machine, where the agent is there already, it leaves it as it is and goes on.
+- `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The Fleet host has them from `tailnet_services`. Without an address the role is skipped.
+- **It first connects to Pulse from the machine,** for at most 25 seconds, and stops before it installs anything when the tailnet does not let it through. Only when that works it asks a question, with 60 seconds for each answer, because Tailscale can need long for its first certificate. Without the first look a setup waited 4 minutes here for nothing. On the Fleet host, where the agent is there already, it leaves it as it is and goes on.
 - One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
 - The token is copied to `/etc/pulse-agent/token`, readable by root and the agent. Fleet puts the source into `/run`, so it is gone after a restart, and a run without it keeps the copy.
 - With Docker on the machine, the unit gives the agent the group `docker`. Its user is not a member in `/etc/group`. When Docker is installed later, run the role again.
@@ -942,7 +942,7 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | A server gets another address | It deletes what waited for the old one | `prepare` sets the upload of the journal back to where the server at the old address had everything. That counts for each address that comes when another one goes |
 | It is killed, or the machine loses power | What it held in memory is gone. That is what came in the last seconds, and **the blocks that it was sending. While a server is away it holds the same blocks until the server is back, so they can be hours old** | `prepare` sets the upload of the journal back to where each server has everything for sure. Lines after that arrive twice, and a log server keeps both |
 | The buffer is full, or a server refuses a block | It counts them until its next start | `look` adds them up, and the check `services_vlagent` tells the owner |
-| A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. Once more when `vlagent` ended before the next look |
+| A log server loses power | It believes that the server has what it took in its last seconds. When both lose power together, those lines are on neither | After a server was away, `sign` sends the journal again from two minutes before the last look at which all was well until the look that saw the outage. When `vlagent` tried the server once more after the last look at which it was away, which is usual, `sign` takes that for a second outage, and the part goes on until the look after the server came back: the whole outage. Once more when `vlagent` ended before the next look |
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
 | `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. A damaged place gives way to the copy. When both are damaged, the whole journal is sent again and the owner is told that lines may be missing. Root follows no link in that folder, because it belongs to the user of the upload. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
 | The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk, when that has 200 MB more than what is in memory. With less, journald would copy a part, go back to memory, and repeat that at every look. The lines that it copies can arrive twice |
@@ -1050,14 +1050,14 @@ Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Stops on a Proxm
   default today. Naming it stops a later release from changing it unnoticed.
 - Settings are written before the package is installed, because the package starts Docker by itself.
 - **Docker is restarted inside the role, when it started before its settings file was written.** It was a handler
-  first. Handlers run at the end of the play, so a new central machine restarted Dokploy and Fleet after both had been
+  first. Handlers run at the end of the play, so a new Fleet host restarted Dokploy and Fleet after both had been
   checked, and a run that was cut off never loaded the settings.
 - Versions are pinned with apt preferences instead of in the install task, for Tailscale too. This also keeps
   `apt upgrade` on them, and a machine with a newer version is left alone instead of failing.
 
 ## Role: dokploy_panel
 
-Installs the Dokploy panel on the central machine and publishes it on the tailnet, on `fleet_dokploy_panel_serve_port` of the machine's
+Installs the Dokploy panel on the Fleet host and publishes it on the tailnet, on `fleet_dokploy_panel_serve_port` of the machine's
 own name. Needs `tailscale`, `firewall` and `docker` to have run.
 
 ### Why Dokploy's install script is not used
@@ -1216,7 +1216,7 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
 
 ### What the registration of the Fleet host knows
 
-The role passes on what it knows about the central machine, for the form at `/machines/fleet-host`:
+The role passes on what it knows about the Fleet host, for the form at `/machines/fleet-host`:
 
 | Setting of `web` | From |
 |---|---|
@@ -1260,7 +1260,7 @@ still uses nothing from outside itself.
   uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
   the same port. The command also has a limit of 30 seconds.
 - **Without a certificate the address does not open, and the setup still ends without an error.** Let's Encrypt has two limits that matter here, 5 for one name and 50 for the whole tailnet, and only the message tells them apart. `read_certificate_limit` in `install.sh` reads it from the
-  journal of `tailscaled`. That asks again every hour and at each request (`certRefreshInterval` in its source), so another run would add nothing. HTTP is not published in its place: see decision 821.
+  journal of `tailscaled`, from the last refusal. Each refusal has a time of its own ("retry after"), so a later run can name a later one, and the message says so. `tailscaled` asks again every hour and at each request (`certRefreshInterval` in its source), so another run would add nothing. HTTP is not published in its place: see decision 821.
 - The HTTPS path is tested on a real tailnet with certificates on, and so is the switch from HTTP to HTTPS on a second run.
 
 ## Role: dokploy_remote
@@ -1285,7 +1285,7 @@ the standard library. It prints facts as JSON and judges nothing: what is expect
 Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
-else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the central one, whose timer runs everything.
+else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the Fleet host, whose timer runs everything.
 `--skip <name>` leaves an area out and can be repeated. `--ufw-ipv6` and `--ufw-commands` are for the roles: they say what would be open with IPv6 turned on in UFW and after these commands, which are a list of lists as JSON in Base64. These print one line, `closed`, `open <rule>` or `unknown <why>`, and all use the same comparison:
 
 | Option | Says | Asked by |
@@ -1300,7 +1300,7 @@ The options that compare are stricter: there a smaller public network and any ca
 
  Fleet's own full audits leave out `kernel` and `health`, because tasks of their own read these.
 
-**Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
+**Only the Fleet host has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the Fleet host". On another machine it runs when Fleet
 logs in for a job, for the look at a Proxmox node or for the tasks `full_check` every 6 hours and `quick_check` every hour, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
 
 ### JSON layout
@@ -1337,7 +1337,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `updates` | `apt-cache policy` with the lists that are there, the log and the stamp of unattended-upgrades, `/run/reboot-required`, the kernels in `/boot`, and `/usr/share/distro-info` |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
-| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until a log server exists. `log_delivery` is what `fleet-logs` counted, from its state file, and `not installed` without one |
+| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until a log server exists. `log_delivery` has the log servers that vlagent was last started with, each with what `fleet-logs` counted at its last look, from its state file, and `not installed` without one |
 | `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
 | `kernel` | `/proc/self/mountinfo` and `/etc/fstab`, the messages of the kernel of the last 7 days from the journal, the counters of `/sys/devices/system/edac`, the sensors in `/sys/class/hwmon`, the error counters of ext4 in `/sys/fs/ext4`, of `btrfs device stats` and of `zpool status`, and the last start |
 | `health` | `smartctl` for each disk, `/proc/mdstat` with `/sys/block/md*/md`, and when `zpool` and `btrfs` say that the data was last verified |
@@ -1355,7 +1355,7 @@ How to read some of them:
   - `lost_since` is set when the journal does not have the position any more. `oldest_at` is where the journal begins, for a look that began anew. It is null when the journal is empty, or when the position is gone and `journalctl` left out a file.
   - `gaps` has the times that cannot be read because the journal is damaged there. The look goes on behind them, at most 10 times. Before that it reads once more, because a message can also have been written just after the end was reached.
   - When `journalctl` fails after some messages, the answer is `partial` and has them.
-  - The program only reads the position and prints the new one. It writes nothing. On the central machine the service saves the result, as before.
+  - The program only reads the position and prints the new one. It writes nothing. On the Fleet host the service saves the result, as before.
 - `health.arrays[].identifier` is the UUID from `mdadm --detail`, and that of a pool in `kernel.filesystem_errors` its GUID. Null when it could not be read, and for other filesystems.
 - `messages` in it has one entry for each kind and part, with how often, when first and last, and the last text. `out_of_memory_limit` is a service or container that reached a limit of its own.
 - `kernel.mounts` has each place that is mounted from a disk or an image. `is_stopped` means that the filesystem stopped itself after an error. Linux 6.8 of Ubuntu 24.04 does not show that there and 7.0 of Ubuntu 26.04 does, so the message of the kernel is the other sign.
@@ -1653,13 +1653,13 @@ some providers name each address there. `fleet-audit` reads that file and asks n
 - What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
-### On the central machine
+### On the Fleet host
 
 Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 2 minutes after a start and then every
 hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
 `/var/lib/fleet/audit/latest.json`. Other machines get only the script.
 
-- When the saved answer is missing or older than the program or its service, the role starts the audit once (`renew.yml`), so that the file does not wait for the timer. It compares the ages of the files, because the role `firewall` installs the same program earlier in the play and this role then has nothing to change. It does not wait for the end, and a failed audit does not fail the run: the next run starts it again.
+- When the saved answer is missing or older than the program, its service or `vlagent.service`, which names the log servers, the role starts the audit once (`renew.yml`), so that the file does not wait for the timer. It compares the ages of the files, because the role `firewall` installs the same program earlier in the play and this role then has nothing to change. It does not wait for the end, and a failed audit does not fail the run: the next run starts it again.
 - Fleet reads the file only with its own tasks: by default hourly for public SSH, UFW and the errors of the kernel, every 6 hours for the other checks, and daily for disks and the specs, and at each start of the worker for the specs. **Check now** on the tab Checks reads it for the checks, and the one on the tab Hardware for the hardware.
 - The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
 - Only root and the group `fleet-audit` can read it. A container needs the **number** of that group

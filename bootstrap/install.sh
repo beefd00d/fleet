@@ -9,16 +9,16 @@ usage() {
 Usage: ./bootstrap/install.sh [options] root@<ip>   (or <user>@<ip>, if that user can use sudo)
        ./bootstrap/install.sh --lockdown <name or root@<ip>>
 
-Sets up the central machine (Dokploy panel and Fleet), or any single machine with --machine-only.
+Sets up the Fleet host (Dokploy panel and Fleet), or any single machine with --machine-only.
 Run the same command again to reconnect to a run, to continue after a failure, or to check a finished machine.
 
   -p <port>                    SSH port of the machine now (default 22)
   --machine-only               Leave out Dokploy's panel and Fleet. Later runs remember it
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
-  --pulse                      Also install Pulse, which watches all machines. For a central machine that is set up. Asks
+  --pulse                      Also install Pulse, which watches all machines. For a Fleet host that is set up. Asks
                                for an API key of the Dokploy panel, which is removed when the setup has succeeded
-  --logs                       Also send the logs of the central machine to the log servers that Fleet has. For a central
-                               machine that is set up. Later runs remember it. Run it again after you add a log server
+  --logs                       Also send the logs of the Fleet host to the log servers that Fleet has. For a Fleet
+                               host that is set up. Later runs remember it. Run it again after you add a log server
   --build                      Build Fleet's images on the VPS instead of downloading a release
   --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
                                run stops before it changes anything. Read "Downgrading" in docs/operations.md first
@@ -194,7 +194,7 @@ if [ "$playbook" = machine ]; then
   [ "$pulse" = false ] || die "--pulse has no use with --machine-only"
   [ "$logs" = false ] || die "--logs has no use with --machine-only. Fleet sets that up itself, or write fleet_log_servers and fleet_log_write_token_file in $ANSWERS_FILE"
 elif [ "$roles_given" = true ]; then
-  die "--roles is only for --machine-only. The central machine always has the role mgt"
+  die "--roles is only for --machine-only. The Fleet host always has the role mgt"
 fi
 
 [ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
@@ -948,11 +948,15 @@ for opening in found.get(\"value\") or []:
 
 # read_certificate_limit <what Tailscale logged>: sets what the owner reads. The form of the message is that of Let's Encrypt:
 # "too many certificates (50) already issued for "example.ts.net" in the last 168h0m0s, retry after 2030-01-02 03:04:05 UTC".
-certificate_wait="" certificate_limit=""
+certificate_wait="" certificate_note="" certificate_limit=""
 read_certificate_limit() {
   local retry_pattern='retry after ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}):[0-9]{2} UTC'
   certificate_wait="until Let's Encrypt allows another certificate, which can take up to 7 days"
-  if [[ $1 =~ $retry_pattern ]]; then certificate_wait="until ${BASH_REMATCH[1]} UTC"; fi
+  if [[ $1 =~ $retry_pattern ]]; then
+    certificate_wait="until ${BASH_REMATCH[1]} UTC"
+    # Each refusal has a time of its own, worked out from the requests so far.
+    certificate_note=" Let's Encrypt gave this time. It can move if more certificates are requested."
+  fi
   case "$1" in
     *"too many certificates"*"exact set of"*)
       certificate_limit="Let's Encrypt issues at most 5 certificates in 7 days for the same name, and this machine's name has used them up. To avoid the wait, give the machine another name in the Tailscale admin console and run this again" ;;
@@ -984,7 +988,7 @@ check_web_app() {
     "limited "*)
       read_certificate_limit "$answer"
       warn "Fleet runs, but $address does not open yet, because the machine has no HTTPS certificate. $certificate_limit"
-      say "Wait $certificate_wait, then open the address. Tailscale gets the certificate automatically, so you do not have to run this again." ;;
+      say "Wait $certificate_wait, then open the address.$certificate_note Tailscale gets the certificate automatically, so you do not have to run this again." ;;
     *) die "the setup finished and the web app runs, but $address does not answer. This shows what Tailscale says about its certificate: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
   esac
 }
@@ -1359,7 +1363,7 @@ choose_playbook() {
   if [ "$playbook_given" = false ] && [ "$recorded" = machine ]; then
     playbook=machine
     [ "$build" = false ] || die "--build has no use on a machine that was set up with --machine-only"
-    say "This machine was set up with --machine-only, so that is used again. Add --central to turn it into the central machine"
+    say "This machine was set up with --machine-only, so that is used again. Add --central to turn it into the Fleet host"
   elif [ "$playbook" != "$recorded" ]; then
     say "This machine was set up as $recorded. Running $playbook, as asked"
   fi
@@ -1432,10 +1436,10 @@ main() {
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     if [ "$machine_state" = new ] && [ "$pulse" = true ]; then
-      die "--pulse is for a central machine that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
+      die "--pulse is for a Fleet host that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
     fi
     if [ "$machine_state" = new ] && [ "$logs" = true ]; then
-      die "--logs is for a central machine that is set up. Run this once without --logs, and install the log servers in Fleet first"
+      die "--logs is for a Fleet host that is set up. Run this once without --logs, and install the log servers in Fleet first"
     fi
     stop_before_downgrade
     ask_dokploy_key

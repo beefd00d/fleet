@@ -27,6 +27,8 @@ export const machineLifecycles = [
 ] as const;
 export const machineLifecycleSchema = z.enum(machineLifecycles);
 export type MachineLifecycle = z.infer<typeof machineLifecycleSchema>;
+/** A first setup can start, or start again. */
+export const lifecyclesToSetUp: readonly MachineLifecycle[] = ['draft', 'failed'];
 
 export const manageLevels = ['record', 'monitor', 'manage'] as const;
 export const manageLevelSchema = z.enum(manageLevels);

@@ -47,6 +47,7 @@ function prepare(database: Database) {
   const counts = {
     errors: 1003,
     hidden: 12,
+    harmless: 102,
     unclassified: 190,
     serverId: ids.cobalt,
     firstLineAt: now,
@@ -109,7 +110,9 @@ test('the tab Errors counts, shows the latest when asked, and hides one', async 
   const tab = page.getByRole('tabpanel');
   await expect(tab.getByRole('region', { name: 'Last 24 hours' })).toContainText('1,003');
   await expect(tab).toContainText('Hidden by you12');
+  await expect(tab).toContainText('Known to be harmless102');
   await expect(tab).toContainText('Container lines without a level190');
+  await expect(tab.getByRole('region', { name: 'Known to be harmless' })).toContainText('AF_VSOCK');
   await expect(tab).toContainText('can contain passwords');
   await expectReadableText(page);
 

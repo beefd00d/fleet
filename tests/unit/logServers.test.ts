@@ -191,7 +191,7 @@ beforeEach(async () => {
   });
   database = await createDatabase();
   machines = prepareMachines(database);
-  const logs = database.insert(role).values({ name: 'Logs', code: 'log', color: 'cyan' }).returning().get();
+  const logs = database.insert(role).values({ name: 'Logging', code: 'log', color: 'cyan' }).returning().get();
   first = addOnTailnet('copper', firstAddress, { primaryRoleId: logs.id });
   second = addOnTailnet('basalt', secondAddress, { primaryRoleId: logs.id });
   sender = addOnTailnet('atlas', '100.64.0.9');
@@ -210,7 +210,7 @@ describe('which machine can do what', () => {
     for (const type of ['send_logs', 'deploy_log_server', 'test_log_servers'] as const) {
       expect(problemOf(type, central)).toMatch(/never changes the Fleet host/);
     }
-    expect(problemOf('deploy_log_server', sender)).toMatch(/role log first/);
+    expect(problemOf('deploy_log_server', sender)).toMatch(/role Logging first/);
     const storage = database.insert(role).values({ name: 'Storage', code: 'sto', color: 'gold' }).returning().get();
     database.insert(machineRole).values({ machineId: first, roleId: storage.id }).run();
     expect(problemOf('deploy_log_server', first)).toMatch(/never go to a storage machine/);
@@ -326,6 +326,17 @@ describe('the installation of a log server', () => {
     fakes.runAsRoot.mockRejectedValueOnce(new Error('broken'));
     await expect(deploy(first)).rejects.toThrow('broken');
     expect(scripts().at(-1)).toBe('rm -f /run/fleet/log-server-tokens\n');
+  });
+
+  it('says to set up the second one first, and then to send from all', async () => {
+    expect(await deploy(first)).toMatchObject({
+      note: expect.stringMatching(/second log server.*after that/) as string,
+    });
+    for (const id of [second, first]) {
+      expect(await deploy(id)).toMatchObject({
+        note: expect.stringMatching(/^Ready\. Now use "Send from all/) as string,
+      });
+    }
   });
 
   it('makes the tokens for the first one', async () => {
@@ -532,6 +543,23 @@ describe('what the page and the installer are told', () => {
     expect(page.coveredHours).toBe(48);
     expect(page.candidates).toEqual([]);
     expect(JSON.stringify(page)).not.toContain(writeToken);
+  });
+
+  it('names the machines for logs that are not set up yet', () => {
+    const logs = database.select({ id: role.id }).from(role).where(eq(role.code, 'log')).get();
+    const add = (name: string, values: Partial<typeof machine.$inferInsert> = {}) =>
+      machines.addMachine({ name, lifecycle: 'draft', primaryRoleId: logs?.id, ...values }).id;
+    const draft = add('marble');
+    const recorded = add('onyx', { lifecycle: 'active', manageLevel: 'record' });
+    add('gone', { lifecycle: 'retired' });
+    machines.addMachine({ name: 'web', lifecycle: 'draft' });
+    const page = readLogDelivery(database, settings);
+    expect(page.notSetUp).toEqual([
+      { id: draft, name: 'marble', canSetUp: true },
+      { id: recorded, name: 'onyx', canSetUp: false },
+    ]);
+    expect(page.candidates.map(({ name }) => name)).toEqual(['basalt', 'copper']);
+    expect(page.roleName).toBe('Logging');
   });
 
   it('gives the installer the addresses and only the token that may send', () => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.77.0 |
+| Version | 0.78.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 01:12 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -137,7 +137,7 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
   because the owner is only offered a new one.
 - An identifier in `identifier_history` cannot be used again or removed. Changing one, or deleting its machine, adds it
   there. While a machine is `awaiting_ip` both give the identifier back, so a machine with one cannot return to that state.
-- The central machine cannot be deleted. A constraint also keeps it from being retired.
+- The Fleet host cannot be deleted. A constraint also keeps it from being retired.
 - A location's code cannot change, and `in_use` cannot be turned off, while a machine uses it.
 - An event cannot be changed or deleted.
 
@@ -182,7 +182,7 @@ These have no list in the database, so a new value needs no migration:
 | Table | Rule |
 |---|---|
 | `machine` | The form of `name` and `identifier`. `sequence` from 1 to 99. `identifier` and `sequence` only together, and with a main role and a location. Except when `unassigned`: a name, a location and a main role, which a network device does not need |
-| `machine` | The central one is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
+| `machine` | The Fleet host is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
 | `machine_address` | `prefix` up to 32 or 128, by family |
 | `ssh_access`, `sftp_endpoint`, `monitor` | `port` from 1 to 65535 |
 | `role`, `location`, `reserved_label` | The form of the code or the identifier |
@@ -258,7 +258,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
   Only `always_on` and `accepts_new_services` go back to their defaults, because they would still count.
 - SFTP storage from before this rule can have another main role. It can only be changed to `sto`.
 - **A wrong `hosting` is corrected by `changeHosting`** (`src/server/machines/changeHosting.ts`) while there is no job of any type, no `dns_record`, no address or
-  name on the tailnet, and it is a draft or never needs a setup. Not for the central machine or an order.
+  name on the tailnet, and it is a draft or never needs a setup. Not for the Fleet host or an order.
   `findHostingChangeProblem` has the reasons, which the page shows with what to do instead. In one transaction with it:
   - `kind` stays a server or stays what it is (`listKindsAt`). A VPS becomes a dedicated server at home.
   - The scope of its private addresses changes between `private` and `lan`, `is_home_gateway` is cleared, and at home `detected_location` too.
@@ -283,7 +283,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
 - **The list of reserved names holds the machines that the owner has already.** Its names and identifiers are never suggested, and
-  only the machine that has one gets it: the central machine when it is registered, and one that is added with its address
+  only the machine that has one gets it: the Fleet host when it is registered, and one that is added with its address
   after the owner confirms that it is that machine (`usesReservedName`). An order cannot use such a name, because its machine does not
   exist yet.
 - `releaseReservation` takes the name off the list in the same transaction. The machine is offered the identifier that is reserved
@@ -388,7 +388,7 @@ The database does not check these.
 | `threads`, `cpu_model`, `cpu_ghz` | `hardware.processor` | The highest speed. Null when the machine does not say |
 | `ram_mb` | `hardware.memory` | What the system can use, a little less than was bought |
 | `disks`, `disk_total_gb` | `hardware.disks`, `hardware.filesystems` | In units of 1024³ bytes, as `df -h` shows them, so a disk sold as 2 TB is 1863 GB. Disks below 1 GB are left out |
-| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the central machine has its short name |
+| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the Fleet host has its short name |
 | `specs_source`, `specs_detected_at` | | `none` until something of the first four rows was read |
 
 - **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older

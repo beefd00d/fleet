@@ -24,6 +24,7 @@ import { centralAuditSeconds, readCentralAuditTime } from '../setup/centralFacts
 import { newAuditAdvice } from '../firewall/findRuleProblem';
 import { formatMoment } from '../formatMoment';
 import { readHomePorts } from '../home/homeSnapshots';
+import { readLogServers } from '../logServers/logServers';
 import { listCheckedMachines, listSftpStorage } from '../machines/checkedMachines';
 import { groupByMachine } from '../machines/groupByMachine';
 import { requestTask } from '../schedules/schedules';
@@ -273,6 +274,9 @@ export function checkNow(
     }
     if (isHomeLookWanted(transaction, targets)) {
       requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
+    }
+    if (targets.length > 0 && readLogServers(transaction)?.length) {
+      requestTask(transaction, { taskKey: 'log_silence', machineId: null, actor });
     }
     const isCentral = targets.some(
       ({ id }) => transaction.select().from(machine).where(eq(machine.id, id)).get()?.isCentral,

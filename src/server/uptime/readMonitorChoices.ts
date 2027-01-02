@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   fleetSshPort,
   readAuditCheck,
+  type AuditValue,
   type MonitorChoices,
   type MonitorSuggestion,
   type PlaceChoice,
@@ -16,12 +17,14 @@ import { machineNamePurpose } from '../dns/machineNames';
 import { wholeName } from '../dns/planRecords';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { listMachinesWithLogin } from '../ssh/access';
+import { isChancePort } from '../systemDetails/describeSections';
 
 /** The spec says that two or three places are enough, and the central machine is one of them. */
 const suggestedPlaces = 2;
 const webPorts: readonly number[] = [80, 443];
 const defaultNames: Readonly<Record<number, string>> = { 22: 'SSH', [fleetSshPort]: 'SSH' };
 const wildcard = '*';
+const tailscaleProgram = 'tailscaled';
 
 /** What the form offers. Nothing of it is added without the owner. */
 export function readMonitorChoices(database: Reader, adminUser: string | undefined): MonitorChoices {
@@ -163,6 +166,10 @@ function listWebNames(database: Reader): MonitorSuggestion[] {
   return [...names.values()].sort((first, second) => first.name.localeCompare(second.name));
 }
 
+/** Another one after each restart, and nothing to watch. What Tailscale Serve publishes has a port that somebody chose. */
+const isOwnPortOfTailscale = ({ port, processes }: AuditValue<'exposure.listening'>[number]) =>
+  isChancePort(port) && processes.some(({ program }) => program === tailscaleProgram);
+
 /** What answered from outside at the last check, and what listens only on the tailnet address. */
 function listOpenPorts(database: Reader): MonitorSuggestion[] {
   const addresses = database
@@ -177,7 +184,9 @@ function listOpenPorts(database: Reader): MonitorSuggestion[] {
     const audit = readSavedAudit(database, id)?.audit;
     const check = audit && readAuditCheck(audit, 'exposure.listening');
     const listening = check && 'value' in check ? check.value : [];
-    const onTailnet = listening.filter(({ protocol, scope }) => protocol === 'tcp' && scope === 'tailnet');
+    const onTailnet = listening.filter(
+      (one) => one.protocol === 'tcp' && one.scope === 'tailnet' && !isOwnPortOfTailscale(one),
+    );
     const describe = (port: number, reach: MonitorSuggestion['reach'], target: string): MonitorSuggestion => ({
       name: `${name ?? 'Machine'} ${defaultNames[port] ?? `port ${port}`}`,
       type: 'tcp',

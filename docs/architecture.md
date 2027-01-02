@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.143.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 05:05 CST |
+| Last modified | 2027-01-02 05:15 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -428,7 +428,7 @@ With `coversNames` the job also stops when a record was added to the entry after
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
 - A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the certificate on the new machine is always `unchecked`, because the check does not ask for it, and so is
-  IPv6 when the central machine has none.
+  IPv6 when the Fleet host has none.
 - **One line says whether Dokploy has the name on the machine** that the service runs on (`findDomainInDokploy`). It asks Dokploy at that moment, for at most 60 seconds and 300 services. A wildcard counts for the names below it, and a single name never for a wildcard. When a service or a server could not be read, the line is `unchecked` and never says that the name is missing.
 - **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason, and with why nobody knows whether it is online now, such as only old data. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
   When the service runs on another machine than the one that visitors reach, that one has a line too.
@@ -712,7 +712,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 - **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
   waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOff` adds to the
   output what the machine will do.
-- **An IPv6 address that the central machine has no route to** is not asked from outside. The lockdown can still be confirmed, because the rules on the machine let nothing in, but the
+- **An IPv6 address that the Fleet host has no route to** is not asked from outside. The lockdown can still be confirmed, because the rules on the machine let nothing in, but the
   page does not say "closed": see below.
 - **After a failure the job looks for the machine everywhere** (`askFromAnywhere` in `undoState.ts`): its saved logins, then ports 5822 and 22 of each public address, as the
   admin user and with the host key of the job. A machine that joined the tailnet with a command has no saved login for a public address, and the job once searched 7 minutes for one whose
@@ -722,7 +722,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
 - **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
   Fleet fails, the job fails and says that SSH is closed.
-- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
+- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the Fleet host, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
   a TrueNAS system (by the main role), not another kind that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
 - **A machine at home keeps SSH on port 5822 for its home network.** `findHomeNetwork` in `src/server/machines/homeNetwork.ts` takes the network from the
   private IPv4 address that was detected on the machine: the primary one, or the only network there is. Nothing is stored for it. Every run of the roles
@@ -741,22 +741,22 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   | Name | What and where | Who writes it |
   |---|---|---|
   | **The mark** | `/etc/ansible/facts.d/fleet_lockdown.fact` on the machine, with `locked_down` and `confirmed_at`. The roles read it as `fleet_is_locked_down`, and `fleet-audit` reports it as `recovery.lockdown` | Only `fleet-rollback confirm lockdown`. An undo puts back what was there before, and removes the mark when the saved state cannot be used |
-  | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection`, the daily look from outside, and the looks from outside of `full_check` and `quick_check`. The central machine has none, because its page reads `latest.json` |
+  | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection`, the daily look from outside, and the looks from outside of `full_check` and `quick_check`. The Fleet host has none, because its page reads `latest.json` |
   | **The page state** | `open`, `closed`, `closed_unseen` or `unknown`, made from the saved row at each request and never stored | `describeState` |
 
   `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. `openPorts` has the ports that answered from outside, meanwhile or at the last look before, and the page then says `open`. Silence takes them away only when Fleet could log in at the same time, because otherwise it can come from the network of Fleet. When the machine has answered that it went back or is as before, the row says false. `mayHaveChanged` is false only when the job stopped before it changed anything. So it never means "closed" by itself. No row means that Fleet does not know.
   A Proxmox node never has the mark and never has a page state: `readPublicSsh` answers null. Its saved row says only `isLockedDown: false`, from the full audit in its setup, and nothing uses it.
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. Silence counts only at an address where each of the ports 22 and 5822 has answered Fleet before, also with a refusal, at the latest in the look right before the change. Otherwise the reason can be the network of the worker (a route that leads nowhere, a provider that drops port 22), and the address goes to `unprovenAddresses`. When a port last answered is in `snapshot` too, as `public_ssh_answers`, and outlives the state. A port that is silent before a lockdown, on a machine that is not locked down, loses its answer. A machine that was closed before Fleet first looked, or by an older version, stays `closed_unseen`, also after **Check it now**, until SSH was open once and is closed again. A port is asked up to three times before that counts, and the job reads the addresses of the machine first. `closed_unseen` is also the best state of the
-  central machine, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
+  Fleet host, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
   `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
   public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. `quick_check` notices it within the hour, on fewer ports: see "Checks". The daily look logs in nowhere, does not see IPv6 without a route, and silence
   changes nothing. A refusal comes from a machine that the firewall lets it reach or from a firewall, and Fleet cannot tell which, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
-- **Later checks from outside count too.** `readSilentAddresses` (`publicSshHistory.ts`) has the time of the last check in which both ports of an address were silent and the machine itself answered, if nothing has answered there since. A machine that is off is silent too. `describeState` uses it when it is newer than the lockdown, also for the central machine. Where both ports had answered before, the address counts as closed. Otherwise the page names the check and says that silence alone does not show that SSH is closed, and the state stays `closed_unseen`. The finding `ssh_public_ports` uses the same answers.
+- **Later checks from outside count too.** `readSilentAddresses` (`publicSshHistory.ts`) has the time of the last check in which both ports of an address were silent and the machine itself answered, if nothing has answered there since. A machine that is off is silent too. `describeState` uses it when it is newer than the lockdown, also for the Fleet host. Where both ports had answered before, the address counts as closed. Otherwise the page names the check and says that silence alone does not show that SSH is closed, and the state stays `closed_unseen`. The finding `ssh_public_ports` uses the same answers.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
   page says "does not know" after a cut-off one. `full_check` logs in and reads it again every 6 hours, unless the owner changed that. The page shows when it was read, and
-  **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
+  **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the Fleet host the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
 arms an undo that turns the user on again within 5 minutes, and only another login of Fleet stops it. Its deadline is a file, as for the undo tool, so neither a reload of systemd nor a restart moves it.
@@ -814,7 +814,7 @@ two homes with the same private range never get mixed up, and two homes in one c
 | How Fleet gets to an address | `findRoute` in `src/server/home/homeGateway.ts`: `direct`, through a `gateway`, or `blocked` with the reason |
 | The route of a login | `Access.route`. `listAccess`, `readAccess` and `saveAccess` add it each time, so code that logs in (`runSsh`, `runPlaybook`, `auditAlone`) knows nothing about gateways |
 | The connection | `src/worker/home/gatewayConnection.ts`: the option `ProxyCommand`, a probe of a port, and why the gateway fails |
-| Ask the port of a login | `probeAccess(context, access)`, never `probePort(access.host, …)`: that would ask the private address from the central machine |
+| Ask the port of a login | `probeAccess(context, access)`, never `probePort(access.host, …)`: that would ask the private address from the Fleet host |
 | The host key of a machine behind it | `readKeyThroughGateway`, because `ssh-keyscan` cannot go through another machine |
 
 - **A private address of a home is never asked directly.** Without a usable gateway the route is `blocked`, and nothing connects.
@@ -822,7 +822,7 @@ two homes with the same private range never get mixed up, and two homes in one c
 - **After a failure through a gateway, Fleet first asks the gateway itself.** When that fails, the step ends with `gateway_unavailable`, names the gateway, and changes nothing about the login of the machine behind it.
 - When the setup has installed Tailscale, the login over the tailnet is preferred, as everywhere. Without it the machine stays behind the gateway.
 - `ssh_access` does not say which gateway: the owner can choose another one at any time, and a saved one would be wrong then.
-- A gateway that is the central machine itself makes the route `direct`.
+- A gateway that is the Fleet host itself makes the route `direct`.
 
 **What answers over the network.** `network_read` (`src/worker/home/readNetwork.ts`) asks every network device, and every machine at home without a Tailscale address, which nothing else watches (`listWatchedDevices`). From the gateway of
 its home it sends a ping and asks ports 443 and 80. One with a public address is asked from the worker, on 443, 80 and 22. The answer is the snapshot `network`, and "Network check" is one more source of the health status.
@@ -837,10 +837,10 @@ a warning when it was open at the first look (`isFromFirstLook`), because the ow
 
 - **Only this task judges that check.** `checkKeys` in `saveResults.ts`, what a full check goes through, leaves it out, because an audit of the gateway says nothing about its home. **Check now** on a gateway asks for `home_ports_check` too, unless a home was looked at within the last hour.
 - A known port that stays silent is asked once more in the same look, because one lost answer would end its finding and tell it again.
-- A look that failed, also because the central machine had no way out, keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
+- A look that failed, also because the Fleet host had no way out, keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
 - A port that the owner accepted is asked at each look, and is forgotten when it is closed for more than 24 hours.
 - A gateway that Fleet has not set up yet gets the snapshot and no findings, as it gets no other checks. Findings that it took over from the gateway before are still judged, so that they can end.
-- **What was found and accepted belongs to the home, which is the location.** `leaveHome` (`src/server/home/homesWithoutGateway.ts`) puts it into the setting `homes_without_gateway` when the machine is no gateway there any more or moves away, and `startWatchingHome` gives it to the next gateway of that location. After 24 hours without a gateway it is forgotten, and the next look is a first one again. The central machine as gateway takes nothing over, because it cannot look at its own home, and the 24 hours run on.
+- **What was found and accepted belongs to the home, which is the location.** `leaveHome` (`src/server/home/homesWithoutGateway.ts`) puts it into the setting `homes_without_gateway` when the machine is no gateway there any more or moves away, and `startWatchingHome` gives it to the next gateway of that location. After 24 hours without a gateway it is forgotten, and the next look is a first one again. The Fleet host as gateway takes nothing over, because it cannot look at its own home, and the 24 hours run on.
 
 ## Reading and changing a machine
 
@@ -881,7 +881,7 @@ fleet-audit on a machine -> JSON -> describeAudit (pure) -> applyDetection -> ma
 It opens its own transaction and is safe to repeat. It takes what is there of the sections `system`, `hardware`, `network`, `tailscale`,
 `proxmox`, `ssh`, `firewall` and `recovery`. From the last three it uses only what public SSH needs. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
 
-For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
+For the Fleet host, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
 (`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
 task fails. After a start the worker tries again every 5 minutes until there is an answer. The same task looks up the reverse DNS names of all machines (beyond the spec, `DECISIONS.md` 104).
 
@@ -898,7 +898,7 @@ follow within seconds, from the loop of the worker.
 | `full_check` | Every 6 hours, and after each job that worked on the machine. Every machine of `listCheckedMachines` | The same. The whole answer is kept too: see "Monitoring: the foundation" |
 | `quick_check` | Every hour | The sections `ssh` and `firewall`, `proxmox` of a node, and `recovery` of another machine. Saves the results of its two checks and what answered from outside on SSH ports, and no specs |
 | `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
-| The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
+| The file of the Fleet host | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
 
 The end of a first setup also reads the machine, for its expected state, and saves nothing else of it (`readNewMachine`). No button only reads the specs: **Check now** asks for `full_check`. `turn_off_first_login` does not read them itself, but `full_check` follows it. After `update_names` nothing is read.
 
@@ -938,7 +938,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 
 **Public SSH** is a part of Overview, between the login command and Hardware: `PublicSsh` in `src/components/ssh/PublicSsh.tsx`. It shows the page state, what was found, and the users that can be turned off. Its data comes from
 `fetchPublicSsh`, then `readPublicSsh` in `src/server/ssh/publicSsh.ts`. The part is missing when that answers null: for a Proxmox node, for what Fleet does not set up, and before the first setup.
-The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the central machine a command is there instead, only while the state is not closed. When `findLockdownProblem` gives a reason, that
+The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the Fleet host a command is there instead, only while the state is not closed. When `findLockdownProblem` gives a reason, that
 reason is shown and there is no button.
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
@@ -1006,7 +1006,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 
 - **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
   A new check takes the warning away when it gets to its end, or when it fails but could log in and then saw silence. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
-  a machine that has gone back has none, because the router can still keep the internet away. The central machine never has one, because Fleet cannot look at it from outside.
+  a machine that has gone back has none, because the router can still keep the internet away. The Fleet host never has one, because Fleet cannot look at it from outside.
 - **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
   Proxmox node every 5 minutes does not save that, so there only a job finds it.
 
@@ -1036,7 +1036,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 - **"Not managed by Dokploy" needs a complete and current answer of Dokploy,** and a machine of which Fleet knows which server of Dokploy it is. Otherwise the page says that it cannot tell.
 - A row goes only when Fleet could read the whole list and the service is not in it. Rows are changed in place, because monitors and DNS records point at them.
 - The setting `dokploy_reading` has what has no row: how much could not be read, how many wait for their place, and services on a server that is no machine in Fleet. Such a service keeps the row that it had before, and no page shows it. So ask `listDokployServices` for the services and not the table: it leaves those out, and gives none once the keys are removed. The page says each of them. The servers of Dokploy are matched like the devices of Pulse, and the others wait on Discovered.
-- The containers of Dokploy, its Traefik and, on the central machine, of Fleet are in a line of their own, with what they use. Of other containers at most 500 for each machine are listed, and the number of the rest is given.
+- The containers of Dokploy, its Traefik and, on the Fleet host, of Fleet are in a line of their own, with what they use. Of other containers at most 500 for each machine are listed, and the number of the rest is given.
 - CPU is in percent of the whole machine. When a container that runs gives no number, the sum says so.
 - An app that Dokploy calls `error` is a warning of its machine (`serviceWarnings.ts`). One that does not run while Dokploy says `done` is shown and is no warning, because the owner can have stopped it.
 - **Check now** is the full check of the machine, and is there only while Pulse does not show its containers.
@@ -1044,7 +1044,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 ### Finding the machine of a device
 
 `readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online, also as another device, or that the owner has just linked. When
-Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.
+Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the Fleet host is on it.
 
 `planLinks` (`src/server/matching/planLinks.ts`) decides, without the database. A machine has at most one device, and the first rule that fits wins:
 
@@ -1122,7 +1122,7 @@ Phase 3 was built in packages on top of this, and all of them are built. This se
 once. The arithmetic is in `timing.ts` beside it.
 
 - **Which row counts:** the machine's own, or else the default (`machine_id` null). An own row that is off wins too.
-- **Which machines:** `listCheckedMachines` in `src/server/machines/checkedMachines.ts`: active, not `record`, and not of a kind that Fleet never logs in to. The central machine always.
+- **Which machines:** `listCheckedMachines` in `src/server/machines/checkedMachines.ts`: active, not `record`, and not of a kind that Fleet never logs in to. The Fleet host always.
 - **Spread:** an interval of a machine runs on a fixed grid, moved by a share of the interval that comes from a hash of the task and the machine's ID
   (`spreadOf`). So machines do not start together, also not after a restart, and an extra run in between moves nothing. With a window, the share is
   that of the window. After a run in its window, the window and not the grid says on which day an interval of whole days comes next, and a shorter interval waits for at least half of
@@ -1147,7 +1147,7 @@ once. The arithmetic is in `timing.ts` beside it.
 `full_check` runs `readMachine` (`src/worker/readMachine/readMachine.ts`):
 
 1. `runDueTasks` starts it only when no job works on the machine and fewer machines are being worked on than the owner allows, at first 4. Otherwise it stays due.
-2. `auditAlone` sends the program over SSH and runs it as root. The copy in `/usr/local/sbin` is never used, because whoever has the machine can change it. The central machine is read from
+2. `auditAlone` sends the program over SSH and runs it as root. The copy in `/usr/local/sbin` is never used, because whoever has the machine can change it. The Fleet host is read from
    `latest.json` of its own timer: Fleet does not log in to itself.
 3. In one transaction: when a job worked on the machine since the start, the answer is thrown away and the run is `skipped`, because it can show half a change. Otherwise
    the whole answer goes to `snapshot` (`fleet_audit`), the specs and addresses to where `applyDetection` puts them, and each **reader** takes its part.
@@ -1261,7 +1261,7 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
   A list never asks the database once per machine: making a query costs far more than running it. `readAutomaticStates`, `readUpdatesProblems` and
   `readSchedules` read for all machines at once, by the same rules as their counterparts for one machine. `queriesPerPage.test.ts` counts the queries.
 - **`countSecurityUpdates`** decides for the page and for the line on the dashboard (`UpdatesCount`) whether a count can be trusted: null for a zero from old lists.
-- **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
+- **`findUpdatesProblem`** says why Fleet changes nothing: the Fleet host and a Proxmox node only get commands to copy. Each job asks it again when it starts.
 - **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
   For Debian the end is that of LTS, whose updates come from the same source.
 - **The schedule** `automatic_updates` is kept by the machine. `readWantedUpdates` turns the row into what the role gets: an interval means the time of the system, `M H * * *` that time, and a window or a time of the
@@ -1357,13 +1357,15 @@ How a machine sends is in "Role: logs" in `docs/bootstrap.md`, and who can read 
 | The card in Settings > Integrations | `components/logServers/LogServers.tsx`, from `readLogDelivery`. Everything comes from the database: who sends where is from the last check of each machine |
 | How much space the logs use | Task `log_space`, once a day, into the setting `log_space`. A week after the second server it writes one message |
 
-- **`deploy_log_server`** works only on a machine with the role `log`, never on the central or a storage machine. It runs the role `log_server` with the tokens in `/run/fleet/log-server-tokens` and removes that file afterwards
+- **`deploy_log_server`** works only on a machine with the role Logging (code `log`), never on the Fleet host or a storage machine. It runs the role `log_server` with the tokens in `/run/fleet/log-server-tokens` and removes that file afterwards
   (`withSecretFile`). Dokploy has no part in it. **The server comes into the list only after each token was tried**, also for what it must not do, and after nothing answered without a token, since `vlagent` throws away what a half-ready server
-  refuses. A second run keeps the logs.
+  refuses. A second run keeps the logs. With one log server its result says to set up the second one before **Send from all machines**, as the guide does, or every machine would need two jobs.
+- **The card names three kinds of machines with the role:** the log servers, those that can become one (`candidates`), and those that Fleet has not set up (`notSetUp`), with a link to their setup.
 - **`send_logs`** runs the role with the tag `logs`, writes a line with a random mark and waits up to 2 minutes until every server has it. "Send from all machines" starts one for each machine.
 - **`test_log_servers`** stops one log server for 3 minutes and compares 60 numbered lines. A unit on the log machine stops it and starts it again, also when the unit is stopped, and both units are turned on, so they come back
   after a restart of the machine. Nothing stays stopped when the worker ends in the middle.
-- **The central machine** gets a command to copy: `install.sh --logs`.
+- **The Fleet host** gets a command to copy: `install.sh --logs`. Nobody tells Fleet that it ran, and the full check comes every 6 hours. So `log_silence` compares where the newest hourly audit says that the host sends with what Fleet saved, and asks for a full check when they differ (`checkFleetHostAgain.ts`).
+  The role `audit` renews that audit after `vlagent.service` changed, so the card is right within about 10 minutes.
 
 ## Uptime
 
@@ -1383,7 +1385,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 **One round** (`monitors_check`, every 30 seconds, only with `NODE_ENV=production`):
 
 1. `checkDueMonitors` takes the monitors whose interval is over. After a failure the monitor, and all others of its machine, are due at every look until it is known whether it is down.
-2. `openPlaces` opens the places: the central machine always, and the machines that the owner chose.
+2. `openPlaces` opens the places: the Fleet host always, and the machines that the owner chose.
 3. `checkFrom` lets the place look up the name, asks `findAddressProblem` about **each** of them, and sends the request to that address and not to the name. A redirect starts this again. A failure is repeated once at once.
 4. `judgeMonitor` makes one state for each address family out of the places, and `saveRound` saves it with the results.
 5. `announceOutages` decides about messages.
@@ -1398,7 +1400,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 
 **Places.**
 
-- **The central machine** (`centralPlace.ts`) asks with Node, and with `ping` of its image. It has no IPv6 inside its container, so IPv6 is checked only from other machines.
+- **The Fleet host** (`centralPlace.ts`) asks with Node, and with `ping` of its image. It has no IPv6 inside its container, so IPv6 is checked only from other machines.
 - **Another machine** (`remotePlace.ts`) gets one fixed script (`batchScript.ts`) over one SSH connection for the round. It uses the `bash`, `curl`, `ping`, `getent` and `ip` that are there. Nothing is installed or left behind. **Targets go in through its input as checked lines,** never into the command.
   The script reads its input until the round is over, so one SSH session has all questions, however many monitors hang: a server allows only 10 sessions at once. `curl` gets at most 100 websites at a time and opens all of them at once, which it does not do by itself above 50.
   A program that is missing there leaves the place out, with the reason on the page. So does a login that is gone for good.
@@ -1407,7 +1409,7 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 - **A machine never checks its own address,** because that says nothing about visitors. It is left out, with the reason on the page (`exclusions.ts`).
 - Machines at home are offered last and never suggested.
 
-**A name without an address** can have several reasons, and only the name server says which. **The answer is kept for each address family** (`Lookup.unanswered`), because one of the two can get lost. `getent` does not, so the script sends a question of its own to the server in `/etc/resolv.conf`, and looks in the answer for records of this family and not only for those that lead to another name. It asks with the search domains too, in the order of `getent`. The central machine uses `Resolver` of Node, and `lookup` only for a name that this does not find, which knows search domains and `/etc/hosts`:
+**A name without an address** can have several reasons, and only the name server says which. **The answer is kept for each address family** (`Lookup.unanswered`), because one of the two can get lost. `getent` does not, so the script sends a question of its own to the server in `/etc/resolv.conf`, and looks in the answer for records of this family and not only for those that lead to another name. It asks with the search domains too, in the order of `getent`. The Fleet host uses `Resolver` of Node, and `lookup` only for a name that this does not find, which knows search domains and `/etc/hosts`:
 
 | The name server of the place | The result |
 |---|---|
@@ -1458,7 +1460,7 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
 **When Fleet is gone,** the program ends by itself 90 seconds after the last look, and the unit has a limit of 15 minutes. So a run that failed without an answer keeps others waiting for 2 minutes more: the machine may still be at it.
 A worker that stops ends its run through `end` of the job definition, or its next start does (`endLeftRuns`).
 
-- **Never measured:** the central machine, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
+- **Never measured:** the Fleet host, TrueNAS, network devices, SFTP storage, and machines that Fleet only watches. On a Proxmox node the schedule is off until the owner turns it on, on the tab Benchmarks.
 - **The network test** (`planNetwork`) is off at home and where the allowance, or how much of it is used, is not known, until the owner turns it on for the machine. It is off for everybody when less than 20% of the billing period's traffic is left.
   Its limit is the one of **Settings > Benchmarks** or 1% of the allowance, whichever is less. It counts in and out together, for the whole run with all repeated tries.
 - **Judging** (`compareRuns.ts`): the usual value is the middle one of the first three runs. Slower means more than 25% worse. A warning needs every run to be slower for a week or longer. The network is shown and never judged, because the other end belongs to somebody else.
@@ -1483,7 +1485,7 @@ A worker that stops ends its run through `end` of the job definition, or its nex
 | In a setup | `pulse` comes after every step that closes a way in, and its failure does not stop the setup. The page of the machine then has a warning above the tabs with the reason and the button (`connectionProblem` in `readPulseUsage`). It stays until such a job or a new setup succeeds, or the machine reports to Pulse. In the job `install_pulse_agent` a failure is one |
 | Who cannot join | A machine without an address on the tailnet, such as one that is reached only through a home gateway: refused by the button and skipped in a setup, with the reason. With Tailscale of its own a machine at home joins like any other. Its traffic is not counted |
 | Checks | `services_pulse_agent` finds the agent by itself. The job needs no row in `changesOfJobs`: its user cannot log in and gets the group of Docker only from its unit, so `/etc/group` does not change, and it listens only on `127.0.0.1` |
-| The page | `readPulseUsage` for the tab Usage. **Open Pulse** leads to the address for the machines, because the one for Fleet exists only inside the central machine |
+| The page | `readPulseUsage` for the tab Usage. **Open Pulse** leads to the address for the machines, because the one for Fleet exists only inside the Fleet host |
 
 **How traffic is counted** (`src/server/traffic/`):
 
@@ -1562,8 +1564,8 @@ Only `worker` reaches Dokploy, so `web` starts a job for everything that asks it
 | `src/server/dokploy/dokployKeys.ts` | The two keys: read, save, remove, and what their last test found |
 | `src/worker/dokploy/testDokployKeys.ts` | The job `test_dokploy_keys`. New keys travel in the sealed queue of logins and are saved only when the first cannot write and the second can. A saved pair stays when Dokploy does not answer |
 | `src/worker/dokploy/registerInDokploy.ts` | The step `dokploy` |
-| `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the central one, Proxmox nodes, and kinds without Docker |
-| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest |
+| `src/server/dokploy/registration.ts` | Which server of Dokploy each machine is, as the last job found it, and which machines never become one: the Fleet host, Proxmox nodes, and kinds without Docker |
+| `src/server/dokploy/suggestRecords.ts`, `src/server/uptime/readMonitorChoices.ts` | What the domains in `service.domains` suggest. The second also suggests open ports, but not those that `tailscaled` got by chance (32768 to 60999 on the tailnet address) |
 | `src/worker/dokploy/findDomainInDokploy.ts` | The line about Dokploy in the check before a move |
 
 **The step `dokploy`,** in a setup and in the job `register_in_dokploy`:
@@ -1616,7 +1618,7 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 - **Schedules of an older Fleet** were in the timezone. `keepSchedulesInUtc` converts them and the billing periods once, at the start of `web` or the worker, whichever comes first, and marks it in the setting `schedules_in_utc`. What has no exact form is an event that asks the owner to look at it. A backup from before is converted when it is put back.
 - **It is read from the database each time,** with one prepared query, so a change works in `web` and in the messages of the worker at once. Each process says once which database: `followSavedTimezone`, in `getDatabase` and in the start of the worker. In a unit test that saves a timezone, call it yourself.
 - **A saved value that cannot be read** counts as none, with one line in the log of each process.
-- **Two things have a timezone of their own.** The automatic updates of the central machine, which Fleet never changes, are in `fleet_timezone` of `/etc/fleet/bootstrap.yml`. The System tab cuts days in the timezone that is shown, because the owner chooses a day there.
+- **Two things have a timezone of their own.** The automatic updates of the Fleet host, which Fleet never changes, are in `fleet_timezone` of `/etc/fleet/bootstrap.yml`. The System tab cuts days in the timezone that is shown, because the owner chooses a day there.
 - **The control** is `TimezoneLine`, a list inside the sentence at the top of Settings > General. Settings > Schedules and the forms with a time of day name the timezone and that page. It saves as soon as a timezone is chosen and compares nothing, so the last choice counts. This is the only exception to the rule of the Settings pages, because it only changes how things are shown: decision 778. The page also names the timezone of the browser when it is another one, with **Use it**. Fleet never follows the browser by itself.
 - **The list** (`listTimezones`) has the United States from east to west, UTC, and then all others by name, each with its offset of now (`describeTimezone`).
 - **Names:** Node and Chrome still say `Asia/Calcutta` or `Europe/Kiev`. `findTimezone` in `src/shared/timezones.ts` gives the new name, which also every machine knows. The server accepts only that one, with its capitals. `FLEET_TIMEZONE` is corrected instead, such as `US/Central` or `america/chicago`, and only a name that does not exist stops the start.
@@ -1625,7 +1627,7 @@ Everything that decides when something happens is in UTC: cron expressions, wind
 
 - `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. Every task is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
 - **The tag On or Off in the title** is the state of the schedule that the card is about: the default in Settings, the one that counts for the machine on its tab. Off is in the colour of a warning when the task has an `offWarning`. The name of the list entry says it too.
-- **"Not on this machine"** is the tag of a task that Fleet always skips there, such as the benchmark on the central machine. The card then has only the reason, and nothing to change. `readAlwaysSkipped` (`alwaysSkipped.ts`) has the rules and the reasons, and the tasks give the same ones. Such a machine is also left out of the
+- **"Not on this machine"** is the tag of a task that Fleet always skips there, such as the benchmark on the Fleet host. The card then has only the reason, and nothing to change. `readAlwaysSkipped` (`alwaysSkipped.ts`) has the rules and the reasons, and the tasks give the same ones. Such a machine is also left out of the
   default in Settings: its next runs, its last run and the preview in the form. A reason that can pass by itself, such as a login that does not work, stays the result of a run.
 - **A task that is off still shows its timing,** in the secondary colour: `description` never says "Off". It is the saved timing, which counts again once the task is on. The database refuses a row without one.
 - **The icon beside the title** is a `GuideLink` with an `iconLabel`. `scheduleLinkOf` opens `guides/scheduled-tasks.md` at the part with the title of the task, so a new title needs the same heading there.
@@ -1663,6 +1665,8 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 - **A line of a container** is an error by the level that the app wrote: a field of JSON, then `key=value`, then a word near the start of the line. The priority that Docker gives is never read: it is 3 for all that an app writes to its error stream.
 - A line without a level is **unclassified** and never an error. So are the lines of a stack trace after the first.
 - **A line of the system** is an error with priority 0 to 3, and only when it comes from no container.
+- **Known harmless lines** (`harmlessLines` in `errorQuery.ts`) are not among the errors. They are two lines that systemd on Debian 13 writes at each reload, because a virtual machine without AF_VSOCK cannot offer SSH over it. The whole text and the program must be the same, so another reason or exit status is an error as before.
+  They are counted apart (`harmless`), the tab Errors shows their number, texts and reason, and they stay on the log servers. Add one only when it can never be the only sign of a fault (835).
 - Docker cuts a line at 16 KB. Only the first part counts.
 - The slow patterns run only on lines that have a word for an error in them (`mayBeError`). Keep it so: without it three million lines took longer than 30 seconds.
 
@@ -1674,7 +1678,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 |---|---|
 | `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
 | `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
-| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so |
+| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so. **Check now** asks for it too |
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
 
@@ -1682,6 +1686,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 
 **Silence.**
 
+- **How long it takes:** more than 15 minutes after the last line that arrived, at the next look, so up to 20 minutes with the first schedule. After a log server was away or its disk was full, it is a witness again 15 minutes after the first good look, so up to 25 minutes after it works again. Until then a machine that is cut off from only that server stays "ok" (`KNOWN_ISSUES.md` 598).
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
 - **Each server is a witness of its own.** One that is away or stores no new lines, and one in its first 15 minutes after either (it first gets what waited), says nothing about the machines (`storesSince` and `answersSince`). A store that received lines and has none of today may be refusing them, and is no witness from the first look on: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
 - **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. At least three failed looks over an hour or more, without a calm hour between them, are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). With a schedule of 15 minutes or more the calm time is twice the longest pause between looks. That is the same finding with another value, so the owner gets one message. It ends after the calm time, and trouble after that is a new message.
@@ -1811,7 +1816,7 @@ A new job that changes a machine needs a place in `listOwnChanges`, or its work 
 - A look that got no answer, without that proof, stores `silentAt`. The page then says "not known", with the time, and the warning on the dashboard says that SSH was open. It is never called closed, because silence can have other reasons.
   The daily look alone does not end this, also when the login works again: it does not log in, so it cannot know what the rules on the machine say. The daily full check or **Check now** does.
 
-**Check now for the central machine** reads the file that `fleet-audit` writes there once an hour, and says so with the time of the last run and the next. Fleet does not start it: the request files that the machine accepts are only those for a version and for a backup of Pulse. `sudo systemctl start fleet-audit` does it at once.
+**Check now for the Fleet host** reads the file that `fleet-audit` writes there once an hour, and says so with the time of the last run and the next. Fleet does not start it: the request files that the machine accepts are only those for a version and for a backup of Pulse. `sudo systemctl start fleet-audit` does it at once.
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
@@ -1856,7 +1861,7 @@ The severity here is the one of the check. A judge gives each item its own, whic
 
 Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array. Each critical finding says to check the backup first.
 
-1. `kernel_check` and `hardware_check` read one section of `fleet-audit` each (`src/worker/hardware/readHardware.ts`). For the central machine they read `latest.json`, and are skipped while the program there is too old to have the section.
+1. `kernel_check` and `hardware_check` read one section of `fleet-audit` each (`src/worker/hardware/readHardware.ts`). For the Fleet host they read `latest.json`, and are skipped while the program there is too old to have the section.
 2. `saveHardware` (`src/server/hardware/hardwareSnapshot.ts`) keeps the answer, and works out what one look cannot say: by how much a counter grew in 7 days, and a restart while no job ran and that `install.sh` did not ask for (`kernel.boot.started_by_setup`). The first look only sets the start. A machine that may be switched off has no finding for a restart.
 3. `judges/hardware.ts` judges the ten checks from the section and that history.
 
@@ -1871,7 +1876,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 - **A command on a page has every name from a machine through `shellQuote`** (`src/shared/shellQuote.ts`), and is left out when `showText` would change the name.
 - **The messages of the kernel are read on from a position** (the cursor of the journal), from the oldest to the newest, for at most 30 seconds. What does not fit is left to the next look. Nothing counts twice and nothing is left out:
   - Fleet keeps the cursor in the snapshot, saved in one transaction with what was read, and sends it with the next look (`--kernel-after`). When an answer is lost, the next look begins at the same place. **Nothing is written on the machine for it.**
-  - The central machine goes on from its own last result and repeats its looks of the last 7 days (`kernel.log`). `findNewLooks` takes those that come after the cursor of Fleet.
+  - The Fleet host goes on from its own last result and repeats its looks of the last 7 days (`kernel.log`). `findNewLooks` takes those that come after the cursor of Fleet.
   - `addKernelLog` keeps what each look found until 7 days after the last message, and `kernel.messages` is the sum. Only the clock of the machine counts here (`generated_at`, and the moments in the journal).
   - When the journal does not have the position any more, the look begins anew with the last 7 days. `findLost` keeps what was gone before Fleet read it as `lost`: from the last look, not from the last message, to where the journal begins now. So a quiet machine loses nothing when its last message is deleted.
   - **Where a file of the journal is damaged, `journalctl` stops as at the end, with code 0 and without a word** (seen with systemd 255, after overwriting 4 KB). `read_over_damage` in `fleet-audit` therefore compares with the newest message, goes on behind the damage, and gives the time between as `gaps`, which also count as `lost`.
@@ -1885,7 +1890,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
 - **The message for the provider** is made by `describeHardware`, only for a machine at a provider. It has the serial numbers on purpose. Fleet does not send it.
 
 **Self-tests** (`src/worker/hardware/testDisks.ts`): the worker reads the disks, and then starts the transient unit `fleet-disk-test` on the machine and logs out. The unit tests one disk after the other, and looks before each whether another test runs or an array or ZFS pool is at work. `hardware_check` reads the result from the disks.
-None is started on a disk that sleeps or says it is failing, on a machine that Fleet only watches, or on the central machine, whose tab has the commands instead. A restart of the machine ends the unit, and the disks that were left wait for the next time.
+None is started on a disk that sleeps or says it is failing, on a machine that Fleet only watches, or on the Fleet host, whose tab has the commands instead. A restart of the machine ends the unit, and the disks that were left wait for the next time.
 
 ## Fixes
 
@@ -1895,16 +1900,16 @@ None is started on a disk that sleeps or says it is failing, on a machine that F
 
 1. `startFix` (`src/server/fixes/startFixes.ts`) finds the open finding by its mark. `resolveFinding` makes a `MachineChange` of it, from the saved audit, or a reason with commands for the owner. The three kinds are a role of the setup with its tag (`fixTags`), rules of
    the firewall, and one user, key, container or SSH server to take away.
-2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
+2. `findChangeProblem` refuses the Fleet host (its commands are in `centralCommands.ts`), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
    prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
-   For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
+   For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the Fleet host. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
    **No component makes a command that changes who gets in.** Adding, removing, the order of the rules, loading the files of UFW again and turning off a user of the first login: each comes from the server after the same judgement (`findRuleProblem`, `findOrderProblem`, `findReloadProblem`, `findFirstLoginProblem`), or as a refusal that names what is in the way. A refusal has no command for the change itself, only at times one that has to come first.
-   `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the central machine judges a command again, so there is no command while the rules, the settings of UFW or of the SSH server are not known, or at home the network, and the text has the time of the answer that it goes by.
+   `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the Fleet host judges a command again, so there is no command while the rules, the settings of UFW or of the SSH server are not known, or at home the network, and the text has the time of the answer that it goes by.
    **What is loaded can differ from the files.** The UFW of Ubuntu 24.04 and 26.04 writes the file of the address family that changes, and then loads the files of both, with every delete and with every rule that goes in front. Others only take the line of the rule away. So `findProblemOfDeleting` wants both to do no harm. For every delete, also of a rule that is not about SSH, it compares the files afterwards with what is loaded now, also after each single delete when the rule is there for IPv4 and IPv6. And for a rule about SSH it judges the loaded lines of UFW's own chain without those of the rule (`readLoadedWays`). Of two lines that are the same the first goes, as with iptables, whichever rule made it (`leaveOut`). Where a line says more than a rule can, or jumps to a chain that UFW does not make, Fleet takes the worse answer: for whether SSH opens it lets in everybody that it could, and for the owner's way in it lets in nobody. A rule about SSH that refuses can go only when these lines leave SSH closed, and when `ssh_openings` names nothing that is no rule of UFW.
    To take away the line of a rule that lets in opens nothing. So that part refuses it only while the rule for the tailnet is not loaded, with the command that loads that one, or while the home network would lose its loaded way in and `sudo ufw reload` can give it back. When the files must not be loaded, often because of this same rule, it can go, and the tailnet is the way in until the files are right.
    To add one in front, to insert one and `ufw reload` load the files, so nothing in them may open SSH (`findProblemOfLoading`), and for a reload no finding about another file of UFW may be open. UFW does not put a rule in front when there is one for the same with another action, so that is refused too (`findProblemOfReplacing`). `writeInsertCommand` names the address family, because `ufw` otherwise makes a rule for both.
    **A line in these files can be no rule of UFW**, and then only `ssh_openings` names it. `findFileOpening` refuses every change while such a line would open SSH, except the removal of the rule that made it. An entry with `widens` counts in any case: the machine itself has found that somebody gets in by it who cannot now. `fleet-firewall-rules` goes by `widens` alone, because `fleet-audit` has tried its commands there just before. `findStartProblem` refuses **Restart** in the same cases, because UFW loads its files when a machine starts. When the machine cannot judge a file, such as one with a script in it, no command is shown, and the text has the reason with the line (`readReason`). The commands for an edit add first, so Fleet also judges the files with both rules in them (`findProblemBeforeDeleting`). All three judgements are tested with `bootstrap/roles/firewall_rules/tests/loading.json`. Add a case there first when you find a spelling that opens SSH.
-   Commands for the central machine are shown only for an audit of the last 10 minutes (`findOldAnswer`). The commands that load the files again or put rules in another order on another machine have no such limit: the page shows them by its last check, however old, and nothing judges them again. Press **Check now** first.
+   Commands for the Fleet host are shown only for an audit of the last 10 minutes (`findOldAnswer`). The commands that load the files again or put rules in another order on another machine have no such limit: the page shows them by its last check, however old, and nothing judges them again. Press **Check now** first.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
    **At home a missing `fleet-restore-ssh` is no finding before SSH was closed once** (`judgeRestoreProgram`), because the setup leaves SSH open there on purpose. SSH that answers from the internet is found by `ssh_public_ports` and `exposure_home_ports` all the same.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
@@ -2091,7 +2096,7 @@ type that the worker does not know stays queued.
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall` (`proxmox` of a node, and `recovery` as in "Checks"), and the look from outside |
 | `automatic_updates` | Every 86,400 seconds, for each machine | Never in the worker: the machine keeps it. See "The updates of a machine" |
-| `benchmark` | The 1st of each month between 02:00 and 05:00, for each machine | As `full_check`, without the central machine. Only queues a job. See "Benchmarks" |
+| `benchmark` | The 1st of each month between 02:00 and 05:00, for each machine | As `full_check`, without the Fleet host. Only queues a job. See "Benchmarks" |
 | `steal_read` | Every 86,400 seconds, for each machine | The same machines. Reads two lines of `/proc/stat` |
 | `restart_window` | `0 3 * * 0` between 03:00 and 05:00, for each machine, off at first | As `full_check`. Only queues a job. See "The restart window" |
 | `kernel_check` | Every 3,600 seconds, for each machine | As `full_check`. Section `kernel` |

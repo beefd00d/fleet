@@ -1524,6 +1524,18 @@ class LogDelivery(unittest.TestCase):
     def test_before_the_first_look(self):
         self.assertEqual(self.read({"urls": ["http://192.0.2.10:9427/insert/native"]})["reason"], audit.NOT_RUNNING)
 
+    def test_log_servers_that_changed_after_the_last_look(self):
+        answer = self.read({
+            "urls": ["http://192.0.2.10:9427/insert/native", "http://192.0.2.11:9427/insert/native"],
+            "delivery": {"servers": [
+                {"url": "http://192.0.2.10:9427", "waiting_bytes": 5}, {"url": "http://192.0.2.12:9427", "waiting_bytes": 7},
+            ]},
+        })
+        self.assertEqual(
+            [(server["address"], server["waiting_bytes"]) for server in answer["value"]["servers"]],
+            [("http://192.0.2.10:9427", 5), ("http://192.0.2.11:9427", 0)],
+        )
+
     def test_what_was_lost(self):
         answer = self.read({
             "urls": ["http://192.0.2.10:9427/insert/native"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# For install.sh --logs, on the central machine.
+# For install.sh --logs, on the Fleet host.
 #   logs.sh ask                 asks Fleet for its log servers and prints their addresses
 #   logs.sh save <address>...   asks again, and makes the answer the settings of this machine. Only with the same addresses, which the owner saw
 # Nothing of the answer stays anywhere in between, because it has the token.

@@ -1,7 +1,7 @@
 import type { LogRow } from '../src/server/integrations/victoriaLogs';
 
 /** What Fleet must make of a line: an error with this text of its group, a line without a level, or one that counts for nothing. */
-export type Verdict = { pattern: string } | 'unclassified' | 'none';
+export type Verdict = { pattern: string } | 'harmless' | 'unclassified' | 'none';
 export interface LogCase {
   fields: LogRow;
   verdict: Verdict;
@@ -15,10 +15,14 @@ const fromContainer = (text: string, verdict: Verdict, more: LogRow = {}): LogCa
 const error = (text: string, pattern = text, more?: LogRow) => fromContainer(text, { pattern }, more);
 const other = (text: string) => fromContainer(text, 'none');
 const unclassified = (text: string, more?: LogRow) => fromContainer(text, 'unclassified', more);
-const fromSystem = (text: string, priority: string, verdict: Verdict): LogCase => ({
-  fields: { _msg: text, SYSLOG_IDENTIFIER: 'backup', PRIORITY: priority },
+const fromSystem = (text: string, priority: string, verdict: Verdict, more: LogRow = {}): LogCase => ({
+  fields: { _msg: text, SYSLOG_IDENTIFIER: 'backup', PRIORITY: priority, ...more },
   verdict,
 });
+const vsockText = 'Failed to query local AF_VSOCK CID: Cannot assign requested address';
+const generatorText = '/usr/lib/systemd/system-generators/systemd-ssh-generator failed with exit status 1.';
+const ofGenerator = { SYSLOG_IDENTIFIER: 'systemd-ssh-generator' };
+const ofSystemd = { SYSLOG_IDENTIFIER: '(sd-exec-' };
 const placeholders = (text: string, pattern: string) => error(`ERROR ${text}`, `ERROR ${pattern}`);
 
 const long = 'x'.repeat(16_000);
@@ -104,5 +108,27 @@ export const logCases: readonly LogCase[] = [
   placeholders('user alex in /srv/app', 'user alex in /srv/app'),
 
   fromSystem('copy to 192.0.2.9 failed', '3', { pattern: 'copy to <IP4> failed' }),
+  // On Debian 13 at each reload of systemd. Anything that differs is an error as before.
+  fromSystem(vsockText, '3', 'harmless', ofGenerator),
+  fromSystem(generatorText, '3', 'harmless', ofSystemd),
+  fromSystem(generatorText, '3', 'harmless', { SYSLOG_IDENTIFIER: '', _COMM: '(sd-exec-' }),
+  fromSystem(vsockText, '3', 'harmless', { SYSLOG_IDENTIFIER: '', _COMM: 'systemd-ssh-gen' }),
+  fromSystem(vsockText, '3', { pattern: vsockText }),
+  fromSystem(vsockText, '4', 'none', ofGenerator),
+  fromSystem(`${vsockText}!`, '3', { pattern: `${vsockText}!` }, ofGenerator),
+  fromSystem(
+    'Failed to query local AF_VSOCK CID: Permission denied',
+    '3',
+    { pattern: 'Failed to query local AF_VSOCK CID: Permission denied' },
+    ofGenerator,
+  ),
+  fromSystem(generatorText.replace('1.', '127.'), '3', { pattern: generatorText.replace('1.', '<N>.') }, ofSystemd),
+  fromSystem(
+    generatorText.replace('ssh', 'fstab'),
+    '3',
+    { pattern: generatorText.replace('ssh', 'fstab').replace('1.', '<N>.') },
+    ofSystemd,
+  ),
+  error(`ERROR ${vsockText}`, `ERROR ${vsockText}`, ofGenerator),
   fromSystem('ERROR in a text that the system calls a warning', '4', 'none'),
 ];

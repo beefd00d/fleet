@@ -1,8 +1,8 @@
 ---
 title: Scheduled tasks
-version: 1.9.0
+version: 1.10.0
 created: 2027-01-01 14:33 CST
-modified: 2027-01-01 22:20 CST
+modified: 2027-01-02 04:44 CST
 tested:
 tested_versions:
 ---
@@ -219,7 +219,7 @@ Related: [Dokploy](first-run-setup.md#dokploy).
 
 ## Count log errors
 
-Fleet asks a log server how many errors each machine wrote in the last 24 hours, and the other log server if the first does not respond. Only numbers and times come back, never the lines themselves. Messages that you hid do not count. Fleet does not log in to your machines. Without log servers it does nothing.
+Fleet asks a log server how many errors each machine wrote in the last 24 hours, and the other log server if the first does not respond. Only numbers and times come back, never the lines themselves. Messages that you hid do not count. Two lines that Debian 13 writes again and again, and that are known to be harmless, are counted separately. Fleet does not log in to your machines. Without log servers it does nothing.
 
 A machine's **Errors** tab and the dashboard show the numbers.
 
@@ -231,7 +231,7 @@ Related: [Log servers](log-servers.md).
 
 ## Find machines that send no logs
 
-Fleet asks each log server when the last line from each machine arrived. A machine counts as silent if nothing arrived for 15 minutes. A machine that is off, or came back a short time ago, is left out. If a log server does not respond, only the other one decides. If none can tell, the check is unknown. Fleet also notes if a log server itself does not respond, fails again and again, or does not store new lines. Nothing is changed.
+Fleet asks each log server when the last line from each machine arrived. A machine counts as silent if nothing arrived for 15 minutes, so you hear about it up to 20 minutes after the last line. A machine that is off, or came back a short time ago, is left out. If a log server does not respond, only the other one decides. If none can tell, the check is unknown. Fleet also notes if a log server itself does not respond, fails again and again, or does not store new lines. Nothing is changed.
 
 Each problem is a finding on its machine's **Checks** tab.
 

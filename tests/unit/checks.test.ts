@@ -34,6 +34,7 @@ import {
   role,
   snapshot,
   sshAccess,
+  taskRequest,
   updateState,
 } from '../../src/server/database/schema';
 import { listEvents, recordEvent } from '../../src/server/events/events';
@@ -738,6 +739,16 @@ describe('a machine that Fleet has set up', () => {
       isFound(refusing('8867', { from_address: '203.0.113.9' }), { ...rule('8867'), from_address: '203.0.113.0/24' }),
     ).toBe(true);
     expect(isFound(refusing('any', { protocol: 'any', from_address: '203.0.113.8' }), rule('8868'))).toBe(true);
+  });
+
+  it('looks for silent machines too, once there is a log server', () => {
+    const ask = () => {
+      checkNow(database, { machineId, actor: 'owner@example.dev', auditDirectory: undefined });
+      return database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all();
+    };
+    expect(ask()).not.toContainEqual({ taskKey: 'log_silence' });
+    database.transaction((transaction) => saveLogServer(transaction, { machineId, address: '100.64.0.7', port: 9427 }));
+    expect(ask()).toContainEqual({ taskKey: 'log_silence' });
   });
 
   it('says of the Fleet host when it looked at itself, and how to get a new answer', () => {

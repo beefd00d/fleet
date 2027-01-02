@@ -1,4 +1,8 @@
 ---
 audit_folder: /var/lib/fleet/audit
 audit_group: fleet-audit
-audit_result_sources: [/usr/local/sbin/fleet-audit, /etc/systemd/system/fleet-audit.service]
+# The last one is written by the role logs, before this one. It names the log servers, so Fleet shows soon that the machine sends to them.
+audit_result_sources:
+  - /usr/local/sbin/fleet-audit
+  - /etc/systemd/system/fleet-audit.service
+  - /etc/systemd/system/vlagent.service

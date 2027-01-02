@@ -24,6 +24,7 @@ import type { WorkerSettings } from '../../server/settings';
 import { logSilenceCheckKey, readAuditCheck, silentMinutes, unsteadyMinutes } from '../../shared';
 import type { FleetTask } from '../tasks/task';
 import { openLogServers, readServerLines, type ServerLines } from './askLogServers';
+import { checkFleetHostAgain } from './checkFleetHostAgain';
 import { judgeStore, readStore, type StoreReading } from './readStore';
 
 const silentMilliseconds = silentMinutes * 60_000;
@@ -249,6 +250,7 @@ export const findSilentMachines: FleetTask = async (database, settings, signal) 
     );
     return access;
   }
+  checkFleetHostAgain(database, settings, access.servers);
   const machineIds = listCheckedMachines(database).map(({ id }) => id);
   const ids = readJournalIds(database, machineIds);
   const journalIds = [...ids.values()].flatMap((id) => ('id' in id ? [id.id] : []));

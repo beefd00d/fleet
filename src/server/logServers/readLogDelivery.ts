@@ -1,5 +1,13 @@
-import { asc } from 'drizzle-orm';
-import { logRoleCode, mostLogServers, readAuditCheck, type Audit, type LogServer } from '../../shared';
+import { asc, ne } from 'drizzle-orm';
+import {
+  findSetupExclusion,
+  lifecyclesToSetUp,
+  logRoleCode,
+  mostLogServers,
+  readAuditCheck,
+  type Audit,
+  type LogServer,
+} from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
@@ -7,7 +15,14 @@ import { formatMoment } from '../formatMoment';
 import type { AccessSettings } from '../integrations/sealedAccess';
 import { readLogServerState } from '../logs/logSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
-import { findDeployProblem, findSendingProblem, findTestProblem, listRoleCodes } from './findLogProblem';
+import { readMainRoleCode } from '../machines/mainRole';
+import {
+  findDeployProblem,
+  findSendingProblem,
+  findTestProblem,
+  listRoleCodes,
+  readLogRoleName,
+} from './findLogProblem';
 import { describeSpace, readLogSpaceState } from './logSpace';
 import { readLogServers } from './logServers';
 
@@ -24,7 +39,7 @@ function readDelivery(audit: Audit | undefined) {
   return answer?.status === 'known' ? answer.value : null;
 }
 
-function judgeSending(audit: Audit | undefined, servers: LogServer[]): SendingState {
+export function judgeSending(audit: Audit | undefined, servers: readonly LogServer[]): SendingState {
   if (!audit) return 'unknown';
   const program = readAuditCheck(audit, 'services.vlagent');
   if (program.status === 'absent') return 'no';
@@ -62,6 +77,24 @@ function readHealth(database: Reader, machineId: string, now: Date) {
   };
 }
 
+/** Machines for logs that Fleet has not set up, by name. */
+const listNotSetUp = (database: Reader, checked: ReadonlySet<string>) =>
+  database
+    .select({ id: machine.id, name: machine.name, kind: machine.kind, lifecycle: machine.lifecycle })
+    .from(machine)
+    .where(ne(machine.lifecycle, 'retired'))
+    .orderBy(asc(machine.name))
+    .all()
+    .flatMap(({ id, name, kind, lifecycle }) =>
+      // Only a discovered machine that nobody has added yet has no name.
+      name !== null &&
+      !checked.has(id) &&
+      listRoleCodes(database, id).includes(logRoleCode) &&
+      findSetupExclusion(kind, readMainRoleCode(database, id)) === null
+        ? [{ id, name, canSetUp: lifecyclesToSetUp.includes(lifecycle) }]
+        : [],
+    );
+
 /** What the page shows about the way of the logs. Only from the database, so it never waits for a log server. */
 export function readLogDelivery(database: Reader, settings: AccessSettings, now = new Date()) {
   const servers = readLogServers(database);
@@ -93,6 +126,7 @@ export function readLogDelivery(database: Reader, settings: AccessSettings, now 
   return {
     isReadable: servers !== null,
     mostServers: mostLogServers,
+    roleName: readLogRoleName(database),
     servers: (servers ?? []).map(({ machineId, address }) => {
       const usage = usages.find((one) => one.machineId === machineId);
       const health = readHealth(database, machineId, now);
@@ -111,6 +145,7 @@ export function readLogDelivery(database: Reader, settings: AccessSettings, now 
       .filter(({ id }) => !(servers ?? []).some(({ machineId }) => machineId === id))
       .filter(({ id, isCentral }) => !isCentral && listRoleCodes(database, id).includes(logRoleCode))
       .map(({ id, name }) => ({ id, name, problem: findDeployProblem(database, id, settings) })),
+    notSetUp: listNotSetUp(database, new Set(machines.map(({ id }) => id))),
     machines: machines.map(({ id, name, isCentral, sends, problem }) => ({ id, name, isCentral, sends, problem })),
     /** Of the machine with the least. */
     coveredHours: covered.length > 0 ? Math.min(...covered) : null,

@@ -2,15 +2,15 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:25 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
 ## The `fleet` command
 
-On the central machine, with `sudo`:
+On the Fleet host, with `sudo`:
 
 | Command | Does |
 |---|---|
@@ -220,7 +220,7 @@ stops, its present data is saved as `before-restore`, and the backup takes its p
 and also after a power failure in the middle, the data from before is put back.
 
 - What was measured or changed in Pulse after the backup is gone. **An agent that was installed after the backup has a token that Pulse does not know any more.** Install the agent again on the tab Usage of that machine.
-- On another central machine, install Pulse there first with `--pulse`, then give the path of the copy. The agents of other machines go on reporting to the old address, unless they use the Service of Pulse. The old central machine stays in Pulse until you remove it there.
+- On another Fleet host, install Pulse there first with `--pulse`, then give the path of the copy. The agents of other machines go on reporting to the old address, unless they use the Service of Pulse. The old Fleet host stays in Pulse until you remove it there.
 - A backup from a newer version of Pulse is refused.
 - When the present data is too large to be packed, or cannot be read, it is kept as a folder `_fleet-kept-<time>` in `/var/lib/docker/volumes/fleet-pulse-data`, and the message names it. Delete it when you do not need it.
 - After an undone restore, a folder `_fleet-restored-<time>` can be left there when it could not be deleted. The message names it. Nothing needs it, so delete it: it holds the secrets of Pulse.
@@ -245,7 +245,7 @@ The spec's
 - **Benchmark** runs on the 1st of each month between 02:00 and 05:00, one machine after the other. It loads the CPU and the disk for about 4 minutes, and the network test uses at most 10 GB for each machine (**Settings > Benchmarks**). A machine that is busy, or whose turn did not come, is skipped, with the reason on its tab Benchmarks. When its turn did not come, Fleet tries again the next night.
 - **Settings > Notifications** takes one address each for a webhook, ntfy and Discord. Saving sends nothing, so press **Send a test message** afterwards. Until then the card says "Not tested". A new critical finding goes there at once, and the rest once a day at 08:00.
 - **The bell in the title bar** has the same messages, also without any address, and what this page has said since it was loaded. An entry with a finding that is open cannot be dismissed: fix it, or press **This is expected** on the page of the machine.
-- **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
+- **Uptime** has the monitors. One message says that something is down and one that it works again. With only the Fleet host as a place, a fault of its own connection looks like an outage of every target: add a second place.
 - **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
 - **"There is a problem with the logs"** names the log server that gets nothing, or what is wrong with the one on the machine. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, comes and goes for an hour, or stores no lines, the finding is on the machine that it runs on.
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. It stops when the machine, the worker or the web app is down, and when the disk is full. Its grace time at the external service must be longer than an update of Fleet takes, so 5 minutes: no signal is sent from the start of the download until the 2 minutes of watching are over. With a slow connection, or when the update is undone, that can take longer, and the alarm comes although nothing is wrong. It ends with the next signal.
@@ -261,7 +261,7 @@ Give a machine an address, open its page and press **Set up**.
 scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional: with it Fleet sees which machines are online and when a key expires. **Test**
 says what is missing. Without a client the step is skipped, and **Run again** joins the machine later.
 
-Fleet also needs these settings on the central machine:
+Fleet also needs these settings on the Fleet host:
 
 | Setting in `/etc/fleet/bootstrap.yml` | For |
 |---|---|
@@ -273,7 +273,7 @@ write new settings.
 
 - **A machine without working SSH** joins with one command from its console. For that, your Tailscale policy needs an SSH rule
   once: Settings > Integrations shows it, and "The rule for Tailscale SSH" in `docs/integrations.md` explains it.
-- **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
+- **Two ports must be reachable** from the Fleet host until the machine is on the tailnet: the one of the first login, and
   5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
   fails because of it, open 5822 and use **Run again**.
 - **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
@@ -368,7 +368,7 @@ What does not work:
 | The keys of Porkbun or the client of Tailscale "cannot be decrypted" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not manage it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
-| "has no HTTPS certificate" from `install.sh` | Let's Encrypt refused a new certificate. Fleet runs, and only its address, and those of the Dokploy panel and Pulse, do not open. The message says until when. Nothing has to be run again: Tailscale tries again every hour and at each visit. To see what it says: `sudo journalctl -u tailscaled --since '-1 hour' \| grep -i cert` |
+| "has no HTTPS certificate" from `install.sh` | Let's Encrypt refused a new certificate. Fleet runs, and only its address, and those of the Dokploy panel and Pulse, do not open. The message says until when. Let's Encrypt gives that time, and it can move if more certificates are requested. Nothing has to be run again: Tailscale tries again every hour and at each visit. To see what it says: `sudo journalctl -u tailscaled --since '-1 hour' \| grep -i cert` |
 | "at most 5 certificates in 7 days for the same name" | The limit for the name. A machine needs a new certificate each time it is set up from nothing, such as after you install the server again. Another name in the Tailscale admin console avoids the wait: run `install.sh` again afterwards. To install a server again without using one up, keep `/var/lib/tailscale` |
 | "at most 50 certificates in 7 days for all new names in a tailnet" | The limit for the whole tailnet. Another name does not help, because it counts too. Names that already had a certificate do not count when theirs is renewed |
 | "Fleet does not know it. If it is yours and right, run this once: sudo fleet-rollback load" | `/etc/ufw/before.init` or `after.init` has a script that is not from Fleet. Read it. The command loads the firewall again and says whether SSH is closed afterwards, and who else is let in. Run it again after each change of the script |
@@ -450,7 +450,7 @@ never sees half of one. **Never move a tag or replace a file of a release:** del
 
 ## Opening Fleet, the Dokploy panel and Pulse
 
-From a device on the tailnet, with the central machine's own name:
+From a device on the tailnet, with the Fleet host's own name:
 
 | What | Address |
 |---|---|
@@ -471,7 +471,7 @@ lets through to the machine can do it. The panel also answers on port 3000 over 
 **Install:** create the admin of the Dokploy panel and an API key there, under Settings > Profile. Then, on the workstation:
 
 ```
-./bootstrap/install.sh --pulse root@<address of the central machine>
+./bootstrap/install.sh --pulse root@<address of the Fleet host>
 ```
 
 It asks for the key, and removes it from the machine when the setup has succeeded. Delete the key in Dokploy afterwards. After that Fleet reads Pulse by itself. Other machines get the agent in their setup, or with **Install the Pulse agent** on their tab Usage.
@@ -490,7 +490,7 @@ It asks for the key, and removes it from the machine when the setup has succeede
 
 ## Log servers
 
-Two machines with the role `log` keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Each is three services of systemd, see "Role: log_server" in `docs/bootstrap.md`.
+Two machines with the role Logging keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Each is three services of systemd, see "Role: log_server" in `docs/bootstrap.md`.
 
 | Seen | What to do |
 |---|---|
@@ -510,7 +510,7 @@ sudo sh -c 'printf "user = fleet:%s" "$(cat /etc/fleet/log-server/store-password
 
 A new log server gets new lines only. The older days come from the other one, as snapshots of its partitions, one for each day in UTC. **Wait until the day after** the new server began: the other one then has all of that day, and the new one only a part.
 
-1. Set the machine up with the role `log`, and choose **Install the log server** and **Send from all machines** in **Settings > Integrations**.
+1. Set the machine up with the role Logging, and choose **Install the log server** and **Send from all machines** in **Settings > Integrations**.
 2. The next day, as root on the **good** log machine (`sudo -i`):
 
    ```
@@ -552,9 +552,9 @@ Carried out as written on 2027-01-01 between two test machines, and again after 
 
 When a machine was taken over, or when Fleet cannot open the tokens any more because its secret key is another one:
 
-1. On the central machine: `sudo rm /var/lib/fleet/app/data/integrations/log-servers`
+1. On the Fleet host: `sudo rm /var/lib/fleet/app/data/integrations/log-servers`
 2. In **Settings > Integrations**, choose **Install again** for the first log server, wait until the job has ended, and do the same for the second. From now on machines with the old token are refused. They keep their lines and lose none.
-3. Choose **Send from all machines**, and run `install.sh --logs` for the central machine.
+3. Choose **Send from all machines**, and run `install.sh --logs` for the Fleet host.
 
 ## Closing public SSH
 
@@ -562,15 +562,15 @@ When a machine was taken over, or when Fleet cannot open the tokens any more bec
 open, press **Close public SSH** on its page. The screen before it says what is closed and how you get back in. Tick
 **Restart the machine once** if nothing important runs there: only that shows that Tailscale comes back by itself.
 
-**The central machine,** and one that was set up without Fleet, is closed from the workstation that set it up, on the tailnet.
+**The Fleet host,** and one that was set up without Fleet, is closed from the workstation that set it up, on the tailnet.
 Close another machine from Fleet first, to see that it works with your Tailscale policy. Then wait until no job runs, because
-the restart would cut it off, and run the command that the page of the central machine shows:
+the restart would cut it off, and run the command that the page of the Fleet host shows:
 
 ```
 ./bootstrap/install.sh --lockdown atlas
 ```
 
-If the central machine is at home, first set `fleet_hosting: home` and `fleet_home_network`, such as `192.0.2.0/24`, in
+If the Fleet host is at home, first set `fleet_hosting: home` and `fleet_home_network`, such as `192.0.2.0/24`, in
 `/etc/fleet/bootstrap.yml` on it. Fleet does not fill them in there, and without them SSH from your home network is closed too.
 
 The command asks nothing, takes a few minutes and restarts the machine once. For a machine in use, set
@@ -629,7 +629,7 @@ sudo fleet-restore-ssh
 It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet tries SSH from outside every hour and then says that it is open, over IPv6 only through the machine chosen in **Settings > Checks**. The central machine is tried only through that one, over IPv4 too. **Close public SSH** on the page of the machine closes it again.
+Fleet tries SSH from outside every hour and then says that it is open, over IPv6 only through the machine chosen in **Settings > Checks**. The Fleet host is tried only through that one, over IPv4 too. **Close public SSH** on the page of the machine closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

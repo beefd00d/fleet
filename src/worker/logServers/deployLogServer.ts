@@ -5,7 +5,7 @@ import { machine } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
 import { findDeployProblem } from '../../server/logServers/findLogProblem';
 import { findTailnetIpv4, logServerAccess, readLogServers, saveLogServer } from '../../server/logServers/logServers';
-import { logGatewayPort, type LogServer } from '../../shared';
+import { logGatewayPort, mostLogServers, type LogServer } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
@@ -83,5 +83,9 @@ export const deployLogServer: Step = async (context) => {
     const message = `${isNew ? 'Became' : 'Installed again as'} a log server`;
     recordEvent(transaction, { machineId, type: 'log_server_ready', message, actor: 'fleet' });
   });
-  return succeededWith('Ready. Now use "Send from all machines" in Settings > Integrations');
+  return succeededWith(
+    (readLogServers(database)?.length ?? 0) < mostLogServers
+      ? 'Ready. Now set up the second log server, in Settings > Integrations. Use "Send from all machines" after that'
+      : 'Ready. Now use "Send from all machines" in Settings > Integrations',
+  );
 };

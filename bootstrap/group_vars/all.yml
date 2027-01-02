@@ -52,7 +52,7 @@ fleet_pulse_url: ""                # Where the Pulse agent reports to, such as h
 fleet_pulse_token_file: ""         # A file on the machine with the token of its agent
 fleet_dokploy_public_key: ""
 
-# --- Central machine only
+# --- Fleet host only
 fleet_tailnet_services: []        # Apps with a name of their own on the tailnet, such as Pulse
 fleet_app_serve_port: 8443        # Fleet on the machine's own tailnet name. 443 belongs to Traefik
 fleet_dokploy_panel_serve_port: 8444 # Dokploy's panel there

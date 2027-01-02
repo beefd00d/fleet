@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:27 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 | Service | Client |
 |---|---|
@@ -22,10 +22,10 @@
 | Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
 | Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
-| Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
+| Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the Fleet host |
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | SFTP storage | `src/worker/sftp/sftpClient.ts`, over `ssh` |
-| Dokploy | `src/server/integrations/dokploy.ts`, for the worker only. The two keys: `src/server/dokploy/dokployAccess.ts`. `fleet-pulse` on the central machine has a small client of its own |
+| Dokploy | `src/server/integrations/dokploy.ts`, for the worker only. The two keys: `src/server/dokploy/dokployAccess.ts`. `fleet-pulse` on the Fleet host has a small client of its own |
 | VictoriaLogs | `src/server/integrations/victoriaLogs.ts`. The servers and tokens: `src/server/logServers/logServers.ts` |
 | Tailscale otherwise | None in the app. The roles use the commands on the machine |
 
@@ -191,7 +191,7 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 
 After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
 
-1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
+1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the Fleet host.
 2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver that is waited for gives the new addresses. Never about a type that was removed.
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
@@ -223,7 +223,7 @@ and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `
 |---|---|
 | Address | `https://api-ipv4.porkbun.com/api/json/v3`. **Differs from the spec**, which has `api.porkbun.com` |
 | Login | Headers `X-API-Key` and `X-Secret-API-Key` |
-| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the central machine |
+| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the Fleet host |
 | Limits | 20 requests in 2 seconds for each key, 429 with `Retry-After` in seconds. The headers said `X-RateLimit-Mode: observe`, so it was only counted |
 
 | Purpose | Call |
@@ -331,12 +331,12 @@ in `src/shared/integrations.ts`:
 },
 ```
 
-- The central machine needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
+- The Fleet host needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
   type ask for it with `--advertise-tags`, which works only for an owner of the tag in the policy.
 - The network rules of the policy (`grants` or `acls`) must also let `tag:fleet` reach `tag:server`.
 - **`accept`, not `check`.** With `check`, Tailscale waits until somebody approves the login in a browser.
 - The login uses the SSH method `none`, so plain `ssh` works, and `ssh-keyscan` reads the host key of the machine.
-- Traffic of a container is rewritten to the address of the central machine, so Tailscale sees that machine and its tag.
+- Traffic of a container is rewritten to the address of the Fleet host, so Tailscale sees that machine and its tag.
 - Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
 - When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
 
@@ -564,7 +564,7 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 - About 20 logins in a short time are refused for a while (`EBUSY Rate Limit Exceeded`).
 - **Two entries with the same address are refused,** also with another transport, and so are three. A refused change leaves everything as it was. Before 25.10 there was one field `syslogserver` with a text, as its documentation says; that was not tried.
 - The change works at once, without a restart of TrueNAS. The audit log hides the secrets of a call (`"********"`).
-- The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the central machine reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
+- The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the Fleet host reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
 
 ## SFTP storage
 

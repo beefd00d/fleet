@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 1.1.0 |
+| Version | 1.2.0 |
 | Created | 2027-01-01 16:30 CST |
-| Last modified | 2027-01-01 17:19 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 For every text the owner reads: labels, buttons, messages, findings, output of jobs and the files in `guides/`. The reader is a system administrator and a native speaker. Write
 as a good admin tool does. Do not use "simple English" that no one would say.
@@ -25,7 +25,7 @@ as a good admin tool does. Do not use "simple English" that no one would say.
 
 | Use | Not | Why |
 |---|---|---|
-| the Fleet host | central machine, Fleet's own machine | One name for the machine that Fleet runs on. Code and older docs still say "central machine" and `isCentral` |
+| the Fleet host | central machine, Fleet's own machine | One name for the machine that Fleet runs on. In code it is `isCentral`, and comments there still say "central machine" |
 | machine; node and guest for Proxmox | host, server | "Host" only in Fleet host, hostname and a host address. A guest is not listed as a machine |
 | rDNS, DNS names | the name of an address, names in DNS | The usual terms |
 | finding, problem | | A finding is something not as expected. A problem is why something failed |

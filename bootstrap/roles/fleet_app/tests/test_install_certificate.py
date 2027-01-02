@@ -54,7 +54,7 @@ class Certificate(unittest.TestCase):
         self.assertIn("at most 50 certificates in 7 days for all new names in a tailnet", output)
         self.assertIn("Another name for the machine does not help", output)
         self.assertNotIn("give the machine another name", output)
-        self.assertIn("Wait until 2030-01-02 03:04 UTC, then open the address", output)
+        self.assertIn("Wait until 2030-01-02 03:04 UTC, then open the address. Let's Encrypt gave this time. It can move if more", output)
 
     def test_the_limit_of_the_name_offers_another_name(self):
         for log in (OF_THE_NAME, OF_THE_NAME.replace("identifiers", "domains"), f"{OF_THE_TAILNET}\n{OF_THE_NAME}"):
@@ -70,6 +70,7 @@ class Certificate(unittest.TestCase):
         self.assertNotIn("at most 5", output)
         self.assertIn("sudo journalctl -u tailscaled", output)
         self.assertIn("which can take up to 7 days", output)
+        self.assertNotIn("gave this time", output)
 
     def test_still_says_what_is_next(self):
         _, output = self.check(OF_THE_TAILNET)
