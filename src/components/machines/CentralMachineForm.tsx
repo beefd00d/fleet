@@ -78,7 +78,9 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
 
   return (
     <Form layout="vertical" onFinish={() => void register()}>
-      <p className="mb-4">Fleet runs on this machine, so it is the first one in the list. Check the details.</p>
+      <p className="mb-4">
+        Fleet runs on this machine, so it is the Fleet host and the first machine in your list. Check the details.
+      </p>
       <Form.Item
         label="Name"
         htmlFor="central-name"
@@ -86,7 +88,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         help={problem}
         extra={
           installer.name === null
-            ? 'Use the hostname of this machine.'
+            ? "Use this machine's hostname."
             : 'The hostname that the installer set. It cannot be changed here.'
         }
       >
@@ -109,7 +111,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         {suggested && identifier ? (
           <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
         ) : (
-          (!problem && identifierProblem) || 'Follows from the name and the location'
+          (!problem && identifierProblem) || 'Shown once the name and the location are filled in'
         )}
       </Form.Item>
       <Form.Item label="Addresses">
@@ -126,7 +128,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
             ))}
           </ul>
         ) : (
-          'Not known yet. You can add them on the page of the machine.'
+          "Unknown so far. You can add them on the machine's page."
         )}
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>

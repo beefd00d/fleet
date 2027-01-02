@@ -56,7 +56,7 @@ export async function checkForReleases(database: Database, releasesAddress: stri
       signal: AbortSignal.timeout(answerLimitMilliseconds),
     });
     if (!response.ok) {
-      throw new Error(`The list of releases answers with HTTP ${response.status}`);
+      throw new Error(`The release list responded with HTTP ${response.status}`);
     }
     known = { ...known, releases: parseGithubReleases(await response.json()) };
   } catch (error) {

@@ -34,7 +34,7 @@ export async function auditAlone(
   const adminUser = settings.FLEET_ADMIN_USER;
   const access = findWayIn(database, machineId, adminUser);
   if (!access?.hostKey || !canLogInAlone(database, machineId, adminUser)) {
-    return { problem: 'Fleet has no login that works there' };
+    return { problem: 'Fleet has no working login there' };
   }
   const directory = mkdtempSync(join(tmpdir(), 'fleet-read-'));
   try {
@@ -56,9 +56,9 @@ export async function auditAlone(
       save: null,
       answerBytes: Buffer.byteLength(output.trim()),
     });
-    if (hasTimedOut) return { problem: 'no answer in time' };
+    if (hasTimedOut) return { problem: 'no response in time' };
     const audit = readAudit(output);
-    if (audit === undefined) return { problem: lastLine(problems) || lastLine(output) || 'no answer' };
+    if (audit === undefined) return { problem: lastLine(problems) || lastLine(output) || 'no response' };
     return { audit };
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -413,7 +413,7 @@ describe('what changes all the time', () => {
       const before = countVersions();
       save(withPort(41_000, requested), daysLater(1));
       expect(countVersions()).toBe(before);
-      expect(listOf('open_ports', 'containerPorts')[0]?.facts).toContainEqual({ label: 'Port now', text: '41000' });
+      expect(listOf('open_ports', 'containerPorts')[0]?.facts).toContainEqual({ label: 'Current port', text: '41000' });
     });
 
     it.each([
@@ -487,9 +487,9 @@ describe('what changes all the time', () => {
     const ports = listOf('open_ports', 'containerPorts');
     expect(ports.map(({ name }) => name).toSorted()).toEqual([
       '0.0.0.0:8080 → 80/tcp',
-      'a port that Docker chooses → 80/tcp',
+      'a port chosen by Docker → 80/tcp',
     ]);
-    expect(ports.flatMap(({ facts }) => facts)).toContainEqual({ label: 'Port now', text: '40001' });
+    expect(ports.flatMap(({ facts }) => facts)).toContainEqual({ label: 'Current port', text: '40001' });
   });
 
   it('makes no version of a restart of Docker or of a program', () => {
@@ -538,7 +538,7 @@ describe('what changes all the time', () => {
     );
     expect(countVersions()).toBe(before);
     expect(listOf('open_ports', 'listening').flatMap(({ facts }) => facts)).toContainEqual({
-      label: 'Port now',
+      label: 'Current port',
       text: '40001',
     });
   });

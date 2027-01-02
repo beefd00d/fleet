@@ -76,7 +76,7 @@ async function askThroughGateway(
   );
   if ('problem' in answer) return devices.map(() => answer);
   const answers = parseAnswers(answer.output);
-  return devices.map((_, index) => answers.get(index + 1) ?? { problem: `${gateway.name} could not ask it` });
+  return devices.map((_, index) => answers.get(index + 1) ?? { problem: `${gateway.name} could not check it` });
 }
 
 /** From the central machine. A container may not send a ping, so the time is the one of a connection. */
@@ -97,7 +97,7 @@ async function askDirectly({ address }: WatchedDevice, signal: AbortSignal): Pro
   };
 }
 
-const neverAnswered = 'It has never answered. Check its address. Some devices are set to answer nobody';
+const neverAnswered = 'It has never responded. Check its address. Some devices are configured not to respond';
 
 type Place = Pick<NetworkSnapshot, 'address' | 'locationId'>;
 const placeOf = ({ address, locationId }: WatchedDevice): Place => ({ address, locationId });

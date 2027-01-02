@@ -24,7 +24,7 @@ export function OutdatedRecords({ isShown }: { isShown: (record: OutdatedRecord)
     <Alert
       type="warning"
       showIcon
-      title={`${count} in DNS still ${records.length === 1 ? 'has' : 'have'} an earlier address of a machine`}
+      title={`${count} in DNS still ${records.length === 1 ? 'has' : 'have'} a machine's previous address`}
       description={
         <>
           <ul className="mt-0 mb-3 flex list-none flex-col gap-1 p-0">

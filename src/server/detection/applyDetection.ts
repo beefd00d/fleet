@@ -50,7 +50,10 @@ export function applyDetection(
 ): ChangeResult<{ changes: string[]; problems: string[]; foreignAddresses: string[]; areAddressesRead: boolean }> {
   const detection = describeAudit(audit);
   if (!detection) {
-    return { ok: false, problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
+    return {
+      ok: false,
+      problem: 'The output of fleet-audit has a format that this version of Fleet does not recognize',
+    };
   }
   return database.transaction(
     (transaction) => {
@@ -193,7 +196,7 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
   if (tailnetName === null || tailnetName === before) return [];
   transaction.update(machine).set({ tailnetName, updatedAt }).where(eq(machine.id, id)).run();
   // Without a dot it was only the short name that Fleet assumed.
-  return before?.includes('.') ? [`Name on the tailnet: ${before} → ${tailnetName}`] : [];
+  return before?.includes('.') ? [`Tailnet name: ${before} → ${tailnetName}`] : [];
 }
 
 function saveAddresses(
@@ -222,7 +225,7 @@ function saveAddresses(
     if (owner && owner.machineId !== machineId && hasLost(owner, seenAt)) {
       change(owner.addressId, { status: 'missing' });
       const lines = [
-        `${address.address} is on ${name ?? 'a machine without a name'} now`,
+        `${address.address} is now on ${name ?? 'a machine without a name'}`,
         ...choosePrimaryAddresses(listRows(owner.machineId), [], change),
       ];
       recordEvent(transaction, {
@@ -251,7 +254,7 @@ function saveAddresses(
         .insert(machineAddress)
         .values({ ...seen, machineId, firstSeenAt: seenAt })
         .run();
-      changes.push(`New address on the machine: ${address.address}`);
+      changes.push(`New address found on the machine: ${address.address}`);
       continue;
     }
     change(row.id, { ...seen, isPrimary: row.isPrimary && row.scope === scope });

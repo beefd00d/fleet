@@ -37,12 +37,12 @@ export function LocationSelect({ id, value, onChange }: LocationSelectProps) {
       <Select
         id={id}
         className="w-full"
-        placeholder="Type the name of a city"
+        placeholder="Type a city name"
         value={value?.id ?? null}
         loading={isFetching}
         showSearch={{ filterOption: false, onSearch: setSearchText }}
         options={places.map((place) => ({ value: place.id, label: locationText(place) }))}
-        notFoundContent={isFetching ? 'Searching...' : 'No such place'}
+        notFoundContent={isFetching ? 'Searching...' : 'No matching location'}
         onChange={(chosenId) => {
           const chosen = places.find((place) => place.id === chosenId);
           if (chosen) onChange(chosen);
@@ -53,7 +53,7 @@ export function LocationSelect({ id, value, onChange }: LocationSelectProps) {
           type="warning"
           showIcon
           title={`${locationText(otherUser)} already uses the code ${value.code}`}
-          description="Codes repeat between countries. Give this place another code, or choose another place."
+          description="The same code can exist in several countries. Give this location another code, or choose another location."
           action={
             <LocationForm location={value} trigger={<Button size="small">Change the code</Button>} onSaved={onChange} />
           }
@@ -62,7 +62,7 @@ export function LocationSelect({ id, value, onChange }: LocationSelectProps) {
       <LocationForm
         trigger={
           <Button type="link" size="small" className="px-0">
-            Add a place that is not on the list
+            Add a location that is not on the list
           </Button>
         }
         onSaved={onChange}

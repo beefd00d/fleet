@@ -12,16 +12,16 @@ export const judgeNames: Judge = (subject) => {
     const common = { expected: showText(record.content), severity: 'warning' as const };
     const id = makeId('record', record.type, name);
     if (record.outside?.state === 'deleted') {
-      const meaning = 'Somebody deleted it at the provider of the domain, so nobody finds the machine by this name.';
+      const meaning = "Someone deleted it at the domain's provider, so the machine cannot be found by this name.";
       return [{ ...common, id, value: `${name} (${record.type}) is gone`, meaning }];
     }
     if (record.outside) {
-      const meaning =
-        'Somebody changed it at the provider of the domain. Choose on the page Domains which one is right.';
+      const meaning = "Someone changed it at the domain's provider. Choose the correct version on the Domains page.";
       return [{ ...common, id, value: `${name} (${record.type}) is ${showText(record.outside.content)}`, meaning }];
     }
     if (address === null || address === record.content) return [];
-    const meaning = 'The main address of the machine is another one now. The page Domains can bring the name to it.';
+    const meaning =
+      'The primary address of the machine has changed. You can point the name at the new one on the Domains page.';
     return [
       { ...common, expected: address, id, value: `${name} (${record.type}) is ${showText(record.content)}`, meaning },
     ];

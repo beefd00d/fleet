@@ -60,10 +60,10 @@ describe('the client of Porkbun', () => {
     send.mockImplementation(() => Promise.resolve(answer(recorded.duplicate, 400)));
     const record = { type: 'SRV', name: '_sip._tcp', content: '5 5060 sip.example.net', ttl: 600, prio: 10, note: '' };
     await expect(porkbun().create(domain, record)).rejects.toThrow(
-      `Porkbun refused this and gives no reason. Fleet sent the SRV record of _sip._tcp.${domain} with the value 5 5060 sip.example.net, ` +
+      `Porkbun refused this without giving a reason. Fleet sent the SRV record of _sip._tcp.${domain} with the value 5 5060 sip.example.net, ` +
         'priority 10, TTL 600',
     );
-    await expect(porkbun().delete(domain, '1')).rejects.toThrow(/^Porkbun refused this and gives no reason$/);
+    await expect(porkbun().delete(domain, '1')).rejects.toThrow(/^Porkbun refused this without giving a reason$/);
   });
 
   it('asks for more when there are over 1000 domains', async () => {
@@ -138,7 +138,7 @@ describe('the client of Porkbun', () => {
     send.mockResolvedValueOnce(answer({ status: 'SUCCESS', records: [{ ...recorded.retrieve.records[0], id: 5 }] }));
     await expect(porkbun().list(domain)).rejects.toThrow(/does not understand: records\.0\.id$/);
     send.mockResolvedValueOnce(answer('<html>private</html>'));
-    await expect(porkbun().list(domain)).rejects.toThrow(/does not understand: the whole answer$/);
+    await expect(porkbun().list(domain)).rejects.toThrow(/does not understand: the whole response$/);
   });
 
   it('never takes an error for a success, whatever its form', async () => {

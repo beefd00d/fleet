@@ -18,8 +18,8 @@ import { isAddressType, seenValuesOf, wholeName, type ManagedRecord } from './pl
 import { readAddresses } from './recordAddresses';
 import { recordTtlSeconds, savedRecordOf, type SavedRecord } from './savedRecord';
 
-export const goneProblem = 'This record is not as you saw it any more. Load the page again';
-export const outsideProblem = 'This record was changed outside Fleet. Choose first which value stays';
+export const goneProblem = 'This record has changed since you loaded the page. Reload the page';
+export const outsideProblem = 'This record was changed outside Fleet. First choose which value to keep';
 const longestWholeName = 253;
 const families: readonly AddressFamily[] = ['ipv4', 'ipv6'];
 
@@ -70,7 +70,7 @@ export const findManagedDomain = (database: Reader, domainId: string) =>
     .where(and(eq(domain.id, domainId), eq(domain.managed, true)))
     .get();
 
-export const notManagedProblem = 'Fleet does not manage this domain any more';
+export const notManagedProblem = 'Fleet no longer manages this domain';
 
 /** What visitors get now from everything in a domain, except from the records with these IDs. */
 export const listOthers = (database: Reader, domainId: string, exceptIds: readonly string[]) =>
@@ -93,14 +93,14 @@ export function planPointing(
   if ('problem' in found) return { ok: false, problem: found.problem };
   const { rows } = found;
   if (rows.some((row) => row.purpose === machineNamePurpose)) {
-    return { ok: false, problem: 'Fleet keeps the names of machines itself. They follow the machine' };
+    return { ok: false, problem: 'Fleet manages machine names itself. They follow the machine' };
   }
   if (rows.some((row) => !isAddressType(row.type) || row.name !== name)) return { ok: false, problem: goneProblem };
   const whole = wholeName(target.name, { type: '', name, content: '' });
   if (whole.length > longestWholeName) return { ok: false, problem: 'This name is too long' };
 
   if (runsOnMachineId && !database.select().from(machine).where(eq(machine.id, runsOnMachineId)).get()) {
-    return { ok: false, problem: 'The machine that the service runs on is not in Fleet any more' };
+    return { ok: false, problem: 'The machine that the service runs on is no longer in Fleet' };
   }
 
   const known = readAddresses(database).filter(
@@ -126,14 +126,14 @@ export function planPointing(
     const advice =
       occupied.owner === 'external'
         ? findTakeOverProblem([...rows, ...ofName]) === null
-          ? 'Choose "Manage in Fleet" for it, and edit it then'
-          : 'Delete the records that should not be there on the page Domains first'
+          ? 'Choose "Manage in Fleet" for it, then edit it'
+          : 'First delete the records that should not be there, on the Domains page'
         : occupied.purpose === machineNamePurpose
-          ? 'It is the name of a machine, so choose another one'
+          ? 'It is the name of a machine, so choose a different name'
           : rows.length > 0
             ? 'Delete that entry first'
             : 'Edit it';
-    return { ok: false, problem: `${whole} points at ${occupied.content} already. ${advice}` };
+    return { ok: false, problem: `${whole} already points at ${occupied.content}. ${advice}` };
   }
 
   const changes: PlannedChange[] = [];
@@ -148,7 +148,7 @@ export function planPointing(
       continue;
     }
     const address = find(family, choice);
-    if (!address) return { ok: false, problem: 'The machine does not have this address any more. Choose again' };
+    if (!address) return { ok: false, problem: 'The machine no longer has this address. Choose again' };
     const after: SavedRecord = {
       type,
       name,

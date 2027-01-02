@@ -20,8 +20,8 @@ export function ChecksPage() {
       title="Checks"
       content={
         <span className="text-text-secondary">
-          Fleet compares each machine with how it should be, and changes nothing by itself. When you did not make a
-          change yourself, look at the machine before you accept or repair it.
+          Fleet compares each machine with its expected state, and changes nothing by itself. If you did not make a
+          change yourself, investigate the machine before you accept or fix it.
         </span>
       }
       extra={checkedMachines + waiting.length > 0 && <CheckNowButton isChecking={isChecking} />}
@@ -38,7 +38,7 @@ export function ChecksPage() {
           )}
           {!hasOutsideMachine && checks.some(({ state }) => state === 'not_checked') && (
             <p className="mb-0">
-              Choose a machine that looks from outside in <Link to="/settings/checks">Settings &gt; Checks</Link>.
+              Choose a machine that checks from outside in <Link to="/settings/checks">Settings &gt; Checks</Link>.
             </p>
           )}
         </Card>
@@ -51,7 +51,7 @@ export function ChecksPage() {
 }
 
 function History({ entries }: { entries: readonly CheckHistoryEntry[] }) {
-  if (entries.length === 0) return <Empty description="No check has found a change yet" />;
+  if (entries.length === 0) return <Empty description="No changes found yet" />;
   return (
     <Timeline
       className="pt-2"

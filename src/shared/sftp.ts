@@ -29,7 +29,7 @@ const isHost = (host: string) =>
 
 /** Never with a control character, or one that makes a text look like another. */
 const isPlainText = (text: string) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(text);
-const plainTextProblem = 'This has a character that cannot be shown';
+const plainTextProblem = 'This contains a character that cannot be displayed';
 
 export const sftpPathSchema = z
   .string()
@@ -43,13 +43,13 @@ const sftpLoginFields = {
     .trim()
     .min(1, 'Enter the host')
     .max(longestHost)
-    .refine(isHost, 'Enter a host name or an IP address, without a port or a user')
+    .refine(isHost, 'Enter a hostname or an IP address, without a port or user')
     .transform((host) => host.toLowerCase()),
   port: z.int('Enter a port').min(1, 'Enter a port').max(highestPort, 'Enter a port'),
   username: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,127}$/, 'Enter the user name that the provider gave you'),
+    .regex(/^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,127}$/, 'Enter the user name from your provider'),
   /** Where Fleet begins to look. The one after the login is `.`. */
   basePath: sftpPathSchema,
 };
@@ -77,7 +77,7 @@ export const saveSftpAccessSchema = z
   })
   .refine(({ authMethod, password }) => authMethod === 'password' || password === null, {
     path: ['password'],
-    message: 'A login with a key has no password',
+    message: 'A key login has no password',
   });
 export type SftpAccessInput = z.infer<typeof saveSftpAccessSchema>;
 

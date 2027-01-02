@@ -93,7 +93,7 @@ export function openWayIn(context: JobContext): WayIn {
   const { database, settings, job } = context;
   const adminUser = settings.FLEET_ADMIN_USER;
   const access = job.machineId ? findWayIn(database, job.machineId, adminUser) : undefined;
-  if (!access) throw new StepFailure('Fleet has no login that works on this machine. Run it again and enter one');
+  if (!access) throw new StepFailure('Fleet has no working login on this machine. Run it again and enter one');
   const isFree = access.username === rootUser || (access.username === adminUser && access.port === fleetSshPort);
   return {
     access,
@@ -119,13 +119,13 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   await waitForPort(context, access);
   if (login.method === 'tailscale_ssh') {
     await runOnMachine(context, access, files, { command: 'true', loginWith: login.method });
-    log(`Logged in as ${access.username} through Tailscale SSH`);
+    log(`Logged in as ${access.username} with Tailscale SSH`);
     return { access: rememberWorking(database, access), files, sudoPassword: null };
   }
   let sudoPassword = sudoPasswordOf(login, access);
   if (login.method === 'password' || login.keyType !== 'ed25519') {
     const publicKey = readFleetPublicKeys(database)?.ed25519;
-    if (!publicKey) throw new StepFailure("Fleet's SSH keys are missing. The log of the worker has the reason");
+    if (!publicKey) throw new StepFailure("Fleet's SSH keys are missing. The reason is in the worker log");
     log(`Logging in as ${access.username} with ${login.method === 'password' ? 'the password' : "Fleet's RSA key"}`);
     const { code, problems } = await runOnMachine(context, access, files, {
       command: addKeyCommand,
@@ -141,7 +141,7 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
     log(
       sudoPassword === null
         ? "Added Fleet's public key and erased the password"
-        : "Added Fleet's public key. The password for sudo is kept until this job ends",
+        : "Added Fleet's public key. The sudo password is kept until this job ends",
     );
   }
   await runOnMachine(context, access, files, { command: 'true', loginWith: loginWithFleetKey });
@@ -154,7 +154,7 @@ export async function keepHostKeys(context: JobContext, wayIn: WayIn) {
   if (!isTailscaleSsh(context.database, wayIn.access)) return;
   const { output, problems } = await runAsRoot(context, wayIn, { script: keepHostKeysScript });
   if (!output.trimEnd().endsWith('done')) {
-    throw new StepFailure(`The host keys of ${wayIn.access.host} could not be kept: ${problems}`);
+    throw new StepFailure(`The host keys of ${wayIn.access.host} could not be saved: ${problems}`);
   }
   if (output.includes('kept=')) {
     context.log('This machine has no SSH server yet. It will keep the fingerprint that you confirmed');

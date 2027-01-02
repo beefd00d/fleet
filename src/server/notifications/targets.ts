@@ -30,7 +30,7 @@ export type NotificationSettings = Pick<
 type SavedTargets = { state: 'missing' } | { state: 'unreadable' } | { state: 'set'; targets: NotificationTarget[] };
 
 export const unreadableTargetsProblem =
-  'The addresses for notifications cannot be opened. Enter them again in Settings > Notifications';
+  'The notification addresses cannot be decrypted. Enter them again in Settings > Notifications';
 
 const targetsFileIn = (settings: NotificationSettings) =>
   join(integrationKeysDirectoryIn(settings.FLEET_DATA_DIRECTORY), 'notifications');
@@ -47,7 +47,7 @@ export function readTargets(settings: NotificationSettings): SavedTargets {
     return { state: 'set', targets };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The addresses for notifications cannot be opened', {
+    writeLog('error', 'The notification addresses cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -122,7 +122,7 @@ export function saveTarget(
   if (!secretKey) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   const saved = readTargets(settings);
@@ -154,7 +154,7 @@ const recordTargetEvent = (
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: `${action} the address for notifications: ${notificationFormatLabels[format]}`,
+    message: `${action} the notification address: ${notificationFormatLabels[format]}`,
     actor,
   });
 

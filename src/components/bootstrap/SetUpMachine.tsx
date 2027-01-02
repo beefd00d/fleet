@@ -89,7 +89,7 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
   const readFingerprint = async (answers: ConnectionAnswers) => {
     setIsBusy(true);
     const data = { machineId: machine.id, connection: answers.connection };
-    const result = await change(() => startHostKeyReading({ data }), 'Fleet is looking for the machine');
+    const result = await change(() => startHostKeyReading({ data }), 'Fleet is connecting to the machine');
     setIsBusy(false);
     if (result) setProgress({ at: 'fingerprint', answers, jobId: result.jobId });
   };
@@ -138,7 +138,7 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
           showIcon
           title={
             <>
-              A job of this machine has not finished:{' '}
+              Another job for this machine has not finished:{' '}
               <Link to="/jobs/$jobId" params={{ jobId: otherJob.id }}>
                 {otherJob.title}
               </Link>
@@ -169,9 +169,9 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
           ) : (
             <>
               <p className="mb-4">
-                Fleet knows no address over which it can reach this machine.
+                Fleet does not know an address at which it can reach this machine.
                 {homeGateway &&
-                  ` Enter its address in your home network, such as 192.168.1.20. Fleet connects to it through your home gateway ${homeGateway.name}.`}
+                  ` Enter its address on your home network, such as 192.168.1.20. Fleet connects to it through your home gateway ${homeGateway.name}.`}
               </p>
               <Space wrap>
                 <AddressForm machineId={machine.id} trigger={<Button type="primary">Add an address</Button>} />

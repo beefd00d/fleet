@@ -71,7 +71,7 @@ describe('the client of Tailscale', () => {
 
   it('is read soon after it was saved, and nothing is called wrong before', async () => {
     const health = () => readServiceHealth(database, settings).find(({ key }) => key === 'tailscale');
-    const problem = 'Tailscale is not set up. Enter its client in Settings > Integrations';
+    const problem = 'Tailscale is not set up. Enter its OAuth client in Settings > Integrations';
     database.insert(integrationState).values({ integration: 'tailscale', problem }).run();
     expect(health()).toMatchObject({ isSetUp: false, problem });
     await save();

@@ -26,10 +26,10 @@ export function planSelfTest(audit: Audit): { disks: HealthDisk[] } | { skipped:
   const all = valueOf(audit, 'health.disks');
   const arrays = valueOf(audit, 'health.arrays');
   const scrubs = valueOf(audit, 'health.scrubs');
-  if (!all || !arrays || !scrubs) return { skipped: 'The machine does not say how its disks and arrays are' };
+  if (!all || !arrays || !scrubs) return { skipped: 'The machine does not report the state of its disks and arrays' };
   const disks = listTestableDisks(all);
-  if (disks.length === 0) return { skipped: 'No disk of this machine can test itself now' };
-  if (all.some(({ health }) => health?.self_test.is_running)) return { skipped: 'A self-test runs already' };
+  if (disks.length === 0) return { skipped: 'No disk in this machine can run a self-test now' };
+  if (all.some(({ health }) => health?.self_test.is_running)) return { skipped: 'A self-test is already running' };
   const isPoolAtWork = scrubs.some(({ state }) => state === 'running' || state === 'rebuilding');
   if (isPoolAtWork || arrays.some(({ work }) => work !== null)) {
     return { skipped: 'An array or a pool is being rebuilt or checked, and a test would slow that down' };

@@ -5,7 +5,7 @@ import { readCheckActions } from '../checks/checkActions';
 import type { Reader } from '../database/connection';
 import { checkResult } from '../database/schema';
 
-const findingGone = 'This finding is not open any more. Look at what is there now';
+const findingGone = 'This finding has changed or is no longer open. Review the current findings';
 const notFixable =
   'Fleet cannot fix this finding, so nothing was started. Read what it says, and put it right yourself';
 
@@ -28,7 +28,17 @@ export function findFixableDifference(
   return readCheckActions(database).canFix(machineId, checkKey, difference) ? { difference } : { problem: notFixable };
 }
 
-export function findFixProblem(database: Reader, finding: FixFinding): string | null {
+/**
+ * With `isUnfinished` for a job that was cut off or failed. Its change can be on the machine with the undo still armed, and a check then sees
+ * no finding. The owner runs it again to finish, and it compares the machine with the preview first.
+ */
+export function findFixProblem(
+  database: Reader,
+  finding: FixFinding,
+  { isUnfinished = false }: { isUnfinished?: boolean } = {},
+): string | null {
   const found = findFixableDifference(database, finding);
-  return 'problem' in found ? found.problem : null;
+  if ('difference' in found) return null;
+  if (!isUnfinished || found.problem !== findingGone) return found.problem;
+  return readCheckActions(database).canFix(finding.machineId, finding.checkKey) ? null : notFixable;
 }

@@ -106,7 +106,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   // Nothing on it can be started.
   await expect(button(page, 'Set up')).toHaveCount(0);
   await expect(
-    page.getByText('Fleet sets up a TrueNAS system only with a temporary key, on its tab TrueNAS.'),
+    page.getByText('Fleet sets up a TrueNAS system only with a temporary key, on its TrueNAS tab.'),
   ).toBeVisible();
   for (const hidden of ['System', 'Disks', 'Schedules', 'Firewall']) {
     await expect(page.getByRole('tab', { name: hidden, exact: true })).toHaveCount(0);
@@ -114,7 +114,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   const machinePage = page.url().split('?')[0] ?? '';
 
   // At home there is no way in without a gateway, and the page says so.
-  const access = page.getByRole('region', { name: 'Extra: a key in Fleet' });
+  const access = page.getByRole('region', { name: 'Optional: an API key for Fleet' });
   const enterKey = async (key: string) => {
     await access.getByLabel('User').fill(trueNasUser);
     await access.getByLabel('API key').fill(key);
@@ -123,10 +123,10 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await expect(page.getByText('Pulse does not read this TrueNAS system yet')).toBeVisible();
   await enterKey('not a key');
   await button(page, 'Save').click();
-  await expect(access.getByText('A key of TrueNAS is a number')).toBeVisible();
+  await expect(access.getByText('A TrueNAS API key is a number')).toBeVisible();
   await enterKey(trueNasKeyText);
   await button(page, 'Save').click();
-  await expect(page.getByText('Fleet asks TrueNAS now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading TrueNAS')).toBeVisible();
   await look(dataDirectory);
   await expect(page.getByText('No machine at this home is the home gateway', { exact: false })).toBeVisible();
 
@@ -137,14 +137,14 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await access.getByLabel('Port').fill(String(trueNas.port));
   await enterKey(trueNasKeyText);
   await button(page, 'Replace').click();
-  await expect(page.getByText('Fleet asks TrueNAS now')).toBeVisible();
+  await expect(page.getByText('Fleet is reading TrueNAS')).toBeVisible();
   await look(dataDirectory);
   await expect(page.getByText(trueNas.fingerprint)).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-certificate');
   await button(page, 'Trust this certificate').click();
   await button(page, 'Trust it').click();
-  await expect(page.getByText('Saved. Fleet asks TrueNAS within a minute').last()).toBeVisible();
+  await expect(page.getByText('Saved. Fleet reads TrueNAS within a minute').last()).toBeVisible();
   await look(dataDirectory);
   const pools = page.getByRole('region', { name: 'Pools' });
   await expect(pools).toContainText('tank');
@@ -154,7 +154,7 @@ test('adds a TrueNAS system with its key, and shows its pools until and after a 
   await openPage(page, `${address}/updates`);
   await expect(page.getByText('Version 27.0.1').filter({ visible: true })).toHaveCount(1);
   await openPage(page, `${machinePage}?tab=updates`);
-  await expect(page.getByRole('region', { name: 'Version of TrueNAS' })).toContainText('Version 27.0.1 is there');
+  await expect(page.getByRole('region', { name: 'TrueNAS version' })).toContainText('Version 27.0.1 is available');
   await expect(page.getByRole('button', { name: /install|restart/i })).toHaveCount(0);
 
   trueNas.answers['pool.query'] = degradedPools;
@@ -212,7 +212,7 @@ test('shows a TrueNAS system that Pulse reads, without a key in Fleet', async ({
   await expect(pools).toContainText('SUSPENDED');
   await expect(page.getByText('Read by Pulse', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: 'System' })).toContainText('25.10.10');
-  await expect(page.getByText('You do not need this when Pulse reads the system', { exact: false })).toBeVisible();
+  await expect(page.getByText('You do not need this if Pulse reads the system', { exact: false })).toBeVisible();
   await expect(page.locator('.ant-page-header')).toContainText('Critical finding: Storage');
   await expectToFit(page);
   await expectReadableText(page);
@@ -222,8 +222,8 @@ test('shows a TrueNAS system that Pulse reads, without a key in Fleet', async ({
   await expect(page.getByText('The pool vault is SUSPENDED')).toBeVisible();
   await expect(button(page, 'Fix it')).toHaveCount(0);
   await openPage(page, `${machinePage}?tab=updates`);
-  await expect(page.getByRole('region', { name: 'Version of TrueNAS' })).toContainText(
-    'It is not known whether there is a newer version',
+  await expect(page.getByRole('region', { name: 'TrueNAS version' })).toContainText(
+    'It is unknown whether there is a newer version',
   );
   await expectToFit(page);
   await openPage(page, `${address}/updates`);

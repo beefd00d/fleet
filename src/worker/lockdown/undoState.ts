@@ -65,7 +65,7 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
   });
   const undo = answers.map((answer) => undoSchema.safeParse(answer).data).find(Boolean);
   const mark = answers.map((answer) => markSchema.safeParse(answer).data).find(Boolean);
-  if (!undo) throw new StepFailure(`The machine does not say whether an undo is armed. ${problems}`);
+  if (!undo) throw new StepFailure(`The machine does not report whether an undo is armed. ${problems}`);
   return {
     readAt: new Date().toISOString(),
     isArmed: undo.armed,

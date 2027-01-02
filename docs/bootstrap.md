@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:47 CST |
+| Last modified | 2027-01-01 17:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1334,7 +1334,7 @@ Each look is a moment before the load, and root can write a file in between. Tha
 - `closed`: it runs the real `ufw`.
 - Anything else: it leaves the command out, says so in the output of `apt` and in the journal (`journalctl -t fleet`), and ends without an error. The packages are installed, and what is loaded stays as it is. A rule with a profile keeps its old ports until the next update.
 
-It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. `firewall.package_guard` says whether it is in place and whether `apt` uses it, and the check "Updates of packages cannot open SSH" warns when not. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
+It holds no state and arms nothing, so it can be killed at any moment, and then nothing was loaded. At most a folder `/run/fleet-rehearsal.*` with copies of the files of UFW stays until the next restart. Fleet need not run for it. `firewall.package_guard` says whether it is in place and whether `apt` uses it, and the check "Package updates cannot open SSH" warns when not. The roles `firewall`, `lockdown`, `firewall_rules`, `automatic_updates` and `base` install it. A machine whose public SSH an older Fleet closed has it after the next run of one of these, and not before. The update job installs nothing on a machine that lacks it when a line waits or nobody can tell, and `remote/run.sh` uses its own copy to repair half installed packages.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come

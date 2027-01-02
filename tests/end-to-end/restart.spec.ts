@@ -102,8 +102,8 @@ const countLoads = (page: Page) => {
   return count;
 };
 const errorPage = (page: Page) => page.getByText('This page could not be loaded');
-const awayNotice = (page: Page) => page.getByText('Fleet is restarting, or cannot be reached');
-const reloadedNotice = (page: Page) => page.getByText('This page was loaded again');
+const awayNotice = (page: Page) => page.getByText('Fleet is restarting or cannot be reached');
+const reloadedNotice = (page: Page) => page.getByText('This page has been reloaded');
 /** Also waits until the scripts of the page have run. */
 const expectOtherBuild = (page: Page, expected: boolean) =>
   expect.poll(() => page.evaluate(() => 'isOtherBuild' in globalThis)).toBe(expected);
@@ -125,7 +125,7 @@ const pagesAfterAnUpdate = [
     name: 'a page',
     from: '/',
     open: (page: Page) => menu(page, 'Add a machine'),
-    shows: 'Do you have the machine already?',
+    shows: 'Do you already have the machine?',
   },
   {
     name: 'a page of the same group',
@@ -174,7 +174,7 @@ test('keeps what was typed when Fleet runs another version, and says what to do'
   const count = countLoads(page);
   await page.getByRole('form', { name: 'Edit Notes' }).getByRole('button', { name: 'Save' }).click();
   await expect(
-    page.getByText('Fleet runs another version now. Reload this page, and look whether this was done'),
+    page.getByText('Fleet is now running a different version. Reload this page, and check whether this was done'),
   ).toBeVisible();
   await expect(page.getByText('Reload to continue.')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
@@ -197,7 +197,7 @@ test('waits for Fleet while it restarts, and then goes on', async ({ page, fleet
   await page.waitForTimeout(settleMilliseconds);
   await expect(errorPage(page)).toBeHidden();
   await fleet.start();
-  await expect(page.getByText('Do you have the machine already?')).toBeVisible();
+  await expect(page.getByText('Do you already have the machine?')).toBeVisible();
   await expect(awayNotice(page)).toBeHidden();
   expect(count.loads).toBeLessThanOrEqual(1);
 
@@ -221,7 +221,7 @@ test('does not load the page again before a change has its answer', async ({ pag
   await fleet.update();
   const count = countLoads(page);
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   expect(count.loads).toBe(0);
   await expect.poll(() => count.loads).toBe(1);
 });
@@ -239,7 +239,7 @@ test('finishes a change that waits for Fleet before the error page loads again',
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   const count = countLoads(page);
   await fleet.start();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   expect(count.loads).toBe(0);
   await expect(page.getByText("Fleet's version")).toBeVisible();
   await expect.poll(() => count.loads).toBe(1);
@@ -272,7 +272,7 @@ test('makes a change once, after the restart', async ({ page, fleet }) => {
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(awayNotice(page)).toBeVisible();
   await fleet.start();
-  await expect(page.getByText('The backup is made')).toBeVisible();
+  await expect(page.getByText('Backup created')).toBeVisible();
   await expect(page.getByText(/^manual-.*\.sqlite$/)).toHaveCount(1);
 });
 
@@ -286,7 +286,7 @@ test('does not send a change again whose answer was lost', async ({ page, fleet 
     return route.abort('connectionreset');
   });
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await expect(page.getByText('Look whether this was done before you try again')).toBeVisible();
+  await expect(page.getByText('Check whether this was done before you try again')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
   expect(changes).toBe(1);
 });
@@ -314,5 +314,5 @@ test('says where the reason of a failure is', async ({ page, fleet }) => {
   );
   await page.locator('.ant-table').getByText('machine-01').click();
   await expect(errorPage(page)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("This went wrong in the browser, so Fleet's log says nothing about it")).toBeVisible();
+  await expect(page.getByText("This failed in the browser, so Fleet's log has nothing about it")).toBeVisible();
 });

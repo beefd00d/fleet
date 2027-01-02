@@ -51,7 +51,7 @@ export function findRunProblem(
 ): string | null {
   for (const { machineId, name } of machines) {
     const problem = findUpdatesProblem(database, machineId, settings);
-    if (problem) return `${name}: ${problem}. Take it out`;
+    if (problem) return `${name}: ${problem}. Deselect it`;
   }
   return null;
 }
@@ -108,7 +108,7 @@ export function describePreview(
   };
 }
 
-export const runIsGoing = 'Fleet is updating several machines already. Wait until that has ended, or cancel it';
+export const runIsGoing = 'Fleet is already updating several machines. Wait until that has finished, or cancel it';
 
 /** Null for a job that is no such run. */
 export function describeRun(database: Reader, row: Job): UpdateRun | null {

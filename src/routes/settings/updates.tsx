@@ -14,10 +14,7 @@ export const Route = createFileRoute('/settings/updates')({
 function Updates() {
   const { data: state } = useSuspenseQuery(updateStateQuery());
   return (
-    <PageContainer
-      title="Updates"
-      content={<GuideLink to={guideLinks.updating}>Read the guide for updating</GuideLink>}
-    >
+    <PageContainer title="Updates" content={<GuideLink to={guideLinks.updating}>Guide to updating Fleet</GuideLink>}>
       <UpdatePage state={state} />
     </PageContainer>
   );

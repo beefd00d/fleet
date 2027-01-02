@@ -5,7 +5,7 @@ import type { IntegrationStatus } from './IntegrationCard';
 
 const statusWithoutTest: Record<SavedKeysState, IntegrationStatus> = {
   missing: { color: 'default', text: 'Not set' },
-  unreadable: { color: 'error', text: 'Cannot be opened' },
+  unreadable: { color: 'error', text: 'Cannot be decrypted' },
   set: { color: 'default', text: 'Not tested' },
 };
 const workingStatus: IntegrationStatus = { color: 'success', text: 'Working' };

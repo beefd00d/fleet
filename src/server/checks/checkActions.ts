@@ -21,9 +21,9 @@ export function readCheckActions(database: Reader) {
     /** Results of a machine that Fleet does not check now are old and say nothing, except about the open ports of a home. */
     isShown: (machineId: string, key: CheckKey) =>
       judged.has(machineId) || (key === homePortsCheckKey && gateways.has(machineId)),
-    /** Never where Fleet does not log in, and not for what the fix of the check cannot put right. */
-    canFix: (machineId: string, key: CheckKey, { id }: Pick<CheckDifference, 'id'>) =>
-      checkDefinitions[key].fix !== null && withLogin.has(machineId) && id !== overriddenGuardId,
+    /** Never where Fleet does not log in, and not for what the fix of the check cannot put right. Without a finding: for the check. */
+    canFix: (machineId: string, key: CheckKey, difference?: Pick<CheckDifference, 'id'>) =>
+      checkDefinitions[key].fix !== null && withLogin.has(machineId) && difference?.id !== overriddenGuardId,
   };
 }
 

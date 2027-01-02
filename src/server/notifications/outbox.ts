@@ -95,7 +95,7 @@ export function settleInterrupted(database: Database, formats: NotificationForma
         deliveries[format] = 'unknown';
         const lastError = describeUnknown(
           format,
-          'Fleet was stopped while it sent the message, and does not know whether it arrived',
+          'Fleet was stopped while it was sending the message, and does not know whether it arrived',
         );
         transaction.update(notification).set({ lastError }).where(eq(notification.id, row.id)).run();
       }

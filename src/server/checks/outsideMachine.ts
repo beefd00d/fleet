@@ -27,9 +27,8 @@ export function readOutsideMachine(database: Reader, adminUser: string | undefin
   const chosen = id === null ? undefined : database.select().from(machine).where(eq(machine.id, id)).get();
   const describeProblem = () => {
     if (!chosen) return null;
-    if (!candidates.some((candidate) => candidate.id === chosen.id))
-      return 'Fleet does not check this machine any more';
-    return canLogInAlone(database, chosen.id, adminUser) ? null : 'Fleet has no login that works there';
+    if (!candidates.some((candidate) => candidate.id === chosen.id)) return 'Fleet no longer checks this machine';
+    return canLogInAlone(database, chosen.id, adminUser) ? null : 'Fleet has no working login there';
   };
   return {
     chosen: chosen ? { id: chosen.id, name: nameOf(chosen) } : null,
@@ -40,7 +39,7 @@ export function readOutsideMachine(database: Reader, adminUser: string | undefin
 
 export function chooseOutsideMachine(database: Database, machineId: string | null): ChangeResult {
   if (machineId !== null && !listCandidates(database).some(({ id }) => id === machineId)) {
-    return { ok: false, problem: 'Fleet does not check this machine, so it cannot look from there' };
+    return { ok: false, problem: 'Fleet does not check this machine, so it cannot check others from there' };
   }
   if (machineId === null) database.delete(setting).where(eq(setting.key, settingKey)).run();
   else writeSavedSetting(database, settingKey, machineId);

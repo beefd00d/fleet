@@ -76,7 +76,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
       { label: 'Role', before: roleName(machine.primaryRoleId), after: roleName(roleId) },
       { label: 'Location', before: oldLocation ? locationText(oldLocation) : '', after: locationText(location) },
       {
-        label: machine.lifecycle === 'awaiting_ip' ? 'Identifier' : 'Identifier. The old one is never used again',
+        label: machine.lifecycle === 'awaiting_ip' ? 'Identifier' : 'Identifier. The old one is never reused',
         before: machine.identifier ?? 'none',
         after: newIdentifier ?? machine.identifier ?? 'none',
       },
@@ -84,11 +84,11 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
     const hasNames = isServer(machine.details.kind) && newIdentifier !== null && newIdentifier !== machine.identifier;
     const names = hasNames && (
       <div className="mt-4">
-        <h3 className="mt-0 mb-2 text-base font-semibold">Names in DNS</h3>
+        <h3 className="mt-0 mb-2 text-base font-semibold">DNS names</h3>
         <NamesPreview
           machineId={machine.id}
           newIdentifier={newIdentifier}
-          consequence="The identifier would change, and the names in DNS would stay as they are."
+          consequence="The identifier would change, but the DNS names would stay as they are."
           whenPossible="A job makes these changes after you save."
         />
       </div>

@@ -34,10 +34,14 @@ export function BenchmarksTab({ machineId }: { machineId: string }) {
         </>
       ) : (
         <p className="m-0">
-          <LinkedText text={problem} />. Earlier results stay here.
+          <LinkedText text={problem} />. Earlier results are kept here.
         </p>
       )}
-      {runs.length === 0 ? <Empty description="This machine was never measured" /> : <Results metrics={metrics} />}
+      {runs.length === 0 ? (
+        <Empty description="This machine has never been benchmarked" />
+      ) : (
+        <Results metrics={metrics} />
+      )}
       {runs.length > 0 && <RunList runs={runs} />}
     </div>
   );
@@ -56,8 +60,8 @@ function Measure({ machineId, data }: { machineId: string; data: Benchmarks }) {
               {waiting.isRunning
                 ? 'A benchmark is running.'
                 : waiting.at
-                  ? `The next benchmark begins at ${waiting.at}.`
-                  : `A benchmark waits for its turn. Fleet measures one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}. The job says what it waits for.`}{' '}
+                  ? `The next benchmark starts at ${waiting.at}.`
+                  : `A benchmark is queued. Fleet benchmarks one machine at a time, which takes about 5 minutes and rarely up to ${longestTurnMinutes}. The job says what it is waiting for.`}{' '}
               <Link to="/jobs/$jobId" params={{ jobId: waiting.jobId }}>
                 Open the job
               </Link>
@@ -78,7 +82,7 @@ function Choices({ machineId, data }: { machineId: string; data: Benchmarks }) {
         machineId={machineId}
         choice="network"
         title="Network test"
-        label="Test the network in a benchmark"
+        label="Include the network test in benchmarks"
         isOn={network.isOn}
         canChange={network.canChange}
       >
@@ -89,25 +93,25 @@ function Choices({ machineId, data }: { machineId: string; data: Benchmarks }) {
         machineId={machineId}
         choice="schedule"
         title="Schedule"
-        label="Measure this node on the schedule"
+        label="Benchmark this node on schedule"
         isOn={isOnSchedule}
         canChange={isProxmoxNode}
       >
         {isProxmoxNode && (isOnSchedule ? 'On. ' : 'Off. ')}
         {isScheduleOn && isOnSchedule ? (
           <>
-            Fleet also measures by itself. The tab{' '}
+            Fleet also runs benchmarks on a schedule. The{' '}
             <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'schedules' }}>
               Schedules
             </Link>{' '}
-            says when.
+            tab shows when.
           </>
         ) : isScheduleOn ? (
-          'Fleet does not measure by itself.'
+          'Fleet does not run benchmarks on a schedule.'
         ) : (
-          'Fleet does not measure by itself, because the schedule is off.'
+          'Fleet does not run benchmarks automatically, because the schedule is off.'
         )}
-        {isProxmoxNode && ' While this node is measured, its guests are slower for about 5 minutes.'}
+        {isProxmoxNode && ' While this node is being benchmarked, its guests are slower for about 5 minutes.'}
       </BenchmarkChoiceSection>
     </>
   );
@@ -119,22 +123,20 @@ function StartButton({ machineId, network }: { machineId: string; network: Bench
   return (
     <div>
       <Button onClick={() => setIsOpen(true)}>Benchmark now</Button>
-      <p className="mt-2 mb-0 text-text-secondary">
-        Run it before and after a change of the plan, to see what it brought.
-      </p>
+      <p className="mt-2 mb-0 text-text-secondary">Run it before and after a plan change to see the difference.</p>
       <Modal
         open={isOpen}
         title="Benchmark now?"
-        okText="Measure"
+        okText="Start"
         confirmLoading={isStarting}
         onOk={() => void start(() => startBenchmark({ data: { machineId } }))}
         onCancel={() => setIsOpen(false)}
       >
         <ul className="m-0 list-disc ps-5">
-          <li>For about 5 minutes it uses the whole CPU and disk, so services on the machine are slower.</li>
+          <li>For about 5 minutes it uses the full CPU and disk capacity, so services on the machine are slower.</li>
           <li>{network.text}.</li>
-          <li>It writes a file of 2 GB, which is always deleted.</li>
-          <li>Some providers limit heavy use. Some cheap plans slow down for a while after it.</li>
+          <li>It writes a 2 GB file, which is always deleted.</li>
+          <li>Some providers limit heavy use. Some cheap plans are throttled for a while afterwards.</li>
           <li>It is skipped while the machine is busy, and the list of runs then says why.</li>
         </ul>
       </Modal>
@@ -146,7 +148,7 @@ const views = ['Charts', 'Table'] as const;
 
 function Results({ metrics }: { metrics: BenchmarkMetric[] }) {
   const [view, setView] = useState<(typeof views)[number]>('Charts');
-  if (metrics.length === 0) return <Empty description="No run has given results yet" />;
+  if (metrics.length === 0) return <Empty description="No results yet" />;
   return (
     <section aria-label="Results">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -156,9 +158,10 @@ function Results({ metrics }: { metrics: BenchmarkMetric[] }) {
       {view === 'Charts' ? (
         <>
           <p className="mt-0 mb-3 text-text-secondary">
-            The dashed line is the usual speed, the middle one of the first three runs. An upright line marks a new one,
-            after a change of the test or its programs. A disk test that takes less than {leastDiskSeconds} seconds is
-            not judged, because on a fast disk chance and the memory of the host decide it. The network is never judged.
+            The dashed line is the baseline, the median of the first three runs. A vertical line marks a new baseline,
+            set after a change to the test or its programs. A disk test that takes less than {leastDiskSeconds} seconds
+            is not rated, because on a fast disk the result depends on chance and the host&apos;s memory. The network is
+            never rated.
           </p>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {metrics.map((metric) => (
@@ -194,7 +197,7 @@ function ResultTable({ metrics }: { metrics: BenchmarkMetric[] }) {
           render: (_: unknown, { time }: { time: number }) => {
             const point = points.find((entry) => entry.time === time);
             if (!point) return gaps.find((entry) => entry.time === time)?.reason ?? 'Not measured';
-            const note = point.isSlow ? ' (slow)' : point.isTooShort ? ' (not judged)' : '';
+            const note = point.isSlow ? ' (slow)' : point.isTooShort ? ' (not rated)' : '';
             return `${formatValue(point.value)}${point.seconds === null ? '' : ` over ${formatValue(point.seconds)} s`}${note}`;
           },
         })),
@@ -219,7 +222,7 @@ function RunList({ runs }: { runs: Run[] }) {
       </ul>
       <Pagination {...pagination} className="mt-2" align="end" />
       <p className="mt-2 mb-0 text-text-secondary">
-        Steal is CPU time that the host gave to other customers while this machine wanted it.
+        Steal is CPU time that the host gave to other customers while this machine needed it.
       </p>
     </section>
   );

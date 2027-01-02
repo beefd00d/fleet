@@ -2,13 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { readFirewallPage } from '../server/firewall/readFirewallPage';
-import {
-  applyPreview,
-  readPreview,
-  startFirewallChange,
-  startFix as start,
-  startNamesFix,
-} from '../server/fixes/startFixes';
+import { applyPreview, readPreview, startFirewallChange, startFix as start } from '../server/fixes/startFixes';
+import { startNamesFix } from '../server/jobs/changeJobs';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { changeFirewallSchema, fixFindingSchema, jobIdSchema, machineIdSchema, namesFixSchema } from '../shared';

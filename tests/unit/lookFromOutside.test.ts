@@ -113,14 +113,18 @@ it('lets the chosen machine try IPv6 and the central machine', async () => {
       firstSeenAt: new Date(),
     })
     .run();
-  expect((await look(helper)).notChecked.join()).toContain('look at itself');
+  expect((await look(helper)).notChecked.join()).toContain('check itself from outside');
 });
 
 it.each([
   ['the login fails', 'echo "Permission denied" >&2; exit 255', 'Permission denied'],
-  ['it leaves something out', `echo '[]'`, 'left out'],
-  ['it answers for another address', `echo '${JSON.stringify([answerFor('192.0.2.99', 22, 'silent')])}'`, 'left out'],
-  ['its answer has another form', 'echo hello', 'no answer'],
+  ['it leaves something out', `echo '[]'`, 'part of the response is missing'],
+  [
+    'it answers for another address',
+    `echo '${JSON.stringify([answerFor('192.0.2.99', 22, 'silent')])}'`,
+    'part of the response is missing',
+  ],
+  ['its answer has another form', 'echo hello', 'no response'],
 ])('never takes the addresses for closed when %s', async (_, script, problem) => {
   chooseOutsideMachine(database, helper.id);
   answerWith(script);

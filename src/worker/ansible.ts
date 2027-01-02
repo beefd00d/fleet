@@ -121,7 +121,7 @@ export async function runPlaybook(
   }
   if (report.isUnreachable && /No space left on device|Disk quota exceeded/i.test(report.failure ?? '')) {
     throw new StepFailure(
-      `The disk of the machine is full, so Ansible could not start there. Free some space on it, then start again. ${report.failure ?? ''}`,
+      `The disk of the machine is full, so Ansible could not start there. Free up some space on it, then start again. ${report.failure ?? ''}`,
     );
   }
   if (report.isUnreachable) {
@@ -145,12 +145,10 @@ export async function runPlaybook(
   if (run.isPreview && report.reason) {
     if (report.isRefused || report.changes.length === 0) throw new StepFailure(report.reason);
     // A step can need what an earlier one would have made.
-    report.notes.push(
-      `The preview ended at "${report.failedTask}": ${report.reason}. What comes after it is not shown`,
-    );
+    report.notes.push(`The preview ended at "${report.failedTask}": ${report.reason}. Later steps are not shown`);
     return report;
   }
-  throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output has the reason`);
+  throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output shows the reason`);
 }
 
 /** Ansible keeps its connections open for some minutes in processes of their own, which would outlive the job. */
@@ -254,7 +252,7 @@ export class PlaybookReport {
     // A preview of a download compares nothing, and always says that it would change something.
     const isDownload = Boolean(changed) && Boolean(action?.endsWith('get_url'));
     if (isDownload || parts.some((part) => typeof part.msg === 'string' && part.msg.startsWith(notRunMark))) {
-      this.notes.push(`Cannot be shown before it runs: ${name}`);
+      this.notes.push(`Cannot be previewed: ${name}`);
     }
     if (skipped || isDownload) return;
     if (action?.endsWith('debug')) {

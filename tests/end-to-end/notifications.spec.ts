@@ -34,7 +34,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
   const { address, dataDirectory, output } = await startOwnFleet({ environment: environment() });
   const settings = `${address}/settings/notifications`;
   await openPage(page, settings);
-  await expect(page.getByText('Fleet sends no messages until')).toBeVisible();
+  await expect(page.getByText('Fleet sends no notifications until')).toBeVisible();
   await save(page, 'discord', 'https://example.dev/api/webhooks/1/x');
   await expect(page.getByText('Enter an address like https://discord.com')).toBeVisible();
   await expect(page.getByTestId('discord-state')).toHaveText('Not set');
@@ -72,7 +72,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
   await buttonOf(page, 'ntfy', testButton).click();
   await expect(page.getByTestId('ntfy-state')).toHaveText('Needs attention');
   await openPage(page, settings);
-  await expect(page.getByTestId('ntfy').getByText('The server answered with HTTP 500')).toBeVisible();
+  await expect(page.getByTestId('ntfy').getByText('The server responded with HTTP 500')).toBeVisible();
   await expect(page.getByTestId('messages').getByText(title)).toBeVisible();
   await expect(page.getByTestId('messages').getByText('Waiting')).toBeVisible();
   await expectNoSidewaysScrolling(page);
@@ -84,7 +84,7 @@ test('addresses are saved, shown, tested, changed and removed', async ({ page, s
   const edited = `${receiver.address}/hook/edited`;
   await fieldOf(page, 'webhook').fill(edited);
   await expect(buttonOf(page, 'webhook', testButton)).toBeDisabled();
-  await expect(page.getByText('Save the address before you send a test message to it')).toBeVisible();
+  await expect(page.getByText('Save the address before you send a test message')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await buttonOf(page, 'webhook', 'Save').click();
   await expect(page.getByTestId('webhook-state')).toHaveText('Not tested');

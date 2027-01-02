@@ -8,8 +8,11 @@ const firstSuccess = 200;
 const firstRedirect = 300;
 /** healthchecks.io answers with 200 also when it knows no such check, and says so only in the text. */
 const ignoredAnswers: readonly { text: string; problem: string }[] = [
-  { text: '(not found)', problem: 'The outside service does not know this check. Copy its address again' },
-  { text: '(rate limited)', problem: 'The outside service gets too many signals for this check and ignored this one' },
+  { text: '(not found)', problem: 'The external service does not recognize this check. Copy its ping URL again' },
+  {
+    text: '(rate limited)',
+    problem: 'The external service received too many signals for this check and ignored this one',
+  },
 ];
 
 /** Tells the outside service that Fleet works. Returns what went wrong, without the address in it, or null. Never throws. */
@@ -29,7 +32,7 @@ export function sendSignal(address: string, signal?: AbortSignal): Promise<strin
     request.once('response', (response) => {
       const status = response.statusCode ?? 0;
       if (status < firstSuccess || status >= firstRedirect) {
-        end(`The outside service answered with HTTP ${status}`);
+        end(`The external service responded with HTTP ${status}`);
         return;
       }
       let text = '';
@@ -44,7 +47,7 @@ export function sendSignal(address: string, signal?: AbortSignal): Promise<strin
       response.once('error', finish);
     });
     request.on('error', (error: NodeJS.ErrnoException) =>
-      end(limit.aborted ? 'The outside service gave no answer in time' : describeConnectionProblem(error)),
+      end(limit.aborted ? 'The external service did not respond in time' : describeConnectionProblem(error)),
     );
     request.end();
   });

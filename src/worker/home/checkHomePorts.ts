@@ -262,17 +262,19 @@ async function lookAtHome(
     const before = await readHomeAddress(database, ask, name);
     if ('problem' in before) return before;
     const openPorts = await findOpenPorts(before.address, asked, signal);
-    if (openPorts === null) return { problem: 'The central machine could not connect to the internet' };
+    if (openPorts === null) return { problem: 'The Fleet host could not connect to the internet' };
     // The provider can have given the address to a stranger meanwhile, whose ports these would be.
     const after = await readHomeAddress(database, ask, name);
     if ('problem' in after) return after;
     if (after.address !== before.address) continue;
     if (openPorts.length > asked.ports.length * mostBelievedShare) {
-      return { problem: 'Nearly every port answers, so something at the internet provider answers for the home' };
+      return {
+        problem: 'Nearly every port responds, so something at the internet provider is responding instead of the home',
+      };
     }
     return { openPorts };
   }
-  return { problem: 'The public address of the home changed during the look, twice' };
+  return { problem: 'The public address of the home changed twice during the check' };
 }
 
 type HomeMachine = typeof machine.$inferSelect;
@@ -316,7 +318,7 @@ function saveLook(
   if (!isChecked && !hasHomeResult(transaction, id)) return;
   const subject = readSubject(transaction, settings, {
     machine: current,
-    audit: { problem: 'Only the home was looked at' },
+    audit: { problem: 'Only the home address was checked' },
     outside: { answers: [], problems: [], notChecked: [] },
     homeLook: { openPorts, problem: canLook ? problem : null, notChecked: canLook ? null : problem },
     now,
@@ -352,7 +354,7 @@ function askHome(database: Reader, route: Route, asked: AskedPorts, running: Gat
     return withGateway(gateway, running, (ask) => lookAtHome(database, ask, gateway.name, asked, running.signal));
   }
   const problem =
-    route.kind === 'blocked' ? route.problem : 'Fleet runs at this home itself, so it cannot look at it from outside';
+    route.kind === 'blocked' ? route.problem : 'Fleet itself runs at this home, so it cannot check it from outside';
   return Promise.resolve({ problem });
 }
 
@@ -360,7 +362,7 @@ function askHome(database: Reader, route: Route, asked: AskedPorts, running: Gat
 export const checkHomePorts: FleetTask = async (database, settings, signal, reads) => {
   database.transaction((transaction) => forgetOldHomes(transaction), { behavior: 'immediate' });
   const gateways = database.select().from(machine).where(eq(machine.isHomeGateway, true)).all();
-  if (gateways.length === 0) return { skipped: 'No home has a gateway that can say what its public address is' };
+  if (gateways.length === 0) return { skipped: 'No home has a gateway that can report its public address' };
   const problems: string[] = [];
   for (const gatewayMachine of gateways) {
     const problem = await checkHome(database, gatewayMachine, { settings, signal, reads });

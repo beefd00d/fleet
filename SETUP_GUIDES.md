@@ -70,7 +70,7 @@ Best for machines already in use. Fleet never sees your password or private key.
    `-f` is needed because you have only Fleet's public key, not its private one. Run it once, because it adds the key again each time.
 
    If you normally connect with a shortcut from your SSH config, such as `ssh myserver`, use that name in place of `-p {{port}} {{user}}@{{host}}`.
-3. **You:** choose **I've run it**. **Check:** Fleet tries its key once, then continues. It does not keep trying by itself, because `fail2ban` could block it.
+3. **You:** choose **I have run it**. **Check:** Fleet tries its key once, then continues. It does not keep trying by itself, because `fail2ban` could block it.
 
 The user needs sudo. If sudo asks for a password, Fleet asks you for it once and does not keep it.
 

@@ -15,7 +15,7 @@ const scanMilliseconds = 60_000;
 export function readJobAccess({ database, job }: JobContext) {
   const parameters = jobParametersSchema.safeParse(job.parameters);
   const access = parameters.data?.accessId ? readAccess(database, parameters.data.accessId) : undefined;
-  if (!access) throw new StepFailure('The login for this job is no longer known. Start a new setup');
+  if (!access) throw new StepFailure('The login for this job is no longer available. Start a new setup');
   return access;
 }
 
@@ -44,11 +44,11 @@ export const readHostKey: Step = async (context) => {
   const { host, port, route } = access;
   await waitForPort(context, access);
   const hostKey = await (route.kind === 'gateway' ? readKeyThroughGateway : scanHostKeys)(context, access);
-  if (!hostKey) throw new StepFailure(`Port ${port} of ${host} answers, but not like an SSH server`);
+  if (!hostKey) throw new StepFailure(`Port ${port} of ${host} responds, but not like an SSH server`);
   log(`The fingerprint is ${fingerprintOf(hostKey)}`);
   const before = database.transaction((transaction) =>
     saveReadHostKey(transaction, { jobId: job.id, access, hostKey }),
   );
-  if (before) log(`The known one is ${before}. Fleet does not log in until you accept the new one`);
+  if (before) log(`The known fingerprint is ${before}. Fleet does not log in until you accept the new one`);
   return succeeded;
 };

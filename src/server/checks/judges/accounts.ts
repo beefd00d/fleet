@@ -1,6 +1,6 @@
 import { Evidence, makeId, showText, type Judge, type ObservedItem } from '../observation';
 
-const advice = 'Somebody may have broken in, so look at the machine before you change anything.';
+const advice = 'Someone may have broken in, so check the machine before you change anything.';
 const rootId = 0;
 /** The file of the role `user` for the admin user. */
 const fleetSudoFile = '/etc/sudoers.d/90-fleet';
@@ -22,7 +22,7 @@ export const judgeLogins: Judge = (subject) => {
         value: `${showText(name)}, number ${userId}, ${passwordTexts[password]}`,
         expected: null,
         severity: 'critical',
-        meaning: `This user can log in, and gets ${showText(shell)}.${isRoot ? ' With the number 0 it is root under another name.' : ''} ${advice}`,
+        meaning: `This user can log in, and gets ${showText(shell)}.${isRoot ? ' With user ID 0, it is root under another name.' : ''} ${advice}`,
         ...(name === subject.adminUser && { origin: 'fleet' as const }),
       };
     }),
@@ -50,7 +50,7 @@ export const judgeSudo: Judge = (subject) => {
       value: `${showText(file)}: ${showText(text)}`,
       expected: null,
       severity: 'critical' as const,
-      meaning: `This line decides who can become root${isFree ? ', and it asks for no password' : ''}. ${advice}`,
+      meaning: `This line decides who can become root${isFree ? ', and no password is required' : ''}. ${advice}`,
       ...(file === fleetSudoFile && text.startsWith(`${adminUser} `) && { origin: 'fleet' as const }),
     })),
   ]);

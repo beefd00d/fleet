@@ -12,12 +12,12 @@ import type { ConnectionAnswers } from './ConnectionForm';
 import { useLoginStart } from './useLoginStart';
 
 const serverWarning =
-  'The setup changes the firewall, SSH, the packages and Docker, and restarts the machine. Whatever runs there now can stop working.';
+  'The setup changes the firewall, SSH, packages and Docker, and restarts the machine. Anything running there now can stop working.';
 
 const loginTexts: Record<Login['method'], string> = {
   password: 'with the password you entered',
   fleet_key: "with Fleet's key",
-  tailscale_ssh: 'through Tailscale SSH',
+  tailscale_ssh: 'with Tailscale SSH',
 };
 
 interface ReviewStepProps {
@@ -77,7 +77,7 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
         className="mb-6"
         type="warning"
         showIcon
-        title="Only for a new machine, or one that was wiped"
+        title="Only for a new or wiped machine"
         description={plan.warning ?? serverWarning}
       />
       <h3 className="mt-0 mb-2 text-base font-semibold">What Fleet will do</h3>
@@ -93,10 +93,10 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
                   <NamesPreview
                     machineId={machine.id}
                     newIdentifier={null}
-                    consequence="The setup stops at this step as long as that is so."
+                    consequence="The setup stops at this step until this is resolved."
                   />
                   <div className="mt-3 text-text-secondary">
-                    Before this step, the setup looks for public addresses on the machine. One that Fleet does not know yet can add an A or AAAA record to these, and the first one also adds the name of the identifier.
+                    Before this step, the setup looks for public addresses on the machine. A public address that Fleet does not know yet can add an A or AAAA record to this list, and the first one also adds the identifier&apos;s DNS name.
                   </div>
                 </div>
               )}
@@ -113,7 +113,7 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
         </ul>
       </section>
       <p className="mb-4 text-text-secondary">
-        When a step fails, Fleet stops there and says why. You can close the page while it works.
+        If a step fails, Fleet stops there and says why. You can close this page while the setup runs.
       </p>
       <Space wrap>
         <Button disabled={isStarting} onClick={onBack}>

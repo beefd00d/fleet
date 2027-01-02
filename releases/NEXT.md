@@ -29,7 +29,6 @@
   Earlier results stay, also those of a retired machine. Two slow runs a week or more apart give a warning. Disk tests that take less than 2 seconds are shown and not judged. It installs `fio` and `iperf3` on the machine, without a server.
 - **The network test uses traffic:** at most 10 GB for each machine and run, or 1% of its allowance when that is less. It runs only where the allowance is entered or the traffic is free, and not at home, until you turn it on.
   The limit and the locations are in **Settings > Benchmarks**. To stop the monthly run, turn off **Benchmark** in **Settings > Schedules**.
-- **Running a failed fix again is refused** when its finding is not open any more, or when Fleet cannot fix it.
 - **A finding no longer ends because its evidence is gone.** When UFW, Docker, or what reads the packages disappears from a machine, open findings about it stay and the check is "unknown". Before, they vanished.
   If you removed it yourself, press **This is expected**.
 
@@ -47,12 +46,13 @@
 - **Schedules are kept in UTC.** You still see and enter them in your timezone. Summer time now moves the time that a card shows by an hour: 08:00 in winter is 09:00 in summer. A cron expression is in UTC. Your schedules are converted once, and
   an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
 - **A schedule can be on the last day of the month.**
-- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
+- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. Connect it in Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
+- **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
 
 ## To do by hand
 
-- **Press Bring it to the machine** on the tab Updates of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
-- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Updates of packages cannot open SSH" names these machines.
+- **Press Apply to the machine** on the Updates tab of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
+- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Package updates cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

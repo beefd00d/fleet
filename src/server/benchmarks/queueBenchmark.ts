@@ -44,7 +44,7 @@ export function queueBenchmark(
   const problem = findBenchmarkProblem(transaction, machineId, settings);
   if (problem) return { ok: false, problem };
   const access = findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER);
-  if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
+  if (!access?.hostKey) return { ok: false, problem: 'Fleet has no working login on this machine' };
   const parameters = {
     benchmark,
     accessId: access.id,
@@ -61,7 +61,8 @@ export const startBenchmark = (database: Database, machineId: string, { actor, s
     (transaction): JobStarted => {
       const benchmark = { trigger: 'manual' as const, until: Date.now() + longestWaitMilliseconds };
       const present = findBenchmarkJob(transaction, machineId);
-      if (present?.status === 'running') return { ok: false, problem: 'A benchmark runs on this machine already' };
+      if (present?.status === 'running')
+        return { ok: false, problem: 'A benchmark is already running on this machine' };
       const problem = present ? findBenchmarkProblem(transaction, machineId, settings) : null;
       if (problem) return { ok: false, problem };
       if (present) saveJobParameters(transaction, present.id, { benchmark, notBefore: Date.now() });

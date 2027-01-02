@@ -110,19 +110,19 @@ const at = (cronExpression: string): TaskDefinition['first'] => ({
 
 const checkMinimum = {
   minimumSeconds: 5 * minute,
-  minimumReason: 'A check logs in to the machine and takes some seconds there',
+  minimumReason: 'Each check logs in to the machine and takes a few seconds',
 };
 const serviceMinimum = {
   minimumSeconds: 30,
-  minimumReason: 'More often would only load the other service',
+  minimumReason: 'Running it more often would only put load on the other service',
 };
 const diskTestMinimum = { minimumSeconds: day, minimumReason: 'A self-test slows down the disk while it runs' };
 const sftpTask = {
   minimumSeconds: 5 * minute,
-  minimumReason: 'Many providers block an address that logs in too often',
+  minimumReason: 'Many providers block addresses that log in too often',
   runsOn: 'sftp',
 } as const;
-const dailyMinimum = { minimumSeconds: day, minimumReason: 'Once a day is enough, and more would only take space' };
+const dailyMinimum = { minimumSeconds: day, minimumReason: 'Once a day is enough. More would only use space' };
 
 export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
   fleet_backup: {
@@ -130,16 +130,16 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: at('30 2 * * *'),
     minimumSeconds: hour,
     minimumReason: 'Each backup takes as much space as the database',
-    offWarning: 'Without a backup, everything that Fleet knows is lost with its disk',
+    offWarning: "Without a backup, Fleet's data cannot be restored if its database is damaged",
   },
   fleet_release_check: {
     title: 'Check for new Fleet versions',
     first: every(day),
     minimumSeconds: hour,
-    minimumReason: 'GitHub limits how often it answers',
+    minimumReason: 'GitHub limits how often it can be queried',
   },
   specs_refresh: {
-    title: 'Read the central machine and look up the names of addresses',
+    title: 'Read the Fleet host and look up rDNS names',
     first: every(day),
     ...checkMinimum,
   },
@@ -152,7 +152,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read DNS records',
     first: every(15 * minute),
     minimumSeconds: 5 * minute,
-    minimumReason: 'Porkbun limits how often it answers',
+    minimumReason: 'Porkbun limits how often it can be queried',
   },
   location_database_refresh: {
     title: 'Location database refresh',
@@ -168,9 +168,9 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Send notifications',
     first: every(30),
     ...serviceMinimum,
-    maximum: { seconds: 15 * minute, reason: 'A message that failed is tried again in this time' },
+    maximum: { seconds: 15 * minute, reason: 'Failed messages are retried only when this task runs' },
     integration: 'notifications',
-    offWarning: 'Fleet sends no messages, also not about a critical finding',
+    offWarning: 'Fleet does not send any messages, even for a critical finding',
   },
   pulse_read: {
     title: 'Read Pulse',
@@ -185,7 +185,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     integration: 'tailscale',
   },
   network_read: {
-    title: 'Ask network devices and home machines without Tailscale',
+    title: 'Check network devices and home machines without Tailscale',
     first: every(5 * minute),
     minimumSeconds: minute,
     minimumReason: 'Each time Fleet logs in to the gateway of every home',
@@ -195,16 +195,16 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Look for open ports at home addresses',
     first: every(day),
     minimumSeconds: hour,
-    minimumReason: 'An internet provider can take frequent looks for an attack',
-    offWarning: 'Fleet does not notice when a router starts to let the internet in',
+    minimumReason: 'An internet provider may mistake frequent checks for an attack',
+    offWarning: 'Fleet does not notice if a router starts letting the internet in',
   },
   truenas_read: {
-    title: 'Ask TrueNAS systems with a key directly',
+    title: 'Read TrueNAS systems directly with an API key',
     first: every(5 * minute),
     minimumSeconds: minute,
-    minimumReason: 'Each time Fleet logs in to every TrueNAS system that it has a key of',
+    minimumReason: 'Each time, Fleet logs in to every TrueNAS system it has a key for',
     integration: 'truenas',
-    offWarning: 'Fleet shows only what Pulse says about TrueNAS',
+    offWarning: 'Fleet shows only the TrueNAS data from Pulse',
   },
   full_check: {
     title: 'Full setup check',
@@ -223,34 +223,34 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     first: every(day),
     ...dailyMinimum,
     isKeptByMachine: true,
-    offWarning: 'Security updates then wait until somebody installs them',
+    offWarning: 'Security updates then wait until someone installs them',
   },
   restart_window: {
     title: 'Restart window',
     first: { ...at('0 3 * * 0'), windowStart: (3 * hour) / minute, windowEnd: (5 * hour) / minute, enabled: false },
     minimumSeconds: day,
-    minimumReason: 'In this time Fleet restarts a machine that needs it',
+    minimumReason: 'In this window, Fleet restarts a machine that needs it',
     needsWindow: true,
   },
   monitors_check: {
     title: 'Uptime monitors',
     first: every(30),
     ...serviceMinimum,
-    minimumReason: 'A monitor can be checked every 30 seconds at most',
+    minimumReason: 'A monitor can be checked at most every 30 seconds',
     maximum: {
       seconds: 30,
-      reason: 'Each monitor has an interval of its own, and this is how often Fleet looks at them',
+      reason: 'Each monitor has its own interval. This is how often Fleet looks for monitors that are due',
     },
     integration: 'uptime',
-    offWarning: 'Fleet does not notice when a site or a port stops answering',
+    offWarning: 'Fleet does not notice if a site or port stops responding',
   },
   heartbeat_send: {
     title: 'Heartbeat to the outside service',
     first: every(minute),
     minimumSeconds: minute,
-    minimumReason: 'Once a minute is enough. The outside service must be set to the same time',
+    minimumReason: 'Once a minute is enough. The external service must use the same interval',
     integration: 'heartbeat',
-    offWarning: 'Nobody notices when Fleet itself is down',
+    offWarning: 'No one is alerted if Fleet itself is down',
   },
   kernel_check: {
     title: 'Kernel errors and read-only disks',
@@ -268,14 +268,14 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Disk self-test, short',
     first: every(week),
     ...diskTestMinimum,
-    offWarning: 'Faults in parts of a disk that nobody reads are found later',
+    offWarning: 'Errors in rarely read parts of a disk are found later',
   },
   disk_test_long: {
     title: 'Disk self-test, long',
     // Not in the night of the benchmark, which it would slow down.
     first: { ...at('0 1 15 * *'), windowStart: (1 * hour) / minute, windowEnd: (5 * hour) / minute },
     ...diskTestMinimum,
-    offWarning: 'Faults in parts of a disk that nobody reads are found later',
+    offWarning: 'Errors in rarely read parts of a disk are found later',
   },
   sftp_login_check: {
     title: 'SFTP login check',
@@ -293,17 +293,17 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'SFTP space used',
     first: every(day),
     minimumSeconds: hour,
-    minimumReason: 'Where the server does not say it, Fleet adds up the size of every file',
+    minimumReason: 'If the server does not report it, Fleet adds up the size of every file',
     runsOn: 'sftp',
   },
   benchmark: {
     title: 'Benchmark',
     first: { ...at('0 2 1 * *'), windowStart: (2 * hour) / minute, windowEnd: (5 * hour) / minute },
     minimumSeconds: day,
-    minimumReason: 'Each run takes about 5 minutes of the whole machine, and uses traffic',
+    minimumReason: 'Each run puts full load on the machine for about 5 minutes, and uses traffic',
   },
   steal_read: {
-    title: 'Read how much CPU time others take',
+    title: 'Read CPU steal time',
     first: every(day),
     ...checkMinimum,
   },
@@ -434,7 +434,7 @@ export const timingSchema = z
   )
   .refine(
     ({ windowStart, windowEnd }) => (windowStart === null) === (windowEnd === null),
-    'A window has a start and an end',
+    'A window needs a start and an end',
   );
 
 /** One schedule: of Fleet itself or the default of all machines when `machineId` is null, and else of one machine. */

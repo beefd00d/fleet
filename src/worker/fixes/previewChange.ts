@@ -15,18 +15,20 @@ export const undoMinutes = 5;
 const undoNote = `If Fleet cannot log in again after the change, the machine undoes it by itself after at most ${undoMinutes} minutes`;
 /** `fleet-rollback` puts whole files back. The undo of users and keys puts back only its own lines. */
 const lostEditsNote =
-  'That undo puts all settings of UFW and SSH back as they were before this change. If it runs, what somebody else changes in them meanwhile is lost';
+  'That undo restores all UFW and SSH settings to what they were before this change. If it runs, any other changes made to them in the meantime are lost';
 const roleNotes: Record<FixTag, string[]> = {
   hostname: [],
   time_sync: [],
   sshd: [
     'Open connections stay',
-    'The machine undoes the change by itself when Fleet cannot log in again after it',
+    'The machine undoes the change by itself if Fleet cannot log in again afterwards',
     lostEditsNote,
   ],
   firewall: [undoNote, lostEditsNote],
-  tailscale: ['A newer version of Tailscale that is waiting is installed too, and breaks connections for some seconds'],
-  docker: ['When Docker has to restart, its containers restart too'],
+  tailscale: [
+    'A newer version of Tailscale that is waiting is installed too, and interrupts connections for a few seconds',
+  ],
+  docker: ['If Docker has to restart, its containers restart too'],
   audit: [],
   automatic_updates: [],
 };

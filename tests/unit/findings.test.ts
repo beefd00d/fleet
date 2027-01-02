@@ -14,7 +14,7 @@ const explain = (names: PointedName[], others: OtherRecord[] = []) => explainFin
 it('explains each kind once, with how many there are', () => {
   expect(explain([nameWith('photos.example.com', [null])])).toEqual([]);
   expect(explain([nameWith('photos.example.com', ['unknown_public_address', null])])).toEqual([
-    '1 record points at an address that no machine in Fleet has. Such an address may belong to someone else now, who could run a site under your name.',
+    '1 record points at an address that no machine in Fleet has. Such an address may now belong to someone else, who could run a site under your name.',
   ]);
   const several = [
     nameWith('photos.example.com', ['unknown_public_address', 'unknown_public_address'], ['only_ipv6']),
@@ -22,8 +22,8 @@ it('explains each kind once, with how many there are', () => {
   ];
   expect(explain(several)).toEqual([
     '1 name has only an IPv6 address, which some visitors cannot reach.',
-    '3 records point at addresses that no machine in Fleet has. Such an address may belong to someone else now, who could run a site under your name.',
-    expect.stringMatching(/^1 record points at an address that Fleet did not find/),
+    '3 records point at addresses that no machine in Fleet has. Such an address may now belong to someone else, who could run a site under your name.',
+    expect.stringMatching(/^1 record points at an address that Fleet has not recently seen/),
   ]);
 });
 
@@ -41,6 +41,6 @@ it('counts another record that was made one with an address outside Fleet', () =
 it('says on which tab something was changed outside', () => {
   const outside = { id: 'other', finding: null, outside: { state: 'deleted' } } as OtherRecord;
   expect(explain([nameWith('photos.example.com', [null])], [outside])).toEqual([
-    '1 record was changed or deleted outside Fleet. Choose what to keep, under Other records.',
+    '1 record was changed or deleted outside Fleet. Choose what to keep under Other records.',
   ]);
 });

@@ -44,9 +44,9 @@ const descriptions: Descriptions = {
   renewalDate: ['Renewal date', text],
   networkGbps: ['Port speed', withUnit('Gbit/s')],
   trafficUnmetered: ['Unmetered traffic', yesOrNo],
-  trafficAllowanceTb: ['Traffic allowance', withUnit('TB a month')],
-  trafficResetDay: ['Traffic starts again on day', text],
-  trafficCounting: ['How traffic counts', (method) => trafficCountingLabels[method]],
+  trafficAllowanceTb: ['Traffic allowance', withUnit('TB per month')],
+  trafficResetDay: ['Traffic resets on day', text],
+  trafficCounting: ['How traffic is counted', (method) => trafficCountingLabels[method]],
 };
 
 export const detailLabel = (field: DetailField) => descriptions[field][0];

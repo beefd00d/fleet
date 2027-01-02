@@ -39,7 +39,7 @@ export function readHeartbeatAddress(settings: SecretSettings): SavedAddress {
     return { state: 'set', address: heartbeatAddressSchema.parse(readSealedFile(file, settings.FLEET_SECRET_KEY)) };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The address for the heartbeat cannot be opened', {
+    writeLog('error', 'The heartbeat ping URL cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -89,7 +89,7 @@ export async function saveHeartbeat(
   if (!secretKey) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   const problem = await sendSignal(address);
@@ -113,7 +113,7 @@ export async function saveHeartbeat(
 /** Sends a signal to the address that is in use. */
 export async function testHeartbeat(database: Database, settings: SecretSettings): Promise<ChangeResult> {
   const saved = readHeartbeatAddress(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the address first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the ping URL first' };
   const problem = await sendSignal(saved.address);
   writeSavedSetting(database, checkKey, describeCheck(problem));
   return problem === null ? { ok: true } : { ok: false, problem };
@@ -130,6 +130,6 @@ const recordHeartbeatEvent = (database: Pick<Database, 'insert'>, action: 'Saved
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: `${action} the address for the heartbeat`,
+    message: `${action} the heartbeat ping URL`,
     actor,
   });

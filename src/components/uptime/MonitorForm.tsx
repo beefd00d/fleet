@@ -30,12 +30,12 @@ const types: { value: MonitorType; label: string }[] = [
 ];
 const reaches: { value: ReachKind; label: string }[] = [
   { value: 'internet', label: 'On the internet' },
-  { value: 'tailnet', label: 'In your tailnet' },
+  { value: 'tailnet', label: 'On your tailnet' },
 ];
 const families: { value: MonitorAddressFamily; label: string }[] = [
-  { value: 'both', label: 'IPv4 and IPv6, each for itself' },
-  { value: 'ipv4', label: 'Only IPv4' },
-  { value: 'ipv6', label: 'Only IPv6' },
+  { value: 'both', label: 'IPv4 and IPv6, checked separately' },
+  { value: 'ipv4', label: 'IPv4 only' },
+  { value: 'ipv6', label: 'IPv6 only' },
 ];
 const expectations: { value: MonitorExpectation; label: string }[] = [
   { value: 'up', label: 'Open' },
@@ -110,7 +110,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
       return;
     }
     setBusyWith('save');
-    const saved = await change(() => saveMonitorSettings({ data: parsed.data }), 'The monitor is saved');
+    const saved = await change(() => saveMonitorSettings({ data: parsed.data }), 'Monitor saved');
     setBusyWith(null);
     if (saved) onClose();
   };
@@ -156,7 +156,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
             placeholder="Names and open ports of your machines"
             options={suggestions.map(({ name, machineName, reach }, index) => ({
               value: index,
-              label: `${name}, on ${machineName}${reach === 'tailnet' ? ', in your tailnet' : ''}`,
+              label: `${name}, on ${machineName}${reach === 'tailnet' ? ', on your tailnet' : ''}`,
             }))}
             onChange={(index: number) => suggestions[index] && choose(suggestions[index])}
           />
@@ -173,12 +173,12 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
           <Form.Item name="port" label="Port">
             <InputNumber min={1} max={65_535} precision={0} />
           </Form.Item>
-          <Form.Item name="expect" label="It should be">
+          <Form.Item name="expect" label="Expected state">
             <Select options={expectations} />
           </Form.Item>
         </>
       )}
-      <Form.Item name="reach" label="Where visitors reach it">
+      <Form.Item name="reach" label="Where it is reachable">
         <Select options={reaches} />
       </Form.Item>
       <Form.Item name="name" label="Name of the monitor">
@@ -187,7 +187,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
       <Form.Item
         name="placeIds"
         label="Check from"
-        extra={`${choices.centralName ?? 'The machine that Fleet runs on'} always checks. Two or three places far apart are enough.`}
+        extra={`${choices.centralName ?? 'The Fleet host'} always checks. Two or three locations far apart are enough.`}
       >
         <PlacePicker places={choices.places} machines={choices.machines} />
       </Form.Item>
@@ -196,7 +196,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
           className="mb-4"
           type="warning"
           showIcon
-          title="What you check sees the IP address of your home, every time"
+          title="The site you check sees your home IP address each time"
         />
       )}
       <details className="mb-4">
@@ -218,7 +218,7 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
                 name="verifyTls"
                 label="Check the certificate"
                 valuePropName="checked"
-                extra="Off only for a website that made its own certificate"
+                extra="Turn this off only for a website with a self-signed certificate"
               >
                 <Switch />
               </Form.Item>
@@ -227,23 +227,23 @@ function MonitorFields({ edited, machineId, choices, onClose }: MonitorFormProps
           <Form.Item name="addressFamily" label="IP version">
             <Select options={families} />
           </Form.Item>
-          <Form.Item name="machineId" label="It runs on">
+          <Form.Item name="machineId" label="Runs on">
             <Select
               allowClear
-              placeholder="No machine of yours"
+              placeholder="None of your machines"
               options={choices.machines.map(({ id, name }) => ({ value: id, label: name }))}
             />
           </Form.Item>
-          <Form.Item name="intervalSeconds" label="Seconds between two checks" extra="30 at least">
+          <Form.Item name="intervalSeconds" label="Seconds between two checks" extra="At least 30">
             <InputNumber min={30} max={86_400} precision={0} />
           </Form.Item>
-          <Form.Item name="timeoutSeconds" label="Seconds to wait for an answer">
+          <Form.Item name="timeoutSeconds" label="Timeout in seconds">
             <InputNumber min={1} max={longestTimeoutSeconds} precision={0} />
           </Form.Item>
           <Form.Item
             name="failuresBeforeAlert"
             label="Failures in a row before an alert"
-            extra="After the first one Fleet looks again every 30 seconds"
+            extra="After the first failure, Fleet checks again every 30 seconds"
           >
             <InputNumber min={1} max={10} precision={0} />
           </Form.Item>
@@ -282,7 +282,7 @@ function PlacePicker({ places, machines, value = [], onChange }: PlacePickerProp
   // From the first value, so that one stays visible after it was unticked.
   const [chosen] = useState(value);
   const gone = chosen.filter((id) => places.every((place) => place.id !== id));
-  if (places.length + gone.length === 0) return <div>Fleet has no login on any other machine yet.</div>;
+  if (places.length + gone.length === 0) return <div>Fleet cannot log in to any other machine yet.</div>;
   return (
     <Checkbox.Group
       className="flex flex-col gap-1"
@@ -296,7 +296,7 @@ function PlacePicker({ places, machines, value = [], onChange }: PlacePickerProp
         })),
         ...gone.map((id) => ({
           value: id,
-          label: `${machines.find((machine) => machine.id === id)?.name ?? 'A machine that is not in use'} (Fleet cannot check from it any more)`,
+          label: `${machines.find((machine) => machine.id === id)?.name ?? 'A machine that is not in use'} (Fleet can no longer check from it)`,
           disabled: !value.includes(id),
         })),
       ]}
@@ -317,7 +317,7 @@ function TryResult({ jobId, expected, onExpect }: TryResultProps) {
   if (!data?.isFinished) {
     return (
       <div className="mb-4" role="status">
-        <Spin size="small" /> Fleet checks it from each place. This can take half a minute.
+        <Spin size="small" /> Fleet is checking from each location. This can take half a minute.
       </div>
     );
   }
@@ -326,7 +326,7 @@ function TryResult({ jobId, expected, onExpect }: TryResultProps) {
   const offered = expected && codes.length === 1 && !isExpectedStatus(codes[0] ?? 0, expected) ? codes[0] : undefined;
   return (
     <div className="mb-4 flex flex-col gap-2" role="status">
-      <strong>Found just now</strong>
+      <strong>Test results</strong>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {data.results.map((result) => (
           <li key={`${result.machineId} ${result.family}`} className="break-words">
@@ -337,7 +337,7 @@ function TryResult({ jobId, expected, onExpect }: TryResultProps) {
       {offered !== undefined && (
         <div>
           <Button size="small" onClick={() => onExpect(offered)}>
-            Expect {offered} from now on
+            Use {offered} as the expected status
           </Button>
         </div>
       )}
@@ -349,7 +349,7 @@ function describeResult({ placeName, family, ok, excludedBy, statusCode, respons
   const state = excludedBy ? 'excluded' : ok === null ? 'unknown' : ok ? 'ok' : 'failed';
   const details = [
     error,
-    ok && statusCode !== null && `answers with ${statusCode}`,
+    ok && statusCode !== null && `status ${statusCode}`,
     ok && responseMs !== null && `in ${responseMs} ms`,
   ].filter(Boolean);
   return `${placeName}, ${addressFamilyLabels[family]}: ${placeLooks[state].label}${details.length > 0 ? `. ${details.join(', ')}` : ''}`;

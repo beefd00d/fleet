@@ -7,7 +7,6 @@ import {
   type FixFinding,
   type FixStart,
   type MachineChange,
-  type NamesFix,
   type ShownPreview,
   type UfwRule,
 } from '../../shared';
@@ -29,27 +28,27 @@ import {
   type KnownRules,
 } from '../firewall/findRuleProblem';
 import { describeInWords, groupRules, readUfwRules } from '../firewall/rules';
-import { startMachineChange, startNamesUpdate, type JobOptions, type JobStarted } from '../jobs/changeJobs';
+import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { deleteRuleCommand, describeCentralFix, listRulesCommand, writeInsertCommand } from './centralCommands';
 import { findChangeProblem } from './findChangeProblem';
-import { findFixableDifference, findFixProblem, readOpenDifferences } from './findFixProblem';
+import { findFixableDifference, readOpenDifferences } from './findFixProblem';
 import { needsLockdown, resolveFinding, type Resolution } from './resolveFinding';
 
 const incomplete = 'This preview is not complete. Start again';
-const sameOptions = 'If you installed it with --ssh-identity or --ssh-option, give the same again';
+const sameOptions = 'If you installed it with --ssh-identity or --ssh-option, use the same options again';
 
 function closeSshFirst(database: Reader, machineId: string): Resolution {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  const reason = 'Public SSH is not closed on this machine yet. Closing it puts this right too';
+  const reason = 'Public SSH is not closed on this machine yet. Closing it also fixes this';
   return target?.isCentral
     ? {
-        reason: `${reason}. Fleet runs on this machine, so do it on the workstation that installed it, in the same folder. ${sameOptions}`,
+        reason: `${reason}. This is the Fleet host, so do it on the workstation that installed Fleet, in the same folder. ${sameOptions}`,
         commands: [`./bootstrap/install.sh --lockdown ${target.name ?? '<name>'}`],
       }
-    : { reason: `${reason}. Press "Close public SSH" on the page of the machine` };
+    : { reason: `${reason}. Press "Close public SSH" on the machine's page` };
 }
 
 function resolve(
@@ -61,7 +60,7 @@ function resolve(
   const target = database.select().from(machine).where(eq(machine.id, finding.machineId)).get();
   if (target && finding.checkKey === 'firewall_rules' && isOrder(difference)) return describeOrderFix(database, target);
   const audit = readSavedAudit(database, finding.machineId)?.audit;
-  if (!audit) return { reason: 'Fleet has no answer of this machine that it could work from. Press "Check now"' };
+  if (!audit) return { reason: 'Fleet has no usable data from this machine. Press "Check now"' };
   const fingerprints = database.select({ fingerprint: fleetKey.fingerprint }).from(fleetKey).all();
   const resolution = resolveFinding({
     key: finding.checkKey,
@@ -76,7 +75,7 @@ function resolve(
   return isLockdownMissing ? closeSshFirst(database, finding.machineId) : resolution;
 }
 
-const orderIsRight = 'The rules had the expected order when Fleet last looked. To look again, ';
+const orderIsRight = 'The rules were in the expected order at the last check. To check again, ';
 
 /** `ufw` cannot move a rule, so the owner takes one out and puts it back at another place. Every rule that stands wrong is one round. */
 function describeOrderFix(database: Reader, target: typeof machine.$inferSelect): Resolution {
@@ -99,7 +98,7 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
     UfwRule[],
   ];
   const nameOf = ({ rule }: { rule: UfwRule }) => `"${showText(describeInWords([rule]))}"`;
-  const reason = `${nameOf(second)} has to come before ${nameOf(first)}, because the first rule that fits counts`;
+  const reason = `${nameOf(second)} has to come before ${nameOf(first)}, because the first matching rule applies`;
   const problem = findOrderProblem(database, target, {
     ...readKnownRules(database, target),
     rules: present,
@@ -107,13 +106,13 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
     after: rulesAfter,
     moved: second.rule,
   });
-  if (problem) return { reason: `${reason}. But do not move it: ${problem}` };
+  if (problem) return { reason: `${reason}. However, do not move it: ${problem}` };
   const insert = writeInsertCommand(second.rule);
   if (!insert)
     return { reason: `${reason}. Fleet cannot write the command for a rule like this. Move it on the machine` };
   return {
     reason:
-      `${reason}. Fleet moves no rule, so do it on the machine: delete the rule that ${nameOf(second)}, and only that one. Then insert it again ` +
+      `${reason}. Fleet does not move rules, so do it on the machine: delete the rule that ${nameOf(second)}, and only that one. Then insert it again ` +
       `at the number of the rule that ${nameOf(first)}. If more rules are in the wrong place, the next check says so.${describeAge(target, saved)}`,
     commands: [listRulesCommand, deleteRuleCommand, insert],
   };
@@ -122,7 +121,7 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
 /** Commands go by what the machine said last, and nothing on it judges them again. */
 const describeAge = (target: typeof machine.$inferSelect, saved: ReturnType<typeof readSavedAudit>) =>
   saved
-    ? ` This goes by what the machine said at ${formatMoment(saved.seenAt)}. If a rule was changed since then, also by a command from here, ` +
+    ? ` This is based on what the machine reported at ${formatMoment(saved.seenAt)}. If a rule has been changed since then, including by a command from here, ` +
       `do not run this yet: ${adviceFor(target)}, and start again`
     : '';
 
@@ -167,16 +166,6 @@ export function startFix(
     parameters: { change, finding: { checkKey, mark } },
   });
   return result.ok ? { ok: true, start: { kind: 'preview', jobId: result.jobId } } : result;
-}
-
-/** **Fix it** on the names of a machine. The records are in DNS, so nothing looks at the machine first. */
-export function startNamesFix(
-  database: Database,
-  { machineId, mark }: NamesFix,
-  options: Parameters<typeof startNamesUpdate>[2],
-): JobStarted {
-  const problem = findFixProblem(database, { machineId, checkKey: 'dns_names', mark });
-  return problem ? { ok: false, problem } : startNamesUpdate(database, machineId, options);
 }
 
 type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
@@ -227,7 +216,7 @@ export function startFirewallChange(
     remove === null || !target
       ? []
       : groupRules(readRules(database, target)).find(({ mark }) => mark === remove)?.rules;
-  const gone = { ok: false, problem: 'This rule is not there any more. Load the page again' } as const;
+  const gone = { ok: false, problem: 'This rule no longer exists. Reload the page' } as const;
   if (!target) return gone;
   // Without the rules the page still shows those from before, and nobody can say whether this one is there.
   const unknown = target.isCentral
@@ -276,7 +265,7 @@ export function readPreview(database: Reader, jobId: string): ShownPreview {
     return { state: 'ready', changes: changes.map(showLines), notes: notes.map(showLines) };
   }
   const step = database.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, jobId)).get();
-  return { state: 'failed', problem: showText(step?.error ?? 'Fleet could not look at the machine') };
+  return { state: 'failed', problem: showText(step?.error ?? 'Fleet could not check the machine') };
 }
 
 /** Starts the change that the owner has just seen. The worker looks again, and stops when it would be another one. */
@@ -286,7 +275,7 @@ export function applyPreview(database: Database, jobId: string, options: JobOpti
   if (!machineId || found.row.status !== 'succeeded') return { ok: false, problem: incomplete };
   const { change, preview, finding } = found.parameters;
   if (!change || !preview) return { ok: false, problem: incomplete };
-  if (preview.changes.length === 0) return { ok: false, problem: 'There is nothing that Fleet could change' };
+  if (preview.changes.length === 0) return { ok: false, problem: 'There is nothing for Fleet to change' };
   return startMachineChange(database, finding ? 'fix_check' : 'change_firewall', {
     machineId,
     options,

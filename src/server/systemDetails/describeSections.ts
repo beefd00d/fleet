@@ -345,7 +345,7 @@ function withStoppedContainers(
       )
       .map(({ name }) => name),
   );
-  if (stopped.size > 0) problems.push(`These containers do not run: ${[...stopped].toSorted().join(', ')}`);
+  if (stopped.size > 0) problems.push(`These containers are not running: ${[...stopped].toSorted().join(', ')}`);
   if (containers.status === 'partial') return { ...ports, problems: [...problems, ...containers.problems] };
   if (stopped.size === 0) return ports;
   const isOfStopped = (item: object) => stopped.has((item as ContainerPortItem).container);

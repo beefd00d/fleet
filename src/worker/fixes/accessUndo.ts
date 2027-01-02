@@ -33,7 +33,7 @@ function readLastLine<Schema extends z.ZodType>(output: string, schema: Schema):
 export async function readAccessUndo(context: JobContext, wayIn: WayIn) {
   const { output, problems } = await readFromMachine(context, wayIn, statusCommand);
   const status = readLastLine(output, statusSchema);
-  if (!status) throw new StepFailure(`The machine does not say whether an undo is armed. ${problems}`);
+  if (!status) throw new StepFailure(`The machine does not report whether an undo is armed. ${problems}`);
   return {
     isArmed: status.armed,
     secondsLeft: status.seconds_left,
@@ -49,14 +49,14 @@ export async function waitForEarlierAccessUndo(context: JobContext, wayIn: WayIn
   const state = await readAccessUndo(context, wayIn);
   if (!state.isArmed) return;
   context.log(
-    'An earlier change to who gets in was never confirmed. The machine undoes it by itself, and Fleet waits for that',
+    'An earlier access change was never confirmed. The machine undoes it by itself, and Fleet waits for that',
   );
   const settled = await waitUntilSettled(context, wayIn, readAccessUndo);
   if (!settled || settled.isArmed) {
     throw new StepFailure(
       settled?.undoProblem
-        ? `An earlier change to who gets in is still waiting for its undo, which does not work yet and is tried again by itself: ${settled.undoProblem}`
-        : 'An earlier change to who gets in is still waiting for its undo. "sudo journalctl -u fleet-access-undo" on the machine shows why',
+        ? `An earlier access change is still waiting to be undone. The undo has not worked yet and is retried automatically: ${settled.undoProblem}`
+        : 'An earlier access change is still waiting to be undone. "sudo journalctl -u fleet-access-undo" on the machine shows why',
     );
   }
 }

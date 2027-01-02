@@ -379,7 +379,7 @@ describe('a machine that Fleet has set up', () => {
   it('keeps an open finding while the machine does not answer, and warns after a day', () => {
     addUser('mallory');
     check();
-    check({ problem: 'no answer in time' });
+    check({ problem: 'no response in time' });
     const row = database
       .select()
       .from(checkResult)
@@ -395,10 +395,10 @@ describe('a machine that Fleet has set up', () => {
         .filter(({ status }) => status === 'ok'),
     ).toEqual([]);
     const { unknownSince } = read('accounts_logins');
-    for (let count = 0; count < 5; count += 1) check({ problem: 'no answer in time' });
+    for (let count = 0; count < 5; count += 1) check({ problem: 'no response in time' });
     expect(read('accounts_logins')).toMatchObject({ unknownSince, isUnknownTooLong: true });
-    const warnings = listFindings(database, now).filter(({ title }) => title.includes('could not run'));
-    expect(warnings).toMatchObject([{ severity: 'warning', text: expect.stringContaining('no answer') as string }]);
+    const warnings = listFindings(database, now).filter(({ title }) => title.includes('not been able to run'));
+    expect(warnings).toMatchObject([{ severity: 'warning', text: expect.stringContaining('no response') as string }]);
     check();
     expect(read('accounts_logins')).toMatchObject({ state: 'changed', unknownSince: null });
     expect(messages()).toHaveLength(1);
@@ -407,7 +407,7 @@ describe('a machine that Fleet has set up', () => {
   it('keeps an accepted finding accepted while the machine does not answer', () => {
     addUser('mallory');
     check();
-    check({ problem: 'no answer in time' });
+    check({ problem: 'no response in time' });
     acceptAll();
     expect(read('accounts_logins')).toMatchObject({ state: 'unknown', differences: [] });
     check();
@@ -727,13 +727,15 @@ describe('a machine that Fleet has set up', () => {
     expect(isFound(refusing('any', { protocol: 'any', from_address: '203.0.113.8' }), rule('8868'))).toBe(true);
   });
 
-  it('says of the machine that Fleet runs on when it looked at itself, and how to get a new answer', () => {
+  it('says of the Fleet host when it looked at itself, and how to get a new answer', () => {
     const auditDirectory = createTemporaryDirectory();
     const ask = () => checkNow(database, { machineId, actor: 'owner@example.dev', auditDirectory });
-    expect(ask()).toEqual({ ok: true, message: 'Fleet checks now. This can take 3 minutes' });
+    expect(ask()).toEqual({ ok: true, message: 'The check has started. It can take up to 3 minutes' });
     database.update(machine).set({ isCentral: true }).run();
     const never = ask();
-    expect(never).toMatchObject({ message: expect.stringContaining('once an hour. Fleet reads that answer now') });
+    expect(never).toMatchObject({
+      message: expect.stringContaining('once an hour. Fleet is reading the latest result'),
+    });
     expect(never).toMatchObject({ message: expect.stringContaining('sudo systemctl start fleet-audit') });
     const write = (minutes: number) =>
       writeFileSync(
@@ -829,7 +831,7 @@ describe('a machine that Fleet has set up', () => {
 
   it('finds an open port from outside also when the login fails', () => {
     outside.answers = [{ address: '192.0.2.7', family: 'ipv4', port: 22, answer: 'open', isSsh: true }];
-    check({ problem: 'no answer in time' });
+    check({ problem: 'no response in time' });
     expect(read('ssh_public_ports')).toMatchObject({ state: 'changed', severity: 'critical' });
     expect(messages()).toHaveLength(1);
   });
@@ -971,7 +973,7 @@ describe('a machine that Fleet has set up', () => {
   });
 
   it('says nothing about Pulse on a machine that never had it, also when the login fails', () => {
-    check({ problem: 'no answer in time' });
+    check({ problem: 'no response in time' });
     expect(readMachineChecks(database, machineId, now).checks.map(({ key }) => key)).not.toContain(
       'services_pulse_agent',
     );
@@ -1103,7 +1105,7 @@ describe('a machine that Fleet has set up', () => {
     const ended = () =>
       listEvents(database, machineId)
         .map(({ message }) => message)
-        .filter((message) => /^(As expected again|Not checked any more)/.test(message));
+        .filter((message) => /^(As expected again|No longer checked)/.test(message));
     const change = <Value extends object>(name: string, values: Partial<Value>) =>
       set(name, { ...valueOf<Value>(name), ...values });
     const has = (key: CheckKey) =>
@@ -1433,7 +1435,7 @@ describe('a machine that Fleet has set up', () => {
       set('system.operating_system', system);
       check();
       expect(has('updates_support')).toBe(false);
-      expect(ended()).toEqual([expect.stringMatching(/^Not checked any more, .*No security updates since/)]);
+      expect(ended()).toEqual([expect.stringMatching(/^No longer checked, .*No security updates since/)]);
     });
   });
 
@@ -1529,7 +1531,7 @@ describe('a machine that was in Fleet before', () => {
   });
 
   it('does not take a look that never happened for an empty list', () => {
-    outside = { answers: [], problems: [], notChecked: ['Choose a machine that looks from outside'] };
+    outside = { answers: [], problems: [], notChecked: ['Choose a machine that checks from outside'] };
     check();
     expect(
       database
@@ -1574,7 +1576,7 @@ describe('a machine that was in Fleet before', () => {
       expect(readMachineChecks(database, machineId, now).checks).toEqual([]);
       expect(accept('accounts_logins', seen)).toMatchObject({
         ok: false,
-        problem: expect.stringContaining('not check'),
+        problem: expect.stringContaining('does not currently check'),
       });
       if (before) database.update(machine).set(before).run();
     }

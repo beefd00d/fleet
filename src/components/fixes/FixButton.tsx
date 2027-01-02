@@ -73,7 +73,7 @@ function FixNames({ check: { machineId, machineName }, mark }: FixButtonProps) {
       </Button>
       <Modal
         open={isOpen}
-        title={`Put the names of ${machineName} right`}
+        title={`Fix the DNS names of ${machineName}`}
         okText="Change the records"
         confirmLoading={isStarting}
         onOk={() => void start(() => fixNames({ data: { machineId, mark } }))}
@@ -83,7 +83,7 @@ function FixNames({ check: { machineId, machineName }, mark }: FixButtonProps) {
         <NamesPreview
           machineId={machineId}
           newIdentifier={null}
-          consequence="Fleet changes no record as long as this is so."
+          consequence="Fleet changes no records until this is resolved."
         />
       </Modal>
     </>

@@ -154,7 +154,7 @@ function saveExpected(
   if (!items || (!row && items.length === 0 && checkDefinitions[key].appliesFrom === 'always')) return;
   const expected: JsonValue = { items: items.map((item) => ({ ...item })) };
   if (!row) {
-    const reason = isReviewedNow ? null : 'There was nothing at the first check';
+    const reason = isReviewedNow ? null : 'Nothing was found at the first check';
     transaction.insert(expectedState).values({ machineId, checkKey: key, expected, setBy: 'setup', reason }).run();
   } else if (isReviewedNow || JSON.stringify(row.expected) !== JSON.stringify(expected)) {
     transaction
@@ -258,8 +258,8 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
         news.map((entry) => `${titleOfFinding(entry.key)}: ${describeDifference(entry)}`),
         '\n',
       ),
-      ...(mayBeBreakIn ? ['Somebody may have broken in. Look at the machine before you change anything.'] : []),
-      ...(isAtHome ? ['Look for a forwarded port or UPnP in the settings of the router.'] : []),
+      ...(mayBeBreakIn ? ['Someone may have broken in. Check the machine before you change anything.'] : []),
+      ...(isAtHome ? ["Look for port forwarding or UPnP in the router's settings."] : []),
     ].join('\n'),
   });
 }

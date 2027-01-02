@@ -28,18 +28,18 @@ export function MachineCheckList({ machineId, emptyText }: { machineId: string; 
         <Alert
           type="info"
           showIcon
-          title="Fleet does not check the firewall of this machine, because it only monitors it"
+          title="Fleet only monitors this machine, so it does not check its firewall"
           action={
             <Button
               size="small"
               onClick={() =>
                 void change(
                   () => startFirewallChecks({ data: { machineId } }),
-                  'Fleet checks its firewall from the next check on',
+                  'Fleet checks its firewall starting with the next check',
                 )
               }
             >
-              Check it too
+              Check the firewall too
             </Button>
           }
         />

@@ -53,7 +53,7 @@ function SetUp() {
               hasHomeGateway: access.homeGateway !== null,
             })}
           >
-            Guide for this setup
+            Guide to this setup
           </GuideLink>
         </div>
       }

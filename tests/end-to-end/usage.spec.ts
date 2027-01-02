@@ -69,17 +69,17 @@ test('shows the use and the traffic of a machine', async ({ page, startOwnFleet 
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=usage`);
-  const now = page.getByRole('region', { name: 'Use now' });
+  const now = page.getByRole('region', { name: 'Current usage' });
   await expect(now).toContainText('12.3% of 4 threads');
   await expect(now).toContainText('3.0 of 8.0 GB (37%)');
   await expect(now).toContainText('41.0 of 80.0 GB (51%)');
-  await expect(now.getByRole('list', { name: 'Alerts of Pulse' }).getByRole('listitem')).toHaveCount(1);
-  await expect(now.getByText(/^Old data/)).toHaveCount(0);
+  await expect(now.getByRole('list', { name: 'Pulse alerts' }).getByRole('listitem')).toHaveCount(1);
+  await expect(now.getByText(/^Outdated data/)).toHaveCount(0);
   const traffic = page.getByRole('region', { name: 'Traffic' });
   await expect(traffic).toContainText('Counting method not confirmed');
   await expect(traffic).toContainText('Counted of 2 TB');
   await expect(traffic).toContainText('1.10 TB (55%)');
-  await expect(traffic).toContainText('Incomplete: some of it was not seen');
+  await expect(traffic).toContainText('Incomplete: part of this period was not recorded');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'usage');
 });
@@ -92,8 +92,8 @@ test('keeps the last use of a machine and calls it old when Pulse is stopped', a
     },
   });
   await openPage(page, `${address}/machines/${id}?tab=usage`);
-  const now = page.getByRole('region', { name: 'Use now' });
-  await expect(now.getByText(/^Old data, read from Pulse/)).toBeVisible();
+  const now = page.getByRole('region', { name: 'Current usage' });
+  await expect(now.getByText(/^Outdated data, read from Pulse/)).toBeVisible();
   await expect(now).toContainText('12.3% of 4 threads');
 });
 
@@ -101,7 +101,7 @@ async function enterAccess(page: Page) {
   const card = page.getByTestId('pulse');
   await card.getByLabel('Address for Fleet').fill('http://172.20.0.1:7655');
   await card.getByLabel('Address for the machines').fill('https://pulse.example.ts.net');
-  await card.getByLabel('Token for reading').fill('r'.repeat(64));
+  await card.getByLabel('Read token').fill('r'.repeat(64));
   await card.getByLabel('Token for adding machines').fill('s'.repeat(64));
   await card.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('pulse-state')).toHaveText('Not read yet');
@@ -114,7 +114,7 @@ test('the access to Pulse is entered, kept secret and removed', async ({ page, s
   await expect(card).toContainText('install.sh --pulse');
   await enterAccess(page);
   // The form is emptied just after the state has changed.
-  await expect(card.getByLabel('Token for reading')).toHaveValue('');
+  await expect(card.getByLabel('Read token')).toHaveValue('');
   expect(await page.content()).not.toContain('r'.repeat(64));
   await expectNoSidewaysScrolling(page);
   await card.getByRole('button', { name: 'Remove', exact: true }).click();

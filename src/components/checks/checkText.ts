@@ -35,7 +35,7 @@ export function splitChecks(checks: readonly ShownCheck[]): { shown: ShownCheck[
   const silent = new Map<string, SilentGroup>();
   for (const check of checks.filter(isSilent)) {
     const { machineId, machineName, title, unknownSince, isUnknownTooLong } = check;
-    const note = check.note ?? 'No reason is known';
+    const note = check.note ?? 'Reason unknown';
     const group = silent.get(`${machineId} ${note}`);
     if (group) {
       group.titles.push(title);

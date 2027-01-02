@@ -15,11 +15,11 @@ export function SchedulesPage() {
     <div className="max-w-settings">
       <OffNotice />
       <Typography.Paragraph className="mb-2">
-        The times below are shown in {describeTimezone(timezone)}, as chosen in{' '}
+        The times below are shown in {describeTimezone(timezone)}, as set in{' '}
         <Link to="/settings/general">Settings &gt; General</Link>.
       </Typography.Paragraph>
       <Typography.Paragraph type="secondary">
-        A change works at once. A machine can have a schedule of its own, on its page under Schedules.
+        Changes take effect immediately. A machine can have its own schedule, set on its Schedules tab.
       </Typography.Paragraph>
       <ScheduleList schedules={schedules} />
     </div>

@@ -282,8 +282,8 @@ describe('closing public SSH', () => {
     expect(commands.slice(changedAt, confirmedAt).filter(isProof)).toHaveLength(1);
     expect(commands.filter((command) => !command.startsWith('tailnet '))).toEqual([]);
     expect(read('inventory')).toMatch(/"fleet_lockdown_reboot": false.*"fleet_rollback_minutes": 5/);
-    expect(output).toContain('Without the confirmation of Fleet it runs in 4 min 12 s');
-    expect(output).toContain(`port 22 of ${publicAddress} does not answer any more`);
+    expect(output).toContain("Without Fleet's confirmation, it runs in 4 min 12 s");
+    expect(output).toContain(`port 22 of ${publicAddress} no longer responds`);
     expect(output).toContain('Confirmed');
     expect(publicSsh()).toMatchObject({ state: 'closed', closedSince: expect.stringContaining('Dec 30, 2026') });
     expect(database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all()).toHaveLength(1);
@@ -316,7 +316,7 @@ describe('closing public SSH', () => {
     const { state, note, output } = stepOf(id);
     expect(state).toBe('failed');
     expect(note).toContain('could not connect to port 5822');
-    expect(note).toContain('put its firewall and SSH settings back at 2026-12-30T08:15:00Z');
+    expect(note).toContain('restored its firewall and SSH settings at 2026-12-30T08:15:00Z');
     expect(output).toContain('Its undo runs by itself');
     expect(read('ssh.log')).not.toContain('confirm');
     expect(has('mark')).toBe(false);
@@ -359,11 +359,11 @@ describe('closing public SSH', () => {
     it('sees the undo there, on each address and both ports', async () => {
       const { state, note, output } = stepOf(await lockDown());
       expect(state).toBe('failed');
-      expect(note).toContain('put its firewall and SSH settings back at 2026-12-30T08:15:00Z, so you can log in');
+      expect(note).toContain('restored its firewall and SSH settings at 2026-12-30T08:15:00Z, so you can log in');
       for (const host of [publicAddress, publicIpv6]) {
         for (const port of [22, 5822]) expect(output).toContain(`port ${port} of ${host}`);
       }
-      expect(output.split('Answers again: ')[1]?.split('\n')[0]?.split(', ')).toHaveLength(4);
+      expect(output.split('Responding again: ')[1]?.split('\n')[0]?.split(', ')).toHaveLength(4);
       expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
     });
 
@@ -389,7 +389,7 @@ describe('closing public SSH', () => {
         const answer = probe(host, port);
         return host === publicAddress && port === 22 ? answer : 'silent';
       };
-      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+      expect(stepOf(await lockDown()).note).toContain('restored its firewall and SSH settings');
     });
 
     it('still tries port 5822 when another SSH server answers on port 22', async () => {
@@ -402,7 +402,7 @@ describe('closing public SSH', () => {
         const answer = probe(host, port);
         return host === publicAddress && port === 22 ? 'open' : answer;
       };
-      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+      expect(stepOf(await lockDown()).note).toContain('restored its firewall and SSH settings');
     });
 
     it.each([
@@ -415,7 +415,7 @@ describe('closing public SSH', () => {
       const { state, note } = stepOf(await lockDown());
       expect(state).toBe('failed');
       expect(note).toContain('could not see whether the machine has undone the change');
-      expect(note).toContain(`the internet reaches port 22 of ${publicAddress}`);
+      expect(note).toContain(`the internet can reach port 22 of ${publicAddress}`);
       // A row would be a warning about the fingerprint that nothing takes away again.
       expect(publicWays()).toEqual([]);
       const logins = read('ssh.log')
@@ -427,10 +427,10 @@ describe('closing public SSH', () => {
   });
 
   it.each([
-    ['open', `The internet still reaches port 22 of ${publicAddress}`],
+    ['open', `The internet can still reach port 22 of ${publicAddress}`],
     [
       'refused',
-      `Connections from outside to port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something answers there`,
+      `Connections from outside to port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something responds there`,
     ],
   ] as const)('confirms nothing while the internet still gets an answer: %s', async (answer, message) => {
     set('undo-after', '2');
@@ -445,7 +445,7 @@ describe('closing public SSH', () => {
     answers.probe = (host) => (host === tailnetAddress ? 'open' : 'no_route');
     expect(stepOf(await lockDown())).toMatchObject({
       state: 'succeeded',
-      output: expect.stringContaining(`has no way to ask port 22 of ${publicAddress}`),
+      output: expect.stringContaining(`has no route to port 22 of ${publicAddress}`),
     });
   });
 
@@ -453,7 +453,9 @@ describe('closing public SSH', () => {
     set('refuse');
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
-    expect(note).toContain('Nothing was changed. Tailscale does not start at boot. The machine is as it was before');
+    expect(note).toContain(
+      'Nothing was changed. Tailscale does not start at boot. The machine is in the same state as before',
+    );
   });
 
   it('notices a confirmation whose answer was lost', async () => {
@@ -477,7 +479,7 @@ describe('closing public SSH', () => {
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
     expect(note).toContain('could not connect to port 5822');
-    expect(note).toContain('locked down all the same: it was told so at 2026-12-30T08:09:00Z');
+    expect(note).toContain("locked down nevertheless: Fleet's confirmation reached it at 2026-12-30T08:09:00Z");
     expect(read('ssh.log')).not.toContain('confirm');
     expect(database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all()).toEqual([]);
   });
@@ -488,7 +490,7 @@ describe('closing public SSH', () => {
     answers.probe = () => 'open';
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
-    expect(note).toContain('still reaches port 22');
+    expect(note).toContain('can still reach port 22');
     expect(note).toContain('A rule that Fleet did not find lets the internet in');
     expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822], closedSince: null });
   });
@@ -511,8 +513,8 @@ describe('closing public SSH', () => {
     };
 
     it.each([
-      ['the usual port, all silent', [5822], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
-      ['SSH turned off, all silent', [], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
+      ['the usual port, all silent', [5822], [], () => 'silent', 'unknown', [], 'this check did not finish'],
+      ['SSH turned off, all silent', [], [], () => 'silent', 'unknown', [], 'this check did not finish'],
       [
         'the usual port, but it answers',
         [5822],
@@ -522,16 +524,8 @@ describe('closing public SSH', () => {
         [5822],
         'A rule that Fleet did not find',
       ],
-      ['the usual port, refused', [5822], [], () => 'refused', 'unknown', [], 'or a firewall refuses them itself'],
-      [
-        'the usual port, no way to ask',
-        [5822],
-        [],
-        () => 'no_route',
-        'unknown',
-        [],
-        'this check did not get to its end',
-      ],
+      ['the usual port, refused', [5822], [], () => 'refused', 'unknown', [], 'or a firewall rejects them itself'],
+      ['the usual port, no way to ask', [5822], [], () => 'no_route', 'unknown', [], 'this check did not finish'],
       [
         'another port that answers',
         [443, 5822],
@@ -554,8 +548,8 @@ describe('closing public SSH', () => {
         [5822],
         `IPv6: ${rule}`,
       ],
-      ['no answer about ports, all silent', null, [], () => 'silent', 'unknown', [], 'did not say on which ports'],
-      ['no answer about rules, all silent', [5822], null, () => 'silent', 'unknown', [], 'did not say on which ports'],
+      ['no answer about ports, all silent', null, [], () => 'silent', 'unknown', [], 'did not report which ports'],
+      ['no answer about rules, all silent', [5822], null, () => 'silent', 'unknown', [], 'did not report which ports'],
       [
         'no answer about ports, 22 answers',
         null,
@@ -621,8 +615,8 @@ describe('closing public SSH', () => {
       sshSections([5822], [{ family: 'ipv4', rule: '-P INPUT ACCEPT', source: null }]),
       'IPv4: -P INPUT ACCEPT',
     ],
-    ['no answer about the ports', sshSections(null), 'does not say on which ports SSH listens'],
-    ['no answer about the rules', sshSections([5822], null), 'does not say on which ports SSH listens'],
+    ['no answer about the ports', sshSections(null), 'does not report which ports SSH listens on'],
+    ['no answer about the rules', sshSections([5822], null), 'does not report which ports SSH listens on'],
   ])('confirms nothing after the role succeeded with %s', async (_name, sections, problem) => {
     set('undo-after', '2');
     set('audit.json', JSON.stringify(auditOf(sections)));
@@ -644,14 +638,14 @@ describe('closing public SSH', () => {
         'no_route',
         'succeeded',
         'closed_unseen',
-        'seen it closed over IPv4 (192.0.2.10). Nobody has looked from outside over IPv6 (2001:db8::10)',
+        'confirmed that it is closed over IPv4 (192.0.2.10). It has not been checked from outside over IPv6 (2001:db8::10)',
       ],
       [
         'no_route',
         'silent',
         'succeeded',
         'closed_unseen',
-        'seen it closed over IPv6 (2001:db8::10). Nobody has looked from outside over IPv4 (192.0.2.10)',
+        'confirmed that it is closed over IPv6 (2001:db8::10). It has not been checked from outside over IPv4 (192.0.2.10)',
       ],
       ['no_route', 'no_route', 'succeeded', 'closed_unseen', 'over IPv4 (192.0.2.10) and IPv6 (2001:db8::10)'],
       ['silent', 'open', 'failed', 'open', null],
@@ -675,11 +669,12 @@ describe('closing public SSH', () => {
         else expect(publicSsh()?.finding).toBeNull();
         const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
         if (state === 'closed') expect(closed?.message).toBe('SSH is closed to the internet');
-        if (state === 'closed_unseen') expect(closed?.message).toContain('could not see that from outside over IPv');
+        if (state === 'closed_unseen')
+          expect(closed?.message).toContain('could not confirm that from outside over IPv');
       },
     );
 
-    const unproven = `connections to IPv6 (${publicIpv6}) get no answer`;
+    const unproven = `connections to IPv6 (${publicIpv6}) get no response`;
     const probeWithIpv6 = (ipv6: (isClosed: boolean) => PortAnswer) => {
       answers.probe = (host) => {
         const isClosed = has('armed') || has('mark');
@@ -693,13 +688,13 @@ describe('closing public SSH', () => {
       probeWithIpv6(() => 'silent');
       const { state, output } = stepOf(await lockDown());
       expect(state).toBe('succeeded');
-      expect(output).toContain(`port 22 of ${publicIpv6} gets no answer, and no earlier one is known`);
-      expect(output).toContain(`port 22 of ${publicAddress} does not answer any more`);
+      expect(output).toContain(`port 22 of ${publicIpv6} gets no response, and no earlier response is known`);
+      expect(output).toContain(`port 22 of ${publicAddress} no longer responds`);
       const unseen = { state: 'closed_unseen', finding: expect.stringContaining(unproven) as string };
       expect(publicSsh()).toMatchObject(unseen);
-      expect(publicSsh()?.finding).toContain(`seen it closed over IPv4 (${publicAddress})`);
+      expect(publicSsh()?.finding).toContain(`confirmed that it is closed over IPv4 (${publicAddress})`);
       const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
-      expect(closed?.message).toContain('could not see that from outside over IPv6');
+      expect(closed?.message).toContain('could not confirm that from outside over IPv6');
       // Neither a day nor another check makes the same silence a proof.
       await lookAtLockedMachines(database, new AbortController().signal);
       await lockDown();
@@ -721,7 +716,7 @@ describe('closing public SSH', () => {
       const network = { addresses: known([...listKnownAddresses(), other]) };
       set('audit.json', JSON.stringify(auditOf({ ...sshSections(), network })));
       await runNext();
-      expect(stepOf(id).output).toContain(`port 22 of ${publicIpv6} does not answer any more`);
+      expect(stepOf(id).output).toContain(`port 22 of ${publicIpv6} no longer responds`);
       expect(publicSsh()?.state).toBe('closed');
     });
 
@@ -732,7 +727,7 @@ describe('closing public SSH', () => {
       expect(publicSsh()).toMatchObject({
         state: 'unknown',
         finding: expect.stringContaining(
-          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something answers there: either the firewall lets them through to a machine where nothing listens, or a firewall refuses them itself. Fleet cannot tell which.`,
+          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something responds there: either the firewall lets them through to a machine where nothing is listening, or a firewall rejects them itself. Fleet cannot tell which.`,
         ) as string,
       });
     });
@@ -754,7 +749,7 @@ describe('closing public SSH', () => {
     it('stays closed when the machine is checked again, and not after an open machine was silent', async () => {
       await lockDown();
       const { output } = stepOf(await lockDown());
-      expect(output).toMatch(/port 22 of 192\.0\.2\.10 does not answer\. It last did at 20/);
+      expect(output).toMatch(/port 22 of 192\.0\.2\.10 does not respond\. It last did at 20/);
       expect(publicSsh()?.state).toBe('closed');
       rmSync(join(fakes, 'mark'));
       answers.probe = (host) => (host === tailnetAddress ? 'open' : 'silent');
@@ -767,7 +762,7 @@ describe('closing public SSH', () => {
       expect(stepOf(await lockDown()).state).toBe('succeeded');
       expect(publicSsh()).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('closed there before Fleet first looked') as string,
+        finding: expect.stringContaining('closed there before Fleet first checked') as string,
       });
     });
 
@@ -800,7 +795,7 @@ describe('closing public SSH', () => {
       addPublicAddress('192.0.2.11', 'ipv4');
       expect(publicSsh()).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('Nobody has looked from outside over IPv4 (192.0.2.11)') as string,
+        finding: expect.stringContaining('It has not been checked from outside over IPv4 (192.0.2.11)') as string,
       });
     });
 
@@ -834,7 +829,7 @@ describe('closing public SSH', () => {
       expect(stepOf(await lockDown()).state).toBe('succeeded');
       expect(publicSsh()).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('no public address') as string,
+        finding: expect.stringContaining('not know a public address') as string,
       });
     });
   });
@@ -855,7 +850,7 @@ describe('closing public SSH', () => {
       const { state, note } = stepOf(await lockDown());
       expect(state).toBe('failed');
       expect(note).toMatch(/When Fleet last logged in, at \S+Z, the undo on the machine was still armed/);
-      if (!failsAtLast) expect(note).toContain(`From outside, the internet reaches port 22 of ${publicAddress}`);
+      if (!failsAtLast) expect(note).toContain(`From outside, the internet can reach port 22 of ${publicAddress}`);
       expect(note).not.toContain('could not see');
     },
   );
@@ -874,7 +869,7 @@ describe('closing public SSH', () => {
     set('audit.json', JSON.stringify(auditOf({ ...sshSections(), recovery: { lockdown } })));
     set(fault);
     expect(stepOf(await lockDown()).state).toBe('failed');
-    const finding = expect.stringContaining('SSH was open at the last look that got an answer') as string;
+    const finding = expect.stringContaining('SSH was open at the last check that got a response') as string;
     expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22], finding });
   });
 
@@ -941,14 +936,14 @@ describe('closing public SSH', () => {
     await lookAtLockedMachines(database, new AbortController().signal);
     expect(publicSsh()).toMatchObject({
       state: 'open',
-      finding: expect.stringContaining('The last check did not get to its end') as string,
+      finding: expect.stringContaining('The last check did not finish') as string,
     });
     expect(publicSsh()?.finding).not.toContain('was locked down');
   });
 
   it('names the ports that others may reach, and asks them for an SSH server every day', async () => {
     const { output } = stepOf(await lockDown());
-    expect(output).toContain('by rules of Fleet: 443. By other rules: 2322, 8000, 8001, 8002, 9000');
+    expect(output).toContain("by Fleet's rules: 443. By other rules: 2322, 8000, 8001, 8002, 9000");
     expect(publicSsh()?.state).toBe('closed');
     answers.sshBehind = [2322, 3306];
     await lookAtLockedMachines(database, new AbortController().signal);
@@ -960,7 +955,7 @@ describe('closing public SSH', () => {
     answers.sshBehind = [2322];
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
-    expect(note).toContain('The internet reaches an SSH server on port 2322 of 192.0.2.10');
+    expect(note).toContain('The internet can reach an SSH server on port 2322 of 192.0.2.10');
     expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
   });
 
@@ -1031,7 +1026,7 @@ describe('closing public SSH', () => {
     it('never makes it closed, because nobody has looked from outside', () => {
       expect(detect([5822])).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('Nobody has looked from outside over IPv4') as string,
+        finding: expect.stringContaining('It has not been checked from outside over IPv4') as string,
       });
     });
 
@@ -1100,7 +1095,7 @@ describe('closing public SSH', () => {
         await look();
         expect(publicSsh()).toMatchObject({ state: 'unknown', openPorts: [] });
         expect(publicSsh()?.finding).toContain('was open to the internet on ports 22 and 5822');
-        expect(reasons()).toContain('SSH was open to the internet, and is silent now');
+        expect(reasons()).toContain('SSH was open to the internet, and no longer responds');
         answers.probe = () => 'open';
         await look();
         expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
@@ -1134,7 +1129,10 @@ describe('closing public SSH', () => {
           expect(saveClosed('refused')?.state).toBe(wasOpen ? 'open' : 'unknown');
           answers.probe = () => 'silent';
           await look();
-          expect(publicSsh()).toMatchObject({ state: 'unknown', finding: expect.stringContaining('got no answer') });
+          expect(publicSsh()).toMatchObject({
+            state: 'unknown',
+            finding: expect.stringMatching(/(?:got no|no longer got a) response/),
+          });
           detect([5822]);
           expect(publicSsh()?.state).toBe('unknown');
           expect(saveClosed('silent', null)?.state).toBe('unknown');
@@ -1156,10 +1154,10 @@ describe('closing public SSH', () => {
       it('is not called silent any more when a port that was open is refused', async () => {
         answers.probe = () => 'silent';
         await look();
-        expect(reasons()).toContain('SSH was open to the internet, and is silent now');
+        expect(reasons()).toContain('SSH was open to the internet, and no longer responds');
         answers.probe = () => 'refused';
         await look();
-        expect(reasons()).not.toContain('SSH was open to the internet, and is silent now');
+        expect(reasons()).not.toContain('SSH was open to the internet, and no longer responds');
         expect(publicSsh()?.state).toBe('open');
       });
 
@@ -1198,7 +1196,9 @@ describe('closing public SSH', () => {
       changeMachine({ hosting: 'home' });
       const passed = detect([5822], [homeRule]);
       expect(passed?.state).toBe('closed_unseen');
-      expect(passed?.finding).toContain('no rule of the firewall, loaded or saved, let a stranger in');
+      expect(passed?.finding).toContain(
+        'no rule of the firewall, loaded or saved, let in connections from the internet',
+      );
       expect(detect([5822], [{ ...homeRule, source: '203.0.113.0/24' }])?.state).toBe('unknown');
     });
   });
@@ -1316,7 +1316,7 @@ describe('closing public SSH', () => {
     set('undo-result', 'open');
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
-    expect(note).toContain('and SSH is open to the internet. The finding about public SSH names the rule');
+    expect(note).toContain('and SSH is open to the internet. The public SSH finding names the rule');
   });
 
   it('changes nothing when a login before it fails', async () => {
@@ -1331,8 +1331,8 @@ describe('closing public SSH', () => {
     set('armed', '3');
     const { state, output } = stepOf(await lockDown());
     expect(state).toBe('succeeded');
-    expect(output.indexOf('was never confirmed')).toBeLessThan(output.indexOf('is undone since 2026-12-30T08:15:00Z'));
-    expect(output.indexOf('is undone since')).toBeLessThan(output.indexOf('Confirmed'));
+    expect(output.indexOf('was never confirmed')).toBeLessThan(output.indexOf('was undone at 2026-12-30T08:15:00Z'));
+    expect(output.indexOf('was undone at')).toBeLessThan(output.indexOf('Confirmed'));
   });
 
   it.each(['the worker stops', 'the owner cancels'])('confirms nothing when %s in the middle', async (reason) => {
@@ -1357,7 +1357,7 @@ describe('closing public SSH', () => {
   });
 
   it.each([
-    [{ isCentral: true }, 'Fleet runs on this machine'],
+    [{ isCentral: true }, 'This is the Fleet host'],
     [{ kind: 'network_device' }, 'does not manage SSH on this kind'],
     [{ lifecycle: 'failed' }, 'Set the machine up first'],
   ] as const)('refuses %o', (values, problem) => {
@@ -1376,7 +1376,7 @@ describe('closing public SSH', () => {
 
   it.each([
     ['pve', 'closes SSH to the internet itself'],
-    ['nas', 'only watches a TrueNAS system'],
+    ['nas', 'only monitors a TrueNAS system'],
   ])('refuses a machine with the main role %s', (code, problem) => {
     changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, code)).get()?.id });
     expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toEqual({
@@ -1473,16 +1473,16 @@ describe('closing public SSH', () => {
       await closeAtHome();
       expect(publicSsh()).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('the public IPv4 address is that of the router') as string,
+        finding: expect.stringContaining('the public IPv4 address belongs to the router') as string,
       });
-      expect(publicSsh()?.finding).not.toContain('No check of Fleet has got to its end');
+      expect(publicSsh()?.finding).not.toContain('No check has finished since');
       forgetLockdownState(database, machineId);
       const lockdown = known({ locked_down: true, confirmed_at: '2026-12-30T08:10:00Z' });
       const audit = auditOf({ ...sshSections(), recovery: { lockdown } });
       expect(applyDetection(database, { machineId, audit })).toMatchObject({ ok: true });
       expect(publicSsh()).toMatchObject({
         state: 'closed_unseen',
-        finding: expect.stringContaining('No check of Fleet has got to its end') as string,
+        finding: expect.stringContaining('No check has finished since') as string,
       });
     });
 
@@ -1491,7 +1491,7 @@ describe('closing public SSH', () => {
       for (const seen of [null, '192.168.2.0/24', '0.0.0.0/0']) {
         expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: seen }, options())).toEqual({
           ok: false,
-          problem: expect.stringContaining(`is ${homeNetwork} now`) as string,
+          problem: expect.stringContaining(`is now ${homeNetwork}`) as string,
         });
       }
     });
@@ -1501,14 +1501,14 @@ describe('closing public SSH', () => {
       foundOnMachine(['192.168.50.4', 'eth0'], [tailnetAddress, 'tailscale0']);
       const { state, note } = await closeAtHome();
       expect(state).toBe('failed');
-      expect(note).toContain('is 192.168.50.0/24 now');
+      expect(note).toContain('is now 192.168.50.0/24');
       expect(note).toContain('Nothing was changed');
       expect(has('tags')).toBe(false);
       // The machine had said that it is locked down, and that alone is no answer.
       expect(publicSsh()?.state).toBe('unknown');
       const [first] = database.select().from(job).all();
       expect(runJobAgain(database, { jobId: first?.id ?? '', login: null, tryAnyway: false }, options())).toMatchObject(
-        { ok: false, problem: expect.stringContaining('is 192.168.50.0/24 now') as string },
+        { ok: false, problem: expect.stringContaining('is now 192.168.50.0/24') as string },
       );
     });
 
@@ -1575,13 +1575,13 @@ describe('closing public SSH', () => {
     expect(publicSsh()?.homeNetwork).toBeNull();
     expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: '10.0.0.0/24' }, options())).toEqual({
       ok: false,
-      problem: expect.stringContaining('unknown now') as string,
+      problem: expect.stringContaining('now unknown') as string,
     });
     await lockDown();
     expect(read('inventory')).toMatch(/"fleet_home_network": ""/);
   });
 
-  it('shows the command for the machine that Fleet runs on', () => {
+  it('shows the command for the Fleet host', () => {
     changeMachine({ isCentral: true });
     saveLockdownState(database, machineId, { isLockedDown: false, since: null });
     expect(publicSsh()).toMatchObject({

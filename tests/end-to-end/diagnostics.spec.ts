@@ -56,7 +56,7 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Full setup check');
 
-  await page.getByRole('switch', { name: 'One row for each machine' }).click();
+  await page.getByRole('switch', { name: 'One row per machine' }).click();
   await expect(rows).toHaveCount(2);
   if (isPhone(project.name)) {
     await page.getByRole('combobox', { name: 'Sort' }).click();
@@ -77,7 +77,7 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await rows.first().getByRole('button', { name: 'Full setup check' }).click();
   const runs = page.getByRole('dialog');
   await expect(runs).toContainText('Took 7.0 s, waited 5.0 s');
-  await expect(runs).toContainText('Other machines had all the places: 5.0 s');
+  await expect(runs).toContainText('Other machines were using all slots: 5.0 s');
   await expect(runs).toContainText('login 900 ms, reading 2.1 s, saving 8 ms, answer 32.0 kB');
   await expectReadableText(page);
   await takeScreenshot(page, 'diagnostics-runs');
@@ -91,5 +91,5 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await expect(rows).toHaveCount(1);
   await page.getByText('Jobs', { exact: true }).click();
   await expect(rows).toHaveCount(0);
-  await expect(page.getByText('No runs in this time').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('No runs in this period').filter({ visible: true })).toBeVisible();
 });

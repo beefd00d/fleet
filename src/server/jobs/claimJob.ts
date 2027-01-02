@@ -12,7 +12,7 @@ export type Job = typeof job.$inferSelect;
 export const interruptedNote = "Fleet's worker stopped before this step had finished. Run it again to continue";
 /** For the output of the step, which stays when the job goes on by itself. */
 export const stoppedNote = "Fleet's worker stopped before this step had finished";
-const continuedNote = 'Fleet goes on with this step by itself after its worker stopped';
+const continuedNote = 'Fleet continues this step automatically after its worker stopped';
 
 export const cancelledNote = 'Cancelled while this step was running';
 

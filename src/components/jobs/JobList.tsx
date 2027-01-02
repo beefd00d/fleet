@@ -4,7 +4,7 @@ import { JobStateText } from './jobText';
 
 /** The jobs of a machine, newest first. */
 export function JobList({ jobs }: { jobs: JobSummary[] }) {
-  if (jobs.length === 0) return <p>Fleet has not worked on this machine yet.</p>;
+  if (jobs.length === 0) return <p>No jobs for this machine yet.</p>;
   return (
     <ul className="m-0 list-none p-0">
       {jobs.map(({ id, title, state, createdAt }) => (

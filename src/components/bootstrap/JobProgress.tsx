@@ -35,13 +35,13 @@ export function JobWait({ job, hasNoAnswer, text, onBack }: JobWaitProps) {
   return (
     <>
       {hasNoAnswer && (
-        <Alert className="mb-4" type="warning" showIcon title="Fleet does not answer. This page keeps asking" />
+        <Alert className="mb-4" type="warning" showIcon title="Fleet does not respond. This page keeps trying" />
       )}
       <div className="mb-4 flex items-center gap-3" role="status">
         <Spin />
         <span>
           {text}
-          {job?.state === 'queued' && ' Waiting for its turn.'}
+          {job?.state === 'queued' && ' Waiting in the queue.'}
         </span>
       </div>
       <Space wrap>
@@ -69,18 +69,18 @@ export function JobWait({ job, hasNoAnswer, text, onBack }: JobWaitProps) {
 const advice: Partial<Record<FailureReason, string[]>> = {
   no_answer: [
     'Has the provider finished installing the machine?',
-    'Are the address and the SSH port right?',
+    'Are the address and SSH port correct?',
     'Does a firewall at the provider allow this port?',
   ],
-  connection_refused: ['Has the provider finished installing the machine?', 'Is the SSH port right?'],
-  password_refused: ['Some providers use another user than root, such as ubuntu or debian.'],
-  password_not_accepted: ['Many systems let root log in only with a key.'],
-  key_refused: ['Is it the kind of key that you chose, Ed25519 or RSA?', 'Was it added for this user?'],
+  connection_refused: ['Has the provider finished installing the machine?', 'Is the SSH port correct?'],
+  password_refused: ['Some providers use a user other than root, such as ubuntu or debian.'],
+  password_not_accepted: ['Many systems only let root log in with a key.'],
+  key_refused: ['Is it the key type you chose, Ed25519 or RSA?', 'Was it added for this user?'],
 };
 /** For an address in the home network, where no provider is involved. */
 const homeAdvice: Partial<Record<FailureReason, string[]>> = {
-  no_answer: ['Is the machine on?', 'Are the address and the SSH port right? The router can have given it another address.'],
-  connection_refused: ['Is an SSH server installed on the machine?', 'Is the SSH port right?'],
+  no_answer: ['Is the machine on?', 'Are the address and SSH port correct? The router may have assigned a new address.'],
+  connection_refused: ['Is an SSH server installed on the machine?', 'Is the SSH port correct?'],
 };
 /** Also when the machine drops everything from Fleet after refused logins. */
 const reasonsOfSilence: readonly (FailureReason | null)[] = ['no_answer', 'connection_refused'];
@@ -107,14 +107,14 @@ const reasonsWithoutConsole: readonly (FailureReason | null)[] = [
 ];
 
 function describeEnd(job: JobPage | null): ReactNode {
-  if (!job) return 'Fleet cannot find this job any more';
-  if (job.state === 'cancelled') return 'You stopped this';
+  if (!job) return 'Fleet can no longer find this job';
+  if (job.state === 'cancelled') return 'Stopped by you';
   if (job.state === 'interrupted') return 'Fleet stopped while it was working on this';
   const note = job.steps.find((step) => step.note)?.note;
   if (note) return <LinkedText text={note} />;
   return (
     <>
-      This failed. <Link to="/jobs/$jobId" params={{ jobId: job.id }}>The page of the job</Link> has its output
+      This failed. <Link to="/jobs/$jobId" params={{ jobId: job.id }}>The job page</Link> has the output
     </>
   );
 }
@@ -213,8 +213,7 @@ export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps
       {job && reasonsOfSilence.includes(reason) && job.refusedLogins > 0 && (
         <>
           <p className="mb-2">
-            The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} shortly before. It may have banned Fleet&apos;s address. This
-            shows the ban and ends it:
+            The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} just before this. It may have banned Fleet&apos;s address. This command shows the ban and lifts it:
           </p>
           <Command
             where="On the machine itself, or in the provider's console"

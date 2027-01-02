@@ -15,7 +15,7 @@ test('changes how much Fleet does at the same time', async ({ page, startOwnFlee
   await expect(machines).toHaveValue('4');
   await machines.fill('8');
   await limits.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved. It holds from now on, without a restart')).toBeVisible();
+  await expect(page.getByText('Saved. It takes effect immediately, without a restart')).toBeVisible();
   await page.reload({ waitUntil: 'networkidle' });
   await expect(machines).toHaveValue('8');
   const jobs = page.getByRole('textbox', { name: 'Jobs at the same time' });
@@ -34,7 +34,7 @@ test('changes how much Fleet does at the same time', async ({ page, startOwnFlee
 test('an empty list of reserved names leaves nothing to do', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
   const reserved = page.getByTestId('reserved_names');
-  const names = reserved.getByLabel('One name on each line');
+  const names = reserved.getByLabel('One name per line');
   const panel = page.getByTestId('getting-started');
   const save = async (text: string) => {
     await openPage(page, `${address}/settings/general`);

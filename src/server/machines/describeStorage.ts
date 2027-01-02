@@ -20,7 +20,7 @@ const longestMountList = 6;
 /** What a partition can hold in place of files. */
 const otherContents: Partial<Record<string, string>> = {
   swap: 'Swap space',
-  crypto_LUKS: 'Encrypted, and not opened',
+  crypto_LUKS: 'Encrypted and locked',
   LVM2_member: 'Prepared for LVM, but in no volume group',
   linux_raid_member: 'Part of a RAID array that is not running',
 };
@@ -236,7 +236,7 @@ function describeUse(volume: StorageVolume, groupOf: Map<string, DiskGroup>, dis
   const { group, mounts, filesystemType, typeName } = volume;
   if (group !== null) {
     const known = groupOf.get(group);
-    return known ? describeMembership(known, disk) : 'Part of a group that is not known';
+    return known ? describeMembership(known, disk) : 'Part of an unknown group';
   }
   if (mounts.length > 0) return describeMounts(mounts);
   if (filesystemType !== null) return otherContents[filesystemType] ?? 'Not mounted';

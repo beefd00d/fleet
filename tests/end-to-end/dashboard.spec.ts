@@ -31,7 +31,7 @@ test('shows the machines, as a table on a computer and as cards on a phone', asy
 
   await expect(shown).toBeVisible();
   await expect(hidden).toBeHidden();
-  for (const text of ['atlas', 'mgt01.nyc', 'Central', 'copper', 'app01.nyc', 'Waiting for IP', 'No name yet']) {
+  for (const text of ['atlas', 'mgt01.nyc', 'Fleet host', 'copper', 'app01.nyc', 'Waiting for IP', 'No name yet']) {
     await expect(shown.getByText(text).first()).toBeVisible();
   }
   await expect(shown.getByText('3.8 GB')).toBeVisible();
@@ -168,7 +168,7 @@ test('shows what the services say about the machines', async ({ page, startOwnFl
   await expect(rows.filter({ hasText: 'At risk' }).first()).toContainText('Critical finding: SSH, Firewall');
   await expect(rows.filter({ hasText: 'Offline, say Pulse and Tailscale' }).first()).toContainText('Down');
   await expect(rows.filter({ hasText: '3.1 / 7.8 GB' }).first()).toContainText('2 security, 11 other');
-  await expect(page.getByText('Old data')).toHaveCount(0);
+  await expect(page.getByText('Outdated data')).toHaveCount(0);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'dashboard-monitored');
 });
@@ -177,13 +177,15 @@ test('shows how old the data is when the services have stopped', async ({ page, 
   const { address } = await startOwnFleet({ prepare: monitoredMinutesAgo(120) });
   await openPage(page, address);
   const rows = machineRows(page, project.name);
-  await expect(page.getByText(/^Old data from Tailscale, last read/)).toBeVisible();
-  await expect(rows.filter({ hasText: 'Only old data from Pulse and Tailscale' }).first()).toContainText('Unknown');
+  await expect(page.getByText(/^Outdated data from Tailscale, last read/)).toBeVisible();
+  await expect(rows.filter({ hasText: 'Only outdated data from Pulse and Tailscale' }).first()).toContainText(
+    'Unknown',
+  );
   await expect(rows.filter({ hasText: 'Down' })).toHaveCount(0);
-  await expect(rows.filter({ hasText: 'Old data' }).first()).toContainText('3.1 / 7.8 GB');
+  await expect(rows.filter({ hasText: 'Outdated data' }).first()).toContainText('3.1 / 7.8 GB');
   await expectNoSidewaysScrolling(page);
   await rows.filter({ hasText: 'machine-02' }).getByRole('link', { name: 'machine-02' }).click();
-  await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (old data), read');
+  await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (outdated), read');
 });
 
 test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
@@ -215,7 +217,7 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
   await expect(search).toHaveValue('machine');
   await expect(rows).toHaveCount(manyMachines);
   await search.fill('nothing has this');
-  await expect(page.getByText('No machine fits this search').locator('visible=true')).toBeVisible();
+  await expect(page.getByText('No machines match this search').locator('visible=true')).toBeVisible();
   await page.getByRole('button', { name: 'Show all machines' }).locator('visible=true').click();
   await expect(rows).toHaveCount(manyMachines);
 
@@ -268,7 +270,7 @@ test('closes the menu of a phone when a page is chosen', async ({ page }, { proj
   const menu = page.locator('.ant-drawer').getByRole('menu').first();
   await page.getByRole('button', { name: 'Open the menu' }).tap();
   await menu.getByRole('menuitem', { name: 'Add a machine' }).tap();
-  await expect(page.getByText('Do you have the machine already?')).toBeVisible();
+  await expect(page.getByText('Do you already have the machine?')).toBeVisible();
   await expect(menu).toBeHidden();
 
   // A group opens in the menu and does not close it.
@@ -316,5 +318,5 @@ test.describe('without scripts', () => {
 test('answers a page that does not exist', async ({ page }) => {
   const response = await openPage(page, '/there-is-no-such-page');
   expect(response?.status()).toBe(404);
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });

@@ -26,7 +26,10 @@ export function listWarnings(database: Reader): Map<string, string[]> {
     .filter(({ kind, mainRoleCode }) => !isProxmoxNode(mainRoleCode) && !findSetupExclusion(kind, mainRoleCode))
     .filter(({ id }) => reached.has(id))
     .forEach(({ id }) =>
-      warn(id, reached.get(id) ? 'SSH was open to the internet, and is silent now' : 'SSH is open to the internet'),
+      warn(
+        id,
+        reached.get(id) ? 'SSH was open to the internet, and no longer responds' : 'SSH is open to the internet',
+      ),
     );
 
   const changed = database

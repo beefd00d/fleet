@@ -25,13 +25,13 @@ interface Options {
   settings: SecretSettings;
 }
 
-const lookGoneProblem = 'This look is gone. Start again';
+const lookGoneProblem = 'This check no longer exists. Start again';
 
 /** Why neither a look nor a setup can start, or null. */
 function findStartProblem(database: Reader, { machineId, address }: { machineId: string; address: string }) {
   if (!isActiveTrueNas(database, machineId)) return notTrueNasProblem;
   if (!listTrueNasAddresses(database, machineId).includes(address)) {
-    return 'This is no address of the machine. Add it on the tab Addresses first';
+    return 'This address does not belong to the machine. Add it on the Addresses tab first';
   }
   return hasJobAhead(database, machineId) ? busyProblem : null;
 }
@@ -90,7 +90,7 @@ export function readTrueNasLook(
   const step = database.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, jobId)).get();
   return {
     state: 'failed',
-    problem: step?.error ?? 'Fleet could not look at TrueNAS',
+    problem: step?.error ?? 'Fleet could not check TrueNAS',
     // Without a user, only the certificate was read.
     temporaryKey: username ? describeKey() : null,
   };

@@ -24,17 +24,17 @@ interface JudgedMachine {
 }
 
 function judgeUpdatesProblem({ target, mainRoleCode }: JudgedMachine, canLogIn: () => boolean): string | null {
-  if (target.isCentral) return 'Fleet runs on this machine and never changes it. Run the commands on it yourself';
+  if (target.isCentral) return 'This is the Fleet host, which Fleet never changes. Run the commands on it yourself';
   if (isProxmoxNode(mainRoleCode)) {
-    return 'Fleet only shows the updates of a Proxmox node. Install them with the command of Proxmox';
+    return 'Fleet only shows the updates of a Proxmox node. Install them with the Proxmox command';
   }
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
   if (exclusion) return exclusion;
-  if (!isServer(target.kind)) return 'Fleet installs no updates on this kind of machine';
+  if (!isServer(target.kind)) return 'Fleet does not install updates on this kind of machine';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
-  if (target.manageLevel !== 'manage') return 'Fleet only watches this machine, and changes nothing on it';
+  if (target.manageLevel !== 'manage') return 'Fleet only monitors this machine and changes nothing on it';
   if (!canLogIn()) {
-    return 'Fleet has no login that works on this machine. Run its setup again from Jobs';
+    return 'Fleet has no working login on this machine. Run its setup again from the Jobs tab';
   }
   return null;
 }
@@ -69,11 +69,11 @@ export function findRestartProblem(database: Reader, machineId: string, now = ne
     )
     .get();
   if (restarting) {
-    return `${nameOf(restarting.name)} has the same main role and is restarting, or can restart. Wait until its job has ended`;
+    return `${nameOf(restarting.name)} has the same main role and is restarting, or may restart. Wait until its job has finished`;
   }
   // A look at the machine after it proves that it is back.
   const away = findSiblingAway(database, machineId, now, ['failed', 'cancelled']);
   return away
-    ? `${nameOf(away.name)} has the same main role, and its last restart did not end well. Run "Full setup check" first, on its page under Schedules, which shows that it is back`
+    ? `${nameOf(away.name)} has the same main role, and its last restart did not finish successfully. Run "Full setup check" first, on that machine under Schedules, to show that it is back`
     : null;
 }

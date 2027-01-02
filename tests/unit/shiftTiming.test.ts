@@ -87,7 +87,7 @@ describe('what has no form in the other timezone', () => {
     ],
   ])('cannot be entered: %s', (_, draft) => {
     expect(readTiming(draft)).toBeNull();
-    expect(findDayProblem(draft)).toContain('Choose another day or another time');
+    expect(findDayProblem(draft)).toContain('Choose another day or time');
     expect(findDayProblem({ ...draft, from: '12:00' })).toBeNull();
     expect(findDayProblem({ ...draft, from: '' })).toBeNull();
     expect(findDayProblem({ ...draft, enabled: false })).toBeNull();

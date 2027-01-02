@@ -99,7 +99,7 @@ test('every role shows its hints on the order card', async ({ page, startOwnFlee
   const { address } = await startOwnFleet({ installer: true });
   for (const role of rolesToChoose) {
     await openPage(page, `${address}/machines/new`);
-    await page.getByRole('radio', { name: "I haven't ordered it yet" }).check();
+    await page.getByRole('radio', { name: 'I have not ordered it yet' }).check();
     await page.getByRole('radio', { name: new RegExp(role.name) }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
@@ -126,7 +126,7 @@ test('an order gets its address later, or is cancelled', async ({ page, startOwn
   const { address } = await startOwnFleet();
   const order = async (name: string) => {
     await openPage(page, `${address}/machines/new`);
-    await page.getByRole('radio', { name: "I haven't ordered it yet" }).check();
+    await page.getByRole('radio', { name: 'I have not ordered it yet' }).check();
     await page.getByRole('radio', { name: /Proxy/ }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
