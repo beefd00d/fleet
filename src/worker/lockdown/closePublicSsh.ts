@@ -21,6 +21,7 @@ import {
   saveAnswers,
   judgeSilence,
   saveLockdownState,
+  noLook,
   saveUnfinishedCheck,
   type Found,
   type LockdownState,
@@ -28,6 +29,7 @@ import {
   type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
+import { saveClosing } from '../../server/ssh/publicSshHistory';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import {
   addressFamilyLabels,
@@ -145,7 +147,8 @@ async function closePublicSsh(
   });
   explainPlan(context, mayRestart);
   // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
-  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  saveClosing(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck, { ...noLook, mayHaveChanged: true });
 
   let lockdown: LockdownMark;
   let silence: Silence = { closedAddresses: [], unprovenAddresses: [] };
@@ -413,7 +416,7 @@ async function expectNoOpening(context: JobContext, wayIn: WayIn): Promise<Found
   const result = applyDetection(database, { machineId, audit });
   if (!result.ok) throw new StepFailure(result.problem);
   // That was the machine alone. The look from outside is still missing.
-  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  saveUnfinishedCheck(database, machineId, stoppedCheck, { ...noLook, mayHaveChanged: true });
   if (!result.areAddressesRead) {
     throw new StepFailure('The machine does not report which addresses it has, so Fleet cannot check all of them');
   }

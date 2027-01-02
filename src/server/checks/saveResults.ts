@@ -30,7 +30,7 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
-import { breakInAdvice, isAboutOpenSsh, mayBeBreakIn } from './breakIn';
+import { breakInAdvice, isAboutOpenSsh, isOpenToInternet, isSetupOpening, mayBeBreakIn } from './breakIn';
 import { endChecks } from './endChecks';
 import { describeEvent, describeFindings, joinLines, type CheckEvent } from './findingText';
 import { judges } from './judges';
@@ -102,7 +102,13 @@ export function saveResults(
   const judged =
     publicSsh && 'items' in publicSsh
       ? updatePublicSshHistory(transaction, given, { found: publicSsh, previous: results.get('ssh_public_ports') })
-      : { history: given.publicSsh, isReopened: false };
+      : {
+          history: given.publicSsh,
+          reopened: new Set<string>(),
+          saysListening: false,
+          isRuleClosed: () => false,
+          hasRuleClosed: () => false,
+        };
   const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
@@ -124,16 +130,13 @@ export function saveResults(
           key,
           previous,
           observation: found,
-          expected: judged.isReopened ? forgetOpenSsh(key, readExpected(expectedRow)) : readExpected(expectedRow),
+          expected: withoutNarrowed(key, readExpected(expectedRow), { found, hasRuleClosed: judged.hasRuleClosed }),
         });
     const { observation, expected } =
       key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
     const open = previous?.differences ?? [];
-    const isStillThere = ({ id }: { id: string }) => observation.items.some((item) => item.id === id);
-    // One that nobody could look at this time stays as it is.
-    const before = judged.isReopened
-      ? open.filter((entry) => !isAboutOpenSsh({ key, ...entry }) || !isStillThere(entry))
-      : open;
+    // It was closed in between, although the finding could not end.
+    const before = key === 'ssh_public_ports' ? open.filter(({ id }) => !judged.reopened.has(id)) : open;
     const comparison = compare(key, observation, { expected, open: before, now: subject.now });
     // The order is that of the list itself.
     const items = comparison.expected?.filter((entry) => !isOrder(entry)) ?? null;
@@ -143,13 +146,34 @@ export function saveResults(
     saveResult(transaction, { key, machineId, previous, comparison, keepsItems, now: subject.now });
     const news = listOpened(comparison.differences, before);
     opened.push(...news.map((entry) => ({ ...entry, key })));
+    if (key === 'ssh_public_ports') {
+      subject.isPort22Said = saysPort22({
+        present: [
+          ...comparison.differences,
+          ...(comparison.expected ?? [])
+            .filter(
+              ({ id, value }) =>
+                observation.items.some((item) => item.id === id && isOpenToInternet(item.value)) ||
+                (isOpenToInternet(value) &&
+                  !observation.items.some((item) => item.id === id) &&
+                  !judged.isRuleClosed(id)),
+            )
+            .map(({ id, value }) => ({ id, actual: value })),
+        ],
+        news,
+        isNeverClosed: judged.history === 'never_closed',
+        saysListening: judged.saysListening,
+        hasOwnFinding: [
+          ...(results.get('ssh_listening')?.differences ?? []),
+          ...(readExpected(expectations.get('ssh_listening')) ?? []),
+        ].some(({ id }) => id === portId('tcp', defaultSshPort)),
+      });
+    }
     const gone = before.filter(({ id }) => !comparison.differences.some((entry) => entry.id === id));
     recordChange(transaction, subject, { key, news, gone });
   }
-  const told = judged.isReopened ? openBefore.filter((entry) => !isAboutOpenSsh(entry)) : openBefore;
-  const news = withoutToldOpenSsh(listNews(opened, told), told, subject);
   tellOwner(transaction, subject, {
-    news,
+    news: listNews(opened, openBefore),
     isFirstCheck: ![...results.keys()].some((key) => !isQuickKey(key)),
   });
 }
@@ -262,21 +286,48 @@ function recordChange(
   record('As expected again', gone);
 }
 
-/** What the owner accepted was SSH that was open before it was closed. */
-const forgetOpenSsh = (key: CheckKey, expected: ExpectedItem[] | null) =>
-  expected?.filter(({ id }) => !isAboutOpenSsh({ key, id })) ?? null;
-
-const setupPorts: readonly number[] = [defaultSshPort, fleetSshPort];
+/**
+ * SSH that was accepted as open to everybody and now lets in only some is closed to the others. When it opens again, that is news. A rule for
+ * some that was there already says nothing: then only the look from outside got no answer.
+ */
+const withoutNarrowed = (
+  key: CheckKey,
+  expected: ExpectedItem[] | null,
+  {
+    found: { items, problem, cannotTell },
+    hasRuleClosed,
+  }: { found: Observation; hasRuleClosed: (itemId: string) => boolean },
+) =>
+  key !== 'ssh_public_ports' || problem !== null
+    ? expected
+    : (expected?.filter((entry) => {
+        const now = items.find(({ id }) => id === entry.id);
+        if (!now || !isOpenToInternet(entry.value) || isOpenToInternet(now.value) || cannotTell?.(entry)) return true;
+        const accepted = entry.value.split('; ');
+        return now.value.split('; ').every((opening) => accepted.includes(opening)) && !hasRuleClosed(entry.id);
+      }) ?? null);
 
 /**
- * While public SSH was never closed, the owner can know from `ssh_listening` that it listens on port 22 before a look from outside reaches it.
- * That look is then no news about the ports of the setup. Every other port is, and so is a port that is open to more than before.
+ * Whether the finding about public SSH says already that port 22 is open, also where the owner accepted it. Once the machine counts as
+ * closed before, it has both, except for what one message said of both until then.
  */
-function withoutToldOpenSsh(news: OpenFinding[], openBefore: OpenFinding[], { publicSsh }: Subject): OpenFinding[] {
-  const isTold = openBefore.some((entry) => entry.key === 'ssh_listening' && isAboutOpenSsh(entry));
-  if (publicSsh !== 'never_closed' || !isTold || openBefore.some(({ key }) => key === 'ssh_public_ports')) return news;
-  const isOfSetup = (id: string) => setupPorts.some((port) => subjectOf(id) === portId('tcp', port));
-  return news.filter(({ key, id }) => key !== 'ssh_public_ports' || !isOfSetup(id));
+function saysPort22({
+  present,
+  news,
+  isNeverClosed,
+  saysListening,
+  hasOwnFinding,
+}: {
+  present: readonly Pick<CheckDifference, 'id' | 'actual'>[];
+  news: readonly CheckDifference[];
+  isNeverClosed: boolean;
+  saysListening: boolean;
+  /** About port 22, open or accepted, of the check of what listens. */
+  hasOwnFinding: boolean;
+}): boolean {
+  const isPort22 = (entry: Pick<CheckDifference, 'id' | 'actual'>) =>
+    subjectOf(entry.id) !== portId('tcp', fleetSshPort) && isSetupOpening({ key: 'ssh_public_ports', ...entry });
+  return present.some(isPort22) && (isNeverClosed || (saysListening && !hasOwnFinding && !news.some(isPort22)));
 }
 
 interface News {

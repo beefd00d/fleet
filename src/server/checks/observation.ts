@@ -191,6 +191,8 @@ export interface Subject {
   now: Date;
   /** As it was saved. `saveResults` judges it again before the other checks. */
   publicSsh: PublicSshHistory;
+  /** `ssh_public_ports` has port 22 open to the internet, as a finding or accepted. `saveResults` sets it before the other checks. */
+  isPort22Said: boolean;
   /** When the `fleet-audit` of the machine is older than that of this Fleet: both versions. Otherwise null. */
   oldAudit: { version: string; wanted: string } | null;
   /** The checks that could not run because of it. `saveResults` adds them, and judges `audit_program` after them. */
@@ -239,6 +241,8 @@ export const markOfId = (id: string) => markOf(id, null);
 export const portId = (protocol: string, port: number | string, ...parts: string[]) =>
   makeId(`port:${protocol}/${port}`, ...parts);
 
+/** The value of an opening for everybody. It is saved and compared, so its words never change. */
+export const openToInternet = 'Open to the internet';
 export const placeOf = ({ address, port }: Pick<OutsideAnswer, 'address' | 'port'>) => `${address} ${port}`;
 
 /** A port that was open and that nobody tried this time may still be open. */

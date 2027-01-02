@@ -1,39 +1,38 @@
+import { isIP } from 'node:net';
 import { and, eq, gt, like, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { defaultSshPort, fleetSshPort, isProxmoxNode, readAuditCheck } from '../../shared';
+import { isSetupOpening } from '../checks/breakIn';
 import { readActual } from '../checks/compare';
-import { isOpeningToInternet, isReachable } from '../checks/judges/ssh';
-import { placeOf, type Observation, type Subject } from '../checks/observation';
+import { isOpeningToInternet, isReachable, listPortsOfRule } from '../checks/judges/ssh';
+import { placeOf, portId, type Observation, type Subject } from '../checks/observation';
 import type { Database, Reader } from '../database/connection';
 import { event, snapshot, type checkResult } from '../database/schema';
 import { publicSshClosed, readLockdownState } from './lockdownState';
 
 /**
- * Whether public SSH of a machine was ever closed. Only then can it be open again. `not_seen`: the machine has no mark of a lockdown, and
- * nobody could look yet whether SSH is open. `unknown`: not even that can be told, which counts as if it was closed.
+ * Whether public SSH of a machine was ever closed: the ports 22 and 5822, open to the whole internet. Other ports, smaller openings and what
+ * the owner accepted play no part in it. It only chooses words, and in doubt it is `closed_before`.
+ *
+ * `not_seen`: no check could look yet. `unknown`: not even that can be told, which counts as if it was closed.
  */
 export type PublicSshHistory = 'closed_before' | 'never_closed' | 'not_seen' | 'unknown';
 
-/** The row of `snapshot` that keeps it. Once it says `closed_before`, nothing on the machine can change that. */
+/** The row of `snapshot` that keeps it. Once it says `closed_before`, nothing can change that. */
 const historyKey = 'public_ssh_history';
 const historySchema = z.object({
   history: z.enum(['closed_before', 'never_closed', 'not_seen']),
-  /** Each address and port that answered from outside since it was closed last, as `placeOf` writes it. */
-  openPlaces: z.array(z.string()).default([]),
-  /**
-   * Whether it was closed when somebody could tell last, also when the finding about it could not end. `from_outside`: nothing answered there,
-   * although a rule on the machine lets SSH in, such as behind the firewall of a provider.
-   */
-  closed: z.enum(['fully', 'from_outside']).nullable().default(null),
-  /** The first of the looks in a row in which nothing answered from outside. A check in which nobody looked does not end it. */
-  silentSince: z.string().nullable().default(null),
+  /** What each sign said last. Missing in a row that an earlier build saved, which judged by other rules. */
+  signs: z.record(z.string(), z.enum(['open', 'closed'])).optional(),
+  /** Since it was `never_closed`, the finding about public SSH says for both checks that SSH listens on port 22. */
+  saysListening: z.boolean().default(false),
   /** When the last lockdown was confirmed, as the machine says, or `none`. Null while it did not say it. */
   lockdownMark: z.string().nullable().default(null),
-  /** What already looked closed on the machine while SSH answered from outside, such as through a container. It proves nothing then. */
-  signsWhileOpen: z.array(z.enum(['firewall', 'port_22'])).default([]),
 });
-type SavedHistory = z.infer<typeof historySchema>;
-type SavedRow = SavedHistory & { fetchedAt: Date };
+type SavedRow = z.infer<typeof historySchema> & { fetchedAt: Date };
+type Signs = Map<string, 'open' | 'closed'>;
+const noMark = 'none';
+
 /**
  * Before this row existed: how the event began when the finding about public SSH ended, or the one about port 22, which ends with the
  * lockdown.
@@ -56,15 +55,6 @@ function readSaved(database: Reader, machineId: string): SavedRow | null {
 
 export function readPublicSshHistory(database: Reader, machineId: string): PublicSshHistory {
   return readSaved(database, machineId)?.history ?? 'unknown';
-}
-
-function save(database: Pick<Database, 'insert'>, machineId: string, { fetchedAt, ...payload }: SavedRow) {
-  const values = { payload, fetchedAt };
-  database
-    .insert(snapshot)
-    .values({ machineId, integration: historyKey, ...values })
-    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
-    .run();
 }
 
 const hasClosedItSince = (database: Reader, machineId: string, since: Date) =>
@@ -95,154 +85,221 @@ const hasClosedEvent = (database: Reader, machineId: string) =>
     .get() !== undefined;
 
 type PreviousResult = typeof checkResult.$inferSelect | undefined;
+type PublicSshCheck = Pick<Subject, 'machine' | 'roleCode' | 'audit' | 'outside' | 'now'>;
 
-interface PublicSshCheck {
-  machine: Pick<Subject['machine'], 'id' | 'hosting'>;
-  roleCode: string | null;
-  audit: Subject['audit'];
-  outside: Subject['outside'];
-  publicAddresses: Subject['publicAddresses'];
-  now: Date;
-}
-
-function isClosedByFirewall(audit: Subject['audit'], machine: Pick<Subject['machine'], 'hosting'>): boolean {
-  const openings = 'sections' in audit ? readAuditCheck(audit, 'firewall.ssh_openings') : null;
-  return openings?.status === 'known' && !openings.value.some((opening) => isOpeningToInternet(opening, machine));
-}
-
-/** Until the lockdown, the SSH server listens on both ports. Where only 5822 was open, that it listens there alone is nothing new. */
-function isLikeAfterLockdown({ audit, machine }: PublicSshCheck, openPlaces: string[]): boolean {
-  if (!('sections' in audit)) return false;
-  const listening = readAuditCheck(audit, 'ssh.listening');
-  const openings = readAuditCheck(audit, 'firewall.ssh_openings');
-  if (listening.status !== 'known') return false;
-  // Such as at home, where a rule counts only with a known address.
-  if (openings.status === 'known' && openings.value.some((opening) => isOpeningToInternet(opening, machine)))
-    return false;
-  const ports = listening.value.filter(({ scope }) => isReachable(scope)).map(({ port }) => port);
-  const wasPort22Open = openPlaces.length === 0 || openPlaces.some((place) => place.endsWith(` ${defaultSshPort}`));
-  return wasPort22Open && ports.includes(fleetSshPort) && !ports.includes(defaultSshPort);
-}
+const setupPorts = [defaultSshPort, fleetSshPort];
+const families = ['ipv4', 'ipv6'] as const;
+const signOfRule = (port: number, family: string) => `rule ${port} ${family}`;
+const signOfListening = (port: number) => `listening ${port}`;
 
 /**
- * Which places that were open nobody tried this time. An address that the machine no longer has is not waited for.
+ * What this check says about each port of the setup: the rules of the firewall, whether SSH listens, and each address that was tried. What it
+ * could not read or try is not in it. Without an answer of the machine nothing is, because a machine that restarts is silent too.
  */
-function listUntried(openPlaces: string[], { outside, publicAddresses }: PublicSshCheck): string[] {
-  const tried = new Set(outside.answers.map(placeOf));
-  return openPlaces.filter(
-    (place) => !tried.has(place) && publicAddresses.some(({ address }) => place.startsWith(`${address} `)),
-  );
+function readSigns({ audit, machine, outside }: PublicSshCheck): Signs {
+  const signs: Signs = new Map();
+  if (!('sections' in audit)) return signs;
+  const openings = readAuditCheck(audit, 'firewall.ssh_openings');
+  const listening = readAuditCheck(audit, 'ssh.listening');
+  for (const port of setupPorts) {
+    if (openings.status === 'known') {
+      for (const family of families) {
+        const isOpen = openings.value.some(
+          ({ family: ofRule, source, ports }) =>
+            ofRule === family &&
+            source === null &&
+            listPortsOfRule(ports).some((entry) => entry === port || entry === 'any'),
+        );
+        // At home the router keeps the internet away over IPv4, whatever the rules say.
+        if (isOpeningToInternet({ family, source: null }, machine))
+          signs.set(signOfRule(port, family), isOpen ? 'open' : 'closed');
+      }
+    }
+    if (listening.status === 'known') {
+      const isOpen = listening.value.some((entry) => entry.port === port && isReachable(entry.scope));
+      signs.set(signOfListening(port), isOpen ? 'open' : 'closed');
+    }
+  }
+  for (const answer of outside.answers.filter(({ port }) => setupPorts.includes(port)))
+    signs.set(placeOf(answer), answer.answer === 'open' ? 'open' : 'closed');
+  return signs;
 }
 
-/** What the machine says about its SSH server tells nothing about another port that leads to one, such as through a proxy. */
-const isOfOwnServer = (place: string) => [defaultSshPort, fleetSshPort].some((port) => place.endsWith(` ${port}`));
+/** The signs of the rules for the ports of a finding. */
+const listRuleSigns = (itemId: string) =>
+  setupPorts.flatMap((port) =>
+    families
+      .filter((family) => [port, 'any'].some((one) => itemId === `${portId('tcp', one)}|${family}`))
+      .map((family) => signOfRule(port, family)),
+  );
 
-/** Each address was tried, no port answered, not even with a refusal, and the machine itself works. */
-const isSilentFromOutside = ({ audit, outside, publicAddresses }: PublicSshCheck) =>
-  'sections' in audit &&
-  publicAddresses.length > 0 &&
-  outside.answers.every(({ answer }) => answer === 'silent') &&
-  publicAddresses.every(({ address }) => outside.answers.some((answer) => answer.address === address));
+/** SSH answers on a port although the machine says that nothing lets it in there, so somebody can have closed it. */
+const contradictsItself = (signs: Signs, { outside }: PublicSshCheck) =>
+  outside.answers.some(
+    ({ port, family, answer }) =>
+      answer === 'open' &&
+      [signOfRule(port, family), signOfListening(port)].some((sign) => signs.get(sign) === 'closed'),
+  );
 
-const noMark = 'none';
-/** One look that gets no answer can have failed by itself, and a quick and a full check can follow each other at once. */
-const silenceMilliseconds = 45 * 60_000;
+const isPort22Closed = (signs: Signs) =>
+  [...signs].some(
+    ([sign, state]) =>
+      state === 'closed' &&
+      // The one for listening, and that of each address.
+      (sign.endsWith(` ${defaultSshPort}`) || families.some((family) => sign === signOfRule(defaultSshPort, family))),
+  );
+
+const isPort22Open = (items: readonly { id: string; value: string }[]) =>
+  items.some(
+    ({ id, value }) =>
+      isSetupOpening({ key: 'ssh_public_ports', id, actual: value }) && !id.startsWith(portId('tcp', fleetSshPort)),
+  );
+
+/** What a result of a version without this row saw open. */
+const readOldSigns = (previous: NonNullable<PreviousResult>): Signs =>
+  new Map(
+    readActual(previous)
+      .items.flatMap(({ answeredAt = [] }) => answeredAt)
+      .map((place) => [place, 'open']),
+  );
+
+/** For an address that was never tried: closed when every other one of its family was silent on this port. */
+function readOtherAddresses(signs: Signs, place: string): 'closed' | undefined {
+  const [address = '', port = ''] = place.split(' ');
+  if (!isIP(address)) return undefined;
+  const others = [...signs].filter(([sign]) => {
+    const [other = '', otherPort] = sign.split(' ');
+    return otherPort === port && isIP(other) === isIP(address);
+  });
+  return others.length > 0 && others.every(([, state]) => state === 'closed') ? 'closed' : undefined;
+}
 
 /**
- * Judges it again from a new check of `ssh_public_ports`, and saves it. `previous` is the result before this one. Only a check that saw SSH
- * open can say that it was never closed, and only when none before it saw it closed. `isReopened`: it was closed since the owner was told of
- * it or accepted it, so it is news, whatever `previous` says.
+ * For a job that is about to close public SSH. What it does can be undone, and then the machine itself says nothing of it. When it was
+ * judged last stays as it is, because a check compares that with the end of the job.
+ */
+export function saveClosing(database: Reader & Pick<Database, 'insert'>, machineId: string, now = new Date()) {
+  const saved = readSaved(database, machineId);
+  const { fetchedAt = now, ...kept } = saved ?? { lockdownMark: null, saysListening: false };
+  const values = { payload: { ...kept, history: 'closed_before' as const }, fetchedAt };
+  database
+    .insert(snapshot)
+    .values({ machineId, integration: historyKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+}
+
+/**
+ * Judges it again from a new check of `ssh_public_ports`, and saves it. `never_closed` is one unbroken row of checks that all found port 22
+ * open, from the first one on. One sign that ever changed between open and closed ends it for good. `reopened` has the IDs of openings that
+ * are there again, or that somebody closed since the check before, whatever the result before says. `saysListening`: see the saved row.
  */
 export function updatePublicSshHistory(
   database: Reader & Pick<Database, 'insert'>,
   check: PublicSshCheck,
   { found, previous }: { found: Observation; previous: PreviousResult },
-): { history: PublicSshHistory; isReopened: boolean } {
-  const { machine, roleCode, audit, outside, publicAddresses, now } = check;
+): {
+  history: PublicSshHistory;
+  reopened: ReadonlySet<string>;
+  saysListening: boolean;
+  /** Whether the rules of the firewall keep the internet away from what the finding with this ID is about. */
+  isRuleClosed: (itemId: string) => boolean;
+  /** The same, and at the check before they did not. */
+  hasRuleClosed: (itemId: string) => boolean;
+} {
+  const { machine, roleCode, audit, now } = check;
   const { id } = machine;
   const saved = readSaved(database, id);
   const answer = 'sections' in audit ? readAuditCheck(audit, 'recovery.lockdown') : null;
   const lockdown = answer?.status === 'known' ? answer.value : null;
-  const isOpen = found.items.length > 0;
-  const answered = found.items.flatMap(({ answeredAt = [] }) => answeredAt);
-  // At home the rules for IPv4 are left out, so without another address nothing was looked at.
-  const isNothingToSee = machine.hosting === 'home' && publicAddresses.length === 0;
-  const wasSeenOpen = saved?.history === 'never_closed' || Boolean(saved?.openPlaces.length);
-  const readMark = () =>
-    (lockdown?.locked_down ? lockdown.confirmed_at : lockdown && noMark) ?? saved?.lockdownMark ?? null;
-  const lockdownMark = readMark();
-  const isLockedDownAgain =
-    Boolean(saved?.lockdownMark) && lockdownMark !== noMark && lockdownMark !== saved?.lockdownMark;
-  const openPlaces = saved?.openPlaces ?? [];
-  const untried = listUntried(openPlaces, check);
-  const isSilent = isSilentFromOutside(check);
-  const silentSince = isSilent
-    ? (saved?.silentSince ?? now.toISOString())
-    : outside.answers.length > 0
-      ? null
-      : (saved?.silentSince ?? null);
-  const isSilentForLong =
-    isSilent && silentSince !== null && now.getTime() - Date.parse(silentSince) >= silenceMilliseconds;
-  const signs = [
-    ...(isClosedByFirewall(audit, machine) ? (['firewall'] as const) : []),
-    ...(isLikeAfterLockdown(check, openPlaces) ? (['port_22'] as const) : []),
-  ];
-  const isSeenClosed =
-    !isOpen &&
-    untried.every(isOfOwnServer) &&
-    (signs.some((sign) => !saved?.signsWhileOpen.includes(sign)) ||
-      // A restart or a look at another address must not turn a machine that is open into one that was closed.
-      (wasSeenOpen ? untried.length === 0 && isSilentForLong : outside.answers.length > 0));
-  const isReopened =
-    saved !== null &&
-    isOpen &&
-    (saved.closed === 'fully' ||
-      (saved.closed === 'from_outside' && answered.length > 0) ||
-      (saved.history !== 'closed_before' && Boolean(lockdown?.locked_down)) ||
-      isLockedDownAgain ||
-      hasClosedItSince(database, id, saved.fetchedAt));
+  const mark = lockdown && ((lockdown.locked_down ? lockdown.confirmed_at : null) ?? noMark);
+  const isUnmarked = lockdown !== null && !lockdown.locked_down && lockdown.restore_goes_back_to === null;
+  const savedState = readLockdownState(database, id);
 
-  const judgeClosed = (): SavedHistory['closed'] => {
-    if (isSeenClosed) return 'fully';
-    if (answered.length > 0 || isReopened) return null;
-    return isOpen && isSilentForLong ? 'from_outside' : (saved?.closed ?? null);
+  const before: Signs = saved?.signs
+    ? new Map(Object.entries(saved.signs))
+    : previous
+      ? readOldSigns(previous)
+      : new Map();
+  const signs = readSigns(check);
+  const changed = [...signs].filter(([sign, state]) => {
+    const earlier = before.get(sign) ?? readOtherAddresses(before, sign);
+    return earlier !== undefined && earlier !== state;
+  });
+  // SSH that starts on 5822 while port 22 was open all the time is a step of the setup.
+  const hasBroken = changed.some(([sign, state]) => state === 'closed' || !sign.split(' ').includes(`${fleetSshPort}`));
+  // From a version that judged by other rules, or that had none: only a result with port 22 open speaks for it.
+  const isUnprovenStart = !saved?.signs && previous !== undefined && !isPort22Open(readActual(previous).items);
+
+  const openBefore = previous ? readActual(previous).items.filter((item) => isPort22Open([item])) : [];
+  const hasEnded =
+    !isPort22Open(found.items) && found.problem === null && !openBefore.some((item) => found.cannotTell?.(item));
+
+  const judge = (): z.infer<typeof historySchema>['history'] => {
+    if (
+      saved?.history === 'closed_before' ||
+      hasBroken ||
+      isUnprovenStart ||
+      contradictsItself(signs, check) ||
+      (lockdown !== null && !isUnmarked) ||
+      (savedState?.isLockedDown && savedState.mayHaveChanged) ||
+      hasClosedEvent(database, id)
+    )
+      return 'closed_before';
+    if (saved?.signs && saved.history === 'never_closed') return hasEnded ? 'closed_before' : 'never_closed';
+    // A node closes SSH with the firewall of Proxmox, which leaves no mark.
+    if (isPort22Open(found.items)) return isUnmarked && !isProxmoxNode(roleCode) ? 'never_closed' : 'not_seen';
+    return isPort22Closed(signs) ? 'closed_before' : 'not_seen';
   };
-  const closed = judgeClosed();
-  const judgeSignsWhileOpen = () => {
-    if (closed) return [];
-    return answered.length > 0 ? signs : (saved?.signsWhileOpen ?? []);
-  };
-  const row = {
-    // After an answer, a place that was tried and did not answer is closed.
-    openPlaces: closed ? [] : answered.length > 0 ? [...new Set([...untried, ...answered])] : openPlaces,
-    closed,
-    silentSince,
-    lockdownMark,
-    signsWhileOpen: judgeSignsWhileOpen(),
+  const history = judge();
+
+  const saysListening =
+    history === 'never_closed' ||
+    (Boolean(saved?.saysListening) && !hasEnded && !changed.some(([sign]) => sign === signOfListening(defaultSshPort)));
+
+  const isLockedDownSince =
+    saved !== null &&
+    ((mark !== null &&
+      mark !== noMark &&
+      mark !== saved.lockdownMark &&
+      (saved.lockdownMark !== null || saved.history !== 'closed_before')) ||
+      (Boolean(lockdown?.locked_down) && saved.history !== 'closed_before') ||
+      hasClosedItSince(database, id, saved.fetchedAt));
+  const openedSigns = new Set(changed.filter(([, state]) => state === 'open').map(([sign]) => sign));
+  const isReopened = (item: Observation['items'][number]) =>
+    isSetupOpening({ key: 'ssh_public_ports', id: item.id, actual: item.value }) &&
+    (isLockedDownSince ||
+      (item.answeredAt ?? []).some((place) => openedSigns.has(place)) ||
+      setupPorts.some(
+        (port) =>
+          [portId('tcp', port), portId('tcp', 'any')].some((subject) => item.id.startsWith(`${subject}|`)) &&
+          (openedSigns.has(signOfListening(port)) ||
+            families.some((family) => item.id.endsWith(`|${family}`) && openedSigns.has(signOfRule(port, family)))),
+      ));
+  const reopened = new Set(found.items.filter(isReopened).map((item) => item.id));
+
+  const values = {
+    payload: {
+      history,
+      signs: Object.fromEntries([...before, ...signs]),
+      saysListening,
+      lockdownMark: mark ?? saved?.lockdownMark ?? null,
+    },
     fetchedAt: now,
   };
-  const wasOpen = Boolean(previous && (readActual(previous).items.length > 0 || previous.differences?.length));
-  if (
-    saved?.history === 'closed_before' ||
-    isReopened ||
-    // The copy of the open state outlives the mark that the undo takes away.
-    (lockdown !== null && (lockdown.locked_down || lockdown.restore_goes_back_to !== null)) ||
-    isSeenClosed ||
-    // From a version that did not save this: it can have seen SSH closed.
-    (saved === null && previous && !wasOpen && !isNothingToSee) ||
-    readLockdownState(database, id)?.isLockedDown ||
-    hasClosedEvent(database, id)
-  ) {
-    save(database, id, { history: 'closed_before', ...row });
-    return { history: 'closed_before', isReopened };
-  }
-  // A node closes SSH with the firewall of Proxmox, which leaves no such mark.
-  const isUnmarked = lockdown !== null && !isProxmoxNode(roleCode);
-  if (saved?.history === 'never_closed' || (isOpen && isUnmarked)) {
-    save(database, id, { history: 'never_closed', ...row });
-    return { history: 'never_closed', isReopened };
-  }
-  if (isOpen) return { history: 'unknown', isReopened };
-  save(database, id, { history: 'not_seen', ...row });
-  return { history: isUnmarked ? 'not_seen' : 'unknown', isReopened };
+  database
+    .insert(snapshot)
+    .values({ machineId: id, integration: historyKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+  // Open, or a machine that does not say whether it was locked down: nothing may sound harmless.
+  const isDoubtful = history === 'not_seen' && (found.items.length > 0 || !isUnmarked || isProxmoxNode(roleCode));
+  return {
+    history: isDoubtful ? 'unknown' : history,
+    reopened,
+    saysListening,
+    isRuleClosed: (itemId) => listRuleSigns(itemId).some((sign) => signs.get(sign) === 'closed'),
+    hasRuleClosed: (itemId) =>
+      changed.some(([sign, state]) => state === 'closed' && listRuleSigns(itemId).includes(sign)),
+  };
 }

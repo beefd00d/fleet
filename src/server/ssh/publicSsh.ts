@@ -174,6 +174,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     isRestartChecked: false,
     publicPorts: [],
     failure: null,
+    mayHaveChanged: true,
     hasCheckFinished: true,
   };
   if (!isLockedDown) return state;

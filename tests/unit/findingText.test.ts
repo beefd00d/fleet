@@ -13,7 +13,7 @@ const finding = (actual: string | null, values: Partial<CheckDifference> = {}): 
   ...values,
 });
 const port = (number: number, family: string, target = 'Open to the internet') =>
-  finding(`Port ${number} over ${family}: ${target}`);
+  finding(`Port ${number} over ${family}: ${target}`, { id: `port:tcp/${number}|${family.toLowerCase()}` });
 const textsOf = (key: CheckKey, found: CheckDifference[], history: PublicSshHistory = 'closed_before') =>
   describeFindings(key, found, history).map(({ text }) => text);
 
@@ -32,6 +32,17 @@ describe('the text about public SSH', () => {
       'Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4',
     ]);
     expect(describeFindings('ssh_public_ports', found, 'unknown')[0]?.differences).toEqual(found);
+  });
+
+  it('calls only the ports of the setup never closed, and only where they are open to everybody', () => {
+    const git = port(2222, 'IPv4');
+    expect(textsOf('ssh_public_ports', [git, port(22, 'IPv4')], 'never_closed')).toEqual([
+      'Public SSH was never closed: port 22 is open to the internet over IPv4',
+      'Public SSH is open: port 2222 over IPv4',
+    ]);
+    expect(textsOf('ssh_public_ports', [git, port(22, 'IPv4', 'Open to 203.0.113.9')], 'never_closed')).toEqual([
+      'Public SSH is open: port 2222 over IPv4; port 22 over IPv4, for 203.0.113.9',
+    ]);
   });
 
   it('keeps address families apart only where their ports differ', () => {

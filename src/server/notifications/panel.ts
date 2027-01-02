@@ -16,7 +16,7 @@ import { markOfId, portId } from '../checks/observation';
 import { listOpenLines, type OpenLine } from '../checks/readChecks';
 import type { Database, Reader } from '../database/connection';
 import { machine, notification } from '../database/schema';
-import { isUnread } from './startPanel';
+import { isUnread, mayBeAboutCheck } from './startPanel';
 import { formatMoment } from '../formatMoment';
 import { getTimezone } from '../timezone';
 
@@ -51,9 +51,6 @@ const listOldLines = ({ body }: Told) =>
 const isLineOf = (line: string, difference: CheckDifference) =>
   line.endsWith(`: ${describeDifference(difference)}`) ||
   (difference.actual === null && line.endsWith(`: not there any more: ${difference.expected ?? 'unknown'}`));
-/** It had another value when the message was written, which nobody can find in its text now. */
-const hasChangedSince = (difference: CheckDifference, saidAt: string) =>
-  difference.firstSeenAt > saidAt && openSinceOf(difference) <= saidAt;
 const portOfSsh = { id: portId('tcp', defaultSshPort), expected: null, actual: `${sshListensOn}${defaultSshPort}` };
 
 function listTold(message: Told): ToldThing[] {
@@ -93,14 +90,16 @@ function readPresentState(database: Reader, messages: readonly Told[]): (message
     const told = isCheckMessage(message) ? listTold(message) : [];
     const isToldBy = ({ key, history, differences }: OpenLine, { isAbout, isOpenSsh }: ToldThing) =>
       differences.some((difference) => isAbout(key, difference)) ||
-      (isOpenSsh && history === 'never_closed' && differences.some(({ id }) => isAboutOpenSsh({ key, id })));
+      (isOpenSsh &&
+        history === 'never_closed' &&
+        differences.some((difference) => isAboutOpenSsh({ key, ...difference })));
     const open = lines.filter(
       (line) => line.machineId === message.machineId && told.some((thing) => isToldBy(line, thing)),
     );
     const isAllOpen = open.length > 0 && told.every((thing) => open.some((line) => isToldBy(line, thing)));
     const isNeverClosed = open.every(
       ({ key, history, differences }) =>
-        history === 'never_closed' && differences.every(({ id }) => isAboutOpenSsh({ key, id })),
+        history === 'never_closed' && differences.every((difference) => isAboutOpenSsh({ key, ...difference })),
     );
     const isSaidBelow = (text: string) =>
       open.some((line) => line.text === text || line.differences.some((difference) => isLineOf(text, difference))) ||
@@ -109,9 +108,11 @@ function readPresentState(database: Reader, messages: readonly Told[]): (message
     const mayHaveChanged =
       isOldCheckMessage(message) &&
       lines.some(
-        ({ machineId, differences }) =>
+        // It can have had another value then, which nobody can find in the text now.
+        ({ machineId, key, differences }) =>
           machineId === message.machineId &&
-          differences.some((difference) => hasChangedSince(difference, message.createdAt.toISOString())),
+          differences.some(({ severity }) => severity === 'critical') &&
+          mayBeAboutCheck(message.body, key),
       );
     return {
       isOver: isCheckMessage(message) && open.length === 0 && !mayHaveChanged,
