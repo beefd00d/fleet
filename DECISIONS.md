@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.142.0 |
+| Version | 0.143.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 01:12 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -683,3 +683,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 826 | Lists to review are one line per machine, and a reason on the dashboard that never changes the status | They are a task and no problem. Section 8 of the spec does not count them as a warning |
 | 827 | Silence that a later check from outside finds counts for the page state only where both ports of SSH answered before. Otherwise the page names the check and stays at "not confirmed" | The owner could never get rid of "has not been checked". Silence alone is still no proof, as for the lockdown |
 | 828 | With `IPV6=no` in UFW, the policies that the kernel has for IPv6 decide. If nobody can read them, an open finding stays and no new one comes | UFW then blocks IPv6. The setting alone made a false critical finding |
+| 835 | Two lines of `systemd-ssh-generator` on Debian 13 are not counted as errors. They are compared to the letter, counted apart, and shown on the tab Errors with their texts and the reason. The list is in the code, and the owner's own rules stay as they are | Nearly all of 102 errors in 1.5 hours were these, and hid the real ones. The spec calls priority 0 to 3 an error, lets messages be hidden, and wants the number of what is hidden. Hiding the whole program would also hide a real fault of it |
+| 836 | `log_silence` asks for a full check of the Fleet host when its hourly audit says something else about where its logs go than what Fleet saved. `install.sh` has the audit renewed after it changed `vlagent.service` | Only a full check reads that part, every 6 hours, and no job tells Fleet that the installer ran. A full check every hour would change the owner's schedule |
+| 837 | A silent machine is still told after 15 minutes, as the spec says, so after up to 20 with a look every 5 minutes. **Check now** also runs that look, and the guide and the card name the time | The result of that check stood on the page after **Check now** as if it were new. Less than 15 minutes would alarm at each restart |
+| 838 | After the first log server, the job says to set up the second one before **Send from all machines**. Sending to one stays possible | The spec wants two copies, and each machine needs another job for the second one. The guide said so already |
+| 839 | Ports from 32768 to 60999 of `tailscaled` on the tailnet address are not suggested as monitors. Other programs there are | They are another number after each restart. What Tailscale Serve publishes has a chosen port, and a service of the owner can have a high one |
+| 840 | The role is called by its name in Fleet, **Logging**, in forms, cards, messages and guides, and `log` only where the code is meant. The card and the messages read the name from the database | It is the name in the spec and on the form, and the owner can rename it |
