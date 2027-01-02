@@ -613,6 +613,8 @@ export const checkDifferenceSchema = z.object({
   /** The owner said in a review that it is not expected. So no job of Fleet can make it expected again. */
   isRejected: z.boolean().optional(),
 });
+/** Before what it means, for what the owner unticked in a review. */
+export const rejectedText = 'You said that this is not expected when you reviewed the list.';
 export type CheckDifference = z.infer<typeof checkDifferenceSchema>;
 
 /** Tried from outside on every public address, beside the ports that the machine itself says are in use or allowed. */

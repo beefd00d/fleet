@@ -3,6 +3,7 @@ import {
   checkDefinitions,
   harmSchema,
   outsideCheckKeys,
+  rejectedText,
   type CheckDifference,
   type CheckKey,
   type CheckSeverity,
@@ -170,7 +171,7 @@ export function compare(
     if (!same) return difference;
     const openSince = openSinceOf(same);
     const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
-    const ofOwner = before?.isRejected ? { meaning: before.meaning, isRejected: true } : {};
+    const ofOwner = same.isRejected ? { meaning: `${rejectedText} ${difference.meaning}`, isRejected: true } : {};
     return { ...difference, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.

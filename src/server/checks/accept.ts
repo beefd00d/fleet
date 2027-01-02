@@ -1,5 +1,11 @@
 import { and, eq } from 'drizzle-orm';
-import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDifference } from '../../shared';
+import {
+  checkDefinitions,
+  type ChangeResult,
+  type CheckAcceptance,
+  type CheckDifference,
+  rejectedText,
+} from '../../shared';
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
@@ -82,7 +88,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
             ...(harm && { harm }),
             ...(answeredAt && { answeredAt }),
             isRejected: true,
-            meaning: 'You said that this is not expected when you reviewed the list.',
+            meaning: rejectedText,
           })),
         ];
         accepted = `${definition.title}: ${shortList(reviewed.map(({ value }) => value))}`;

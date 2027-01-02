@@ -1815,6 +1815,15 @@ describe('what a setup found beside its own work', () => {
     check();
     expect(read('accounts_logins')).toMatchObject(found);
     expect(messages()).toEqual([]);
+    set(
+      'accounts.login_users',
+      valueOf<{ name: string }[]>('accounts.login_users').map((user) =>
+        user.name === 'ubuntu' ? { ...user, password: 'locked' } : user,
+      ),
+    );
+    check();
+    const [changed] = read('accounts_logins').differences;
+    expect(changed?.meaning).toMatch(/^You said that this is not expected.* This user can log in/);
     removeUser('ubuntu');
     check();
     expect(read('accounts_logins').state).toBe('ok');
@@ -1851,6 +1860,23 @@ describe('what a setup found beside its own work', () => {
     expect(ofUbuntu('accounts_logins')).toHaveLength(1);
     expect(save('accounts_logins')).toEqual({ ok: true });
     expect(read('accounts_logins')).toMatchObject({ state: 'ok', review: null });
+  });
+
+  it('still waits for the owner after another job of Fleet on a machine that 0.3.0 set up', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    recordEvent(database, { machineId, type: 'machine_set_up', message: 'The setup has finished', actor: 'fleet' });
+    for (const row of database.select().from(expectedState).all()) {
+      const expected = JSON.parse(JSON.stringify(row.expected).replaceAll(',"review":"needed"', '')) as JsonValue;
+      database.update(expectedState).set({ expected }).where(eq(expectedState.id, row.id)).run();
+    }
+    finishJob('set_up_machine');
+    check();
+    check();
+    for (const key of keys) {
+      expect(read(key).state).toBe('not_reviewed');
+      expect(ofUbuntu(key)).toHaveLength(1);
+    }
   });
 
   it.each([

@@ -47,7 +47,7 @@ import {
 } from './observation';
 import { listDokployChanges } from './dokployChanges';
 import { isOrder, judgeOrder } from './orderOfRules';
-import { markForReview, markReviewed } from './reviewLists';
+import { markForReview, markReviewed, readSetUpMachines, readWithReview } from './reviewLists';
 
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
@@ -114,6 +114,8 @@ export function saveResults(
   const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
+  // Marks the lists of a setup by 0.3.0 before a job of Fleet adds marks of its own.
+  const setUpMachines = readSetUpMachines(transaction);
   // A setup can have prepared the machine for Dokploy, and that is work of Fleet too.
   const ofDokploy = isSetUp ? listDokployChanges(transaction, subject) : [];
   for (const key of keys) {
@@ -138,7 +140,10 @@ export function saveResults(
           key,
           previous,
           observation: found,
-          expected: withoutNarrowed(key, readExpected(expectedRow), { found, hasRuleClosed: judged.hasRuleClosed }),
+          expected: withoutNarrowed(key, readWithReview(key, expectedRow, setUpMachines), {
+            found,
+            hasRuleClosed: judged.hasRuleClosed,
+          }),
         });
     const { observation, expected } =
       key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
