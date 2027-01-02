@@ -4,11 +4,19 @@ import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { readPublicSshHistory } from '../ssh/publicSshHistory';
-import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
-import { readActual, readExpected, worstOf, type Actual, type ExpectedItem } from './compare';
+import { isFirewallLeftOut, readCheckActions } from './checkActions';
+import { readActual, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
 import { describeFindings, joinLines } from './findingText';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
+import {
+  findItemsToReview,
+  markOfItem,
+  markOfList,
+  markReviewed,
+  readSetUpMachines,
+  readWithReview,
+} from './reviewLists';
 
 const changedMeanwhile =
   'This changed after the page was loaded, so nothing was accepted. Review the current findings and choose again';
@@ -19,28 +27,19 @@ const notLeftOut = "Fleet already checks this machine's firewall, or does not ch
 export const markOfDifference = ({ id, actual, state }: Pick<CheckDifference, 'id' | 'actual' | 'state'>) =>
   markOf(id, state === undefined ? actual : JSON.stringify([actual, state]));
 
-/** Stands for a whole list, so that nothing can be added to it while the owner reads it. */
-export const markOfList = ({ items }: Actual) =>
-  markOf(
-    'list',
-    JSON.stringify([
-      items.map(({ id, value }) => [id, value]).sort(([first = ''], [second = '']) => (first < second ? -1 : 1)),
-      // The first rule of a firewall that fits counts, so their order is a part of what was seen.
-      items.filter(isRuleOfUfw).map(({ value }) => value),
-    ]),
-  );
-
 type Target = Pick<CheckAcceptance, 'machineId' | 'checkKey'>;
 const findRow = (table: typeof checkResult | typeof expectedState, { machineId, checkKey }: Target) =>
   and(eq(table.machineId, machineId), eq(table.checkKey, checkKey));
 
 /**
  * **This is expected**: takes what the owner saw into the expected state, and nothing else. What was found after the page was loaded stays
- * open, and something that changed meanwhile stops all of it.
+ * open, and something that changed meanwhile stops all of it. What the owner says is not expected in a list becomes a finding, which has
+ * **Fix it**.
  */
 export function acceptCheck(database: Database, acceptance: CheckAcceptance, actor: string): ChangeResult {
   const { machineId, checkKey, reason } = acceptance;
   const seen = new Set(acceptance.seen);
+  const unexpected = new Set(acceptance.unexpected);
   const definition = checkDefinitions[checkKey];
   return database.transaction(
     (transaction): ChangeResult => {
@@ -48,21 +47,54 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       const row = transaction.select().from(checkResult).where(findRow(checkResult, acceptance)).get();
       if (!row) return { ok: false, problem: 'Fleet no longer has a result for this check' };
       const actual = readActual(row);
-      const open = row.differences ?? [];
+      let open = row.differences ?? [];
       const expectedRow = transaction.select().from(expectedState).where(findRow(expectedState, acceptance)).get();
-      const known = readExpected(expectedRow);
+      const setUpMachines = readSetUpMachines(transaction);
+      const known = readWithReview(checkKey, expectedRow, setUpMachines);
+      const toReview = findItemsToReview(checkKey, actual, expectedRow, setUpMachines);
       let items: ExpectedItem[];
       let accepted: string;
-      if (!actual.isReviewed) {
-        if (!needsReview(actual)) return { ok: false, problem: nothingToAccept };
-        if (seen.size !== 1 || !seen.has(markOfList(actual))) return { ok: false, problem: changedMeanwhile };
-        items = actual.items.map((item) => ({ ...item }));
-        accepted = `${definition.title}: ${shortList(items.map(({ value }) => value))}`;
+      if (!actual.isReviewed && !toReview) return { ok: false, problem: nothingToAccept };
+      if (toReview && (!actual.isReviewed || seen.has(markOfList(toReview)))) {
+        const isRejected = (item: ExpectedItem) => unexpected.has(markOfItem(item));
+        const rejected = toReview.filter(isRejected);
+        if (seen.size !== 1 || !seen.has(markOfList(toReview)) || unexpected.size > rejected.length)
+          return { ok: false, problem: changedMeanwhile };
+        const reviewed = toReview.filter((item) => !isRejected(item));
+        const isReviewedNow = ({ id }: ExpectedItem) => toReview.some((item) => item.id === id);
+        items = [
+          ...(actual.isReviewed ? (known ?? []).filter((item) => !isReviewedNow(item)) : []),
+          ...reviewed.map((item) => markReviewed(checkKey, item)),
+        ];
+        // What could not be read completely can still be there.
+        const isThere = ({ id }: ExpectedItem) =>
+          actual.problem !== null || actual.items.some((item) => item.id === id);
+        const added = rejected.filter((item) => isThere(item) && !open.some(({ id }) => id === item.id));
+        open = [
+          ...open,
+          ...added.map(({ id, value, state, harm, answeredAt }) => ({
+            id,
+            severity: definition.severity,
+            expected: null,
+            actual: value,
+            firstSeenAt: new Date().toISOString(),
+            ...(state && { state }),
+            ...(harm && { harm }),
+            ...(answeredAt && { answeredAt }),
+            isRejected: true,
+            meaning: 'You said that this is not expected when you reviewed the list.',
+          })),
+        ];
+        accepted = `${definition.title}: ${shortList(reviewed.map(({ value }) => value))}`;
+        if (rejected.length > 0) accepted += `. Not expected: ${shortList(rejected.map(({ value }) => value))}`;
       } else {
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
-        if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
+        if (chosen.length !== seen.size || unexpected.size > 0) return { ok: false, problem: changedMeanwhile };
         const present = actual.items.filter(isIn(chosen));
-        items = [...(known ?? []).filter(({ id }) => !chosen.some((entry) => entry.id === id)), ...present];
+        items = [
+          ...(known ?? []).filter(({ id }) => !chosen.some((entry) => entry.id === id)),
+          ...present.map((item) => markReviewed(checkKey, item)),
+        ];
         if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, present.some(isOrder));
         accepted = joinLines(
           describeFindings(checkKey, chosen, readPublicSshHistory(transaction, machineId)).map(({ text }) => text),
@@ -82,7 +114,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
           })
           .run();
       }
-      const differences = open.filter((entry) => actual.isReviewed && !seen.has(markOfDifference(entry)));
+      const differences = open.filter((entry) => !seen.has(markOfDifference(entry)));
       const isWhole = actual.problem === null && actual.notChecked === null;
       const isStillUnknown = row.status === 'unknown' && actual.problem !== null;
       const status = isStillUnknown ? 'unknown' : differences.length > 0 ? 'changed' : isWhole ? 'ok' : 'unknown';

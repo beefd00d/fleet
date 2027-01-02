@@ -1,5 +1,6 @@
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
 import { defaultSshPort, readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRule } from '../../shared';
+import { markReviewed } from './reviewLists';
 import type { Transaction } from '../database/connection';
 import { job, jobStep, type checkResult } from '../database/schema';
 import { readFleetRules } from '../firewall/fleetRules';
@@ -152,7 +153,9 @@ export function adoptOwnChanges(
   const { items, problem } = observation;
   // What was a finding before the job is not its work, and only the owner ends it. A check while it ran can have found its work already.
   const wasOpen = ({ id }: { id: string }, { startedAt }: OwnChange) =>
-    (previous.differences ?? []).some((entry) => entry.id === id && new Date(entry.firstSeenAt) < startedAt);
+    (previous.differences ?? []).some(
+      (entry) => entry.id === id && (entry.isRejected || new Date(entry.firstSeenAt) < startedAt),
+    );
   const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
   const isWorkOf = (item: ObservedItem) => (change: OwnChange) =>
     item.origin === change.origin && (!change.values || change.values.has(item.value)) && !wasOpen(item, change);
@@ -165,7 +168,7 @@ export function adoptOwnChanges(
     );
   const adopted = [
     ...expected.filter((entry) => !own.some(({ id }) => id === entry.id) && !isTakenAway(entry)),
-    ...own.map(toExpected),
+    ...own.map((item) => markReviewed(key, toExpected(item))),
   ];
   if (key !== 'firewall_rules' || problem !== null) return adopted;
   return adoptLoaded(adopted, {

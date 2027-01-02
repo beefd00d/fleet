@@ -5,6 +5,7 @@ import { checkResult, notification } from '../database/schema';
 import { worstOf } from '../checks/compare';
 import { describeFindings } from '../checks/findingText';
 import { listJudgedMachines } from '../checks/judgedMachines';
+import { formatMoment } from '../formatMoment';
 import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { cleanText, cutText } from './messageText';
 import { notify } from './notify';
@@ -155,15 +156,15 @@ function listResults(database: Reader) {
 
 /** One line for each machine, because one that is away fails all of its checks. */
 function listUnansweredMachines(database: Reader, now: Date): Line[] {
-  const counts = new Map<string, number>();
+  const unread = new Map<string, Date[]>();
   for (const { machineName, result } of listResults(database)) {
     const { status, unknownSince } = result;
     if (status !== 'unknown' || !unknownSince || now.getTime() - unknownSince.getTime() < dayMilliseconds) continue;
-    counts.set(machineName, (counts.get(machineName) ?? 0) + 1);
+    unread.set(machineName, [...(unread.get(machineName) ?? []), unknownSince]);
   }
-  return [...counts].map(([machineName, count]) => ({
+  return [...unread].map(([machineName, times]) => ({
     severity: 'warning',
-    text: `${machineName}: ${count === 1 ? '1 check has' : `${count} checks have`} not worked for more than 24 hours`,
+    text: `${machineName}: ${times.length === 1 ? '1 check' : `${times.length} checks`} cannot be read since ${formatMoment(new Date(Math.min(...times.map(Number))))}`,
   }));
 }
 

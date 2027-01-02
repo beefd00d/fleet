@@ -9,7 +9,14 @@ import { checkResult, machine, machineAddress, notification, snapshot } from '..
 import { recordEvent } from '../../src/server/events/events';
 import { readPanel } from '../../src/server/notifications/panel';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { noLook, publicSshClosed, saveUnfinishedCheck } from '../../src/server/ssh/lockdownState';
+import {
+  noLook,
+  publicSshClosed,
+  saveAnswers,
+  saveLockdownState,
+  saveUnfinishedCheck,
+} from '../../src/server/ssh/lockdownState';
+import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { readPublicSshHistory, saveClosing } from '../../src/server/ssh/publicSshHistory';
 import { parseAudit, type CheckKey } from '../../src/shared';
 import { createFullAudit, setAnswer, valueOf, type AuditAnswer } from '../systemAudit';
@@ -759,6 +766,57 @@ describe('a machine whose openings change', () => {
     check({ openings, ipv4: '192.0.2.8' });
     expect(bodies()).toHaveLength(1);
     expect(bodies()[0]).toContain(breakIn);
+  });
+});
+
+describe('what the Overview says about a look from outside', () => {
+  const lockedDownAt = '2026-12-30T12:00:00Z';
+  const overview = () => readPublicSsh(database, machineId, settings);
+  beforeEach(() => {
+    addAddress('ipv6');
+    const state = {
+      isLockedDown: true,
+      since: lockedDownAt,
+      closedAddresses: [addresses.ipv4],
+      hasCheckFinished: true,
+    };
+    saveLockdownState(database, machineId, { ...state, isRestartChecked: true });
+  });
+
+  it('names the time of the check that tried IPv6, and not that nobody did', () => {
+    check({ ...closed });
+    expect(overview()?.finding).toContain('It has not been checked from outside over IPv6');
+    check({ ...closed, tried: ['ipv4', 'ipv6'] });
+    expect(overview()).toMatchObject({ state: 'closed_unseen' });
+    expect(overview()?.finding).not.toContain('It has not been checked');
+    expect(overview()?.finding).toContain('got no response from SSH over IPv6 (2001:db8::7)');
+  });
+
+  it('learns nothing from the silence of a machine that is off', () => {
+    const answered = [22, 5822].map((port) => ({ host: addresses.ipv6, port }));
+    saveAnswers(database, machineId, { answered, lost: [] });
+    check({ ...closed, tried: ['ipv4', 'ipv6'], loginFails: true });
+    expect(overview()?.state).toBe('closed_unseen');
+  });
+
+  it('calls it closed when both ports answered there before', () => {
+    const answered = [22, 5822].map((port) => ({ host: addresses.ipv6, port }));
+    saveAnswers(database, machineId, { answered, lost: [] });
+    check({ ...closed, tried: ['ipv4', 'ipv6'] });
+    expect(overview()?.state).toBe('closed');
+  });
+
+  it('forgets the silence when something answers, and does not count one from before the lockdown', () => {
+    check({ ...closed, tried: ['ipv4', 'ipv6'] });
+    check({ ...closed, tried: ['ipv6'], closedAnswer: 'refused' });
+    expect(overview()?.finding).toContain('It has not been checked from outside over IPv6');
+    check({ ...closed, tried: ['ipv6'] });
+    saveLockdownState(database, machineId, {
+      isLockedDown: true,
+      since: '2027-01-30T12:00:00Z',
+      hasCheckFinished: true,
+    });
+    expect(overview()?.finding).not.toContain('got no response from SSH');
   });
 });
 

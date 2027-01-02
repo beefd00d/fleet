@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.141.0 |
+| Version | 0.142.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:56 CST |
+| Last modified | 2027-01-02 01:12 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -752,6 +752,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
   public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. `quick_check` notices it within the hour, on fewer ports: see "Checks". The daily look logs in nowhere, does not see IPv6 without a route, and silence
   changes nothing. A refusal comes from a machine that the firewall lets it reach or from a firewall, and Fleet cannot tell which, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+- **Later checks from outside count too.** `readSilentAddresses` (`publicSshHistory.ts`) has the time of the last check in which both ports of an address were silent and the machine itself answered, if nothing has answered there since. A machine that is off is silent too. `describeState` uses it when it is newer than the lockdown, also for the central machine. Where both ports had answered before, the address counts as closed. Otherwise the page names the check and says that silence alone does not show that SSH is closed, and the state stays `closed_unseen`. The finding `ssh_public_ports` uses the same answers.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
   page says "does not know" after a cut-off one. `full_check` logs in and reads it again every 6 hours, unless the owner changed that. The page shows when it was read, and
@@ -1745,6 +1746,15 @@ What could not be read or tried is no sign: a login or a look that failed neithe
 
 **Two kinds of checks** (`appliesFrom`). `always` is a rule that holds everywhere, such as "UFW is on": `expected_state` has only the exceptions that the owner accepted. `reviewed` is a list, such as the users: before somebody said what is
 expected, the state is "not reviewed" and nothing alerts. A machine that Fleet sets up gets its lists at the end of the setup (`finishSetup`). For others the owner accepts them once. An empty list that was read completely needs no review, because nothing can hide in it.
+
+**What a setup found and Fleet did not make** (`src/server/checks/reviewLists.ts`) is expected, so a later change alerts, but it is "not reviewed" until the owner has looked. This holds for `ssh_keys`, `accounts_logins` and `accounts_sudo`:
+
+- `markForReview` gives such an item `review: 'needed'`. Items with the origin `fleet` and what every Debian and Ubuntu has (`builtIn`) get none. For a setup by 0.3.0, which marked nothing, `readWithReview` decides the same when it reads, also when the owner had accepted one thing in the list.
+- The database status stays `ok`. Only `stateOf` in `readChecks.ts` makes `not_reviewed` of it, and no message is sent. What a setup did for Dokploy is not asked about.
+- `readOrigins` says where a line comes from: cloud-init by its file in `/etc/sudoers.d`, the initial user by the logins of the setups, and whether a user has a key and becomes root without a password. The step `finalize` writes the same lines to its output and names the review in its note.
+- A line that the owner unticks leaves the expected state and becomes an open finding, so **Fix it** works. Nothing is removed automatically, and no message is sent, because the owner just said it. `isRejected` in the finding keeps a job of Fleet from making it expected again.
+
+**Lists to review are one line per machine** (`splitChecks` in `checkText.ts`), with their number. The dashboard has the number as a reason (`tasks` in `health.ts`), which never changes the status of a machine.
 
 **`ok` is said only when everything was read and nothing is open.** What follows from that:
 

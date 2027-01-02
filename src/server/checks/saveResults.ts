@@ -45,7 +45,9 @@ import {
   type Observation,
   type Subject,
 } from './observation';
+import { listDokployChanges } from './dokployChanges';
 import { isOrder, judgeOrder } from './orderOfRules';
+import { markForReview, markReviewed } from './reviewLists';
 
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
@@ -112,6 +114,8 @@ export function saveResults(
   const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
+  // A setup can have prepared the machine for Dokploy, and that is work of Fleet too.
+  const ofDokploy = isSetUp ? listDokployChanges(transaction, subject) : [];
   for (const key of keys) {
     const previous = results.get(key);
     const expectedRow = expectations.get(key);
@@ -125,7 +129,11 @@ export function saveResults(
     const isReviewedNow =
       isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && found.problem === null && !found.isBlind;
     const known = isReviewedNow
-      ? found.items.map(toExpected)
+      ? found.items.map((item) =>
+          ofDokploy.some((change) => change.key === key && change.values.has(item.value))
+            ? markReviewed(key, toExpected(item))
+            : markForReview(key, toExpected(item)),
+        )
       : adoptOwnChanges(transaction, subject, {
           key,
           previous,

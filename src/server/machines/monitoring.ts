@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   checkAreas,
   checkDefinitions,
+  describeListsToReview,
   isCheckKey,
   monitoringServices,
   networkSnapshotSchema,
@@ -15,6 +16,7 @@ import {
   type MonitoringService,
   type TrueNasData,
 } from '../../shared';
+import { countListsToReview } from '../checks/readChecks';
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
@@ -105,10 +107,9 @@ function describeFindings(rows: CheckRow[], now: Date) {
     );
     return found.length === 0 ? [] : [`${start}: ${[...new Set(areas)].join(', ')}`];
   };
-  const isBlind = rows.some(
-    ({ status, unknownSince }) =>
-      status === 'unknown' && unknownSince && now.getTime() - unknownSince.getTime() > millisecondsPerDay,
-  );
+  const unreadSince = rows
+    .flatMap(({ status, unknownSince }) => (status === 'unknown' && unknownSince ? [unknownSince.getTime()] : []))
+    .filter((since) => now.getTime() - since > millisecondsPerDay);
   return {
     criticals: describe(
       'Critical finding',
@@ -119,7 +120,9 @@ function describeFindings(rows: CheckRow[], now: Date) {
         'Finding',
         open.filter(({ isCritical }) => !isCritical),
       ),
-      ...(isBlind ? ['Checks have not worked for over a day'] : []),
+      ...(unreadSince.length > 0
+        ? [`Checks cannot be read since ${formatMoment(new Date(Math.min(...unreadSince)))}`]
+        : []),
     ],
   };
 }
@@ -177,6 +180,7 @@ export function readMonitoring(
   );
   const logErrorsOf = readErrorCounts(database, { machineId, now });
   const ownWarnings = listWarnings(database);
+  const listsToReview = countListsToReview(database, machineId);
   const limits = readHealthLimits(database);
   const polls = new Map(services.map((service) => [service, readPollState(database, service)]));
   const ageOf = (service: MonitoringService, readAt: Date): SourceState['age'] => {
@@ -281,6 +285,7 @@ export function readMonitoring(
         sources,
         criticals: found.criticals,
         warnings,
+        tasks: listsToReview.has(id) ? [describeListsToReview(listsToReview.get(id) ?? 0)] : [],
         comparableMilliseconds,
       }),
       sources: sources.map(({ readAt, ...source }) => ({ ...source, readAt: formatMoment(readAt) })),

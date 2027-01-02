@@ -848,7 +848,7 @@ describe('the daily summary', () => {
         'CRITICAL: atlas, Accounts: A new user can log in: sam CRITICAL: made up. A new user can log in.',
         'atlas, Tailscale: Tailscale SSH is off: no longer there: unknown. Something differs.',
         'atlas, Services: The clock may be wrong',
-        'atlas: 1 check has not worked for more than 24 hours',
+        `atlas: 1 check cannot be read since ${new Date(now - 25 * hour).toISOString()}`,
         'Traffic of atlas is at 80%',
       ].join('\n'),
     });

@@ -51,6 +51,8 @@ export const judgeFirewallOn: Judge = (subject) => {
 
 const loadedDefault = (family: string) => `loaded ${family}`;
 
+const leftOutDefault = 'ipv6';
+
 export const judgeFirewallDefaults: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const lets = (id: string, value: string, what: string): ObservedItem => ({
@@ -80,9 +82,13 @@ export const judgeFirewallDefaults: Judge = (subject) => {
       items.push(lets('incoming', `Incoming: ${showText(incoming ?? 'not set')}`, 'What comes in'));
     if (!refusing.includes(routed ?? ''))
       items.push(lets('routed', `Forwarded: ${showText(routed ?? 'not set')}`, 'What passes through to containers'));
-    if (!settings.ipv6) items.push(lets('ipv6', 'IPv6 is left out', 'Everything over IPv6'));
   }
   const loaded = present === 'missing' ? evidence.read('firewall.ufw_loaded') : present;
+  // With IPV6=no, UFW has no rules for IPv6 but blocks all of it, so only what the kernel does counts.
+  const ipv6Policies = loaded?.ipv6?.policies;
+  const isIpv6LeftOut = settings && typeof settings === 'object' && !settings.ipv6;
+  if (isIpv6LeftOut && ipv6Policies && !(isRefusing(ipv6Policies.input) && isRefusing(ipv6Policies.forward)))
+    items.push(lets(leftOutDefault, 'IPv6 is left out', 'Everything over IPv6'));
   const families = Object.entries(loaded ?? {});
   for (const [family, state] of families) {
     // While UFW is off, everything is let in, which `firewall_on` says already.
@@ -99,6 +105,7 @@ export const judgeFirewallDefaults: Judge = (subject) => {
   return {
     ...evidence.found(items),
     cannotTell: ({ id }) =>
+      (isIpv6LeftOut && !ipv6Policies && id === makeId('default', leftOutDefault)) ||
       families.some(([family, { active }]) => !active && id === makeId('default', loadedDefault(family))),
   };
 };

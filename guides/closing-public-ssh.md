@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the initial user
-version: 1.11.0
+version: 1.12.0
 created: 2026-12-30 06:45 CST
-modified: 2027-01-01 16:38 CST
+modified: 2027-01-02 01:12 CST
 tested:
 tested_versions:
 ---
@@ -69,6 +69,7 @@ Fleet cannot do this for the machine it runs on. Your workstation does it.
 - **A rule or an SSH server takes effect only after the next restart:** Fleet also reads what the machine would load then. The message says so, and names the file or the unit. Remove the rule, or turn that server off, and try again.
 - **SSH listens on another port:** Fleet turns off the ports that are set in the SSH server's configuration files. The message names a port that comes from somewhere else, such as a second SSH server. Turn that off, and try again.
 - **The page says that it has not been checked from outside over IPv6:** SSH is closed as far as the machine itself can tell. The Fleet host has no IPv6 connection. Choose a rented machine with IPv6 under **Machine that checks from outside** in **Settings > Checks**. Fleet then tries the IPv6 addresses of all other machines from there every hour, and the **Checks** tab says if SSH responds. The chosen machine cannot check itself. To be sure now, try `ssh -6 -p 5822 alex@<IPv6 address>` from a computer that has IPv6 and is not in your tailnet. It must not respond.
+- **The page says that a check from outside got no response, and that there is no earlier response:** the address was checked, and SSH did not respond there. Fleet has never seen SSH respond at that address, so it cannot tell a closed port from a network that does not work. To be sure, try the command above from a computer with IPv6.
 - **The page says that Fleet's connections get no response, and that there is no earlier response:** Fleet cannot tell a closed port from a network that does not work. The cause can be the network of the Fleet host, or SSH was closed there before Fleet first checked. The page keeps saying this until SSH has been open once and is closed again. You do not have to do that. To be sure, try `ssh -p 5822 alex@<address>` from a computer that is not in your tailnet. It must not respond.
 
 ## What "closed" means

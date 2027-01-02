@@ -19,12 +19,14 @@ import { findHomeNetwork, unknownHomeNetworkProblem } from '../machines/homeNetw
 import { readMainRoleCode } from '../machines/mainRole';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, listAccess, rootUser, type Access } from './access';
+import { readSilentAddresses } from './publicSshHistory';
 import { stopProgramsCommand, turnLingeringOnCommand, turnOffCommand, turnOnCommand } from './userCommands';
 import {
   describeRefusals,
   explainOpenings,
   findOpenings,
   listPublicAddresses,
+  readLastAnswers,
   readLockdownState,
   type DetectedLockdown,
   type LockdownState,
@@ -185,6 +187,10 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
 const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
   addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
+/** What checks from outside found silent after the lockdown. What was silent before it says nothing about it. */
+const readSilentSince = (database: Reader, machineId: string, since: string | null) =>
+  new Map([...readSilentAddresses(database, machineId)].filter(([, at]) => since === null || at > new Date(since)));
+
 const openedAgainReasons =
   'The machine may have undone its last change by itself, because the change was not confirmed in time. Otherwise, someone opened SSH on ' +
   'the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find lets the internet in.';
@@ -195,7 +201,7 @@ type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
 function describeState(
   database: Reader,
   target: typeof machine.$inferSelect,
-  lockdown: LockdownState | null,
+  lockdown: (LockdownState & { seenAt: Date }) | null,
   canClose: boolean,
 ): DescribedState {
   const { isCentral, hosting } = target;
@@ -250,19 +256,33 @@ function describeState(
     reasons.push('No check has finished since the last change or problem. If a job failed, it says why.');
   }
   const addresses = listPublicAddresses(database, target);
-  const isSeen = ({ address }: { address: string }) => closedAddresses.includes(address);
+  const silentAt = readSilentSince(database, target.id, lockdown.since);
+  const readLastAnswer = readLastAnswers(database, target.id);
+  const hasAnswered = (host: string) =>
+    [defaultSshPort, fleetSshPort].every((port) => readLastAnswer({ host, port }) !== null);
+  // Silence that a check found after the lockdown proves as much as that of the job.
+  const isSeen = ({ address }: { address: string }) =>
+    closedAddresses.includes(address) || (silentAt.has(address) && hasAnswered(address));
   const unproven = addresses.filter(({ address }) => unprovenAddresses.includes(address));
-  const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one));
-  if (isCentral) {
+  const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one) && !silentAt.has(one.address));
+  const silent = addresses.filter((one) => !isSeen(one) && !unproven.includes(one) && silentAt.has(one.address));
+  if (isCentral && silentAt.size === 0) {
     reasons.push('Fleet cannot check the Fleet host from outside.');
-  } else if (unseen.length + unproven.length > 0) {
+  } else if (unseen.length + unproven.length + silent.length > 0) {
     const seen = addresses.filter(isSeen);
-    const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
-      ' and ',
-    );
+    const families = [
+      ...new Set([...unseen, ...unproven, ...silent].map(({ family }) => addressFamilyLabels[family])),
+    ].join(' and ');
     if (seen.length > 0)
       reasons.push(`From outside, Fleet has confirmed that it is closed over ${describeAddresses(seen)}.`);
     if (unseen.length > 0) reasons.push(`It has not been checked from outside over ${describeAddresses(unseen)}.`);
+    for (const one of silent) {
+      reasons.push(
+        `The check from outside at ${formatMoment(silentAt.get(one.address) ?? lockdown.seenAt)} got no response from SSH over ` +
+          `${describeAddresses([one])}. There is no earlier response from every port of SSH there, so this alone does not ` +
+          'show that SSH is closed.',
+      );
+    }
     if (unproven.length > 0) {
       reasons.push(
         `Fleet's connections to ${describeAddresses(unproven)} get no response, but there is no earlier response from every port ` +

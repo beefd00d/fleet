@@ -23,6 +23,8 @@ const expectedItemSchema = z.object({
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
   answeredAt: z.array(z.string()).optional(),
+  /** Of what a setup found beside its own work: whether the owner has looked at it. */
+  review: z.enum(['needed', 'done']).optional(),
 });
 export type ExpectedItem = z.infer<typeof expectedItemSchema>;
 /** What is in `expected_state.expected`. For a rule that holds everywhere: the exceptions that the owner accepted. */
@@ -30,7 +32,7 @@ const expectedSchema = z.object({ items: z.array(expectedItemSchema) });
 
 /** What is in `check_result.actual`. */
 const actualSchema = z.object({
-  items: z.array(expectedItemSchema.omit({ missingSince: true })),
+  items: z.array(expectedItemSchema.omit({ missingSince: true, review: true })),
   /** Why something could not be read. */
   problem: z.string().nullable(),
   /** What nobody could look at. */
@@ -168,7 +170,8 @@ export function compare(
     if (!same) return difference;
     const openSince = openSinceOf(same);
     const firstSeenAt = before?.firstSeenAt ?? difference.firstSeenAt;
-    return { ...difference, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
+    const ofOwner = before?.isRejected ? { meaning: before.meaning, isRejected: true } : {};
+    return { ...difference, ...ofOwner, firstSeenAt, ...(openSince !== firstSeenAt && { openSince }) };
   });
   // What could not be read this time says nothing about what was open.
   const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>

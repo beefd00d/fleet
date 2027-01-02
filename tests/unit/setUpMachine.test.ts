@@ -1035,7 +1035,10 @@ describe('setting up a machine', () => {
       expect(output?.includes(problem)).toBe(fails);
       // The page of the job shows the note of a step that succeeded as a warning.
       expect(stateOf(id)).toMatchObject({
-        finalize: { state: 'succeeded', note: fails ? expect.stringContaining(problem) : null },
+        finalize: {
+          state: 'succeeded',
+          note: expect.stringContaining(fails ? problem : 'that Fleet did not create') as string,
+        },
       });
     },
   );

@@ -33,7 +33,13 @@
 - **Schedules show what Fleet always skips.** If a scheduled task never runs on a machine, such as benchmarks on the Fleet host, its schedule now says **Not on this machine** and why. Until now it said **On**, and **Settings > Schedules** showed a next run.
 - **`install.sh` names the right certificate limit.** If Let's Encrypt refuses a certificate, it now says whether the limit for the machine's name or for your whole tailnet is used up, and until when to wait. It no longer ends with an error for this, and it still shows how to close public SSH.
 - **A lockdown that fails ends sooner.** If `install.sh --lockdown` loses its connection, it says when the machine undoes the lockdown automatically. After that time, it also checks the public address and tells you if the undo ran.
+- **Fleet names the users, SSH keys and rights to become root that it did not create.** Until now, a setup accepted them without a word, for example the user `ubuntu` from cloud-init with an SSH key and root without a password. They are now under "lists to review" on the **Checks** tab, with where they come from if Fleet knows it.
+  Keep them, or untick them to get a finding with **Fix it**. **This also appears for machines that you set up before this update.** Fleet removes nothing by itself.
+- **Lists to review are one line per machine,** with their number, on the **Checks** page, the machine's **Checks** tab and the dashboard. They do not change a machine's status.
 - **Smaller changes:**
+  - A check that cannot be read now says since when, also on the dashboard.
+  - The **Overview** tab no longer says that SSH has not been checked over IPv6 after a check from outside did so.
+  - With `IPV6=no` in UFW's settings, Fleet no longer says that everything over IPv6 is let in while the firewall blocks it.
   - After you change a firewall rule, the open **Firewall** tab shows the result without a reload.
   - **Settings > Health limits** looks like the other settings pages.
   - The finding about port 22 now says when the SSH server there is the machine's own, and how to close the port.

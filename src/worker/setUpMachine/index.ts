@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { listForeignAccess } from '../../server/checks/readChecks';
 import { saveResults } from '../../server/checks/saveResults';
 import { queueAfterSetup } from '../../server/benchmarks/queueBenchmark';
 import { readSubject } from '../../server/checks/subject';
@@ -44,14 +45,13 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
 export const finishSetup: Step = async (context) => {
   const { database, settings, job, log } = context;
   const keyProblem = await removeSetupKey(context);
-  const result = keyProblem === null ? succeeded : succeededWith(keyProblem);
   const target = database
     .select()
     .from(machine)
     .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
     .get();
   // It was set up before. What somebody changed since then must not become the expected state without the owner.
-  if (!target) return result;
+  if (!target) return keyProblem === null ? succeeded : succeededWith(keyProblem);
   const found = await readNewMachine(context, target);
   database.transaction(
     (transaction) => {
@@ -72,7 +72,14 @@ export const finishSetup: Step = async (context) => {
     { behavior: 'immediate' },
   );
   if (found) log('Saved the users, keys, rules and ports as the expected state');
-  return result;
+  const toReview = listForeignAccess(database, target.id);
+  for (const { text, hint } of toReview) log(`To review, not created by Fleet: ${text}${hint ? `. ${hint}` : ''}`);
+  const reviewNote =
+    toReview.length > 0
+      ? 'This machine has users, SSH keys or rights to become root that Fleet did not create. Review them on the Checks tab: keep or remove each'
+      : null;
+  const notes = [keyProblem, reviewNote].filter((note) => note !== null);
+  return notes.length === 0 ? succeeded : succeededWith(notes.join('. '));
 };
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;

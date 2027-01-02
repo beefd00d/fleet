@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.157.0 |
+| Version | 0.158.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:56 CST |
+| Last modified | 2027-01-02 01:19 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -404,3 +404,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 590 | Public SSH can be called "never closed" although it was closed once, when Fleet has no trace of that: it was closed by hand or by the provider and opened again before Fleet's first check, between two checks, or while every check failed, and no mark of a lockdown is on the machine. Or the firewall of the provider closed it from the start on one of several addresses, and it opens there on a new address. The same for an update from 0.3.0 when port 22 was open in its last result and its history does not show that it was closed | The finding is critical and was told, but the page calls it an unfinished setup | If you did close public SSH on that machine, treat it as a possible break-in. Close it with Fleet or `install.sh --lockdown`, which leave a mark. Somebody with root can remove the mark |
 | 591 | When you accepted that public SSH is open, it stays accepted until a whole check finds it closed on the machine itself. So you get no message when it was closed and is open again, if only the firewall of the provider had closed it while the rules of the machine stayed open, if a part of each check failed in the meantime (such as no route over IPv6), if you had accepted a rule for one address beside one for everybody and a part of the very check that saw the second one go had failed, or if all of it happened between two checks | No message, however long it was closed | Close public SSH with Fleet or `install.sh --lockdown`, not only at the provider, and press **Check now**. Do not accept the finding on a machine that only the provider closes |
 | 592 | False alarms about a possible break-in: a machine whose public SSH was never closed counts as closed before after one look from outside without an answer, when SSH answers although its firewall rules say that it is closed, or after a job that began to close it and was undone. When you accepted open SSH and then close only the firewall, the message about SSH that still listens on port 22 warns too. When the rules let in only one address but Fleet gets an answer, and you accepted that, a look without an answer is told once. If the finding is open and not accepted, it is told again after each such look | A message that says that someone may have broken in, on a machine that was open all the time | Close public SSH, or accept the finding if it is open on purpose |
+| 593 | While SSH of the Fleet host responds from outside, its **Overview** tab can say that it has not been checked from outside. The **Checks** tab has the finding | Misleading text on one tab | Read the **Checks** tab |

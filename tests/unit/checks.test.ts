@@ -3,14 +3,22 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { desc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptCheck, markOfList, startFirewallChecks } from '../../src/server/checks/accept';
+import { acceptCheck, startFirewallChecks } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
 import { judges } from '../../src/server/checks/judges';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
 import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
 import type { OutsideLook, Subject } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
-import { checkNow, listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
+import { markOfList } from '../../src/server/checks/reviewLists';
+import { splitChecks } from '../../src/components/checks/checkText';
+import {
+  checkNow,
+  listForeignAccess,
+  listFindings,
+  readChecksPage,
+  readMachineChecks,
+} from '../../src/server/checks/readChecks';
 import { saveRegistration } from '../../src/server/dokploy/registration';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
@@ -25,14 +33,15 @@ import {
   notification,
   role,
   snapshot,
+  sshAccess,
   updateState,
 } from '../../src/server/database/schema';
-import { listEvents } from '../../src/server/events/events';
+import { listEvents, recordEvent } from '../../src/server/events/events';
 import { saveLogServer } from '../../src/server/logServers/logServers';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
-import { parseAudit, ufwRuleSchema, type CheckKey, type JobType } from '../../src/shared';
+import { parseAudit, ufwRuleSchema, type CheckKey, type JobType, type JsonValue } from '../../src/shared';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -312,9 +321,9 @@ describe('a machine that Fleet has set up', () => {
     check();
     expect(messages()).toHaveLength(1);
     acceptAll();
-    expect(read(key).state).toBe('ok');
+    expect(open()).not.toContain(key);
     check();
-    expect(read(key).state).toBe('ok');
+    expect(open()).not.toContain(key);
     expect(messages()).toHaveLength(1);
   });
 
@@ -401,7 +410,7 @@ describe('a machine that Fleet has set up', () => {
     const { unknownSince } = read('accounts_logins');
     for (let count = 0; count < 5; count += 1) check({ problem: 'no response in time' });
     expect(read('accounts_logins')).toMatchObject({ unknownSince, isUnknownTooLong: true });
-    const warnings = listFindings(database, now).filter(({ title }) => title.includes('not been able to run'));
+    const warnings = listFindings(database, now).filter(({ title }) => title.startsWith('Cannot be read since '));
     expect(warnings).toMatchObject([{ severity: 'warning', text: expect.stringContaining('no response') as string }]);
     check();
     expect(read('accounts_logins')).toMatchObject({ state: 'changed', unknownSince: null });
@@ -1632,6 +1641,14 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     acceptAll();
   });
 
+  it('does not ask about what the setup itself did for Dokploy', () => {
+    becomeServer();
+    register();
+    check({ isSetUp: true });
+    const lines = listForeignAccess(database, machineId).map(({ text }) => text);
+    expect(lines.filter((text) => text.startsWith('alex') && !text.includes('BBBB'))).toEqual([]);
+  });
+
   it.each<JobType>(['register_in_dokploy', 'set_up_machine'])('expects what the job %s brought', (type) => {
     becomeServer();
     register();
@@ -1697,6 +1714,290 @@ describe('a machine that Fleet made a server of Dokploy', () => {
   });
 });
 
+describe('what a setup found beside its own work', () => {
+  const sudoFile = '/etc/sudoers.d/90-cloud-init-users';
+  const fingerprint = 'SHA256:of-the-provider';
+  /** As cloud-init makes the default user of a provider. */
+  const addUbuntu = () => {
+    addUser('ubuntu');
+    set('accounts.sudo_rules', [
+      ...valueOf<object[]>('accounts.sudo_rules'),
+      { file: sudoFile, text: 'ubuntu ALL=(ALL) NOPASSWD:ALL', without_password: true },
+    ]);
+    set('ssh.authorized_keys', [
+      ...valueOf<object[]>('ssh.authorized_keys'),
+      {
+        user: 'ubuntu',
+        path: '/home/ubuntu/.ssh/authorized_keys',
+        keys: [{ type: 'ssh-ed25519', fingerprint, comment: 'x', options: [] }],
+        invalid_lines: [],
+      },
+    ]);
+  };
+  const keys = ['accounts_logins', 'accounts_sudo', 'ssh_keys'] as const;
+  const ofUbuntu = (key: CheckKey) => read(key).review?.lines.filter(({ text }) => text.includes('ubuntu')) ?? [];
+  const save = (key: CheckKey, unexpected: string[] = []) =>
+    acceptCheck(
+      database,
+      { machineId, checkKey: key, reason: 'I looked', seen: [read(key).review?.mark ?? ''], unexpected },
+      'alex@example.dev',
+    );
+  const tasks = () => readMonitoring(database, { machineId }).get(machineId);
+
+  it('asks for nothing when there is only the work of Fleet and of the system', () => {
+    set(
+      'ssh.authorized_keys',
+      valueOf<{ user: string }[]>('ssh.authorized_keys').filter(({ user }) => user !== 'root' && user !== 'alex'),
+    );
+    check({ isSetUp: true });
+    for (const key of keys) expect(read(key)).toMatchObject({ state: 'ok', review: null });
+  });
+
+  it('is named with where it comes from, and is not "as expected" before the owner looked', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    check();
+    for (const key of keys) {
+      expect(read(key)).toMatchObject({ state: 'not_reviewed', review: { isAfterSetup: true } });
+      expect(ofUbuntu(key)).toHaveLength(1);
+      expect(ofUbuntu(key)[0]?.hint).toContain('created the user ubuntu');
+      expect(ofUbuntu(key)[0]?.hint).toContain('become root without a password');
+    }
+    // A later change is told all the same.
+    expect(messages()).toEqual([]);
+    addUser('mallory');
+    check();
+    expect(messages()).toHaveLength(1);
+    expect(
+      read('accounts_logins')
+        .review?.lines.map(({ text }) => text)
+        .join(),
+    ).not.toContain('mallory');
+  });
+
+  it('is a reason on the dashboard, and changes no status', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    const before = tasks();
+    expect(before?.reasons).toContain('3 lists to review');
+    for (const key of keys) expect(save(key)).toEqual({ ok: true });
+    expect(tasks()?.reasons.join()).not.toContain('to review');
+    expect(tasks()?.status).toBe(before?.status);
+    check();
+    for (const key of keys) expect(read(key)).toMatchObject({ state: 'ok', accepted: { by: 'owner' } });
+  });
+
+  it('still waits for the owner after another finding of the list was accepted, also from a setup by 0.3.0', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    const row = database.select().from(expectedState).where(eq(expectedState.checkKey, 'accounts_logins')).get();
+    recordEvent(database, { machineId, type: 'machine_set_up', message: 'The setup has finished', actor: 'fleet' });
+    // 0.3.0 did not mark them.
+    const expected = JSON.parse(JSON.stringify(row?.expected).replaceAll(',"review":"needed"', '')) as JsonValue;
+    expect(JSON.stringify(expected)).not.toBe(JSON.stringify(row?.expected));
+    database.update(expectedState).set({ expected }).where(eq(expectedState.checkKey, 'accounts_logins')).run();
+    expect(ofUbuntu('accounts_logins')).toHaveLength(1);
+    addUser('sam');
+    check();
+    expect(accept('accounts_logins')).toEqual({ ok: true });
+    check();
+    expect(read('accounts_logins')).toMatchObject({ state: 'not_reviewed', differences: [] });
+    expect(read('accounts_logins').review?.lines.map(({ text }) => text)).toEqual([expect.stringContaining('ubuntu')]);
+  });
+
+  it('becomes a finding that can be fixed when the owner does not expect it, without a message', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    const [line] = ofUbuntu('accounts_logins');
+    expect(save('accounts_logins', [line?.mark ?? ''])).toEqual({ ok: true });
+    const found = { state: 'changed', differences: [{ actual: line?.text, canFix: true }], review: null };
+    expect(read('accounts_logins')).toMatchObject(found);
+    check();
+    expect(read('accounts_logins')).toMatchObject(found);
+    expect(messages()).toEqual([]);
+    removeUser('ubuntu');
+    check();
+    expect(read('accounts_logins').state).toBe('ok');
+  });
+
+  it('calls the login of a setup the initial user, but not the one of Fleet', () => {
+    addUbuntu();
+    set('ssh.authorized_keys', [
+      ...valueOf<object[]>('ssh.authorized_keys'),
+      {
+        user: 'alex',
+        path: '/home/alex/.ssh/other_keys',
+        keys: [{ type: 'ssh-ed25519', fingerprint: 'SHA256:other', comment: '', options: [] }],
+        invalid_lines: [],
+      },
+    ]);
+    for (const username of ['ubuntu', 'alex'])
+      database.insert(sshAccess).values({ machineId, host: '192.0.2.7', port: 22, username, method: 'password' }).run();
+    check({ isSetUp: true });
+    expect(ofUbuntu('accounts_logins')[0]?.hint).toContain('initial user');
+    const ofAlex = read('ssh_keys').review?.lines.find(({ text }) => text.includes('SHA256:other'));
+    expect(ofAlex).toBeDefined();
+    expect(ofAlex?.hint ?? '').not.toContain('initial user');
+  });
+
+  it('is asked about once more when 0.3.0 made the reason for one thing that of the whole list', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    recordEvent(database, { machineId, type: 'machine_set_up', message: 'The setup has finished', actor: 'fleet' });
+    const ofLogins = eq(expectedState.checkKey, 'accounts_logins');
+    const row = database.select().from(expectedState).where(ofLogins).get();
+    const expected = JSON.parse(JSON.stringify(row?.expected).replaceAll(',"review":"needed"', '')) as JsonValue;
+    database.update(expectedState).set({ expected, setBy: 'owner', reason: 'sam is a friend' }).where(ofLogins).run();
+    expect(ofUbuntu('accounts_logins')).toHaveLength(1);
+    expect(save('accounts_logins')).toEqual({ ok: true });
+    expect(read('accounts_logins')).toMatchObject({ state: 'ok', review: null });
+  });
+
+  it.each([
+    ['/etc/sudoers.d/x', 'root , ubuntu ALL=(ALL) NOPASSWD:ALL'],
+    ['/etc/sudoers', '%sudo , eve ALL=(ALL) ALL'],
+    ['/etc/sudoers', '%sudo ALL=(ALL:ALL) NOPASSWD:ALL'],
+    ['/etc/sudoers.d/a: root b', 'mallory ALL=(ALL) NOPASSWD:ALL'],
+    ['/etc/sudoers', 'Defaults secure_path="/tmp:/usr/bin"'],
+  ])('is named although it looks like a rule of the system: %s: %s', (file, text) => {
+    set('accounts.sudo_rules', [...valueOf<object[]>('accounts.sudo_rules'), { file, text, without_password: false }]);
+    check({ isSetUp: true });
+    expect(read('accounts_sudo').review?.lines.map((line) => line.text)).toEqual([`${file}: ${text}`]);
+  });
+
+  it('names root with an empty password', () => {
+    set(
+      'accounts.login_users',
+      valueOf<{ name: string }[]>('accounts.login_users').map((user) =>
+        user.name === 'root' ? { ...user, password: 'empty' } : user,
+      ),
+    );
+    check({ isSetUp: true });
+    expect(read('accounts_logins').review?.lines).toHaveLength(1);
+  });
+
+  it('is named on the page also when a part of the list cannot be read', () => {
+    addUbuntu();
+    setAnswer('accounts.login_users', {
+      status: 'partial',
+      value: valueOf('accounts.login_users'),
+      problems: ['sss is in nsswitch.conf'],
+    });
+    check({ isSetUp: true });
+    const { checks } = readMachineChecks(database, machineId, now);
+    const { toReview, silent } = splitChecks(checks);
+    expect(toReview[0]?.checks.map(({ key }) => key)).toContain('accounts_logins');
+    expect(silent).not.toEqual([]);
+    expect(tasks()?.reasons).toContain(`${toReview[0]?.checks.length} lists to review`);
+    const found = listForeignAccess(database, machineId).map(({ text }) => text);
+    expect(found).toContainEqual(expect.stringContaining('ubuntu, number'));
+    expect(found.join()).not.toContain('alex, number');
+  });
+
+  it('stays a finding after a job of Fleet that could have made it', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    const [line] = ofUbuntu('accounts_sudo');
+    expect(save('accounts_sudo', [line?.mark ?? ''])).toEqual({ ok: true });
+    finishJob('set_up_machine');
+    check();
+    check();
+    const [finding] = read('accounts_sudo').differences;
+    expect(finding).toMatchObject({ actual: line?.text, meaning: expect.stringContaining('You said') as string });
+  });
+
+  it('accepts nothing when a line is not in the list, or the list changed meanwhile', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    const before = database.select().from(expectedState).all();
+    expect(save('accounts_logins', ['0'.repeat(64)])).toMatchObject({ ok: false });
+    const mark = read('accounts_logins').review?.mark ?? '';
+    removeUser('ubuntu');
+    addUser('debian');
+    check({ isSetUp: true });
+    expect(accept('accounts_logins', [mark])).toMatchObject({ ok: false });
+    expect(before.length).toBeGreaterThan(0);
+  });
+});
+
+it('lets the owner untick a line of a list that nobody has confirmed', () => {
+  addUser('mallory');
+  check();
+  const { review } = read('accounts_logins');
+  const mallory = review?.lines.find(({ text }) => text.includes('mallory'));
+  const acceptance = { machineId, checkKey: 'accounts_logins', reason: 'x' } as const;
+  const values = { ...acceptance, seen: [review?.mark ?? ''], unexpected: [mallory?.mark ?? ''] };
+  expect(acceptCheck(database, values, 'alex@example.dev')).toEqual({ ok: true });
+  expect(read('accounts_logins').differences.map(({ actual }) => actual)).toEqual([mallory?.text]);
+  check();
+  expect(read('accounts_logins').differences.map(({ actual }) => actual)).toEqual([mallory?.text]);
+  expect(messages()).toEqual([]);
+});
+
+it('lets no job of Fleet make a rejected line expected again', () => {
+  check();
+  const { review } = read('ssh_keys');
+  const line = review?.lines.find(({ text }) => text.startsWith('alex: '));
+  const marks = { seen: [review?.mark ?? ''], unexpected: [line?.mark ?? ''] };
+  expect(acceptCheck(database, { machineId, checkKey: 'ssh_keys', reason: 'x', ...marks }, 'a')).toEqual({ ok: true });
+  const loginKey = line?.text.replace('alex: ', '') ?? '';
+  saveRegistration(database, machineId, { serverId: 'server-1', address: '100.64.0.9', loginKey });
+  finishJob('set_up_machine');
+  const { id: jobId = '' } = database.select().from(job).get() ?? {};
+  database.insert(jobStep).values({ jobId, key: 'dokploy', order: 1, status: 'succeeded' }).run();
+  check();
+  expect(read('ssh_keys').differences.map(({ actual }) => actual)).toEqual([line?.text]);
+});
+
+it('keeps a rejected port open while nobody tries it from outside', () => {
+  const address = '192.0.2.7';
+  outside.answers.push({ address, family: 'ipv4', port: 8080, answer: 'open', isSsh: false });
+  check();
+  const { review } = read('exposure_from_outside');
+  const marks = { seen: [review?.mark ?? ''], unexpected: review?.lines.map(({ mark }) => mark) ?? [] };
+  const acceptance = { machineId, checkKey: 'exposure_from_outside', reason: 'x', ...marks } as const;
+  expect(acceptCheck(database, acceptance, 'a')).toEqual({ ok: true });
+  outside = { answers: [], problems: [], notChecked: [`Not tried from outside: ${address}`] };
+  check();
+  expect(read('exposure_from_outside')).toMatchObject({ state: 'changed' });
+  expect(read('exposure_from_outside').differences).toHaveLength(1);
+});
+
+describe('IPV6=no in the settings of UFW', () => {
+  const leaveOut = (input: string, forward = 'DROP') => {
+    set('firewall.ufw_settings', { ...valueOf<object>('firewall.ufw_settings'), ipv6: false });
+    const ipv4 = { active: true, policies: { input: 'DROP', forward: 'DROP', output: 'ACCEPT' }, rules: [] };
+    const ipv6 = { active: false, policies: { input, forward, output: 'ACCEPT' }, rules: [] };
+    set('firewall.ufw_loaded', { ipv4, ipv6 });
+  };
+  const values = () => read('firewall_defaults').differences.map(({ actual }) => actual);
+
+  it('is right while the kernel drops everything over IPv6, and a finding when it does not', () => {
+    leaveOut('DROP');
+    check();
+    expect(values()).toEqual([]);
+    for (const [input, forward] of [
+      ['ACCEPT', 'DROP'],
+      ['DROP', 'ACCEPT'],
+    ] as const) {
+      leaveOut(input, forward);
+      check();
+      expect(values()).toEqual(['IPv6 is left out']);
+    }
+  });
+
+  it('keeps the finding while nobody can read what is loaded', () => {
+    leaveOut('ACCEPT');
+    check();
+    setAnswer('firewall.ufw_loaded', { status: 'unknown', reason: 'no answer' });
+    check();
+    expect(values()).toEqual(['IPv6 is left out']);
+    leaveOut('DROP');
+    check();
+    expect(values()).toEqual([]);
+  });
+});
+
 describe('a machine that was in Fleet before', () => {
   it('counts the rules that hold everywhere at once, and asks the owner to look at the lists', () => {
     addUser('mallory');
@@ -1706,7 +2007,7 @@ describe('a machine that was in Fleet before', () => {
     expect(messages()).toHaveLength(1);
     const { state, review } = read('accounts_logins');
     expect(state).toBe('not_reviewed');
-    expect(review?.lines.join()).toContain('mallory');
+    expect(review?.lines.map(({ text }) => text).join()).toContain('mallory');
     addUser('eve');
     check();
     expect(accept('accounts_logins', [review?.mark ?? ''])).toMatchObject({ ok: false });
@@ -1780,7 +2081,7 @@ describe('a machine that was in Fleet before', () => {
       .where(eq(checkResult.checkKey, 'exposure_programs'))
       .run();
     expect(read('exposure_programs').review).toBeNull();
-    expect(accept('exposure_programs', [markOfList(empty)])).toMatchObject({ ok: false });
+    expect(accept('exposure_programs', [markOfList(empty.items)])).toMatchObject({ ok: false });
     expect(database.select().from(expectedState).where(eq(expectedState.checkKey, 'exposure_programs')).all()).toEqual(
       [],
     );

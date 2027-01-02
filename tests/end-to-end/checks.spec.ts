@@ -200,13 +200,31 @@ test('a list that nobody has looked at is accepted as a whole', async ({ page, s
   });
   await openPage(page, `${address}/checks`);
   const list = page.getByRole('list', { name: 'Not as expected' });
-  const users = list.getByRole('listitem').filter({ hasText: 'No new users' }).filter({ hasText: 'Not reviewed' });
+  await expect(list.getByText(/^\d+ lists to review$/)).toHaveCount(1);
+  await list.getByText(/^\d+ lists to review$/).click();
+  await takeScreenshot(page, 'checks-review');
+  await expectNoSidewaysScrolling(page);
+  const users = page
+    .getByRole('list', { name: 'Lists to review' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Users who can log in' });
   await expect(users).toContainText('alex, number 1000');
   await users.getByRole('button', { name: 'This is expected' }).click();
   await page.getByLabel('Why is it expected?').fill('I know them all');
   await page.getByRole('dialog').getByRole('button', { name: 'This is expected' }).click();
   await expect(page.getByText('Saved as expected')).toBeVisible();
   await expect(users).toHaveCount(0);
+  const rights = page
+    .getByRole('list', { name: 'Lists to review' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Ways to become root' });
+  await rights.getByRole('checkbox', { name: /90-fleet/ }).uncheck();
+  await rights.getByRole('button', { name: 'Save review' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Fleet will report this as a finding');
+  await page.getByLabel('Why is it expected?').fill('The rest is');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save review' }).click();
+  await expect(page.getByText('Review saved')).toBeVisible();
+  await expect(list.getByText('There is a new way to become root')).toBeVisible();
 });
 
 test('the machine that looks from outside is chosen in the settings', async ({ page, startOwnFleet }) => {

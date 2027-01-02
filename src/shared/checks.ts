@@ -610,6 +610,8 @@ export const checkDifferenceSchema = z.object({
   answeredAt: z.array(z.string()).optional(),
   /** SSH listens over IPv6 too, and nobody tried it from outside. Only for the text: it never makes another finding. */
   isIpv6Untested: z.boolean().optional(),
+  /** The owner said in a review that it is not expected. So no job of Fleet can make it expected again. */
+  isRejected: z.boolean().optional(),
 });
 export type CheckDifference = z.infer<typeof checkDifferenceSchema>;
 
@@ -637,8 +639,10 @@ export const acceptCheckSchema = z.strictObject({
   reason: z.string().trim().min(1, 'Enter why this is expected').max(longestReason),
   /** `mark` of everything that the owner saw. Nothing else is accepted. */
   seen: z.array(seenMarkSchema).min(1).max(mostSeenMarks),
+  /** With the mark of a whole list: the lines of it that the owner does not expect. */
+  unexpected: z.array(seenMarkSchema).max(mostSeenMarks).default([]),
 });
-export type CheckAcceptance = z.infer<typeof acceptCheckSchema>;
+export type CheckAcceptance = z.input<typeof acceptCheckSchema>;
 
 /** All machines without one. */
 export const checkNowSchema = z.strictObject({ machineId: idSchema.nullable() });
@@ -653,6 +657,15 @@ export interface ShownDifference extends Omit<CheckDifference, 'firstSeenAt'> {
   mark: string;
   /** Whether **Fix it** is there. The server refuses a fix by the same rule. */
   canFix: boolean;
+}
+
+export const describeListsToReview = (count: number) => `${count} ${count === 1 ? 'list' : 'lists'} to review`;
+
+export interface ReviewLine {
+  text: string;
+  /** Where it comes from, as far as Fleet can tell. */
+  hint: string | null;
+  mark: string;
 }
 
 export interface ShownCheck {
@@ -674,7 +687,7 @@ export interface ShownCheck {
   /** It could not run for longer than `longestUnknownMilliseconds`. */
   isUnknownTooLong: boolean;
   /** For `not_reviewed`: what the owner is asked to look at. */
-  review: { lines: string[]; mark: string } | null;
+  review: { lines: ReviewLine[]; mark: string; isAfterSetup: boolean } | null;
   /** What was accepted last, and by whom it was said. Null when nothing was. */
   accepted: { by: 'setup' | 'owner'; reason: string | null; at: string } | null;
   checkedAt: string;

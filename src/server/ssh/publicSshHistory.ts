@@ -28,6 +28,8 @@ const historySchema = z.object({
   saysListening: z.boolean().default(false),
   /** When the last lockdown was confirmed, as the machine says, or `none`. Null while it did not say it. */
   lockdownMark: z.string().nullable().default(null),
+  /** When each address last gave no answer at all on these ports, while that is so. */
+  silentAt: z.record(z.string(), z.iso.datetime()).default({}),
 });
 type SavedRow = z.infer<typeof historySchema> & { fetchedAt: Date };
 type Signs = Map<string, 'open' | 'closed'>;
@@ -55,6 +57,30 @@ function readSaved(database: Reader, machineId: string): SavedRow | null {
 
 export function readPublicSshHistory(database: Reader, machineId: string): PublicSshHistory {
   return readSaved(database, machineId)?.history ?? 'unknown';
+}
+
+/** The addresses of which a check from outside got no answer on the ports of SSH at its last try, with the time. */
+export const readSilentAddresses = (database: Reader, machineId: string): ReadonlyMap<string, Date> =>
+  new Map(
+    Object.entries(readSaved(database, machineId)?.silentAt ?? {}).map(([address, at]) => [address, new Date(at)]),
+  );
+
+/**
+ * Brings that up to date with one look. An address where not both ports were tried keeps what was known. Silence counts only when the
+ * machine itself answered in the same check, because one that is off is silent too.
+ */
+function updateSilentAddresses(
+  saved: SavedRow | null,
+  { audit, outside, now }: PublicSshCheck,
+): Record<string, string> {
+  const silentAt = new Map(Object.entries(saved?.silentAt ?? {}));
+  const answers = outside.answers.filter(({ port }) => setupPorts.includes(port));
+  for (const address of new Set(answers.map((answer) => answer.address))) {
+    const ofAddress = answers.filter((answer) => answer.address === address);
+    if (ofAddress.some(({ answer }) => answer !== 'silent')) silentAt.delete(address);
+    else if (ofAddress.length === setupPorts.length && 'sections' in audit) silentAt.set(address, now.toISOString());
+  }
+  return Object.fromEntries(silentAt);
 }
 
 const hasClosedItSince = (database: Reader, machineId: string, since: Date) =>
@@ -180,7 +206,7 @@ function readOtherAddresses(signs: Signs, place: string): 'closed' | undefined {
  */
 export function saveClosing(database: Reader & Pick<Database, 'insert'>, machineId: string, now = new Date()) {
   const saved = readSaved(database, machineId);
-  const { fetchedAt = now, ...kept } = saved ?? { lockdownMark: null, saysListening: false };
+  const { fetchedAt = now, ...kept } = saved ?? { lockdownMark: null, saysListening: false, silentAt: {} };
   const values = { payload: { ...kept, history: 'closed_before' as const }, fetchedAt };
   database
     .insert(snapshot)
@@ -283,6 +309,7 @@ export function updatePublicSshHistory(
       history,
       signs: Object.fromEntries([...before, ...signs]),
       saysListening,
+      silentAt: updateSilentAddresses(saved, check),
       lockdownMark: mark ?? saved?.lockdownMark ?? null,
     },
     fetchedAt: now,

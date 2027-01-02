@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.141.0 |
+| Version | 0.142.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:56 CST |
+| Last modified | 2027-01-02 01:12 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -678,3 +678,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 821 | Without an HTTPS certificate because of a limit of Let's Encrypt, `install.sh` ends without an error and says until when to wait. It does not publish Fleet over HTTP meanwhile | Everything else is done, and Tailscale gets the certificate without another run. The run used to end before it said how to close public SSH. The spec gives `https://` addresses and allows no exception for this, so only the owner can. HTTP is used only on a tailnet where HTTPS is off, as before |
 | 822 | The tab Firewall reads again every 3 seconds while a check of the machine waits or runs, and says that it does | The new rule is known only after the check that follows the job. The same way as on the tab Checks |
 | 823 | While `install.sh --lockdown` cannot log in over Tailscale, it also tries the public address once `fleet_rollback_minutes` have passed, and ends only when the machine says that its undo ran or that the lockdown failed | The owner waited up to 15 minutes for a machine that was open again after about 5. The undo and its times are unchanged, and a login over the public address never confirms a lockdown |
+| 824 | What a setup finds and Fleet did not make (users, SSH keys, sudo rules) is expected but stays "not reviewed" until the owner has looked, with where it comes from. Also for machines set up by 0.3.0 | A user of cloud-init with a key and root without a password stood under "As expected". Without the expected state, later changes would not alert. Nothing is removed automatically |
+| 825 | In a review the owner unticks what is not expected. It becomes a finding with **Fix it**, without a message | The fixes that exist work on findings. The owner just said it, so a message tells nothing new |
+| 826 | Lists to review are one line per machine, and a reason on the dashboard that never changes the status | They are a task and no problem. Section 8 of the spec does not count them as a warning |
+| 827 | Silence that a later check from outside finds counts for the page state only where both ports of SSH answered before. Otherwise the page names the check and stays at "not confirmed" | The owner could never get rid of "has not been checked". Silence alone is still no proof, as for the lockdown |
+| 828 | With `IPV6=no` in UFW, the policies that the kernel has for IPv6 decide. If nobody can read them, an open finding stays and no new one comes | UFW then blocks IPv6. The setting alone made a false critical finding |
