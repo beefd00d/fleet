@@ -1,0 +1,16 @@
+---
+# By age, and not by whether this role changed the program: the firewall role installs the same file earlier in the play.
+- name: Look for the result
+  ansible.builtin.stat:
+    path: "{{ audit_folder }}/latest.json"
+    get_checksum: false
+  register: audit_result
+
+- name: Compare its age with the program and its service
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: "{{ audit_result_sources }}"
+  register: audit_source
+  changed_when: audit_source.stat.mtime | default(0) > audit_result.stat.mtime | default(0)
+  notify: Run the new fleet-audit once

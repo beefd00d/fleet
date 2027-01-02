@@ -1,3 +1,4 @@
 ---
 audit_folder: /var/lib/fleet/audit
 audit_group: fleet-audit
+audit_result_sources: [/usr/local/sbin/fleet-audit, /etc/systemd/system/fleet-audit.service]

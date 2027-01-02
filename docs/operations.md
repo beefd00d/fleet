@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:59 CST |
+| Last modified | 2027-01-01 20:48 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -422,7 +422,7 @@ is needed only because nothing can be compared. The run writes the missing file 
 
 Notes for a release that has no number yet are collected in `releases/NEXT.md`.
 
-1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it. It needs the headings `## What changed` and `## To do by hand`, and one line
+1. Rename `releases/NEXT.md` to `releases/X.Y.Z.md` and complete it, and make a new `releases/NEXT.md` with the two headings below and nothing under them. The notes need the headings `## What changed` and `## To do by hand`, and one line
    `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
    existing machines. The owner reads this text in Fleet, so write it in plain language.
    Lines can be wrapped as everywhere: the workflow makes one line of each paragraph, because GitHub shows every line break
