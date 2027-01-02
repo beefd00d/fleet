@@ -125,6 +125,14 @@ function readSigns({ audit, machine, outside }: PublicSshCheck): Signs {
   return signs;
 }
 
+/** The signs of the rules for the ports of a finding. */
+const listRuleSigns = (itemId: string) =>
+  setupPorts.flatMap((port) =>
+    families
+      .filter((family) => [port, 'any'].some((one) => itemId === `${portId('tcp', one)}|${family}`))
+      .map((family) => signOfRule(port, family)),
+  );
+
 /** SSH answers on a port although the machine says that nothing lets it in there, so somebody can have closed it. */
 const contradictsItself = (signs: Signs, { outside }: PublicSshCheck) =>
   outside.answers.some(
@@ -194,7 +202,10 @@ export function updatePublicSshHistory(
   history: PublicSshHistory;
   reopened: ReadonlySet<string>;
   saysListening: boolean;
-  isRuleClosed: (id: string) => boolean;
+  /** Whether the rules of the firewall keep the internet away from what the finding with this ID is about. */
+  isRuleClosed: (itemId: string) => boolean;
+  /** The same, and at the check before they did not. */
+  hasRuleClosed: (itemId: string) => boolean;
 } {
   const { machine, roleCode, audit, now } = check;
   const { id } = machine;
@@ -287,11 +298,8 @@ export function updatePublicSshHistory(
     history: isDoubtful ? 'unknown' : history,
     reopened,
     saysListening,
-    isRuleClosed: (itemId) =>
-      families.some(
-        (family) =>
-          itemId === `${portId('tcp', defaultSshPort)}|${family}` &&
-          signs.get(signOfRule(defaultSshPort, family)) === 'closed',
-      ),
+    isRuleClosed: (itemId) => listRuleSigns(itemId).some((sign) => signs.get(sign) === 'closed'),
+    hasRuleClosed: (itemId) =>
+      changed.some(([sign, state]) => state === 'closed' && listRuleSigns(itemId).includes(sign)),
   };
 }

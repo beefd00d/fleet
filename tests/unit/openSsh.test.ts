@@ -702,6 +702,30 @@ describe('a machine whose openings change', () => {
     expect(bodies()[0]).toContain(breakIn);
   });
 
+  it('stays accepted after a silent look when the rules let in one address all the time', () => {
+    const openings = ruled([22, 5822], '203.0.113.9');
+    check({ openings });
+    accept('ssh_public_ports');
+    accept('ssh_listening');
+    check({ reached: [], openings });
+    database.delete(notification).run();
+    check({ openings });
+    expect(bodies()).toEqual([]);
+    expect(open()).toEqual([]);
+  });
+
+  it('has its finding about port 22 when a rule for every port is gone and IPv6 cannot be tried', () => {
+    addAddress('ipv6');
+    const problems = ['No route over IPv6'];
+    const everyPort = { status: 'known', value: [{ family: 'ipv4', rule: '-A mine', source: null, ports: [] }] };
+    check({ tried: [], openings: everyPort, problems });
+    accept('ssh_public_ports');
+    check({ tried: [], openings: everyPort, problems });
+    expect(open()).toEqual([]);
+    check({ tried: [], openings: ruled([]), problems });
+    expect(open()).toContain('ssh_listening');
+  });
+
   it.each<[string, AuditAnswer]>([
     ['one address', ruled([22, 5822], '203.0.113.9')],
     ['nobody', ruled([])],

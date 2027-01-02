@@ -102,7 +102,13 @@ export function saveResults(
   const judged =
     publicSsh && 'items' in publicSsh
       ? updatePublicSshHistory(transaction, given, { found: publicSsh, previous: results.get('ssh_public_ports') })
-      : { history: given.publicSsh, reopened: new Set<string>(), saysListening: false, isRuleClosed: () => false };
+      : {
+          history: given.publicSsh,
+          reopened: new Set<string>(),
+          saysListening: false,
+          isRuleClosed: () => false,
+          hasRuleClosed: () => false,
+        };
   const subject: Subject = { ...given, publicSsh: judged.history };
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
@@ -124,7 +130,7 @@ export function saveResults(
           key,
           previous,
           observation: found,
-          expected: withoutNarrowed(key, readExpected(expectedRow), found),
+          expected: withoutNarrowed(key, readExpected(expectedRow), { found, hasRuleClosed: judged.hasRuleClosed }),
         });
     const { observation, expected } =
       key === 'firewall_rules' ? judgeOrder(found, known) : { observation: found, expected: known };
@@ -280,17 +286,25 @@ function recordChange(
   record('As expected again', gone);
 }
 
-/** SSH that was accepted as open to everybody and now lets in only some is closed to the others. When it opens again, that is news. */
+/**
+ * SSH that was accepted as open to everybody and now lets in only some is closed to the others. When it opens again, that is news. A rule for
+ * some that was there already says nothing: then only the look from outside got no answer.
+ */
 const withoutNarrowed = (
   key: CheckKey,
   expected: ExpectedItem[] | null,
-  { items, problem, cannotTell }: Observation,
+  {
+    found: { items, problem, cannotTell },
+    hasRuleClosed,
+  }: { found: Observation; hasRuleClosed: (itemId: string) => boolean },
 ) =>
   key !== 'ssh_public_ports' || problem !== null
     ? expected
     : (expected?.filter((entry) => {
         const now = items.find(({ id }) => id === entry.id);
-        return !now || !isOpenToInternet(entry.value) || isOpenToInternet(now.value) || cannotTell?.(entry);
+        if (!now || !isOpenToInternet(entry.value) || isOpenToInternet(now.value) || cannotTell?.(entry)) return true;
+        const accepted = entry.value.split('; ');
+        return now.value.split('; ').every((opening) => accepted.includes(opening)) && !hasRuleClosed(entry.id);
       }) ?? null);
 
 /**
