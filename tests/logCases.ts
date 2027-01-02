@@ -112,6 +112,7 @@ export const logCases: readonly LogCase[] = [
   fromSystem(vsockText, '3', 'harmless', ofGenerator),
   fromSystem(generatorText, '3', 'harmless', ofSystemd),
   fromSystem(generatorText, '3', 'harmless', { SYSLOG_IDENTIFIER: '', _COMM: '(sd-exec-' }),
+  fromSystem(vsockText, '3', 'harmless', { SYSLOG_IDENTIFIER: '', _COMM: 'systemd-ssh-gen' }),
   fromSystem(vsockText, '3', { pattern: vsockText }),
   fromSystem(vsockText, '4', 'none', ofGenerator),
   fromSystem(`${vsockText}!`, '3', { pattern: `${vsockText}!` }, ofGenerator),

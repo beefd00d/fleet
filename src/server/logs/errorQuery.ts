@@ -156,10 +156,12 @@ export const harmlessLines: readonly { program: string; text: string; reason: st
     reason: vsockReason,
   },
 ];
+/** Linux cuts `_COMM` at this length. */
+const longestCommand = 15;
 const isHarmless = `(CONTAINER_ID:"" (${harmlessLines
   .map(
     ({ program, text }) =>
-      `(_msg:=${quote(text)} (SYSLOG_IDENTIFIER:=${quote(program)} or SYSLOG_IDENTIFIER:"" _COMM:=${quote(program)}))`,
+      `(_msg:=${quote(text)} (SYSLOG_IDENTIFIER:=${quote(program)} or SYSLOG_IDENTIFIER:"" _COMM:=${quote(program.slice(0, longestCommand))}))`,
   )
   .join(' or ')}))`;
 const isUnclassified = `(${isContainer} app_level:"")`;
@@ -270,7 +272,7 @@ export const knownGroupsQuery = (journalId: string, groups: readonly { service: 
   join(
     linesOf(journalId),
     ...findLevel,
-    `filter ${isError}`,
+    `filter ${isError} !${isHarmless}`,
     ...findGroup,
     `filter ${isHiddenBy(groups.map((group) => ({ ...group, machineId: null })))}`,
     `stats by (service, group_text) ${countLines} as entries`,

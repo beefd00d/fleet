@@ -50,6 +50,10 @@ const exampleLines = [
   ...errorQuery.harmlessLines.map(({ program, text }, index) =>
     example(4 + index, 2 * hour, { SYSLOG_IDENTIFIER: program, PRIORITY: '3', _msg: text }),
   ),
+  // Of the day before, so a real fault with the same words is still new.
+  ...errorQuery.harmlessLines.map(({ program, text }, index) =>
+    example(1 + index, 30 * hour, { SYSLOG_IDENTIFIER: program, PRIORITY: '3', _msg: text }),
+  ),
 ];
 // As after a crash of the machine, when it sends its lines again.
 const sentTwice = exampleLines.slice(-100);
