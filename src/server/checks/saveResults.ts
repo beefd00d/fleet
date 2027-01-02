@@ -43,11 +43,15 @@ import {
   unknownToOldAudit,
   type Judge,
   type Observation,
+  type ObservedItem,
   type Subject,
 } from './observation';
 import { listDokployChanges } from './dokployChanges';
 import { isOrder, judgeOrder } from './orderOfRules';
 import { markForReview, markReviewed, readSetUpMachines, readWithReview } from './reviewLists';
+
+const unconfirmedChange =
+  'SSH or the firewall of this machine is being changed, and the change is not confirmed yet. Until then, the machine can undo it automatically';
 
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
@@ -108,6 +112,7 @@ export function saveResults(
           history: given.publicSsh,
           reopened: new Set<string>(),
           saysListening: false,
+          isWaiting: false,
           isRuleClosed: () => false,
           hasRuleClosed: () => false,
         };
@@ -121,21 +126,28 @@ export function saveResults(
   for (const key of keys) {
     const previous = results.get(key);
     const expectedRow = expectations.get(key);
-    const found =
+    const settled =
       isWithoutFirewall && isFirewallCheck(key) ? null : settle(judges[key](subject), previous, subject.now);
-    if (!found) {
+    if (!settled) {
       if (previous) endChecks(transaction, machineId, [key]);
       continue;
     }
+    // What is closed now can be open again in some minutes, so nothing that was open ends.
+    const isUndecided = key === 'ssh_public_ports' && judged.isWaiting;
+    const found = isUndecided ? { ...settled, problem: settled.problem ?? unconfirmedChange } : settled;
     if (found.problem?.includes(unknownToOldAudit)) subject.missedByOldAudit.add(key);
     const isReviewedNow =
       isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && found.problem === null && !found.isBlind;
+    const isRejected = ({ id }: ObservedItem) =>
+      (previous?.differences ?? []).some((entry) => entry.id === id && entry.isRejected);
     const known = isReviewedNow
-      ? found.items.map((item) =>
-          ofDokploy.some((change) => change.key === key && change.values.has(item.value))
-            ? markReviewed(key, toExpected(item))
-            : markForReview(key, toExpected(item)),
-        )
+      ? found.items
+          .filter((item) => !isRejected(item))
+          .map((item) =>
+            ofDokploy.some((change) => change.key === key && change.values.has(item.value))
+              ? markReviewed(key, toExpected(item))
+              : markForReview(key, toExpected(item)),
+          )
       : adoptOwnChanges(transaction, subject, {
           key,
           previous,

@@ -17,7 +17,7 @@ import {
   saveUnfinishedCheck,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
-import { readPublicSshHistory, saveClosing } from '../../src/server/ssh/publicSshHistory';
+import { readPublicSshHistory, saveClosing, takeBackClosing } from '../../src/server/ssh/publicSshHistory';
 import { parseAudit, type CheckKey } from '../../src/shared';
 import { createFullAudit, setAnswer, valueOf, type AuditAnswer } from '../systemAudit';
 import { createDatabase, prepareMachines } from '../testDatabase';
@@ -817,6 +817,10 @@ describe('what the Overview says about a look from outside', () => {
       hasCheckFinished: true,
     });
     expect(overview()?.finding).not.toContain('got no response from SSH');
+    // A mark that somebody wrote can be without its date.
+    saveLockdownState(database, machineId, { isLockedDown: true, since: null, hasCheckFinished: true });
+    expect(overview()?.state).toBe('closed_unseen');
+    expect(overview()?.finding).not.toContain('got no response from SSH');
   });
 });
 
@@ -852,12 +856,94 @@ describe('a machine that is open on purpose, and accepted', () => {
     expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
   });
 
-  it('counts as closed before when a job began to close it, also when that was undone', () => {
+  it('counts as closed before when a job began to close it, also when that was undone without the job seeing it', () => {
     saveClosing(database, machineId);
     check();
     expect(readPublicSshHistory(database, machineId)).toBe('closed_before');
     expect(bodies()).toEqual([]);
     expect(open()).toEqual([]);
+  });
+});
+
+describe('a lockdown that the machine undid by itself', () => {
+  const savedAt = '2026-12-31T05:59:00Z';
+  const undone = { finished_at: '2026-12-31T06:10:00Z', saved_at: savedAt, result: 'restored', was_unconfirmed: true };
+  /** `restore_goes_back_to` stays after an undo. */
+  const afterArming =
+    (undo: object, restoreTo: string | null = savedAt): State['prepare'] =>
+    (audit) => {
+      setAnswer(audit, 'recovery.undo', { status: 'known', value: { armed: false, saved_at: savedAt, ...undo } });
+      Object.assign(valueOf<object>(audit, 'recovery.lockdown'), { restore_goes_back_to: restoreTo });
+    };
+  const waiting: State = { ports: [5822], reached: [], prepare: afterArming({ armed: true, last_run: null }) };
+  const history = () => readPublicSshHistory(database, machineId);
+  const expectNoAlarm = () => {
+    expect(history()).toBe('never_closed');
+    expect(bodies()).toHaveLength(1);
+    expect(bodies()[0]).not.toContain(breakIn);
+  };
+
+  it('leaves public SSH never closed, also when a check ran in between', () => {
+    check();
+    check(waiting);
+    expect(open()).toContain('ssh_public_ports');
+    expect(checksOf().find(({ key }) => key === 'ssh_public_ports')?.note).toContain('not confirmed yet');
+    check(waiting);
+    check({ prepare: afterArming({ last_run: undone }) });
+    expectNoAlarm();
+    check({ prepare: afterArming({ last_run: undone }) });
+    expectNoAlarm();
+  });
+
+  it('leaves it never closed when no check ran in between', () => {
+    check();
+    check({ prepare: afterArming({ last_run: undone }) });
+    expectNoAlarm();
+  });
+
+  it.each([
+    ['nothing is recorded', { last_run: null }],
+    [
+      'the machine does not say that the change was unconfirmed',
+      { last_run: { ...undone, was_unconfirmed: undefined } },
+    ],
+    ['somebody opened a confirmed lockdown', { last_run: { ...undone, was_unconfirmed: false } }],
+    ['not everything was put back', { last_run: { ...undone, result: 'incomplete' } }],
+    ['another change was undone', { last_run: { ...undone, saved_at: '2026-12-31T05:58:00Z' } }],
+  ])('counts as closed before when %s', (_why, undo) => {
+    check();
+    check(waiting);
+    check({ prepare: afterArming(undo, null) });
+    expect(history()).toBe('closed_before');
+    expect(bodies().at(-1)).toContain(breakIn);
+  });
+
+  it('counts as closed before once the lockdown is confirmed', () => {
+    check();
+    check(waiting);
+    check(closed);
+    expect(history()).toBe('closed_before');
+    expect(open()).toEqual([]);
+  });
+
+  it('does not excuse a closing before the change or after the undo', () => {
+    check({ ports: [5822], reached: [] });
+    check(waiting);
+    check({ prepare: afterArming({ last_run: undone }) });
+    expect(history()).toBe('closed_before');
+  });
+
+  it('is taken back by the job that saw the undo, unless a check came between', () => {
+    check();
+    saveClosing(database, machineId);
+    expect(history()).toBe('closed_before');
+    takeBackClosing(database, machineId);
+    check({ prepare: afterArming({ last_run: undone }) });
+    expectNoAlarm();
+    saveClosing(database, machineId);
+    check();
+    takeBackClosing(database, machineId);
+    expect(history()).toBe('closed_before');
   });
 });
 

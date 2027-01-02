@@ -187,9 +187,9 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
 const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
   addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
-/** What checks from outside found silent after the lockdown. What was silent before it says nothing about it. */
+/** What checks from outside found silent after the lockdown. What was silent before it says nothing about it, and neither does any silence without its date. */
 const readSilentSince = (database: Reader, machineId: string, since: string | null) =>
-  new Map([...readSilentAddresses(database, machineId)].filter(([, at]) => since === null || at > new Date(since)));
+  new Map([...readSilentAddresses(database, machineId)].filter(([, at]) => since !== null && at > new Date(since)));
 
 const openedAgainReasons =
   'The machine may have undone its last change by itself, because the change was not confirmed in time. Otherwise, someone opened SSH on ' +

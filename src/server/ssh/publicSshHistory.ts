@@ -30,10 +30,24 @@ const historySchema = z.object({
   lockdownMark: z.string().nullable().default(null),
   /** When each address last gave no answer at all on these ports, while that is so. */
   silentAt: z.record(z.string(), z.iso.datetime()).default({}),
+  /**
+   * A check found SSH closed while the undo of a change was armed: when the state that it goes back to was saved. What the check found does not
+   * count if the machine then says that it went back to exactly that state.
+   */
+  waitingFor: z.string().nullable().default(null),
+  /** What a job took back when it began to close public SSH. Any check after that drops it. */
+  historyBeforeClosing: z.enum(['closed_before', 'never_closed', 'not_seen']).nullable().default(null),
 });
 type SavedRow = z.infer<typeof historySchema> & { fetchedAt: Date };
 type Signs = Map<string, 'open' | 'closed'>;
 const noMark = 'none';
+
+/** `last_run` of `fleet-rollback` after an undo that put everything back, of a change that nobody had confirmed. Older ones do not say the last. */
+const undoneSchema = z.object({
+  saved_at: z.iso.datetime(),
+  result: z.literal('restored'),
+  was_unconfirmed: z.literal(true),
+});
 
 /**
  * Before this row existed: how the event began when the finding about public SSH ended, or the one about port 22, which ends with the
@@ -44,6 +58,29 @@ const closedAgainMessages = [
   'As expected again, SSH listens only on its own port:%SSH listens on port 22',
   'As expected again, SSH listens only on its own port:%SSH listens on port 22;%',
 ];
+
+const emptyRow: z.infer<typeof historySchema> & { fetchedAt?: undefined } = {
+  history: 'not_seen',
+  lockdownMark: null,
+  saysListening: false,
+  silentAt: {},
+  waitingFor: null,
+  historyBeforeClosing: null,
+};
+
+function saveRow(
+  database: Pick<Database, 'insert'>,
+  machineId: string,
+  payload: z.infer<typeof historySchema>,
+  fetchedAt: Date,
+) {
+  const values = { payload, fetchedAt };
+  database
+    .insert(snapshot)
+    .values({ machineId, integration: historyKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+}
 
 function readSaved(database: Reader, machineId: string): SavedRow | null {
   const row = database
@@ -201,24 +238,30 @@ function readOtherAddresses(signs: Signs, place: string): 'closed' | undefined {
 }
 
 /**
- * For a job that is about to close public SSH. What it does can be undone, and then the machine itself says nothing of it. When it was
- * judged last stays as it is, because a check compares that with the end of the job.
+ * For a job that is about to close public SSH. It counts as closed from now on, unless the job sees the undo. When it was judged last stays as
+ * it is, because a check compares that with the end of the job.
  */
 export function saveClosing(database: Reader & Pick<Database, 'insert'>, machineId: string, now = new Date()) {
   const saved = readSaved(database, machineId);
-  const { fetchedAt = now, ...kept } = saved ?? { lockdownMark: null, saysListening: false, silentAt: {} };
-  const values = { payload: { ...kept, history: 'closed_before' as const }, fetchedAt };
-  database
-    .insert(snapshot)
-    .values({ machineId, integration: historyKey, ...values })
-    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
-    .run();
+  const { fetchedAt = now, ...kept } = saved ?? emptyRow;
+  saveRow(database, machineId, { ...kept, history: 'closed_before', historyBeforeClosing: kept.history }, fetchedAt);
+}
+
+/** For such a job after it saw that the machine has undone all of it. The next check asks the machine for the same. */
+export function takeBackClosing(database: Reader & Pick<Database, 'insert'>, machineId: string) {
+  const saved = readSaved(database, machineId);
+  if (!saved?.historyBeforeClosing) return;
+  const { fetchedAt, historyBeforeClosing: history, ...kept } = saved;
+  saveRow(database, machineId, { ...kept, history, historyBeforeClosing: null }, fetchedAt);
 }
 
 /**
  * Judges it again from a new check of `ssh_public_ports`, and saves it. `never_closed` is one unbroken row of checks that all found port 22
  * open, from the first one on. One sign that ever changed between open and closed ends it for good. `reopened` has the IDs of openings that
  * are there again, or that somebody closed since the check before, whatever the result before says. `saysListening`: see the saved row.
+ *
+ * A lockdown that is not confirmed yet closes SSH for some minutes. While its undo is armed, a check that would end `never_closed` decides
+ * nothing (`isWaiting`). The next one does, and only an undo that the machine has recorded keeps the row unbroken.
  */
 export function updatePublicSshHistory(
   database: Reader & Pick<Database, 'insert'>,
@@ -228,6 +271,7 @@ export function updatePublicSshHistory(
   history: PublicSshHistory;
   reopened: ReadonlySet<string>;
   saysListening: boolean;
+  isWaiting: boolean;
   /** Whether the rules of the firewall keep the internet away from what the finding with this ID is about. */
   isRuleClosed: (itemId: string) => boolean;
   /** The same, and at the check before they did not. */
@@ -239,7 +283,19 @@ export function updatePublicSshHistory(
   const answer = 'sections' in audit ? readAuditCheck(audit, 'recovery.lockdown') : null;
   const lockdown = answer?.status === 'known' ? answer.value : null;
   const mark = lockdown && ((lockdown.locked_down ? lockdown.confirmed_at : null) ?? noMark);
-  const isUnmarked = lockdown !== null && !lockdown.locked_down && lockdown.restore_goes_back_to === null;
+  const undoAnswer = 'sections' in audit ? readAuditCheck(audit, 'recovery.undo') : null;
+  const undo = undoAnswer?.status === 'known' ? undoAnswer.value : null;
+  const undone = undoneSchema.safeParse(undo?.last_run).data;
+  // The copy for `fleet-restore-ssh` stays after an undo, and has the same time as the state that it was made of.
+  const isUndone = (savedAt: string | null) => savedAt !== null && savedAt === undone?.saved_at;
+  const isUnmarked =
+    lockdown !== null &&
+    !lockdown.locked_down &&
+    (lockdown.restore_goes_back_to === null || isUndone(lockdown.restore_goes_back_to));
+  const armedAt = undo?.armed && lockdown?.locked_down === false ? undo.saved_at : null;
+  const waitedFor = saved?.waitingFor ?? null;
+  const isWaitOver = waitedFor !== null && 'sections' in audit && armedAt !== waitedFor;
+  const wasKept = isWaitOver && !isUndone(waitedFor);
   const savedState = readLockdownState(database, id);
 
   const before: Signs = saved?.signs
@@ -264,6 +320,7 @@ export function updatePublicSshHistory(
   const judge = (): z.infer<typeof historySchema>['history'] => {
     if (
       saved?.history === 'closed_before' ||
+      wasKept ||
       hasBroken ||
       isUnprovenStart ||
       contradictsItself(signs, check) ||
@@ -277,7 +334,13 @@ export function updatePublicSshHistory(
     if (isPort22Open(found.items)) return isUnmarked && !isProxmoxNode(roleCode) ? 'never_closed' : 'not_seen';
     return isPort22Closed(signs) ? 'closed_before' : 'not_seen';
   };
-  const history = judge();
+  const judged = judge();
+  const isWaiting =
+    armedAt !== null &&
+    saved?.history !== 'closed_before' &&
+    !wasKept &&
+    (judged === 'closed_before' || armedAt === waitedFor);
+  const history = isWaiting ? (saved?.history ?? 'not_seen') : judged;
 
   const saysListening =
     history === 'never_closed' ||
@@ -295,6 +358,7 @@ export function updatePublicSshHistory(
   const isReopened = (item: Observation['items'][number]) =>
     isSetupOpening({ key: 'ssh_public_ports', id: item.id, actual: item.value }) &&
     (isLockedDownSince ||
+      wasKept ||
       (item.answeredAt ?? []).some((place) => openedSigns.has(place)) ||
       setupPorts.some(
         (port) =>
@@ -304,27 +368,29 @@ export function updatePublicSshHistory(
       ));
   const reopened = new Set(found.items.filter(isReopened).map((item) => item.id));
 
-  const values = {
-    payload: {
+  if (isWaiting) {
+    // Without a result from before there are no signs yet, which is not the same as a row of a version that had none.
+    const { fetchedAt = now, ...kept } = saved ?? { ...emptyRow, ...(!previous && { signs: {} }) };
+    saveRow(database, id, { ...kept, waitingFor: armedAt }, fetchedAt);
+  } else {
+    const row = {
       history,
       signs: Object.fromEntries([...before, ...signs]),
       saysListening,
       silentAt: updateSilentAddresses(saved, check),
       lockdownMark: mark ?? saved?.lockdownMark ?? null,
-    },
-    fetchedAt: now,
-  };
-  database
-    .insert(snapshot)
-    .values({ machineId: id, integration: historyKey, ...values })
-    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
-    .run();
+      waitingFor: isWaitOver ? null : waitedFor,
+      historyBeforeClosing: null,
+    };
+    saveRow(database, id, row, now);
+  }
   // Open, or a machine that does not say whether it was locked down: nothing may sound harmless.
   const isDoubtful = history === 'not_seen' && (found.items.length > 0 || !isUnmarked || isProxmoxNode(roleCode));
   return {
     history: isDoubtful ? 'unknown' : history,
     reopened,
-    saysListening,
+    saysListening: isWaiting ? Boolean(saved?.saysListening) : saysListening,
+    isWaiting,
     isRuleClosed: (itemId) => listRuleSigns(itemId).some((sign) => signs.get(sign) === 'closed'),
     hasRuleClosed: (itemId) =>
       changed.some(([sign, state]) => state === 'closed' && listRuleSigns(itemId).includes(sign)),

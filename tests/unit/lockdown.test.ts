@@ -358,9 +358,15 @@ describe('closing public SSH', () => {
     });
 
     it('sees the undo there, on each address and both ports', async () => {
+      const payload = { history: 'never_closed' };
+      database
+        .insert(snapshot)
+        .values({ machineId, integration: 'public_ssh_history', payload, fetchedAt: new Date() })
+        .run();
       const { state, note, output } = stepOf(await lockDown());
       expect(state).toBe('failed');
       expect(note).toContain('restored its firewall and SSH settings at 2026-12-30T08:15:00Z, so you can log in');
+      expect(readPublicSshHistory(database, machineId)).toBe('never_closed');
       for (const host of [publicAddress, publicIpv6]) {
         for (const port of [22, 5822]) expect(output).toContain(`port ${port} of ${host}`);
       }
