@@ -1190,7 +1190,7 @@ are always about all machines. A press on a bar sets the view and the work of th
 |---|---|---|
 | **Where the time goes** | `readWorkTimes` | The sum of the durations of each task and type of job, failed runs apart, the first ten and the rest as one. The same numbers as the column Total time |
 | **Longest typical run** | `readWorkTimes`, in the same pass | The median and the 95% of the runs that succeeded, the first ten. The table also counts failed runs in its median. One with fewer than three runs is listed and dashed |
-| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits |
+| **Running at once** | `readRunningAtOnce` | How much ran and waited at the same moment, for each of the two limits. The highest number of each part is a level line with nothing between two parts, because work in every hour otherwise filled the whole graph |
 | **Duration over time**, above the runs of a row | `readRunPoints` | Each run as a point, with its wait below |
 | **Duration over time** of a poll, in place of its runs | `readPollPoints` | The median, the slowest run and the slowest failed one of each hour, or of 2 or 6 hours in the two longer periods |
 
@@ -1240,7 +1240,7 @@ Before that index, the same table took 620 ms for 90 days. While another choice 
 - **While the database cannot be written, such as on a full disk,** the sums stay in memory and are tried again each minute, with one line in the log. No work starts on a full disk, so they hardly grow. For any other reason the memory holds 2,000 hours of single polls, about eight days of all ten, and then drops the oldest. A worker that stops or crashes before it could save loses all that it still held: it tries once at the end and does not wait. `web` reads `poll_hour` from its copy on a full disk, without what the worker still holds.
 - **Nothing counts twice.** All rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
 - **The time of a poll includes a stall of Fleet,** because all of the worker shares one thread. While another process locked the database for 5 seconds, a poll of 50 ms was recorded with 5 s. So a single slow run says little, and the median more.
-- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show.
+- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show, as for TrueNAS without an API key.
 - After the clock was set back, hours that lie ahead are left out until they have come.
 - A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
 

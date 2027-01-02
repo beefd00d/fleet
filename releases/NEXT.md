@@ -31,6 +31,7 @@
   - **Settings > Health limits** looks like the other settings pages.
   - The finding about port 22 now says when the SSH server there is the machine's own, and how to close the port.
   - After `install.sh` restarts the Fleet host, the **Hardware** tab no longer warns about that restart. Restarts from before this update can still show a warning for up to 7 days.
+  - In **Settings > Diagnostics**, the graphs of **Running at once** are easier to read over 7 days and longer, and reading TrueNAS without an API key no longer counts as a very short run.
   - A page that is open during an update notices sooner that it has to reload.
   - If a release has no signature, Fleet now says so, and that nothing was installed. When it accepts a signature, the updater's log says who signed the release.
 
