@@ -1046,14 +1046,16 @@ lockdown_failed() {
   if [ "$(read_undo_state)" != idle ]; then
     die "lockdown failed and is not confirmed. The reason is above. The machine undoes the change by itself. This shows when: sudo fleet-rollback status"
   fi
-  explain_undo "$(read_last_undo)"
+  local last
+  last=$(read_last_undo) || last=unreadable
+  explain_undo "$last"
 }
 
 # explain_undo <what the machine saved about its last undo>
 explain_undo() {
   case "$1" in
     "$last_undo") ;;
-    "")
+    "" | unreadable)
       die "lockdown did not happen. The reason is above. This run could not read whether the undo ran. This says whether SSH is open to the internet: sudo fleet-audit --ssh-now" ;;
     *'"result":"open"'*)
       die "lockdown did not happen. The reason is above. The undo ran, and SSH is open to the internet. This names the rule: sudo fleet-audit --ssh-now" ;;
@@ -1070,7 +1072,8 @@ explain_undo() {
 # clock_in <minutes>: first as on macOS, then as on Linux
 clock_in() { date -v "+$1M" +%H:%M 2> /dev/null || date -d "+$1 minutes" +%H:%M; }
 
-is_tailnet_address() { matches "$1" "$TAILNET_PATTERN" || [[ $1 == fd7a:115c:a1e0:* ]]; }
+# Only 100.64.0.0/10 is Tailscale's. The rest of 100.0.0.0/8 is public.
+is_tailnet_address() { matches "$1" '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' || [[ $1 == fd7a:115c:a1e0:* ]]; }
 
 explain_lockdown_wait() {
   say "-- Connection lost. The lockdown continues on the machine. Reconnecting over Tailscale"
@@ -1096,12 +1099,12 @@ find_ended_lockdown() {
     [ -e $PENDING_FILE ] || run=\$(cat $RESULT_FILE)
     case \$(fleet-rollback status) in *'\"armed\":true'*) undo=armed ;; *'\"armed\":false'*) undo=idle ;; *) undo=unknown ;; esac
     echo \"\$run \$undo last:\$(cat $LAST_UNDO_FILE 2> /dev/null):end\"") || return 1
-  matches "$found" '^(running|success|failed) idle last:.*:end$' || return 1
+  # While the run still works, SSH can also be open because nothing is closed yet, and the undo can be that of a failure.
+  matches "$found" '^(success|failed) idle last:.*:end$' || return 1
   run=${found%% *}
   last=${found#*last:}
   last=${last%:end}
   [ "$run" != failed ] || return 0
-  # SSH can also be open because the lockdown has not come that far.
   if [ -z "$last" ] || [ "$last" = "$last_undo" ]; then return 1; fi
   run_started=false
   say ""

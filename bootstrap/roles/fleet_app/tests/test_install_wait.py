@@ -131,17 +131,17 @@ class UnconfirmedLockdown(Machine):
 
     def lock_down(self, opens, found="success idle", last='{"result":"restored"}', public_login=0, **settings):
         """`found` is how the run and the undo stand, and `last` what is saved about the last undo."""
-        given = {"undo_minutes": 5, "target_host": "192.0.2.1", "on_tailnet": "false", **settings}
+        given = {"undo_minutes": 5, "target_host": "192.0.2.1", "on_tailnet": "false", "last_undo": "earlier", "reads": "true", **settings}
         return self.run_installer(f"""lockdown=true DEFAULT_UNDO_MINUTES=5 LONGEST_UNDO_MINUTES=15 fleet_ssh_port=5822 RUN_FAILED=3
             LOCKDOWN_FACT=/nowhere PENDING_FILE=/nowhere RESULT_FILE=/nowhere REMOTE_SCRIPTS=/nowhere TAILNET_PATTERN='^100\\.[0-9.]+$'
             connection_user=alex tailnet_address=100.64.0.9 follows=0
             matches() {{ [[ $1 =~ $2 ]]; }}
             {LOCKDOWN}
             {FOLLOW}
-            last_undo=earlier undo_minutes={given["undo_minutes"]} target_host={given["target_host"]}
+            last_undo={given["last_undo"]} undo_minutes={given["undo_minutes"]} target_host={given["target_host"]}
             is_port_open() {{ [ "$SECONDS" -ge {opens * 60} ]; }}
             is_target_on_tailnet() {{ {given["on_tailnet"]}; }}
-            read_remote() {{ case "$1" in *last:*) echo '{found} last:{last}:end' ;; *) echo '{last}' ;; esac; }}
+            read_remote() {{ case "$1" in *last:*) echo '{found} last:{last}:end' ;; *) {given["reads"]} && echo '{last}' ;; esac; }}
             remote_root() {{
               case "$1" in
                 *follow.sh*) if [ -e "$work_dir/followed" ]; then echo 'Lockdown failed at "Test"'; return 3; fi
@@ -191,7 +191,7 @@ class UnconfirmedLockdown(Machine):
 
     def test_claims_no_undo_without_proof(self):
         for answers in ({"found": "success armed"}, {"found": "success unknown"}, {"found": ""}, {"last": ""},
-                        {"found": "running idle", "last": "earlier"}):
+                        {"found": "running idle", "last": "earlier"}, {"found": "running idle"}):
             with self.subTest(answers=answers):
                 code, output, _, seconds = self.lock_down(1, **answers)
                 self.assertEqual(code, 1)
@@ -200,17 +200,26 @@ class UnconfirmedLockdown(Machine):
                 self.assertGreaterEqual(seconds, 600)
 
     def test_an_undo_that_cannot_be_read_is_not_called_done(self):
-        _, output, _, _ = self.lock_down(1, found="failed idle", last="")
-        self.assertIn("could not read whether the undo ran", output)
-        self.assertNotIn("as they were before", output)
+        # A machine that never had an undo has nothing saved, which is no failure to read.
+        for answers, is_known in (({"last": ""}, False), ({"last": "", "last_undo": "", "reads": "false"}, False), ({"last": "", "last_undo": ""}, True)):
+            with self.subTest(answers=answers):
+                _, output, _, _ = self.lock_down(1, found="failed idle", **answers)
+                self.assertEqual("could not read whether the undo ran" in output, not is_known)
+                self.assertEqual("as they were before" in output, is_known)
 
     def test_a_refused_public_login_is_not_repeated(self):
         _, output, _, _ = self.lock_down(1, public_login=1)
         self.assertEqual(output.count("public login"), 1)
         self.assertIn("lockdown is not confirmed", output)
 
+    def test_a_public_address_that_looks_like_the_tailnet(self):
+        for address in ("100.26.1.2", "100.128.0.1"):
+            with self.subTest(address=address):
+                _, output, _, _ = self.lock_down(1, target_host=address)
+                self.assertIn("the machine undid it", output)
+
     def test_an_address_on_the_tailnet_is_not_the_public_one(self):
-        for address in ("100.64.0.9", "fd7a:115c:a1e0::9"):
+        for address in ("100.64.0.9", "100.127.1.1", "fd7a:115c:a1e0::9"):
             with self.subTest(address=address):
                 _, output, _, _ = self.lock_down(1, target_host=address)
                 self.assertNotIn("public", output)
