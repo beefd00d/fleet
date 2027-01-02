@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:38 CST |
+| Last modified | 2027-01-02 09:47 CST |
 
 ## Standing rules for everyone working on this
 
@@ -160,22 +160,29 @@ the normal stream count, repeated messages appear once, a container stopped by h
 is listed as not managed, and with each log server off for about 30 minutes no line was lost. Live state of containers on machines other
 than the Fleet host waits for `TODO.md` row 12.
 
-It also found faults, which are being fixed:
+It also found faults. They are fixed, and two rounds of tests on virtual machines by other agents showed the fixes:
 
-- After the update, the step "Run again" that the notes ask for sent a false message that someone may have broken in, on both machines
-  tried: Fleet did not know its own new firewall lines and the ports 80 and 443 of Dokploy.
-- A lockdown that undid itself was later reported as a possible break-in (`KNOWN_ISSUES.md` 592).
-- Smaller ones: errors on Debian 13 that are noise, a Fleet host shown as not sending its logs although it does, a finding about the clock
-  that stays, and wording.
+- After the update, the step "Run again" that the notes ask for sent a false message that someone may have broken in. Fixed: Fleet knows
+  its own firewall lines and the web ports of Dokploy. Shown with an update from the published 0.3.0, twice; six changes by hand still
+  gave a message each.
+- A lockdown that undid itself was reported as a possible break-in. Fixed for an undo that the machine recorded. What is left is in
+  `KNOWN_ISSUES.md` 592 and 603.
+- The message about public SSH that was never closed came again each time Tailscale stopped or started, a false message about the time
+  program after a restart, and a confirmed lockdown that was opened again without a message. All three fixed and shown.
+- Smaller ones: errors on Debian 13 that are noise, a Fleet host shown as not sending its logs, the finding about the clock, a foreign
+  container with the name of Dokploy's proxy, suggestions of monitors, and wording.
 
-Not in that test: the location lookup with keys, TrueNAS logs, IPv6 from outside, a real public address, and the page at its HTTPS name
-(the limit of certificates for the test tailnet was used up; pages were opened through a tunnel).
+The second round found one more fault of medium weight (**Fix it** refuses a foreign container with the name of Dokploy's proxy and gives
+a false reason) and five small ones. Their fixes are being written.
+
+Not in these tests: the location lookup with keys, TrueNAS logs, IPv6 from outside, a real public address, the page at its HTTPS name
+(the limit of certificates for the test tailnet was used up; pages were opened through a tunnel), and the scheduled checks at their own
+times (the testers pressed **Check now**).
 
 ## Next
 
-1. The fixes of what the acceptance test found, then a test of them on real machines by a different agent, together with the newer rule
-   for public SSH and the lists to review.
-2. Phase 4b.
+1. The fixes of what the second round found.
+2. Phase 4b. Its foundation is being built.
 3. One acceptance test of 3a to 3d, and a reader who has only `AGENTS.md` and `docs/` plans a change.
 4. The tree view, which is in the Phase 3 scope of `FLEET_SPEC.md`, is not built and moves to a later phase. The owner has been told.
 
