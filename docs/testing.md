@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.122.0 |
+| Version | 0.123.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 15:24 CST |
+| Last modified | 2027-01-01 18:48 CST |
 
 ## The web app
 
@@ -290,7 +290,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 | Command | Covers |
 |---|---|
-| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml` |
+| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the central machine's saved answer is renewed, so `ansible-playbook` must be in the `PATH` |
 | `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |

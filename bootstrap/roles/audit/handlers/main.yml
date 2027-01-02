@@ -6,7 +6,6 @@
     daemon_reload: true
     state: restarted
     no_block: true
-  when: audit_saves_result | bool
   ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Restart the audit timer

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.135.0 |
+| Version | 0.136.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 18:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -353,3 +353,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 567 | After the update from a version that kept schedules in the timezone, a machine that installs its updates at a set time keeps its old timer. Its tab Updates says that it does not follow its schedule yet, and no job is started by itself | It installs its updates at the old time, which still moves with summer time | Press **Bring it to the machine** on its tab Updates |
 | 568 | A schedule on the 28th or the last day of the month can have no form in the timezone that is shown, after the timezone or the season has changed. It is then shown in UTC, and the form is in UTC too | It runs when it should. Only the text is harder to read | Choose another day or another time |
 | 569 | When such a schedule, or a cron expression with a day or a name that cannot move, comes from a version that kept schedules in the timezone, its time is converted and its day is not, or nothing is when the time cannot be read | It can run a day or some hours away from before. An event of the machine or of Fleet says which one | Look at the schedule once and save what you want |
+| 577 | **Settings > Schedules** lists a next benchmark run for the central machine, which is never measured | The time is wrong: the run is skipped | None needed |
+| 578 | On a central machine whose public SSH was never closed, the finding "SSH listens only on its own port" says "An SSH server that Fleet did not set up" about port 22, although it is the SSH server that Fleet set up | The text is misleading. The finding is right: port 22 answers | Close public SSH with `install.sh --lockdown`, or accept the finding with a reason |
