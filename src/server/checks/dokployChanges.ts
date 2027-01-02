@@ -1,16 +1,34 @@
-import type { CheckKey } from '../../shared';
+import { addressFamilies, readAuditCheck, type CheckKey } from '../../shared';
 import { readRegistration } from '../dokploy/registration';
 import type { Reader } from '../database/connection';
+import { mayAnswerOnWebPorts } from '../firewall/fleetRules';
+import { describeOutsidePort } from './judges/exposure';
 import type { Subject } from './observation';
 
-const traefik = 'container dokploy-traefik';
+const traefikName = 'dokploy-traefik';
+const traefik = `container ${traefikName}`;
 const daemon = '/usr/bin/dockerd';
+
+const webPorts = [80, 443];
+
+/** The web ports that Traefik of Dokploy holds now. When something else has one, or nobody can tell, it is not in the list. */
+function listPortsOfTraefik({ audit }: Subject): number[] {
+  const answer = 'sections' in audit ? readAuditCheck(audit, 'exposure.container_ports') : null;
+  const containers = answer && 'value' in answer ? answer.value.containers : [];
+  return webPorts.filter((web) =>
+    containers.some(
+      ({ container, protocol, port, container_port: inside }) =>
+        container === traefikName && protocol === 'tcp' && port === web && inside === web,
+    ),
+  );
+}
 
 /** What a machine gets when it becomes a server of Dokploy, as the checks write it. Nothing when it is none. */
 export function listDokployChanges(
   database: Reader,
-  { machine, adminUser }: Subject,
+  subject: Subject,
 ): { key: CheckKey; values: ReadonlySet<string> }[] {
+  const { machine, adminUser } = subject;
   const registration = readRegistration(database, machine.id);
   if (!registration || !adminUser) return [];
   return [
@@ -33,6 +51,17 @@ export function listDokployChanges(
         `UDP port 7946: ${daemon}`,
         'UDP port 4789: an unknown program',
       ]),
+    },
+    {
+      key: 'exposure_from_outside',
+      // Elsewhere the firewall keeps these ports closed, so an answer is not the work of Fleet.
+      values: new Set(
+        mayAnswerOnWebPorts(database, machine)
+          ? listPortsOfTraefik(subject).flatMap((port) =>
+              addressFamilies.map((family) => describeOutsidePort(port, family)),
+            )
+          : [],
+      ),
     },
   ];
 }

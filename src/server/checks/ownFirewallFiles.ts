@@ -1,55 +1,106 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fleetSshPort } from '../../shared';
+import { fleetSshPort, type AddressFamily } from '../../shared';
 import { toExpected, type ExpectedItem } from './compare';
 import { itemOfFile } from './judges/firewall';
 import type { ObservedItem } from './observation';
+import { packagedAfter6Rules, packagedAfterRules } from './packagedUfwFiles';
 
 const templates = 'roles/firewall/templates';
-/** The role `firewall` writes all of these. In the other files of UFW it only has a part. */
-export const ownFirewallFiles = ['before.init', 'after.init'] as const;
+
+interface OwnFile {
+  template: string;
+  /** Only for a file of the package to which the role adds a block. It writes the others whole. */
+  block?: { family: AddressFamily; packaged: string };
+}
+
+/** Every file in `/etc/ufw` that the roles write without a command of UFW. A test compares this list with the roles. */
+const ownFiles: ReadonlyMap<string, OwnFile> = new Map<string, OwnFile>([
+  ['before.init', { template: 'before.init.j2' }],
+  ['after.init', { template: 'after.init.j2' }],
+  ['after.rules', { template: 'docker-rules.j2', block: { family: 'ipv4', packaged: packagedAfterRules } }],
+  ['after6.rules', { template: 'docker-rules.j2', block: { family: 'ipv6', packaged: packagedAfter6Rules } }],
+]);
+export const ownFirewallFiles: readonly string[] = [...ownFiles.keys()];
+
+/** The role puts such a file right again, whatever was changed in it. In the others it only replaces its block. */
+export const isWrittenWhole = (name: string) => ownFiles.has(name) && !ownFiles.get(name)?.block;
+
 /** What Ansible writes for `ansible_managed`. */
 const managedMark = 'Ansible managed';
-const whileOpen = /\{% if not fleet_is_locked_down \| bool %\}\n(.*?)\{% endif %\}\n/gs;
+const workerBridge = 'br-fleet-worker';
 
-/** The templates of this version. Empty where the roles are not beside Fleet. */
+const comment = /\{#.*?#\}\n?/gs;
+const condition = /\{% if (.+?) %\}\n(.*?)\{% endif %\}\n/gs;
+const loop = /\{% for (\w+) in \[([^\]]*)\] %\}\n(.*?)\{% endfor %\}\n/gs;
+
+/** What the templates ask of a machine. */
+export interface FirewallOfMachine {
+  isLocked: boolean;
+  /** It may answer the internet on the web ports. */
+  isWeb: boolean;
+  isCentral: boolean;
+  sshPort?: number | undefined;
+}
+
+/** The templates of this version, by the name of the file. Empty where the roles are not beside Fleet. */
 export function readFirewallTemplates(directory: string): ReadonlyMap<string, string> {
   try {
     return new Map(
-      ownFirewallFiles.map((name) => [name, readFileSync(join(directory, templates, `${name}.j2`), 'utf8')]),
+      [...ownFiles].map(([name, { template }]) => [name, readFileSync(join(directory, templates, template), 'utf8')]),
     );
   } catch {
     return new Map();
   }
 }
 
-/** What Ansible makes of a template, or null when it has something that this does not know. */
+/** What the role makes of the file with this name, or null when its template has something that this does not know. */
 export function fillTemplate(
+  name: string,
   template: string,
-  { isLocked, sshPort = fleetSshPort }: { isLocked: boolean; sshPort?: number | undefined },
+  { isLocked, isWeb, isCentral, sshPort = fleetSshPort }: FirewallOfMachine,
 ): string | null {
+  const block = ownFiles.get(name)?.block;
+  const conditions = new Map([
+    ['not fleet_is_locked_down | bool', !isLocked],
+    ['firewall_is_web', isWeb],
+    [
+      "fleet_firewall_allows_worker_ssh | bool and docker_rules_family == 'ipv4'",
+      isCentral && block?.family === 'ipv4',
+    ],
+  ]);
   const text = template
-    .replace(whileOpen, (_all, block: string) => (isLocked ? '' : block))
+    .replace(comment, '')
+    .replace(condition, (whole, question: string, content: string) => {
+      const isTrue = conditions.get(question);
+      return isTrue === undefined ? whole : isTrue ? content : '';
+    })
+    .replace(loop, (_whole, variable: string, values: string, content: string) =>
+      values
+        .split(', ')
+        .map((value) => content.replaceAll(`{{ ${variable} }}`, value))
+        .join(''),
+    )
     .replaceAll('{{ ansible_managed }}', managedMark)
+    .replaceAll('{{ firewall_worker_bridge }}', workerBridge)
     .replaceAll('{{ fleet_ssh_port }}', String(sshPort));
-  return /\{[{%]/.test(text) ? null : text;
+  if (/\{[{%#]/.test(text)) return null;
+  return block ? `${block.packaged}# BEGIN fleet\n${text}# END fleet\n` : text;
 }
 
 /**
  * Expects the files that are, to the last character, what the role `firewall` of this version writes on this machine. That proves by
- * itself who made them, so it also counts after the installer, and for what was a finding before.
+ * itself who made them, so it also counts after the installer, and for what was a finding before. A file of the package in which somebody
+ * changed anything else is never one of them.
  */
 export function adoptOwnFiles(
   expected: readonly ExpectedItem[],
   items: readonly ObservedItem[],
-  {
-    templates: known,
-    ...machine
-  }: { templates: ReadonlyMap<string, string>; isLocked: boolean; sshPort?: number | undefined },
+  { templates: known, ...machine }: { templates: ReadonlyMap<string, string> } & FirewallOfMachine,
 ): ExpectedItem[] {
   const wanted = [...known].flatMap(([name, template]) => {
-    const text = fillTemplate(template, machine);
+    const text = fillTemplate(name, template, machine);
     return text === null ? [] : [itemOfFile(name, createHash('sha256').update(text).digest('hex'))];
   });
   const own = items.filter((item) => wanted.some(({ id, value }) => item.id === id && item.value === value));

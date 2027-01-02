@@ -164,7 +164,7 @@ export interface Subject {
   adminFingerprints: ReadonlySet<string>;
   /** Of `fleet-restore-ssh` in this version, or null when it is not known. */
   restoreProgramHash: string | null;
-  /** Of the files that the role `firewall` writes whole, by name. */
+  /** Of the files of UFW that the role `firewall` writes, by name. */
   firewallTemplates: ReadonlyMap<string, string>;
   /** Null when the machine should not install security updates by itself. */
   automaticUpdatesSince: Date | null;
