@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.133.0 |
+| Version | 0.134.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:56 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1693,7 +1693,9 @@ Beyond the spec, asked for by the owner (750). `src/server/notifications/panel.t
 
 - **From Fleet:** the newest 100 rows of `notification` that were not dismissed, whether or not an address is set up. **Every caller of `notify` is shown there,** so its `title` has to say on one line what it is about, and `body` must not be empty. `expectReadableEntries` in `tests/readableEntries.ts` checks that: call it in the test of a new caller.
 - **This session:** what `useToast` showed since the page was loaded, in the memory of the browser (`sessionLog.ts`), at most 100, each with the machine that it is about, for the links in it. What is unread stays beyond that. A reload empties it. Notices of `ConnectionNotice` that stay until their reason ends are not in it.
-- **What is still open is worked out when the panel is read,** from `check_result` (`listOpenDifferences`). `notification.findings` says which findings a message told about, each with its `firstSeenAt` and a hash of its ID, because an ID can have the serial number of a disk in it. One that ended and came back is open since a later moment, and has a message of its own. One that only changed is still the same: `compare` keeps its beginning in `openSince`.
+- **What is still open is worked out when the panel is read,** from `check_result` (`listOpenLines`), and the text of a line is made then. `notification.findings` says which findings a message told about, each with its `firstSeenAt` and a hash of its ID, because an ID can have the serial number of a disk in it. One that ended and came back is open since a later moment, and has a message of its own. One that only changed is still the same: `compare` keeps its beginning in `openSince`.
+- **Messages of 0.3.0 and before have only their text** (`findings` is null). `listTold` takes their findings from it: the value of a finding never changes its words, so it still ends the line. A line whose finding is open is left out of the body, because **Still open** says it in today's words.
+- **What was told before the panel existed is no news.** `startPanel` (`startPanel.ts`) marks it as read, once for each database, when `web` starts.
 - **An entry with an open finding cannot be dismissed.** `dismiss` asks again in its transaction. Findings of a machine that Fleet does not check any more are not open.
 - **Fix it is the `FixButton` of the page Checks,** with the same preview and the same jobs. Nothing in the panel starts a change in another way.
 - **Reading and dismissing touch only `read_at` and `dismissed_at`,** which the sender, the daily summary and Settings > Notifications do not look at.
@@ -1712,6 +1714,20 @@ After each audit Fleet compares the machine with what is expected of it. The cod
 4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks, with the list of its findings. The history of the machine gets `check_changed`.
 
 `quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`, and `proxmox` of a node) and the keys that have `isQuick`: public SSH, and the firewall being on.
+
+**How a finding is said.** `title` is what is right, and only the list "As expected" and a check without a finding show it. `problemTitle` is what is wrong. Every check needs both, and a test compares them. `describeFindings` in `findingText.ts` makes the lines for the messages, the panel, the daily summary and the history from `problemTitle` and the saved values, and `describeFound` the value on the page.
+All ports of public SSH are one line. **Change words there and never in a judge:** the values are compared with the next check, so a new word in one opens every finding again that the owner accepted. `tests/unit/updateFrom030.test.ts` runs the checks on a database that the code of 0.3.0 made.
+
+**"Someone may have broken in"** is said only for what got worse (`mayBeBreakIn` in `breakIn.ts`): something new in a list that was reviewed, and public SSH that was closed before. Without a lockdown, and for what was there at the first check of a machine, it is not said.
+
+**Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from "closed". It is `closed_before` after a lockdown by Fleet, the mark of one or the copy that one leaves on the machine, or a check that found everything closed. It is `never_closed` only when the machine says that it has no mark and no copy, and nothing else speaks for a lockdown.
+Everything else is `unknown` and treated as closed before, also every Proxmox node, whose firewall leaves no mark. While it is `never_closed`:
+
+- The finding stays critical, as section "Scheduled checks" of the spec wants. It says "Public SSH was never closed" and how to close it.
+- `ssh_listening` does not say it again for port 22 while the SSH server of the system listens there and `ssh_public_ports` has that port. Another program there, or another port, is a finding of its own.
+- It is told once, also when Fleet learns only later that a port answers from outside. A port that is open to more than before is told again.
+
+**An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence, and `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.
 
 **Two kinds of checks** (`appliesFrom`). `always` is a rule that holds everywhere, such as "UFW is on": `expected_state` has only the exceptions that the owner accepted. `reviewed` is a list, such as the users: before somebody said what is
 expected, the state is "not reviewed" and nothing alerts. A machine that Fleet sets up gets its lists at the end of the setup (`finishSetup`). For others the owner accepts them once. An empty list that was read completely needs no review, because nothing can hide in it.
@@ -1780,7 +1796,7 @@ targets that were asked count. A target that it left out is a problem, never "cl
 | Accounts | critical | `accounts_logins` and `accounts_sudo` (`lock_user`, reviewed) |
 | Tailscale | warning | `tailscale_ssh` (`run_tailscale_role`), `tailscale_connected`, `tailscale_tag` and `tailscale_key` (nothing) |
 | Updates | warning | `updates_security` (`install_updates`), `updates_automatic` (`run_automatic_updates_role`), `updates_restart` (`restart_machine`), `updates_support` (nothing) |
-| Services | warning | `services_fail2ban` (`run_sshd_role`), `services_docker` (`run_docker_role`), `services_pulse_agent` (`run_pulse_agent_role`), `services_clock` (`start_time_sync`), `services_journal` (nothing) |
+| Services | warning | `services_fail2ban` (`run_sshd_role`), `services_docker` (`run_docker_role`), `services_pulse_agent` (`run_pulse_agent_role`), `services_clock` (`start_time_sync`), `services_journal` (nothing), `audit_program` (`run_audit_role`) |
 | Hostname, DNS | warning | `hostname` (`set_hostname`), `dns_names` (`update_names`) |
 | Performance | warning | `benchmark_results` (nothing). Judged only after a benchmark, never by a full check |
 | Recovery | notice | `recovery_restore_ssh` (`run_firewall_role`) |

@@ -18,6 +18,7 @@ import {
   placeOf,
   portId,
   showText,
+  subjectOf,
   type Judge,
   type ObservedItem,
   type Subject,
@@ -28,6 +29,18 @@ const isPrivateSource = (source: string | null) =>
 
 const portsSchemaOf = (ports: unknown): number[] =>
   Array.isArray(ports) ? ports.filter((port): port is number => typeof port === 'number') : [];
+
+export const openToInternet = 'Open to the internet';
+export const sshListensOn = 'SSH listens on port ';
+/** Of the SSH server that comes with the system, which the role `sshd` sets up. */
+export const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
+
+/** What the owner has to know and do about a machine whose public SSH was never closed. */
+export const describeNeverClosed = ({ isCentral, name }: Pick<Subject['machine'], 'isCentral' | 'name'>) =>
+  'This is an unfinished step of the setup, and no new change. ' +
+  (isCentral
+    ? `To close public SSH, run ./bootstrap/install.sh --lockdown ${name ?? '<name>'} on the workstation that installed Fleet, in the same folder`
+    : 'To close public SSH, press "Close public SSH" on the machine\'s page');
 
 /** The installer can give the central machine another port, and then the settings have only that one. */
 function listExpectedPorts({ machine, roleCode }: Subject, evidence: Evidence): number[] {
@@ -62,10 +75,15 @@ export const judgePublicSsh: Judge = (subject) => {
     items.set(label, known);
   };
   const isTried = (port: number) => port === defaultSshPort || port === fleetSshPort;
-  const open = 'Open to the internet';
   for (const answer of outside.answers) {
     if (answer.answer === 'open' && (answer.isSsh || isTried(answer.port))) {
-      add(answer.family, answer.port, open, `It responds from outside at ${answer.address}.`, placeOf(answer));
+      add(
+        answer.family,
+        answer.port,
+        openToInternet,
+        `It responds from outside at ${answer.address}.`,
+        placeOf(answer),
+      );
     }
   }
   const openings = subject.isOnlyFromOutside ? [] : (evidence.read('firewall.ssh_openings') ?? []);
@@ -75,7 +93,7 @@ export const judgePublicSsh: Judge = (subject) => {
     // At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in.
     if (isHome && (family === 'ipv4' || isPrivateSource(source))) continue;
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
-    const value = source === null ? open : `Open to ${showText(source)}`;
+    const value = source === null ? openToInternet : `Open to ${showText(source)}`;
     const listed = portsSchemaOf(ports);
     for (const port of listed.length > 0 ? listed : ['any']) {
       if (isHome && !hasPublicIpv6) withoutAddress.push(portId('tcp', port, family));
@@ -83,11 +101,14 @@ export const judgePublicSsh: Judge = (subject) => {
     }
   }
   evidence.problems.push(...outside.problems);
+  const advice = subject.publicSsh === 'never_closed' ? `${describeNeverClosed(machine)}. ` : '';
+  const isIpv6Untested = isIpv6Silent(subject) && ![...items.values()].some(({ item }) => item.id.endsWith('|ipv6'));
   return {
     ...evidence.found(
       [...items.values()].map(({ item, texts }) => ({
         ...item,
-        meaning: `Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+        meaning: `${advice}Anyone on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+        ...(isIpv6Untested && { isIpv6Untested }),
       })),
       outside.notChecked.join('. ') || null,
     ),
@@ -96,30 +117,65 @@ export const judgePublicSsh: Judge = (subject) => {
   };
 };
 
+/** The machine has a public IPv6 address and SSH listens there, but no other machine tried it. */
+function isIpv6Silent({ audit, outside, publicAddresses, isOnlyFromOutside }: Subject): boolean {
+  const isIpv6 = ({ family }: { family: AddressFamily }) => family === 'ipv6';
+  if (isOnlyFromOutside || !('sections' in audit) || !publicAddresses.some(isIpv6) || outside.answers.some(isIpv6)) {
+    return false;
+  }
+  const listening = readAuditCheck(audit, 'ssh.listening');
+  return (
+    'value' in listening &&
+    listening.value.some(({ address, scope }) => isReachable(scope) && (address.includes(':') || address === '*'))
+  );
+}
+
+const isReachable = (scope: string) => scope !== 'loopback' && scope !== 'tailnet';
+
+/**
+ * Until the lockdown, the SSH server of the system keeps port 22 open. The finding about public SSH says so already, so this one is left out
+ * then. Any other program on that port is a finding of its own.
+ */
+function isSaidByPublicSsh(subject: Subject, { port, processes }: AuditValue<'ssh.listening'>[number]): boolean {
+  return (
+    subject.publicSsh === 'never_closed' &&
+    port === defaultSshPort &&
+    processes.some(({ unit }) => ownSshUnits.includes(unit ?? '')) &&
+    processes.every(({ program }) => program === 'sshd' || program === 'systemd') &&
+    isPublicSshOpen(subject, port)
+  );
+}
+
+function isPublicSshOpen(subject: Subject, port: number): boolean {
+  const found = judgePublicSsh(subject);
+  return Boolean(found && 'items' in found && found.items.some(({ id }) => subjectOf(id) === portId('tcp', port)));
+}
+
 export const judgeSshListening: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const expected = listExpectedPorts(subject, evidence);
   const listening = evidence.read('ssh.listening') ?? [];
   const atNextStart = evidence.read('ssh.at_next_start') ?? [];
   const isOwnPort = (port: number) => expected.includes(port);
-  const now = listening.filter(({ port, scope }) => !isOwnPort(port) && scope !== 'loopback' && scope !== 'tailnet');
+  const now = listening.filter(({ port, scope }) => !isOwnPort(port) && isReachable(scope));
   const later = atNextStart.flatMap(({ unit, ports }) =>
     ports
       .filter((port) => !isOwnPort(port) && !now.some((entry) => entry.port === port))
       .map((port) => ({ unit, port })),
   );
+  if (now.length > 0 && later.length === 0 && now.every((entry) => isSaidByPublicSsh(subject, entry))) return null;
   const common = { expected: `Only ${listPorts(expected)}`, severity: 'critical' } as const;
   return evidence.found([
     ...now.map(({ port, processes }) => ({
       ...common,
       id: portId('tcp', port),
-      value: `SSH listens on port ${port}`,
+      value: `${sshListensOn}${port}`,
       meaning: `An SSH server that Fleet did not set up is a second way in, with its own settings. Program: ${describePrograms(processes)}.`,
     })),
     ...later.map(({ port, unit }) => ({
       ...common,
       id: portId('tcp', port),
-      value: `SSH listens on port ${port} after the next start`,
+      value: `${sshListensOn}${port} after the next start`,
       meaning: `${showText(unit)} starts with the machine and opens this port.`,
     })),
   ]);
@@ -302,5 +358,5 @@ export const judgeSetupKey: Judge = (subject) => {
 export function listPortsWithSsh(audit: Audit): number[] {
   const listening = readAuditCheck(audit, 'ssh.listening');
   if (!('value' in listening)) return [];
-  return listening.value.filter(({ scope }) => scope !== 'loopback' && scope !== 'tailnet').map(({ port }) => port);
+  return listening.value.filter(({ scope }) => isReachable(scope)).map(({ port }) => port);
 }

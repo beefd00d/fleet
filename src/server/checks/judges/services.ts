@@ -266,6 +266,25 @@ export const judgeRestoreProgram: Judge = (subject) => {
   return evidence.found(items);
 };
 
+/** Only when a check missed something: a new version alone is no reason to touch every machine. */
+export const judgeAuditProgram: Judge = (subject) => {
+  const evidence = new Evidence(subject);
+  const { audit, machine, oldAudit, missedByOldAudit } = subject;
+  if (!('sections' in audit)) evidence.addProblem(audit.problem);
+  if (!oldAudit || missedByOldAudit.size === 0) return evidence.found([]);
+  const advice = machine.isCentral
+    ? 'Run install.sh again for the Fleet host. Settings > Updates shows the command'
+    : 'Press "Fix it", or run the setup of this machine again';
+  return evidence.found([
+    problemOf(
+      makeId('program'),
+      `Version ${showText(oldAudit.version)}`,
+      `Version ${oldAudit.wanted}`,
+      `Some checks of this machine cannot run until it is updated. ${advice}.`,
+    ),
+  ]);
+};
+
 const isExpectedOnTailnet = ({ machine }: { machine: { tailnetName: string | null } }) => machine.tailnetName !== null;
 
 export const judgeTailscaleConnection: Judge = (subject) => {

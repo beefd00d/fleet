@@ -14,6 +14,7 @@ import {
   type OwnerRule,
 } from '../../shared';
 import { describeRule, itemOfFile, itemOfRule, readLoadedText } from '../checks/judges/firewall';
+import { ownSshUnits } from '../checks/judges/ssh';
 import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
@@ -85,7 +86,6 @@ export function resolveFinding(finding: Finding): Resolution {
 
 /** The programs that `fleet-audit` knows as SSH servers. */
 const sshServers = /^(sshd|dropbear|tinysshd)/;
-const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
 
 /** The role `sshd` sets up the SSH server of the system. Any other one is stopped. */
 function resolveSshServer({ audit, difference }: Finding): Resolution {

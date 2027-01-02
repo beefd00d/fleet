@@ -1,20 +1,10 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { checkDefinitions, isCheckKey, type CheckDifference, type CheckKey } from '../../shared';
+import { isCheckKey, type CheckKey } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { checkResult } from '../database/schema';
 import { recordEvent } from '../events/events';
-
-const mostLines = 10;
-const longestLine = 300;
-
-/** One line of a list, short enough for a message. */
-const shorten = (text: string) => (text.length > longestLine ? `${text.slice(0, longestLine)}…` : text);
-export const describeDifference = ({ expected, actual }: CheckDifference) =>
-  shorten(actual ?? `no longer there: ${expected ?? 'unknown'}`);
-export const joinLines = (lines: string[], separator: string) =>
-  [...lines.slice(0, mostLines), ...(lines.length > mostLines ? [`and ${lines.length - mostLines} more`] : [])].join(
-    separator,
-  );
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
+import { describeEvent, type CheckEvent } from './findingText';
 
 /**
  * For checks that do not apply any more, by what the owner or Fleet decided. Nobody knows then that something was repaired, so an event says
@@ -24,19 +14,20 @@ export function endChecks(
   transaction: Transaction,
   machineId: string,
   keys: readonly CheckKey[],
-  event: 'No longer checked' | 'As expected again' = 'No longer checked',
+  event: Exclude<CheckEvent, 'Not as expected'> = 'No longer checked',
 ) {
   const ended = transaction
     .delete(checkResult)
     .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, [...keys])))
     .returning()
     .all();
+  const history = readPublicSshHistory(transaction, machineId);
   for (const { checkKey, differences } of ended) {
     if (!isCheckKey(checkKey) || !differences?.length) continue;
     recordEvent(transaction, {
       machineId,
       type: 'check_changed',
-      message: `${event}, ${checkDefinitions[checkKey].title}: ${joinLines(differences.map(describeDifference), '; ')}`,
+      message: describeEvent(event, checkKey, differences, history),
       actor: 'fleet',
     });
   }

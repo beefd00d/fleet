@@ -112,8 +112,9 @@ export interface ToldFinding extends Pick<CheckDifference, 'firstSeenAt'> {
 /** One that is still open at the moment when the panel is read. */
 export interface OpenToldFinding {
   check: Pick<ShownCheck, 'machineId' | 'machineName' | 'key' | 'title'>;
+  /** The whole line: what is wrong, and what was found. Two ports of one machine are one line. */
   text: string;
-  /** Of the finding, for **Fix it**. */
+  /** Of the finding, or of the first one in the line, for **Fix it**. */
   mark: string;
   canFix: boolean;
 }

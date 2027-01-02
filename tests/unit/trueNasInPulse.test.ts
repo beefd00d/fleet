@@ -465,7 +465,7 @@ describe('the look from outside', () => {
     await look();
     expect(ofOutside()).toEqual([]);
     expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
-      'No longer checked, Public SSH is closed: Port 22 over IPv4: Open to the internet',
+      'No longer checked. Found before: Public SSH is open: port 22 over IPv4',
     );
     expect(listDue()).toEqual([]);
     expect(database.select().from(checkResult).all().length).toBeGreaterThan(0);

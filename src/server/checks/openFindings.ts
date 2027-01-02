@@ -23,6 +23,5 @@ export const listOpenFindings = (database: Reader, machineId: string): OpenFindi
         : [],
     );
 
-/** The title of a check says what is right, so it is quoted. */
 export const describeFindings = (findings: readonly OpenFinding[]) =>
-  [...new Set(findings.map(({ key }) => `"${checkDefinitions[key].title}"`))].join(', ');
+  [...new Set(findings.map(({ key }) => `"${checkDefinitions[key].problemTitle}"`))].join(', ');

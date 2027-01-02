@@ -3,9 +3,11 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
 import { readActual, readExpected, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
+import { describeFindings, joinLines } from './findingText';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 
 const changedMeanwhile =
@@ -50,19 +52,22 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       const expectedRow = transaction.select().from(expectedState).where(findRow(expectedState, acceptance)).get();
       const known = readExpected(expectedRow);
       let items: ExpectedItem[];
-      let accepted: string[];
+      let accepted: string;
       if (!actual.isReviewed) {
         if (!needsReview(actual)) return { ok: false, problem: nothingToAccept };
         if (seen.size !== 1 || !seen.has(markOfList(actual))) return { ok: false, problem: changedMeanwhile };
         items = actual.items.map((item) => ({ ...item }));
-        accepted = items.map(({ value }) => value);
+        accepted = `${definition.title}: ${shortList(items.map(({ value }) => value))}`;
       } else {
         const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
         if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
         const present = actual.items.filter(isIn(chosen));
         items = [...(known ?? []).filter(({ id }) => !chosen.some((entry) => entry.id === id)), ...present];
         if (checkKey === 'firewall_rules') items = orderAccepted(items, known ?? [], actual, present.some(isOrder));
-        accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
+        accepted = joinLines(
+          describeFindings(checkKey, chosen, readPublicSshHistory(transaction, machineId)).map(({ text }) => text),
+          '; ',
+        );
       }
       // The owner says that it is gone. Should it come back with the same fault, that is a new finding.
       const isGone = actual.isReviewed && Boolean(actual.isNotThere);
@@ -100,7 +105,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
       recordEvent(transaction, {
         machineId,
         type: 'check_accepted',
-        message: `Accepted as expected, ${definition.title}: ${shortList(accepted)}. Reason: ${reason}`,
+        message: `Accepted as expected: ${accepted}. Reason: ${reason}`,
         actor,
       });
       return { ok: true };

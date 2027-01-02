@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Audit } from '../../shared';
+import { compareVersions, versionSchema, type Audit } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
@@ -14,6 +14,7 @@ import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import { listPublicAddresses } from '../ssh/lockdownState';
+import { judgePublicSshHistory } from '../ssh/publicSshHistory';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
 import { readFirewallTemplates } from './ownFirewallFiles';
@@ -23,6 +24,8 @@ export type CheckSettings = Pick<
   'FLEET_ADMIN_USER' | 'FLEET_ADMIN_SSH_KEYS' | 'FLEET_BOOTSTRAP_DIRECTORY'
 >;
 
+const auditProgram = 'roles/audit/files/fleet-audit';
+const auditVersionLine = /^SCRIPT_VERSION = "([^"]+)"$/m;
 const restoreProgram = 'roles/lockdown/files/fleet-restore-ssh';
 
 /** Null where the roles are not beside Fleet. */
@@ -31,6 +34,21 @@ function hashRestoreProgram({ FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSetti
     return createHash('sha256')
       .update(readFileSync(join(directory, restoreProgram)))
       .digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** Both versions when the program of the machine is older than the one that this Fleet installs. */
+function findOldAudit(
+  audit: Audit | { problem: string },
+  { FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSettings,
+): Subject['oldAudit'] {
+  const version = 'sections' in audit ? versionSchema.safeParse(audit.script_version).data : undefined;
+  if (!version) return null;
+  try {
+    const wanted = auditVersionLine.exec(readFileSync(join(directory, auditProgram), 'utf8'))?.[1];
+    return wanted && compareVersions(version, wanted) < 0 ? { version, wanted } : null;
   } catch {
     return null;
   }
@@ -72,6 +90,9 @@ export function readSubject(
     logs: null,
     ...found,
     roleCode,
+    publicSsh: judgePublicSshHistory(database, id, { audit: found.audit, roleCode }),
+    oldAudit: findOldAudit(found.audit, settings),
+    missedByOldAudit: new Set(),
     adminUser: settings.FLEET_ADMIN_USER,
     fleetFingerprints: new Set(
       database

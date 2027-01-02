@@ -1641,7 +1641,7 @@ describe('the messages of the kernel over several looks', () => {
     expect(actualOf('hardware_crashes')).toMatchObject({
       problem: expect.stringContaining('could not keep the oldest') as string,
     });
-    expect(everythingTold()).not.toContain('As expected again, The kernel reports no disk errors');
+    expect(everythingTold()).not.toContain('As expected again. Found before: The kernel reports disk errors');
   });
 
   it('takes no other mount for the repair of a filesystem that stopped itself', async () => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   readAuditCheck,
+  unexpectedAnswer,
   type AddressFamily,
   type Audit,
   type AuditAnswer,
@@ -18,6 +19,7 @@ import {
   type SftpSpace,
   type WatchedFolder,
 } from '../../shared';
+import type { PublicSshHistory } from '../ssh/publicSshHistory';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import type { SlowResult } from '../benchmarks/compareRuns';
 import type { dnsRecord, machine, updateState } from '../database/schema';
@@ -43,6 +45,8 @@ export interface ObservedItem {
   origin?: ItemOrigin;
   /** As in `CheckDifference`. */
   answeredAt?: string[];
+  /** As in `CheckDifference`. */
+  isIpv6Untested?: boolean;
 }
 
 /** What one check found. For a rule the items are what breaks it, and for a list everything that is there. */
@@ -169,6 +173,11 @@ export interface Subject {
   /** What was slower than usual twice. Null in every check but that of the benchmarks. */
   slowResults: SlowResult[] | null;
   now: Date;
+  publicSsh: PublicSshHistory;
+  /** When the `fleet-audit` of the machine is older than that of this Fleet: both versions. Otherwise null. */
+  oldAudit: { version: string; wanted: string } | null;
+  /** The checks that could not run because of it. `saveResults` adds them, and judges `audit_program` after them. */
+  missedByOldAudit: Set<CheckKey>;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;
   /** Null in every check but that of the logs, and when the machine does not send any. */
@@ -222,8 +231,11 @@ export function cannotTellFromOutside({ answers }: OutsideLook): NonNullable<Obs
 }
 export const subjectOf = (id: string): string | null => (id.startsWith('port:') ? (id.split('|')[0] ?? null) : null);
 
+/** The same for everything that it does not say, so that a page shows it once. */
+export const unknownToOldAudit = 'The checks program on this machine is older than Fleet, so it does not report this';
+
 const describeAbsence = (name: AuditCheckName, answer: 'absent' | 'missing') =>
-  `${name} ${answer === 'absent' ? 'is not on this machine' : 'is not known to the fleet-audit of this machine'}`;
+  answer === 'absent' ? `${name} is not on this machine` : unknownToOldAudit;
 
 /** `saidBy` counts only for `absent`, because no other check says that `fleet-audit` does not look for it. */
 export const notThere = (name: AuditCheckName, answer: 'absent' | 'missing', saidBy?: CheckKey): NotThere => ({
@@ -243,15 +255,19 @@ export class Evidence {
   read<Name extends AuditCheckName>(name: Name): AuditValue<Name> | null {
     const answer = this.readIfPresent(name);
     if (answer !== 'absent' && answer !== 'missing') return answer;
-    this.problems.push(describeAbsence(name, answer));
+    this.addProblem(describeAbsence(name, answer));
     return null;
+  }
+
+  addProblem(problem: string) {
+    if (!this.problems.includes(problem)) this.problems.push(problem);
   }
 
   /** `absent` when the machine does not have it, and `missing` when its `fleet-audit` does not look for it. */
   readIfPresent<Name extends AuditCheckName>(name: Name): AuditValue<Name> | 'absent' | 'missing' | null {
-    const { audit } = this.subject;
+    const { audit, oldAudit } = this.subject;
     if (!('sections' in audit)) {
-      if (!this.problems.includes(audit.problem)) this.problems.push(audit.problem);
+      this.addProblem(audit.problem);
       return null;
     }
     const answer: AuditAnswer<AuditValue<Name>> = readAuditCheck(audit, name);
@@ -262,7 +278,9 @@ export class Evidence {
         this.problems.push(`${name}: ${answer.problems.join('. ') || 'a part could not be read'}`);
         return answer.value;
       case 'unknown':
-        this.problems.push(`${name}: ${answer.reason}`);
+        this.addProblem(
+          oldAudit && answer.reason === unexpectedAnswer ? unknownToOldAudit : `${name}: ${answer.reason}`,
+        );
         return null;
       default:
         return answer.status;

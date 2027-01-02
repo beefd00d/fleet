@@ -650,19 +650,22 @@ const answerSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('unknown'), reason: text, detail: maybeText.optional() }),
 ]);
 
+/** An older program can also leave out a part that Fleet needs. */
+export const unexpectedAnswer = 'unexpected answer';
+
 /** One check of an audit. A value in an unexpected form is `unknown`, and never taken for something that is right. */
 export function readAuditCheck<Name extends AuditCheckName>(audit: Audit, name: Name): AuditAnswer<AuditValue<Name>> {
   const [section = '', check = ''] = name.split('.');
   const found = audit.sections[section]?.[check];
   if (found === undefined) return { status: 'missing' };
   const answer = answerSchema.safeParse(found).data;
-  if (!answer) return { status: 'unknown', reason: 'unexpected answer' };
+  if (!answer) return { status: 'unknown', reason: unexpectedAnswer };
   if (answer.status === 'unknown') {
     if (answer.reason === absentReason) return { status: 'absent' };
     return { status: 'unknown', reason: answer.detail ? `${answer.reason}: ${answer.detail}` : answer.reason };
   }
   const value = auditChecks[name].safeParse(answer.value);
-  if (!value.success) return { status: 'unknown', reason: 'unexpected answer' };
+  if (!value.success) return { status: 'unknown', reason: unexpectedAnswer };
   const data = value.data as AuditValue<Name>;
   return answer.status === 'known'
     ? { status: 'known', value: data }

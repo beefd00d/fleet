@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck, markOfDifference } from '../../src/server/checks/accept';
 import { compare } from '../../src/server/checks/compare';
 import { endChecks } from '../../src/server/checks/endChecks';
-import { listOpenDifferences, readMachineChecks } from '../../src/server/checks/readChecks';
+import { listOpenLines, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -136,14 +136,16 @@ describe('an entry about findings', () => {
 
   it('has no Fix it where the server refuses the fix, and only there', () => {
     const readOpen = () =>
-      listOpenDifferences(database, new Set([machineId])).map(({ key, difference, canFix }) => {
-        const finding = { machineId, checkKey: key, mark: markOfDifference(difference) };
-        const start = startFix(database, finding, { actor: 'owner@example.dev', settings });
-        const isRefused = !start.ok && start.problem.startsWith('Fleet cannot fix this finding');
-        expect(isRefused, key).toBe(!canFix);
-        expect(findFixProblem(database, finding) === null, key).toBe(canFix);
-        return [key, canFix] as const;
-      });
+      listOpenLines(database, new Set([machineId])).flatMap(({ key, differences }) =>
+        differences.map(({ canFix, ...difference }) => {
+          const finding = { machineId, checkKey: key, mark: markOfDifference(difference) };
+          const start = startFix(database, finding, { actor: 'owner@example.dev', settings });
+          const isRefused = !start.ok && start.problem.startsWith('Fleet cannot fix this finding');
+          expect(isRefused, key).toBe(!canFix);
+          expect(findFixProblem(database, finding) === null, key).toBe(canFix);
+          return [key, canFix] as const;
+        }),
+      );
     check({ isFirewallOff: true, isGuardOverridden: true });
     expect(readOpen()).toContainEqual(['firewall_on', true]);
     expect(readOpen()).toContainEqual(['firewall_package_guard', false]);

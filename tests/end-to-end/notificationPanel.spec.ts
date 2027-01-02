@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { eq, isNull } from 'drizzle-orm';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { notification } from '../../src/server/database/schema';
+import { startPanel } from '../../src/server/notifications/startPanel';
 import { notify } from '../../src/server/notifications/notify';
 import { databaseFileIn } from '../../src/server/settings';
 import { showChanges, startWithMachines } from './firewallData';
@@ -12,6 +13,8 @@ const recoveryTitle = 'Shop works again';
 const start = {
   ...startWithMachines,
   prepare: (database: Database) => {
+    // As after an update that came long before.
+    startPanel(database);
     startWithMachines.prepare(database);
     const recovery = { kind: 'recovery', severity: null, machineId: null, body: 'Down for 4 minutes.' } as const;
     notify(database, { dedupeKey: 'shop', title: recoveryTitle, ...recovery });

@@ -131,21 +131,24 @@ export function compare(
 
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
-    .map(({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, expected: rule }) => {
-      // Without one from before it has none, so that the first state that is read is no news.
-      const shown = isStateUnknown ? open.find((entry) => entry.id === id) : { state, harm };
-      return {
-        id,
-        severity,
-        meaning,
-        expected: isList ? expectedValue(id) : rule,
-        actual: value,
-        firstSeenAt: now.toISOString(),
-        ...(shown?.state && { state: shown.state }),
-        ...(shown?.harm && { harm: shown.harm }),
-        ...(answeredAt && { answeredAt }),
-      };
-    });
+    .map(
+      ({ id, value, state, harm, isStateUnknown, severity, meaning, answeredAt, isIpv6Untested, expected: rule }) => {
+        // Without one from before it has none, so that the first state that is read is no news.
+        const shown = isStateUnknown ? open.find((entry) => entry.id === id) : { state, harm };
+        return {
+          id,
+          severity,
+          meaning,
+          expected: isList ? expectedValue(id) : rule,
+          actual: value,
+          firstSeenAt: now.toISOString(),
+          ...(shown?.state && { state: shown.state }),
+          ...(shown?.harm && { harm: shown.harm }),
+          ...(answeredAt && { answeredAt }),
+          ...(isIpv6Untested && { isIpv6Untested }),
+        };
+      },
+    );
   const missing: CheckDifference[] =
     problem === null
       ? known

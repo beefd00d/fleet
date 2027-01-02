@@ -35,7 +35,6 @@ const kindLabels: Readonly<Record<NotificationKind, Label>> = {
   daily_summary: { text: 'Daily summary' },
   test: { text: 'Test' },
 };
-const lineOf = ({ check, text }: OpenToldFinding) => `${check.title}: ${text}`;
 const labelOf = ({ severity, kind }: PanelEntry): Label =>
   severity ? { color: severityColors[severity], text: severityLabels[severity] } : kindLabels[kind];
 
@@ -147,9 +146,6 @@ function SessionList({ timeZone, onRead }: { timeZone: string | undefined; onRea
 function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: () => void; onDismiss: () => void }) {
   const { title, body, at, isRead, machine, isAboutChecks, openFindings } = entry;
   const isOpen = openFindings.length > 0;
-  // These are listed below, each with its button.
-  const openLines = openFindings.slice(0, findingsShown).map(lineOf);
-  const otherLines = body.split('\n').filter((line) => !openLines.includes(line));
   return (
     <Entry
       machineId={machine?.id ?? null}
@@ -159,9 +155,11 @@ function SavedEntry({ entry, onRead, onDismiss }: { entry: PanelEntry; onRead: (
       details={machine ? `${machine.name}, ${at}` : at}
       body={
         <>
-          <div className="mt-1 whitespace-pre-line">
-            <LinkedText text={otherLines.join('\n')} />
-          </div>
+          {body && (
+            <div className="mt-1 whitespace-pre-line">
+              <LinkedText text={body} />
+            </div>
+          )}
           {isOpen && <OpenFindings findings={openFindings} />}
           {isAboutChecks && !isOpen && <div className="mt-1 text-text-secondary">None of this is open any longer.</div>}
         </>
@@ -202,7 +200,7 @@ function OpenFindings({ findings }: { findings: OpenToldFinding[] }) {
         {findings.slice(0, findingsShown).map((finding) => (
           <li key={`${finding.check.key} ${finding.mark}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0">
-              <LinkedText text={lineOf(finding)} />
+              <LinkedText text={finding.text} />
             </span>
             {finding.canFix && <FixButton check={finding.check} mark={finding.mark} />}
           </li>

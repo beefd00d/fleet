@@ -382,7 +382,7 @@ describe('the checks', () => {
     expect(findings()).toEqual([]);
     expect(status()).toMatchObject({ status: 'healthy' });
     expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
-      'As expected again, The pools are healthy: The pool tank is DEGRADED',
+      'As expected again. Found before: A pool has a problem: The pool tank is DEGRADED',
     );
   });
 
@@ -398,7 +398,7 @@ describe('the checks', () => {
     expect(findings()[0]).toBe('critical: The pool tank is FAULTED');
     expect(status()).toMatchObject({ status: 'at_risk' });
     expect(messages()).toMatchObject([
-      { severity: 'critical', machineId, body: 'The pools are healthy: The pool tank is FAULTED' },
+      { severity: 'critical', machineId, body: 'A pool has a problem: The pool tank is FAULTED' },
     ]);
   });
 

@@ -1439,7 +1439,9 @@ describe('a machine that Fleet has set up', () => {
       set('system.operating_system', system);
       check();
       expect(has('updates_support')).toBe(false);
-      expect(ended()).toEqual([expect.stringMatching(/^No longer checked, .*No security updates since/)]);
+      expect(ended()).toEqual([
+        expect.stringMatching(/^No longer checked\. Found before: .*No security updates since/),
+      ]);
     });
   });
 

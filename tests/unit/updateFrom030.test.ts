@@ -9,6 +9,9 @@ import { readMachineChecks } from '../../src/server/checks/readChecks';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { migrateDatabase } from '../../src/server/database/migrate';
 import { event, expectedState, machine, notification } from '../../src/server/database/schema';
+import { notify } from '../../src/server/notifications/notify';
+import { countUnread, readPanel } from '../../src/server/notifications/panel';
+import { startPanel } from '../../src/server/notifications/startPanel';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey } from '../../src/shared';
 import { createFullAudit, setAnswer } from '../systemAudit';
@@ -114,7 +117,45 @@ describe('the first checks after an update from 0.3.0', () => {
       .from(event)
       .all()
       .filter(({ message }) => message.startsWith('Not as expected'));
+    expect(openOf('atlas').map(({ key }) => key)).not.toContain('ssh_listening');
     expect(reopened.filter(({ createdAt }) => createdAt >= new Date('2026-12-31T00:00:00Z'))).toEqual([]);
+  });
+
+  it('show the old messages as read, with what is still open in them', () => {
+    startPanel(database);
+    expect(countUnread(database)).toBe(0);
+    check('atlas', '192.0.2.7');
+    const { entries } = readPanel(database);
+    const open = 'Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4';
+    expect(
+      entries.map(({ title, body, isRead, isAboutChecks, openFindings }) => ({
+        title,
+        body,
+        isRead,
+        isAboutChecks,
+        open: openFindings.map(({ text }) => text),
+      })),
+    ).toEqual([
+      // The owner accepted all of it.
+      {
+        title: 'app01: 3 critical findings',
+        body: expect.stringMatching(/^Public SSH is closed: Port 22/) as string,
+        isRead: true,
+        isAboutChecks: true,
+        open: [],
+      },
+      { title: 'atlas: 2 critical findings', body: '', isRead: true, isAboutChecks: true, open: [open] },
+      // It was about a part of the same thing, which has no finding of its own now.
+      { title: 'atlas: a critical finding', body: '', isRead: true, isAboutChecks: true, open: [open] },
+    ]);
+  });
+
+  it('count as unread only what comes after the panel', () => {
+    startPanel(database);
+    const values = { kind: 'recovery', severity: null, machineId: null, title: 'Shop works again', body: 'x' } as const;
+    notify(database, { dedupeKey: 'after', ...values });
+    startPanel(database);
+    expect(countUnread(database)).toBe(1);
   });
 
   it('keep what the owner accepted', () => {

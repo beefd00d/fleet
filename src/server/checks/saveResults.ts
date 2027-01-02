@@ -5,7 +5,6 @@ import {
   homePortsCheckKey,
   isCheckKey,
   ownTaskCheckKeys,
-  titleOfFinding,
   type CheckDifference,
   type CheckKey,
   type JsonValue,
@@ -15,6 +14,7 @@ import { checkResult, expectedState } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { forgetMilliseconds } from '../hardware/hardwareSnapshot';
 import { notify } from '../notifications/notify';
+import { savePublicSshHistory } from '../ssh/publicSshHistory';
 import { adoptOwnChanges } from './adoptOwnChanges';
 import {
   compare,
@@ -28,9 +28,12 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
-import { describeDifference, endChecks, joinLines } from './endChecks';
+import { breakInAdvice, isAboutOpenSsh, mayBeBreakIn } from './breakIn';
+import { endChecks } from './endChecks';
+import { describeEvent, describeFindings, joinLines, type CheckEvent } from './findingText';
 import { judges } from './judges';
-import { markOfId, showText, type Judge, type Observation, type Subject } from './observation';
+import { describeNeverClosed } from './judges/ssh';
+import { markOfId, showText, unknownToOldAudit, type Judge, type Observation, type Subject } from './observation';
 import { isOrder, judgeOrder } from './orderOfRules';
 
 type ResultRow = typeof checkResult.$inferSelect;
@@ -83,6 +86,8 @@ export function saveResults(
     isCheckKey(checkKey) ? (differences ?? []).map((entry) => ({ ...entry, key: checkKey })) : [],
   );
   const opened: OpenFinding[] = [];
+  // Before the results, which are what some of it is known from.
+  if (subject.publicSsh !== 'unknown') savePublicSshHistory(transaction, machineId, subject.publicSsh, subject.now);
   const isWithoutFirewall = isFirewallSkipped(subject.machine, [...expectations.values()]);
 
   for (const key of keys) {
@@ -94,6 +99,7 @@ export function saveResults(
       if (previous) endChecks(transaction, machineId, [key]);
       continue;
     }
+    if (found.problem?.includes(unknownToOldAudit)) subject.missedByOldAudit.add(key);
     const isReviewedNow =
       isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && found.problem === null && !found.isBlind;
     const known = isReviewedNow
@@ -117,9 +123,14 @@ export function saveResults(
     const news = listOpened(comparison.differences, before);
     opened.push(...news.map((entry) => ({ ...entry, key })));
     const gone = before.filter(({ id }) => !comparison.differences.some((entry) => entry.id === id));
-    recordChange(transaction, { machineId, key, news, gone });
+    recordChange(transaction, subject, { key, news, gone });
+    const isFoundClosed = statusOf(comparison) === 'ok' && found.items.length === 0;
+    if (key === 'ssh_public_ports' && isFoundClosed) {
+      savePublicSshHistory(transaction, machineId, 'closed_before', subject.now);
+    }
   }
-  tellOwner(transaction, subject, listNews(opened, openBefore));
+  const news = withoutToldOpenSsh(listNews(opened, openBefore), openBefore, subject);
+  tellOwner(transaction, subject, { news, isFirstCheck: results.size === 0 });
 }
 
 /**
@@ -218,47 +229,64 @@ function saveResult(
 
 function recordChange(
   transaction: Transaction,
-  {
-    machineId,
-    key,
-    news,
-    gone,
-  }: { machineId: string; key: CheckKey; news: CheckDifference[]; gone: CheckDifference[] },
+  { machine, publicSsh }: Subject,
+  { key, news, gone }: { key: CheckKey; news: CheckDifference[]; gone: CheckDifference[] },
 ) {
-  const { title } = checkDefinitions[key];
-  const record = (message: string) =>
-    recordEvent(transaction, { machineId, type: 'check_changed', message, actor: 'fleet' });
-  if (news.length > 0)
-    record(`Not as expected, ${titleOfFinding(key)}: ${joinLines(news.map(describeDifference), '; ')}`);
-  if (gone.length > 0) record(`As expected again, ${title}: ${joinLines(gone.map(describeDifference), '; ')}`);
+  const record = (event: CheckEvent, differences: CheckDifference[]) => {
+    if (differences.length === 0) return;
+    const message = describeEvent(event, key, differences, publicSsh);
+    recordEvent(transaction, { machineId: machine.id, type: 'check_changed', message, actor: 'fleet' });
+  };
+  record('Not as expected', news);
+  record('As expected again', gone);
 }
 
-/** The key for the setup was put there by Fleet itself, and a port of the home is one of the router. */
-const notOfBreakIns: readonly CheckKey[] = ['ssh_setup_key', homePortsCheckKey];
-const areasOfBreakIns: readonly string[] = ['ssh', 'accounts', 'exposure'];
+/**
+ * While public SSH was never closed, that it listens on port 22 and that a port answers from outside are one thing, which is told once, also
+ * when Fleet learns the second part only later. A port that is open to more than before is news again.
+ */
+function withoutToldOpenSsh(news: OpenFinding[], openBefore: OpenFinding[], { publicSsh }: Subject): OpenFinding[] {
+  if (publicSsh !== 'never_closed' || !openBefore.some(isAboutOpenSsh)) return news;
+  return news.filter(
+    (entry) => !isAboutOpenSsh(entry) || openBefore.some(({ key, id }) => key === entry.key && id === entry.id),
+  );
+}
 
-function tellOwner(transaction: Transaction, { machine, now }: Subject, news: OpenFinding[]) {
+interface News {
+  news: OpenFinding[];
+  /** Fleet has no result of this machine yet. */
+  isFirstCheck: boolean;
+}
+
+function tellOwner(transaction: Transaction, { machine, now, publicSsh }: Subject, { news, isFirstCheck }: News) {
   if (news.length === 0) return;
   const name = machine.name ?? machine.providerLabel ?? 'A machine';
   const ids = createHash('sha256')
     .update(JSON.stringify(news.map(({ id, actual }) => [id, actual])))
     .digest('hex');
-  const mayBeBreakIn = news.some(
-    ({ key }) => !notOfBreakIns.includes(key) && areasOfBreakIns.includes(checkDefinitions[key].area),
+  const lines = [...new Set(news.map(({ key }) => key))].flatMap((key) =>
+    describeFindings(
+      key,
+      news.filter((entry) => entry.key === key),
+      publicSsh,
+    ),
   );
+  const isBreakIn = news.some((entry) => mayBeBreakIn(entry, { history: publicSsh, isFirstCheck }));
+  const isNeverClosed = publicSsh === 'never_closed' && news.some(isAboutOpenSsh);
   const isAtHome = news.some(({ key }) => key === homePortsCheckKey);
   notify(transaction, {
     dedupeKey: `finding:${machine.id}:${now.toISOString()}:${ids.slice(0, 16)}`,
     kind: 'finding',
     severity: 'critical',
     machineId: machine.id,
-    title: `${showText(name)}: ${news.length === 1 ? 'a critical finding' : `${news.length} critical findings`}`,
+    title: `${showText(name)}: ${lines.length === 1 ? 'a critical finding' : `${lines.length} critical findings`}`,
     body: [
       joinLines(
-        news.map((entry) => `${titleOfFinding(entry.key)}: ${describeDifference(entry)}`),
+        lines.map(({ text }) => text),
         '\n',
       ),
-      ...(mayBeBreakIn ? ['Someone may have broken in. Check the machine before you change anything.'] : []),
+      ...(isNeverClosed ? [`${describeNeverClosed(machine)}.`] : []),
+      ...(isBreakIn ? [breakInAdvice] : []),
       ...(isAtHome ? ["Look for port forwarding or UPnP in the router's settings."] : []),
     ].join('\n'),
     findings: news.map(({ key, id, firstSeenAt }) => ({ key, idMark: markOfId(id), firstSeenAt })),

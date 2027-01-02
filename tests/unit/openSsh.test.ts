@@ -1,0 +1,372 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { acceptCheck } from '../../src/server/checks/accept';
+import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { saveResults } from '../../src/server/checks/saveResults';
+import { readSubject } from '../../src/server/checks/subject';
+import type { Database } from '../../src/server/database/connection';
+import { checkResult, machine, machineAddress, notification, snapshot } from '../../src/server/database/schema';
+import { recordEvent } from '../../src/server/events/events';
+import { readPanel } from '../../src/server/notifications/panel';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { publicSshClosed } from '../../src/server/ssh/lockdownState';
+import { parseAudit, type CheckKey } from '../../src/shared';
+import { createFullAudit, setAnswer, valueOf, type AuditAnswer } from '../systemAudit';
+import { createDatabase, prepareMachines } from '../testDatabase';
+
+const settings = parseWorkerSettings({ NODE_ENV: 'test', FLEET_DATA_DIRECTORY: '/nowhere', FLEET_ADMIN_USER: 'alex' });
+const addresses = { ipv4: '192.0.2.7', ipv6: '2001:db8::7' } as const;
+const breakIn = 'Someone may have broken in. Check the machine before you change anything.';
+type Family = keyof typeof addresses;
+type Listening = { port: number; processes: object[] }[];
+
+let database: Database;
+let machineId: string;
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T12:00:00Z') });
+  onTestFinished(() => void vi.useRealTimers());
+  database = await createDatabase();
+  const values = { name: 'atlas', lifecycle: 'active', manageLevel: 'manage' } as const;
+  machineId = prepareMachines(database).addMachine(values).id;
+  addAddress('ipv4');
+});
+
+const addAddress = (family: Family) => {
+  const seen = { firstSeenAt: new Date(), lastSeenAt: new Date() };
+  const address = addresses[family];
+  database
+    .insert(machineAddress)
+    .values({ machineId, address, family, scope: 'public', source: 'detected', ...seen })
+    .run();
+};
+
+interface State {
+  /** On which SSH listens. */
+  ports?: number[];
+  /** Those that answer from outside. */
+  reached?: number[];
+  /** Over which the machine was tried. */
+  tried?: Family[];
+  isMarked?: boolean;
+  openings?: AuditAnswer;
+  lockdown?: AuditAnswer;
+  prepare?: (audit: ReturnType<typeof createFullAudit>) => void;
+  keys?: CheckKey[];
+}
+
+/** One check, six hours after the one before. Without a mark, as of a machine that was never locked down. */
+function check({
+  ports = [22, 5822],
+  reached = ports,
+  tried = ['ipv4'],
+  isMarked = false,
+  openings = { status: 'known', value: [] },
+  lockdown,
+  prepare,
+  keys,
+}: State = {}) {
+  vi.setSystemTime(Date.now() + 6 * 3_600_000);
+  const audit = createFullAudit();
+  const listening = valueOf<Listening>(audit, 'ssh.listening').filter(({ port }) => ports.includes(port));
+  setAnswer(audit, 'ssh.listening', { status: 'known', value: listening });
+  setAnswer(audit, 'ssh.at_next_start', { status: 'known', value: [{ unit: 'ssh.socket', ports }] });
+  setAnswer(audit, 'firewall.ssh_openings', openings);
+  Object.assign(valueOf<object>(audit, 'recovery.lockdown'), { locked_down: isMarked });
+  if (lockdown) setAnswer(audit, 'recovery.lockdown', lockdown);
+  prepare?.(audit);
+  const parsed = parseAudit(audit);
+  const target = database.select().from(machine).get();
+  if (!parsed || !target) throw new Error('The recording has another form');
+  const answers = tried.flatMap((family) =>
+    [22, 5822].map((port) => {
+      const isOpen = reached.includes(port);
+      const answer = isOpen ? ('open' as const) : ('silent' as const);
+      return { address: addresses[family], family, port, answer, isSsh: isOpen };
+    }),
+  );
+  const outside = { answers, problems: [], notChecked: tried.length > 0 ? [] : ['Nobody looked from outside'] };
+  database.transaction((transaction) =>
+    saveResults(
+      transaction,
+      readSubject(transaction, settings, { machine: target, audit: parsed, outside, now: new Date() }),
+      keys ? { keys } : {},
+    ),
+  );
+}
+const closed = { ports: [5822], reached: [], isMarked: true };
+const checksOf = (area = 'ssh') => readMachineChecks(database, machineId).checks.filter((entry) => entry.area === area);
+const open = () => checksOf().flatMap(({ key, differences }) => differences.map(() => key));
+const bodies = () =>
+  database
+    .select()
+    .from(notification)
+    .orderBy(notification.createdAt)
+    .all()
+    .map(({ title, body }) => `${title}\n${body}`);
+const accept = (checkKey: CheckKey) => {
+  const seen = checksOf().flatMap(({ key, differences }) =>
+    key === checkKey ? differences.map(({ mark }) => mark) : [],
+  );
+  const acceptance = { machineId, checkKey, reason: 'On purpose', seen };
+  expect(acceptCheck(database, acceptance, 'owner@example.dev')).toEqual({ ok: true });
+};
+const makeCentral = () => void database.update(machine).set({ isCentral: true }).run();
+
+describe('a machine whose public SSH was never closed', () => {
+  it('has one critical finding that says so, and no word of a break-in', () => {
+    check();
+    expect(open()).toEqual(['ssh_public_ports', 'ssh_public_ports']);
+    expect(checksOf()[0]).toMatchObject({ title: 'Public SSH was never closed', severity: 'critical' });
+    expect(checksOf()[0]?.differences[0]?.meaning).toContain('This is an unfinished step of the setup');
+    expect(checksOf().map(({ key }) => key)).not.toContain('ssh_listening');
+    expect(bodies()).toMatchInlineSnapshot(`
+      [
+        "atlas: a critical finding
+      Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4
+      This is an unfinished step of the setup, and no new change. To close public SSH, press "Close public SSH" on the machine's page.",
+      ]
+    `);
+  });
+
+  it('names the command for the Fleet host', () => {
+    makeCentral();
+    check();
+    expect(bodies()).toMatchInlineSnapshot(`
+      [
+        "atlas: a critical finding
+      Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4
+      This is an unfinished step of the setup, and no new change. To close public SSH, run ./bootstrap/install.sh --lockdown atlas on the workstation that installed Fleet, in the same folder.",
+      ]
+    `);
+  });
+
+  it('tells it once, also when only the second check can look from outside', () => {
+    const openings = { status: 'unknown', reason: 'no answer' };
+    check({ tried: [], openings });
+    expect(open()).toEqual(['ssh_listening']);
+    check({ openings });
+    check({ openings });
+    expect(open()).toEqual(['ssh_public_ports', 'ssh_public_ports']);
+    expect(bodies()).toMatchInlineSnapshot(`
+      [
+        "atlas: a critical finding
+      SSH also listens on port 22, and public SSH was never closed
+      This is an unfinished step of the setup, and no new change. To close public SSH, press "Close public SSH" on the machine's page.",
+      ]
+    `);
+    expect(readPanel(database).entries.map(({ openFindings }) => openFindings.map(({ text }) => text))).toEqual([
+      ['Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv4'],
+    ]);
+  });
+
+  it('tells it again when the same port is open to more than before', () => {
+    const rule = { family: 'ipv4', rule: '-A mine -j ACCEPT', ports: [22] };
+    const openings = (source: string | null) => ({ status: 'known', value: [{ ...rule, source }] });
+    check({ reached: [], openings: openings('203.0.113.0/24') });
+    check({ reached: [], openings: openings(null) });
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it('still has a finding of its own for another program on port 22', () => {
+    check({
+      prepare: (audit) => {
+        for (const entry of valueOf<Listening>(audit, 'ssh.listening')) {
+          if (entry.port === 22)
+            entry.processes = [{ program: 'dropbear', executable: '/opt/dropbear', unit: 'x.service' }];
+        }
+      },
+    });
+    expect(open()).toContain('ssh_listening');
+  });
+
+  it('stays accepted, and each check stands on its own after a lockdown', () => {
+    check();
+    accept('ssh_public_ports');
+    check();
+    expect(open()).toEqual([]);
+    check(closed);
+    expect(checksOf().find(({ key }) => key === 'ssh_listening')?.state).toBe('ok');
+    database.delete(notification).run();
+    check();
+    expect(new Set(open())).toEqual(new Set(['ssh_public_ports', 'ssh_listening']));
+    expect(bodies()).toMatchInlineSnapshot(`
+      [
+        "atlas: 2 critical findings
+      Public SSH is open: ports 22 and 5822 over IPv4
+      SSH also listens on port 22
+      Someone may have broken in. Check the machine before you change anything.",
+      ]
+    `);
+  });
+});
+
+describe('a machine whose public SSH was closed and is open now', () => {
+  const expectAlarm = () => {
+    expect(bodies()).toHaveLength(1);
+    expect(bodies()[0]).toContain('Public SSH is open: ports 22 and 5822 over IPv4');
+    expect(bodies()[0]).toContain(breakIn);
+    expect(checksOf()[0]).toMatchObject({ title: 'Public SSH is open', severity: 'critical' });
+  };
+
+  it('is told at once as a possible break-in, also when the mark of the lockdown is gone', () => {
+    check(closed);
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is known from a quick check too', () => {
+    check(closed);
+    database.delete(notification).run();
+    check({ keys: ['ssh_public_ports', 'firewall_on'] });
+    expectAlarm();
+  });
+
+  it.each<[string, () => void]>([
+    [
+      'the event of the job',
+      () => recordEvent(database, { machineId, type: publicSshClosed, message: 'x', actor: 'fleet' }),
+    ],
+    [
+      'an event of 0.3.0',
+      () => {
+        const message = 'As expected again, Public SSH is closed: Port 22 over IPv4: Open to the internet';
+        recordEvent(database, { machineId, type: 'check_changed', message, actor: 'fleet' });
+      },
+    ],
+    [
+      'the last result of 0.3.0',
+      () => {
+        check({ ports: [5822], reached: [] });
+        database.delete(snapshot).run();
+      },
+    ],
+    [
+      'the saved state of the lockdown',
+      () => {
+        const payload = { isLockedDown: true, since: null };
+        database.insert(snapshot).values({ machineId, integration: 'lockdown', payload, fetchedAt: new Date() }).run();
+      },
+    ],
+  ])('is known from %s', (_, prepare) => {
+    prepare();
+    database.delete(notification).run();
+    check();
+    expectAlarm();
+  });
+
+  it('is known from the copy that the lockdown left on the machine', () => {
+    const value = { locked_down: false, confirmed_at: null, restore_goes_back_to: '2026-12-01T00:00:00Z' };
+    check({ lockdown: { status: 'known', value } });
+    expectAlarm();
+  });
+
+  it('is never taken for one that was not closed when the machine does not say it', () => {
+    check({ lockdown: { status: 'unknown', reason: 'no answer' } });
+    expectAlarm();
+    expect(open()).toContain('ssh_listening');
+  });
+
+  it('is never taken for one that was not closed on a Proxmox node, whose firewall leaves no mark', () => {
+    const node = prepareMachinesOfNode();
+    database.update(machine).set({ primaryRoleId: node }).run();
+    check();
+    expect(bodies()[0]).toContain(breakIn);
+  });
+});
+
+const prepareMachinesOfNode = () => {
+  const found = database.query.role.findFirst({ where: (role) => eq(role.code, 'pve') }).sync();
+  if (!found) throw new Error('No role');
+  return found.id;
+};
+
+it('says nothing of a machine that is closed', () => {
+  check(closed);
+  expect(open()).toEqual([]);
+  expect(bodies().join('\n')).not.toContain('SSH');
+});
+
+describe('a machine at home', () => {
+  beforeEach(() => void database.update(machine).set({ hosting: 'home' }).run());
+
+  it('has no finding for SSH in the home network', () => {
+    check({ reached: [], tried: [] });
+    expect(open()).toEqual([]);
+  });
+
+  it('is found when SSH is open over IPv6', () => {
+    addAddress('ipv6');
+    check({ tried: ['ipv6'] });
+    expect(bodies()).toEqual([
+      expect.stringContaining('Public SSH was never closed: ports 22 and 5822 are open to the internet over IPv6'),
+    ]);
+  });
+});
+
+describe('IPv6 that nobody tried from outside', () => {
+  const untested = 'IPv6 was not tested from outside, see Settings > Checks';
+
+  it('is named in the finding while SSH listens there', () => {
+    addAddress('ipv6');
+    check();
+    expect(bodies()[0]).toContain(`over IPv4. ${untested}`);
+    check({ tried: ['ipv4', 'ipv6'] });
+    expect(JSON.stringify(readPanel(database).entries[0]?.openFindings)).not.toContain(untested);
+  });
+
+  it('is not named without a public IPv6 address', () => {
+    check();
+    expect(bodies()[0]).not.toContain('IPv6');
+  });
+});
+
+describe('the sentence about a break-in', () => {
+  const prepare: State['prepare'] = (audit) =>
+    Object.assign(valueOf<object>(audit, 'ssh.settings'), { passwordauthentication: 'yes' });
+
+  it('is not said for what was there at the first check, and is for what comes later', () => {
+    check({ prepare });
+    expect(bodies()[0]).toContain('Root or password logins are possible');
+    expect(bodies()[0]).not.toContain(breakIn);
+    check();
+    check({ prepare });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain(breakIn);
+  });
+});
+
+describe('a checks program that is older than Fleet', () => {
+  const prepare: State['prepare'] = (audit) => {
+    delete audit.sections.ssh?.at_next_start;
+  };
+  const ofProgram = () => checksOf('services').find(({ key }) => key === 'audit_program');
+
+  it('is one warning with what to do, and no technical text in another check', () => {
+    check({ ...closed, prepare });
+    expect(ofProgram()).toMatchObject({ severity: 'warning', title: 'The checks program is older than Fleet' });
+    expect(ofProgram()?.differences[0]?.meaning).toContain('run the setup of this machine again');
+    const notes = readMachineChecks(database, machineId).checks.flatMap(({ note }) => note ?? []);
+    expect(new Set(notes)).toEqual(
+      new Set(['The checks program on this machine is older than Fleet, so it does not report this']),
+    );
+    makeCentral();
+    check({ ...closed, prepare });
+    expect(ofProgram()?.differences[0]?.meaning).toContain('Run install.sh again');
+    check(closed);
+    expect(ofProgram()?.state).toBe('ok');
+  });
+
+  it('is also the reason when a part of an answer is missing', () => {
+    check({
+      ...closed,
+      prepare: (audit) => {
+        const rules = valueOf<Record<string, { tailnet_rules_come_first?: boolean }>>(audit, 'firewall.docker_rules');
+        for (const family of Object.values(rules)) delete family.tailnet_rules_come_first;
+      },
+    });
+    expect(ofProgram()?.differences).toHaveLength(1);
+    const row = database.select().from(checkResult).where(eq(checkResult.checkKey, 'firewall_docker_rules')).get();
+    expect(JSON.stringify(row?.actual)).toContain('older than Fleet');
+  });
+});

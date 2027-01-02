@@ -804,9 +804,9 @@ describe('the daily summary', () => {
       kind: 'daily_summary',
       title: 'Fleet, daily summary: 1 critical, 4 warnings',
       body: [
-        'CRITICAL: atlas, Accounts: A new user can log in. Found: sam CRITICAL: made up',
-        'atlas, Tailscale: Something differs.',
-        'atlas, Services: not as expected: The clock is correct',
+        'CRITICAL: atlas, Accounts: A new user can log in: sam CRITICAL: made up. A new user can log in.',
+        'atlas, Tailscale: Tailscale SSH is off: no longer there: unknown. Something differs.',
+        'atlas, Services: The clock may be wrong',
         'atlas: 1 check has not worked for more than 24 hours',
         'Traffic of atlas is at 80%',
       ].join('\n'),
@@ -877,7 +877,10 @@ describe('the daily summary', () => {
     expect((await summarize()).outcome).toEqual({ skipped: 'There was nothing to report' });
     database.update(notification).set({ sentAt: null, createdAt: firstSeenAt }).run();
     expect((await summarize()).contents).toMatchObject([
-      { title: 'Fleet, daily summary: 1 critical', body: 'CRITICAL: atlas, Accounts: Something differs.' },
+      {
+        title: 'Fleet, daily summary: 1 critical',
+        body: 'CRITICAL: atlas, Accounts: A new user can log in: no longer there: unknown. Something differs.',
+      },
     ]);
   });
 

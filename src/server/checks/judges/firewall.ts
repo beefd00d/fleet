@@ -5,6 +5,7 @@ import {
   notThere,
   portId,
   showText,
+  unknownToOldAudit,
   type ItemOrigin,
   type Judge,
   type ObservedItem,
@@ -44,7 +45,7 @@ export const judgeFirewallOn: Judge = (subject) => {
       items.push({ ...isOff, value: offFamilies.length === 1 && loaded.ipv4?.active ? 'Off for IPv6' : 'Off' });
     }
   } else if (loaded === 'missing') {
-    evidence.problems.push('firewall.ufw_loaded is not known to the fleet-audit of this machine');
+    evidence.addProblem(unknownToOldAudit);
   }
   if (settings && !settings.starts_at_boot) {
     items.push({

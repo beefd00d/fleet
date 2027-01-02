@@ -6,8 +6,8 @@ import { FixButton } from '../fixes/FixButton';
 import { AcceptButton } from './AcceptButton';
 import { severityColors, severityLabels, stateLabels } from './checkText';
 
-const describeActual = ({ actual }: ShownDifference) => actual ?? 'No longer there';
-const describeAccepted = ({ actual, expected }: ShownDifference) => actual ?? `Without: ${expected ?? 'unknown'}`;
+const describeFound = ({ found }: ShownDifference) => found ?? 'No longer there';
+const describeAccepted = ({ found, expected }: ShownDifference) => found ?? `Without: ${expected ?? 'unknown'}`;
 
 /** One check of one machine, with what is not as expected and what the owner can do about it. */
 export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck; isWithMachine?: boolean }) {
@@ -33,7 +33,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
             {differences.map((difference) => (
               <li key={difference.mark} className="wrap-anywhere">
                 <div>
-                  Found: <strong>{describeActual(difference)}</strong>
+                  Found: <strong>{describeFound(difference)}</strong>
                 </div>
                 <div>Expected: {difference.expected ?? 'not present'}</div>
                 <div className="text-text-secondary">

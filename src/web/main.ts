@@ -4,6 +4,7 @@ import { serve, type ServerMiddleware } from 'srvx';
 import { staticMiddleware } from 'srvx/static';
 import { openDatabaseOrCopy } from '../server/database/connection';
 import { migrateDatabase } from '../server/database/migrate';
+import { startPanel } from '../server/notifications/startPanel';
 import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
 import { diskFullProblem, serverProblem } from '../shared';
@@ -65,6 +66,7 @@ async function start() {
     followSavedTimezone(database);
     // Here and in the worker, so that no page shows or saves a schedule before. `getDatabase` does it when this is only a copy.
     if (!isCopy) keepSchedulesInUtcWhenPossible(database);
+    if (!isCopy) startPanel(database);
     const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
     for (const loss of losses) writeLog('warning', loss);
     writeLog('info', 'The database is up to date', { ...migration, isSeeded });

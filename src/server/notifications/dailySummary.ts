@@ -2,7 +2,10 @@ import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import { checkAreas, checkDefinitions, checkSeverities, isCheckKey, type CheckSeverity } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { checkResult, notification } from '../database/schema';
+import { worstOf } from '../checks/compare';
+import { describeFindings } from '../checks/findingText';
 import { listJudgedMachines } from '../checks/judgedMachines';
+import { readPublicSshHistory } from '../ssh/publicSshHistory';
 import { cleanText, cutText } from './messageText';
 import { notify } from './notify';
 import { isSentAlone, longestWaitMilliseconds } from './outbox';
@@ -105,24 +108,23 @@ function listOpenFindings(
     return !message.sentAt || isYoung(message.sentAt);
   };
   const lines = listResults(database).flatMap(({ machineName, result }) => {
-    const { machineId, checkKey, status, lastKnownStatus, differences, firstSeenAt } = result;
+    const { machineId, checkKey, status, severity, lastKnownStatus, differences, firstSeenAt } = result;
     // A machine that does not answer hides no open finding.
     const isOpen = status === 'changed' || (status === 'unknown' && lastKnownStatus === 'changed');
     if (!isOpen || !isCheckKey(checkKey)) return [];
-    const { title, area } = checkDefinitions[checkKey];
+    const { problemTitle, area } = checkDefinitions[checkKey];
     const place = `${machineName}, ${checkAreas[area]}`;
     if (!differences?.length) {
-      const severity = (status === 'unknown' ? result.lastKnownSeverity : null) ?? result.severity;
-      return isNews(machineId, severity, firstSeenAt)
-        ? []
-        : [{ severity, text: `${place}: not as expected: ${title}` }];
+      const known = (status === 'unknown' ? result.lastKnownSeverity : null) ?? severity;
+      return isNews(machineId, known, firstSeenAt) ? [] : [{ severity: known, text: `${place}: ${problemTitle}` }];
     }
-    return differences
-      .filter((difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)))
-      .map(({ severity, meaning, actual }) => ({
-        severity,
-        text: `${place}: ${meaning}${actual === null ? '' : ` Found: ${actual}`}`,
-      }));
+    const old = differences.filter(
+      (difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)),
+    );
+    return describeFindings(checkKey, old, readPublicSshHistory(database, machineId)).map((line) => ({
+      severity: worstOf(line.differences, severity),
+      text: `${place}: ${line.text}. ${[...new Set(line.differences.map(({ meaning }) => meaning))].join(' ')}`,
+    }));
   });
   return { lines, repeatedIds };
 }

@@ -6,9 +6,10 @@ import {
   sftpTaskKeys,
   shownCheckStates,
   taskDefinitions,
-  titleOfFinding,
   type ChangeResult,
+  type CheckDifference,
   type CheckHistoryEntry,
+  type CheckKey,
   type ChecksPage,
   type CheckSeverity,
   type MachineChecks,
@@ -26,11 +27,13 @@ import { listCheckedMachines, listSftpStorage } from '../machines/checkedMachine
 import { requestTask } from '../schedules/schedules';
 import { findSftpStop } from '../sftp/findSftpStop';
 import { readSftpEndpoint } from '../sftp/sftpSnapshot';
+import { readPublicSshHistory, type PublicSshHistory } from '../ssh/publicSshHistory';
 import { isReadingTrueNas } from '../trueNas/describeTrueNas';
 import { readTrueNasReading } from '../trueNas/trueNasReading';
 import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { isFirewallLeftOut, needsReview, readCheckActions } from './checkActions';
+import { describeFindings, describeFound, titleOfFinding, type FindingLine } from './findingText';
 import { compareSeverity, readActual, type Actual } from './compare';
 import { listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
@@ -53,6 +56,9 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing, except about the open ports of a home. */
 function listResults(database: Reader, isAsked: (machineId: string) => boolean) {
   const actions = readCheckActions(database);
+  const histories = new Map(
+    actions.machineIds.filter(isAsked).map((machineId) => [machineId, readPublicSshHistory(database, machineId)]),
+  );
   return database
     .select({ row: checkResult, name: machine.name, label: machine.providerLabel })
     .from(checkResult)
@@ -62,12 +68,14 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
     .flatMap(({ row, name, label }) => {
       const { checkKey: key, machineId } = row;
       if (!isCheckKey(key) || !actions.isShown(machineId, key)) return [];
+      const history = histories.get(machineId) ?? 'unknown';
       return [
         {
           row,
+          history,
           key,
           machineName: nameOf(name, label),
-          title: row.differences?.length ? titleOfFinding(key) : checkDefinitions[key].title,
+          title: row.differences?.length ? titleOfFinding(key, history) : checkDefinitions[key].title,
           differences: (row.differences ?? []).map((difference) => ({
             difference,
             canFix: actions.canFix(machineId, key, difference),
@@ -77,10 +85,24 @@ function listResults(database: Reader, isAsked: (machineId: string) => boolean) 
     });
 }
 
-/** What is open now on these machines, with the moment as it is saved. */
-export const listOpenDifferences = (database: Reader, machineIds: ReadonlySet<string>) =>
-  listResults(database, (id) => machineIds.has(id)).flatMap(({ row, differences, ...check }) =>
-    differences.map((found) => ({ ...check, ...found, machineId: row.machineId })),
+type OpenDifference = CheckDifference & { canFix: boolean };
+/** One line of what is open, with the moments as they are saved. */
+export interface OpenLine extends FindingLine<OpenDifference> {
+  machineId: string;
+  machineName: string;
+  key: CheckKey;
+  title: string;
+  history: PublicSshHistory;
+}
+
+/** What is open now on these machines. */
+export const listOpenLines = (database: Reader, machineIds: ReadonlySet<string>): OpenLine[] =>
+  listResults(database, (id) => machineIds.has(id)).flatMap(({ row, differences, key, machineName, title, history }) =>
+    describeFindings(
+      key,
+      differences.map(({ difference, canFix }) => ({ ...difference, canFix })),
+      history,
+    ).map((line) => ({ ...line, machineId: row.machineId, machineName, key, title, history })),
   );
 
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
@@ -107,6 +129,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
         severity: row.severity,
         differences: differences.map(({ difference, canFix }) => ({
           ...difference,
+          found: describeFound(key, difference),
           firstSeenAt: formatMoment(new Date(difference.firstSeenAt)),
           mark: markOfDifference(difference),
           canFix,
